@@ -240,6 +240,7 @@ public partial class SettingsPage : UserControl
         var loc = AppServices.Loc;
         if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportClean.ConfirmTitle"], loc["Settings.ImportClean.Confirm"]))
             return;
+        ImportCleanButton.IsEnabled = false;
         try
         {
             // Read existing Control Center settings first, then apply them to our configuration.
@@ -256,6 +257,7 @@ public partial class SettingsPage : UserControl
             if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
             bool clean = result.Errors.Count == 0;
             ShowResult(clean, loc["Settings.ImportClean"], clean ? loc["Settings.CleanupDone"] : loc["Settings.CleanupPartial"]);
+            ResultBar.ToolTip = AppEnvironment.LogDir;
             if (result.RestartRecommended)
                 await AskRestart(clean ? loc["Settings.ImportClean.Done"] : loc["Settings.CleanupPartial"]);
         }
@@ -263,6 +265,10 @@ public partial class SettingsPage : UserControl
         {
             AppEnvironment.Log("Import and clean failed", ex);
             ShowResult(false, loc["Settings.ImportClean"], ex.Message);
+        }
+        finally
+        {
+            ImportCleanButton.IsEnabled = true;
         }
     }
 
@@ -309,6 +315,16 @@ public partial class SettingsPage : UserControl
         catch (Exception ex) { AppEnvironment.Log("Open install folder failed", ex); }
     }
 
+    private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppEnvironment.LogDir);
+            Process.Start(new ProcessStartInfo("explorer.exe", AppEnvironment.LogDir) { UseShellExecute = true });
+        }
+        catch (Exception ex) { AppEnvironment.Log("Open log folder failed", ex); }
+    }
+
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
@@ -335,6 +351,8 @@ public partial class SettingsPage : UserControl
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
+        OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
+        OpenLogsButton.ToolTip = AppEnvironment.LogDir;
 
         bool previous = _loading;
         _loading = true;

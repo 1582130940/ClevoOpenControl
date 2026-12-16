@@ -99,12 +99,19 @@ All build tools are portable and placed inside `.tools\` in the working director
 The driver payloads are already included in the repository under `drivers\`, so no manual downloads are required.
 
 ```text
-ClevoOpenControl\             application
+ClevoOpenControl.slnx         solution (Core, WPF app, SetupHelper, Probe)
+ClevoOpenControl.Core\        models, hardware protocols, telemetry and OS services (no UI dependencies)
+ClevoOpenControl\             WPF application (views, controls, dialogs, tray, OSD)
 ClevoOpenControl.SetupHelper\ localized GUI setup helper
+ClevoOpenControl.Probe\       read-only capability and telemetry probe CLI (--json supported)
 drivers\                      PawnIO installer, AcpiBridge/AcpiBridge1 packages, private InsydeDCHU.dll
 installer\                    FluentSetup project
 scripts\                      one-click environment and build scripts
 ```
+
+The code follows the Lenovo Legion Toolkit split: hardware/OS logic lives in `ClevoOpenControl.Core` with no WPF
+references, and the WPF project only contains UI composition, controls and dialogs. Services such as `HardwareService`,
+`FanController` and `CcShieldGuard` receive settings through constructors instead of touching the UI composition root.
 
 One command to download the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, build the app, and generate the
 installer:
@@ -133,7 +140,7 @@ For UI work only:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.13 <8-char commit id>`.
+Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.14 <8-char commit id>`.
 
 ## Third-party components
 
@@ -150,6 +157,17 @@ All libraries are pinned to their latest stable releases; license details are in
 | FluentSetup | 1.6.1 | MIT | Installer builder and bootstrapper |
 | PawnIO + PawnIO.Modules | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH telemetry and CPU power |
 | OEM AcpiBridge / AcpiBridge1 / DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
+
+## Logs & cleanup
+
+Application logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\app.log`; the setup helper log is
+`%LOCALAPPDATA%\ClevoOpenControl\logs\setup-helper.log`. Settings → **Open log folder** opens this directory.
+
+Import-and-clean removes Control Center through its own paths first: UWP/AppX packages (`CLEVOCO.*`), classic MSI /
+InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver store), the
+installation folder, Start Menu/Desktop shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
+unsupported Flexikey/CPU OC/GPU OC settings. If Control Center's cached MSI package was already deleted (msiexec exit
+code 1605/1612), the orphaned Windows Installer registrations are removed directly.
 
 ## Warnings
 

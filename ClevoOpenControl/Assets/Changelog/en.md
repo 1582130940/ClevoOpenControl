@@ -1,3 +1,12 @@
+## 0.0.0.14
+- Split the codebase like Lenovo Legion Toolkit: `ClevoOpenControl.Core` holds models, hardware protocols, telemetry and OS services with no WPF references; the WPF app contains only UI, controls, dialogs, tray and OSD; added a read-only `ClevoOpenControl.Probe` CLI and `ClevoOpenControl.slnx`. Services receive settings via constructors.
+- Added LLT-style `CardControl` rows (icon, title, description, right-side control) for fan mode, Noiseless mode and active fan control; combo boxes, toggles and long-running buttons disable while applying and revert/reload on failure.
+- Added Control Center's Noiseless mode (寂静模式) toggle when the firmware capability bit is present; it is enabled only in Automatic fan mode and writes package 4/55 plus AppSettings 4/9 like CC.
+- Fixed clipped labels in the equal-width Windows power mode card.
+- Aligned GPU mode names with Control Center: Integrated GPU only (仅核显), MSHybrid (混合输出), Dynamic switching (动态切换), Discrete GPU only (独显直连).
+- Added "Open log folder" in Settings; logs live in %LOCALAPPDATA%\ClevoOpenControl\logs.
+- Control Center cleanup now removes orphaned MSI registrations after msiexec 1605/1612, Start Menu/Desktop shortcuts, leftover Hotkey folder and clevomof.dll.
+
 ## 0.0.0.13
 - Power mode is now a drop-down menu; power mode, default fan rule and Windows power mode sit in one row of three equal-width cards.
 - Default fan rule is separated from the power mode card and shows only when fan control is supported.

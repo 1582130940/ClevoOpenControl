@@ -17,10 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />
-    <PackageReference Include="System.Management" Version="11.0.1" />
-    <PackageReference Include="Octokit" Version="14.0.0" />
-    <PackageReference Include="NAudio.Wasapi" Version="22.0.0" />
-    <PackageReference Include="TaskScheduler" Version="2.12.2" />
+    <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Assets\Lang\*.json" CopyToOutputDirectory="PreserveNewest" />

@@ -79,7 +79,7 @@
   "Controls.GpuSwitch": "顯示卡切換",
   "Controls.GpuSwitch.Desc": "切換顯示卡模式後需要重新啟動。",
   "Controls.Gpu.Integrated": "僅內顯",
-  "Controls.Gpu.Hybrid": "混合模式",
+  "Controls.Gpu.Hybrid": "混合輸出",
   "Controls.Gpu.Discrete": "獨顯直連",
   "Controls.Gpu.Apply": "套用並重新啟動…",
   "Controls.Gpu.RestartTitle": "需要重新啟動",
@@ -245,7 +245,7 @@
   "PowerModeWindows.Performance": "最佳效能",
   "FanMode.MaxQ": "Turbo",
   "Nav.CollapseSidebar": "收合或展開側欄",
-  "Controls.Gpu.Dynamic": "僅動態獨顯",
+  "Controls.Gpu.Dynamic": "動態切換",
   "Controls.Unmute": "取消靜音",
   "Battery.ReadFailed": "無法從韌體讀取充電保護設定。",
   "Battery.InvalidRange": "起始電量必須低於停止電量。",
@@ -414,5 +414,10 @@
   "Components.StatusOk": "所有必要元件皆已就緒。",
   "Components.StatusMissing": "缺失：{0}。請執行安裝助手進行修復。",
   "Settings.ComponentsStatus": "元件狀態",
-  "Controls.Gpu.SameModeTip": "目前已處於此顯示卡模式"
+  "Controls.Gpu.SameModeTip": "目前已處於此顯示卡模式",
+  "Fan.Noiseless": "寂靜模式",
+  "Fan.Noiseless.Hint": "僅在自動風扇模式下可用，以更安靜的策略執行風扇。",
+  "Fan.Noiseless.AutoOnly": "僅自動風扇模式下可用",
+  "Settings.OpenLogsFolder": "開啟日誌目錄",
+  "Fan.Mode.Desc": "目前效能模式下套用的風扇策略。"
 }

@@ -27,6 +27,7 @@ public sealed class HardwareCapabilities
     public bool HasGpuFan { get; set; }
     public bool HasSystemFan { get; set; }
     public bool HasFanTurbo { get; set; }
+    public bool HasNoiselessMode { get; set; }
     public bool HasPl1Pl2 { get; set; }
 
     public bool HasGpuSwitch { get; set; }

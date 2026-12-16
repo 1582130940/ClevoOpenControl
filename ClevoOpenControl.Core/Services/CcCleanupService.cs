@@ -22,7 +22,7 @@ public sealed class CcCleanupService
         "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
         "KB_Perkey", "BatteryPackUtility", "BatteryUtility", "EnergySave", "FnKey", "LaunchFnkey",
         "COUWP", "Flexikey", "CPUOC_BG", "CPU_OC", "GPUOverclocking", "GPUOC", "perkeyhook", "CClnk",
-        "WakePanelUp_Hook",
+        "WakePanelUp_Hook", "HkeyTray",
     ];
 
     // Processes that are intentionally kept alive during shielding: CCDCHUService/DCHUService
@@ -85,11 +85,15 @@ public sealed class CcCleanupService
         // Control Center ships as UWP/AppX packages plus a classic installer package. Remove
         // those through their own uninstall paths first so files and services are released cleanly.
         UninstallAppxPackages(result);
-        UninstallClassicPackages(result, installDirs, ref restartRecommended);
+        var failedMsiProducts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        UninstallClassicPackages(result, installDirs, ref restartRecommended, failedMsiProducts);
+        CleanupOrphanedMsiRegistrations(result, failedMsiProducts);
 
         // Remove scheduled tasks and Run entries.
         DisableScheduledTasks(result);
         RemoveAutoStartEntries(result);
+        RemoveCcShortcuts(result);
+        RemoveCcLeftoverFiles(result);
 
         // Stop/delete services still pointing inside the Control Center folder (e.g. HKClipSvc)
         // so the folder is no longer locked. CCDCHUService lives in the driver store and is kept.
@@ -227,7 +231,7 @@ public sealed class CcCleanupService
         catch { return false; }
     }
 
-    private static void UninstallClassicPackages(CleanupResult result, HashSet<string> installDirs, ref bool restartRecommended)
+    private static void UninstallClassicPackages(CleanupResult result, HashSet<string> installDirs, ref bool restartRecommended, HashSet<string> failedMsiProducts)
     {
         foreach (var entry in EnumerateCcUninstallEntries())
         {
@@ -235,10 +239,18 @@ public sealed class CcCleanupService
                 installDirs.Add(Path.GetFullPath(entry.InstallLocation!.Trim().Trim('"')).TrimEnd('\\'));
 
             var (exe, args) = BuildUninstallCommand(entry);
-            if (string.IsNullOrEmpty(exe)) continue;
+            if (string.IsNullOrEmpty(exe))
+            {
+                // The cached MSI/uninstaller is gone (for example after Control Center's own
+                // uninstaller or a manual folder removal); drop the stale registration below.
+                if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
+                result.Actions.Add("Removed stale installer entry: " + entry.DisplayName);
+                continue;
+            }
             bool isMsiExec = Path.GetFileNameWithoutExtension(exe).Equals("msiexec", StringComparison.OrdinalIgnoreCase);
             if (!isMsiExec && !File.Exists(exe))
             {
+                if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
                 result.Actions.Add("Uninstaller not found for " + entry.DisplayName);
                 continue;
             }
@@ -248,13 +260,227 @@ public sealed class CcCleanupService
                 result.Actions.Add("Uninstalled " + entry.DisplayName);
                 if (code != 0) restartRecommended = true;
             }
-            else if (code == 1605)
+            else if (code is 1605 or 1612)
             {
-                result.Actions.Add("Installer entry already removed: " + entry.DisplayName);
+                // 1605: unknown product, 1612: cached installer package is missing. The product
+                // registration is orphaned and can be removed directly from the registry.
+                if (!string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
+                result.Actions.Add("Removed stale installer entry: " + entry.DisplayName);
             }
             else
             {
                 result.Errors.Add($"Uninstall {entry.DisplayName} failed (exit code {code})");
+            }
+        }
+    }
+
+    private static bool IsControlCenterProductName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
+        if (name.Contains("Killer", StringComparison.OrdinalIgnoreCase)) return false;
+        return name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Control Center", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Removes orphaned Windows Installer registrations left behind when Control Center's cached
+    /// MSI package is already gone (msiexec returns 1605/1612). Cleans Uninstall keys plus the
+    /// Installer\Products / Features / UserData product keys that match Control Center.
+    /// </summary>
+    private static void CleanupOrphanedMsiRegistrations(CleanupResult result, HashSet<string> failedMsiProducts)
+    {
+        bool changed = false;
+        try
+        {
+            // 1. Delete the failing product's Uninstall registration keys.
+            foreach (var code in failedMsiProducts)
+            {
+                foreach (var (hive, view, subPath) in new[]
+                         {
+                             (RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                             (RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                             (RegistryHive.CurrentUser, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                         })
+                {
+                    try
+                    {
+                        using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                        using var uninstall = baseKey.OpenSubKey(subPath, writable: true);
+                        if (uninstall is null) continue;
+                        using var key = uninstall.OpenSubKey(code);
+                        string display = key?.GetValue("DisplayName")?.ToString() ?? string.Empty;
+                        if (key is not null && IsControlCenterProductName(display))
+                        {
+                            uninstall.DeleteSubKeyTree(code, throwOnMissingSubKey: false);
+                            result.Actions.Add("Removed stale uninstall key " + display);
+                            changed = true;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            // 2. Collect remaining Control Center Uninstall entries (by display name) such as
+            //    the target of an Add/Remove Programs alias; used to decide which Installer
+            //    Products records are still referenced.
+            var remainingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in EnumerateCcUninstallEntries())
+            {
+                if (string.IsNullOrEmpty(entry.ProductCode) || !failedMsiProducts.Contains(entry.ProductCode!))
+                    remainingNames.Add(entry.DisplayName);
+            }
+
+            // 3. Delete Installer Products / Features / UserData registrations that no longer
+            //    have a matching Uninstall entry.
+            using (var classesRoot = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\Installer\Products", writable: true))
+            {
+                if (classesRoot is not null)
+                {
+                    foreach (var id in classesRoot.GetSubKeyNames())
+                    {
+                        string? productName = null;
+                        try
+                        {
+                            using var productKey = classesRoot.OpenSubKey(id);
+                            productName = productKey?.GetValue("ProductName")?.ToString();
+                        }
+                        catch { continue; }
+                        if (!IsControlCenterProductName(productName)) continue;
+                        if (remainingNames.Contains(productName!)) continue;
+                        try
+                        {
+                            classesRoot.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
+                            changed = true;
+                        }
+                        catch (Exception ex) { result.Errors.Add($"Installer product registry {id}: {ex.Message}"); }
+                        TryDeleteInstallerRegistration(id, productName!);
+                    }
+                }
+            }
+
+            // 4. Sweep UserData Products keys whose InstallProperties display name is Control Center
+            //    but which have no Uninstall entry left.
+            foreach (var sid in new[] { "S-1-5-18", "S-1-5-19", "S-1-5-20" })
+            {
+                string userDataPath = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\{sid}\Products";
+                try
+                {
+                    using var products = Registry.LocalMachine.OpenSubKey(userDataPath, writable: true);
+                    if (products is null) continue;
+                    foreach (var id in products.GetSubKeyNames())
+                    {
+                        string? display = null;
+                        try
+                        {
+                            using var installProps = products.OpenSubKey(id + @"\InstallProperties");
+                            display = installProps?.GetValue("DisplayName")?.ToString();
+                        }
+                        catch { continue; }
+                        if (!IsControlCenterProductName(display)) continue;
+                        if (remainingNames.Contains(display!)) continue;
+                        try
+                        {
+                            products.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
+                            changed = true;
+                        }
+                        catch (Exception ex) { result.Errors.Add($"Installer user data {id}: {ex.Message}"); }
+                        TryDeleteInstallerRegistration(id, display!);
+                    }
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex) { AppEnvironment.Log("Orphaned MSI cleanup failed", ex); }
+        if (changed)
+            result.Actions.Add("Removed orphaned Control Center installer registrations");
+    }
+
+    private static void TryDeleteInstallerRegistration(string id, string productName)
+    {
+        foreach (var (subPath, writable) in new[]
+                 {
+                     (@"SOFTWARE\Classes\Installer\Features", true),
+                     (@"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products", true),
+                 })
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(subPath, writable);
+                key?.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>Removes Start Menu / desktop shortcuts that launch Control Center.</summary>
+    private static void RemoveCcShortcuts(CleanupResult result)
+    {
+        string[] needles = ["ControlCenter", "Control Center", "Clevo Control Center", "CC30", "CC40", "Flexikey", "FanSpeedSetting", "LedKeyboardSetting", "BatteryPackUtility", "EnergySaveUtility"];
+        var roots = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        };
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories).ToList())
+                {
+                    string name = Path.GetFileNameWithoutExtension(file);
+                    if (name.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!needles.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
+                    try
+                    {
+                        File.Delete(file);
+                        result.Actions.Add("Removed shortcut " + name);
+                    }
+                    catch (Exception ex) { result.Errors.Add($"Shortcut {name}: {ex.Message}"); }
+                }
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>Removes files the Control Center classic package installs outside its main folder.</summary>
+    private static void RemoveCcLeftoverFiles(CleanupResult result)
+    {
+        var targets = new List<string>();
+        string hotkeyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Hotkey");
+        if (Directory.Exists(hotkeyDir)) targets.Add(hotkeyDir);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        foreach (var dll in new[]
+                 {
+                     Path.Combine(windows, "System32", "clevomof.dll"),
+                     Path.Combine(windows, "SysWOW64", "clevomof.dll"),
+                 })
+        {
+            if (File.Exists(dll)) targets.Add(dll);
+        }
+        foreach (var target in targets)
+        {
+            try
+            {
+                if (Directory.Exists(target))
+                {
+                    ClearReadOnly(new DirectoryInfo(target));
+                    Directory.Delete(target, recursive: true);
+                }
+                else
+                {
+                    File.SetAttributes(target, FileAttributes.Normal);
+                    File.Delete(target);
+                }
+                result.Actions.Add("Removed " + target);
+            }
+            catch (Exception ex)
+            {
+                AppEnvironment.Log("Remove CC leftover failed: " + target, ex);
+                result.Errors.Add("Leftover file still in use: " + Path.GetFileName(target));
             }
         }
     }

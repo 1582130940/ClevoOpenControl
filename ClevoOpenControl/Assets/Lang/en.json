@@ -245,7 +245,7 @@
   "PowerModeWindows.Performance": "Best performance",
   "FanMode.MaxQ": "Turbo",
   "Nav.CollapseSidebar": "Collapse or expand sidebar",
-  "Controls.Gpu.Dynamic": "Dynamic GPU only",
+  "Controls.Gpu.Dynamic": "Dynamic switching",
   "Controls.Unmute": "Unmute",
   "Battery.ReadFailed": "Charging protection could not be read from the firmware.",
   "Battery.InvalidRange": "Start threshold must be lower than stop threshold.",
@@ -414,5 +414,10 @@
   "Components.StatusOk": "All required components are ready.",
   "Components.StatusMissing": "Missing: {0}. Run Setup Helper to restore them.",
   "Settings.ComponentsStatus": "Component status",
-  "Controls.Gpu.SameModeTip": "This graphics mode is already active"
+  "Controls.Gpu.SameModeTip": "This graphics mode is already active",
+  "Fan.Noiseless": "Noiseless mode",
+  "Fan.Noiseless.Hint": "Only available in Automatic fan mode. Runs the fans with a quieter profile.",
+  "Fan.Noiseless.AutoOnly": "Available only when the fan mode is Automatic",
+  "Settings.OpenLogsFolder": "Open log folder",
+  "Fan.Mode.Desc": "Fan policy applied to the current power mode."
 }

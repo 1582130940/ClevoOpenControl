@@ -103,7 +103,8 @@
                     </Border>
                     <StackPanel Orientation="Horizontal">
                         <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
-                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />
+                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" Margin="0,0,8,0" />
+                        <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" />
                     </StackPanel>
                 </StackPanel>
             </Border>

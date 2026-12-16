@@ -20,8 +20,8 @@ From the repository root:
 .\scripts\setup-env.ps1 -Build -Installer
 ```
 
-This downloads the portable .NET 11 SDK and FluentSetup CLI into `.tools\` (ignored by git), publishes the app and the
-setup helper into `publish\app`, copies `drivers\` and `DCHU\`, and creates
+This downloads the portable .NET 11 SDK and FluentSetup CLI into `.tools\` (ignored by git), publishes the WPF app
+(with `ClevoOpenControl.Core.dll`) and setup helper into `publish\app`, copies `drivers\` and `DCHU\`, and creates
 `installer\dist\ClevoOpenControl-<version>-Setup.exe`. `scripts\build.ps1 -Installer` also runs `setup-env.ps1`
 automatically if the local toolchain is missing. Nothing is installed system-wide.
 
