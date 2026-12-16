@@ -1,4 +1,4 @@
-namespace ClevoOpenControl.Services;
+﻿namespace ClevoOpenControl.Services;
 
 /// <summary>
 /// Lightweight guard that keeps Control Center processes terminated while the CC shield is
@@ -10,6 +10,7 @@ public sealed class CcShieldGuard : IDisposable
     private readonly System.Threading.Timer _timer;
     private volatile bool _wanted;
     private int _disposed;
+    private int _ticks;
 
     public CcShieldGuard()
     {
@@ -22,7 +23,8 @@ public sealed class CcShieldGuard : IDisposable
     {
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0) return;
         _wanted = true;
-        try { _timer.Change(TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(10)); } catch { }
+        _ticks = 0;
+        try { _timer.Change(TimeSpan.FromMilliseconds(1200), TimeSpan.FromSeconds(2)); } catch { }
     }
 
     public void Stop()
@@ -37,6 +39,17 @@ public sealed class CcShieldGuard : IDisposable
         try
         {
             if (!AppServices.Settings.Current.CcShieldEnabled) { Stop(); return; }
+            int tick = Interlocked.Increment(ref _ticks);
+            // Windows may start packaged CC components after the initial shield step when this
+            // app launches early at logon, so repeat the hook/startup cleanup shortly after start.
+            if (tick is 1 or 3 or 10 || tick % 150 == 0)
+            {
+                var result = AppServices.CcCleanup.ApplyShield();
+                if (tick == 1)
+                    AppEnvironment.Log("CC guard re-applied startup shield: " + string.Join("; ", result.Actions));
+                if (result.Errors.Count > 0)
+                    AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
+            }
             int stopped = AppServices.CcCleanup.StopProcessesOnly();
             if (stopped > 0) AppEnvironment.Log($"CC guard stopped {stopped} respawned process(es)");
         }

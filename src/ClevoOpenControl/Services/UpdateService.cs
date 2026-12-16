@@ -1,3 +1,7 @@
+﻿using System.Net;
+using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Octokit;
 
 namespace ClevoOpenControl.Services;
@@ -5,6 +9,7 @@ namespace ClevoOpenControl.Services;
 public sealed class UpdateCheckResult
 {
     public bool Success { get; init; }
+    public bool HasRelease { get; init; } = true;
     public bool UpdateAvailable { get; init; }
     public string CurrentVersion { get; init; } = string.Empty;
     public string? LatestVersion { get; init; }
@@ -15,15 +20,29 @@ public sealed class UpdateCheckResult
     public string? Error { get; init; }
 }
 
-/// <summary>Checks GitHub Releases via Octokit (default update channel) and caches the last result.</summary>
+/// <summary>
+/// Checks GitHub Releases without consuming the unauthenticated API rate limit.
+/// The public releases Atom feed and latest-release redirect are used first; Octokit is only a fallback.
+/// </summary>
 public sealed class UpdateService
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
+    private static readonly HttpClient Http = CreateClient(autoRedirect: true);
+    private static readonly HttpClient NoRedirectHttp = CreateClient(autoRedirect: false);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private UpdateCheckResult? _cached;
     private DateTime _cachedAtUtc = DateTime.MinValue;
 
     public UpdateCheckResult? Cached => _cached;
+
+    private static HttpClient CreateClient(bool autoRedirect)
+    {
+        var handler = new HttpClientHandler { AllowAutoRedirect = autoRedirect };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/atom+xml, application/xml, text/html;q=0.9, */*;q=0.5");
+        return client;
+    }
 
     public async Task<UpdateCheckResult> CheckAsync(bool force = false, CancellationToken cancellationToken = default)
     {
@@ -37,27 +56,36 @@ public sealed class UpdateService
             if (!force && _cached is not null && DateTime.UtcNow - _cachedAtUtc < CacheLifetime)
                 return _cached;
 
+            Exception? webError = null;
+            try
+            {
+                var webResult = await CheckViaWebAsync(current, cancellationToken).ConfigureAwait(false);
+                _cached = webResult;
+                _cachedAtUtc = DateTime.UtcNow;
+                return webResult;
+            }
+            catch (Exception ex)
+            {
+                webError = ex;
+                AppEnvironment.Log("Update check (web) failed, trying GitHub API", ex);
+            }
+
             try
             {
                 var client = new GitHubClient(new ProductHeaderValue(AppEnvironment.AppId));
                 var release = await client.Repository.Release.GetLatest(AppEnvironment.GitHubOwner, AppEnvironment.GitHubRepo)
                     .WaitAsync(cancellationToken).ConfigureAwait(false);
-                var latest = (release.TagName ?? release.Name ?? string.Empty).TrimStart('v', 'V');
-                bool newer = CompareVersions(latest, current) > 0;
-                var result = new UpdateCheckResult
-                {
-                    Success = true,
-                    UpdateAvailable = newer,
-                    CurrentVersion = current,
-                    LatestVersion = string.IsNullOrWhiteSpace(latest) ? release.Name : latest,
-                    ReleaseTitle = release.Name,
-                    ReleaseNotes = release.Body,
-                    ReleaseUrl = release.HtmlUrl,
-                    PublishedAt = release.PublishedAt,
-                };
+                var result = CreateResult(current, release.TagName, release.Name, release.Body, release.HtmlUrl, release.PublishedAt);
                 _cached = result;
                 _cachedAtUtc = DateTime.UtcNow;
                 return result;
+            }
+            catch (NotFoundException)
+            {
+                var noRelease = CreateNoReleaseResult(current);
+                _cached = noRelease;
+                _cachedAtUtc = DateTime.UtcNow;
+                return noRelease;
             }
             catch (Exception ex)
             {
@@ -68,6 +96,7 @@ public sealed class UpdateService
                     return new UpdateCheckResult
                     {
                         Success = false,
+                        HasRelease = _cached.HasRelease,
                         UpdateAvailable = _cached.UpdateAvailable,
                         CurrentVersion = current,
                         LatestVersion = _cached.LatestVersion,
@@ -82,7 +111,7 @@ public sealed class UpdateService
                 {
                     Success = false,
                     CurrentVersion = current,
-                    Error = ex.Message,
+                    Error = webError?.Message ?? ex.Message,
                 };
             }
         }
@@ -90,6 +119,128 @@ public sealed class UpdateService
         {
             _gate.Release();
         }
+    }
+
+    private static async Task<UpdateCheckResult> CheckViaWebAsync(string current, CancellationToken cancellationToken)
+    {
+        string feedUrl = $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases.atom";
+        var xml = await Http.GetStringAsync(feedUrl, cancellationToken).ConfigureAwait(false);
+        var doc = XDocument.Parse(xml);
+        XNamespace ns = "http://www.w3.org/2005/Atom";
+        var entry = doc.Root?.Elements(ns + "entry").FirstOrDefault();
+        if (entry is not null)
+        {
+            string title = entry.Element(ns + "title")?.Value ?? string.Empty;
+            string link = entry.Elements(ns + "link")
+                .FirstOrDefault(e => (string?)e.Attribute("rel") is null or "alternate")
+                ?.Attribute("href")?.Value ?? string.Empty;
+            string id = entry.Element(ns + "id")?.Value ?? string.Empty;
+            string html = entry.Element(ns + "content")?.Value ?? entry.Element(ns + "summary")?.Value ?? string.Empty;
+            string notes = HtmlToText(html);
+            DateTimeOffset? published = DateTimeOffset.TryParse(
+                entry.Element(ns + "updated")?.Value ?? entry.Element(ns + "published")?.Value,
+                out var parsed) ? parsed : null;
+            string? tag = ExtractTag(link) ?? ExtractTag(id);
+            string? latest = NormalizeVersion(tag ?? title);
+            bool newer = !string.IsNullOrWhiteSpace(latest) && CompareVersions(latest, current) > 0;
+            return new UpdateCheckResult
+            {
+                Success = true,
+                HasRelease = true,
+                UpdateAvailable = newer,
+                CurrentVersion = current,
+                LatestVersion = string.IsNullOrWhiteSpace(latest) ? title : latest,
+                ReleaseTitle = title,
+                ReleaseNotes = notes,
+                ReleaseUrl = string.IsNullOrWhiteSpace(link) ? AppEnvironment.ReleaseUrl : link,
+                PublishedAt = published,
+            };
+        }
+
+        // Empty feed: distinguish "no releases published yet" from a network failure.
+        string latestUrl = $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases/latest";
+        using var request = new HttpRequestMessage(HttpMethod.Get, latestUrl);
+        using var response = await NoRedirectHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        var location = response.Headers.Location?.ToString() ?? string.Empty;
+        if (location.Contains("/releases/tag/", StringComparison.OrdinalIgnoreCase))
+        {
+            string? tag = ExtractTag(location);
+            string absoluteUrl = location.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? location
+                : $"https://github.com/{location.TrimStart('/')}";
+            return CreateResult(current, tag, tag, null, absoluteUrl, null);
+        }
+        if ((int)response.StatusCode is >= 300 and < 400 || response.IsSuccessStatusCode)
+            return CreateNoReleaseResult(current);
+        response.EnsureSuccessStatusCode();
+        return CreateNoReleaseResult(current);
+    }
+
+    private static UpdateCheckResult CreateResult(string current, string? tag, string? title, string? notes,
+        string? url, DateTimeOffset? published)
+    {
+        string? latest = NormalizeVersion(tag ?? title);
+        bool newer = !string.IsNullOrWhiteSpace(latest) && CompareVersions(latest, current) > 0;
+        return new UpdateCheckResult
+        {
+            Success = true,
+            HasRelease = true,
+            UpdateAvailable = newer,
+            CurrentVersion = current,
+            LatestVersion = string.IsNullOrWhiteSpace(latest) ? tag ?? title : latest,
+            ReleaseTitle = title,
+            ReleaseNotes = notes,
+            ReleaseUrl = url,
+            PublishedAt = published,
+        };
+    }
+
+    private static UpdateCheckResult CreateNoReleaseResult(string current) => new()
+    {
+        Success = true,
+        HasRelease = false,
+        UpdateAvailable = false,
+        CurrentVersion = current,
+        LatestVersion = null,
+        ReleaseTitle = null,
+        ReleaseNotes = null,
+        ReleaseUrl = $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases",
+    };
+
+    private static string? ExtractTag(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        int index = url.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.0.7".
+            int slash = url.LastIndexOf('/');
+            if (url.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && slash >= 0 && slash + 1 < url.Length)
+                return Uri.UnescapeDataString(url[(slash + 1)..]);
+            return null;
+        }
+        string tail = url[(index + "/releases/tag/".Length)..];
+        int cut = tail.IndexOfAny(['?', '#', '/']);
+        if (cut >= 0) tail = tail[..cut];
+        return Uri.UnescapeDataString(tail);
+    }
+
+    private static string? NormalizeVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var match = Regex.Match(text, @"\d+(?:\.\d+){1,3}");
+        return match.Success ? match.Value : text.Trim().TrimStart('v', 'V');
+    }
+
+    private static string HtmlToText(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+        string text = Regex.Replace(html, "<br\\s*/?>|</p>|</li>|</h\\d>", "\n", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, "<[^>]+>", string.Empty);
+        text = WebUtility.HtmlDecode(text);
+        text = Regex.Replace(text, @"[ \t]+\n", "\n");
+        return Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
     }
 
     public static int CompareVersions(string? a, string? b)

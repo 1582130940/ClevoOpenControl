@@ -1,4 +1,4 @@
-namespace ClevoOpenControl.Models;
+﻿namespace ClevoOpenControl.Models;
 
 /// <summary>
 /// Result of runtime capability probing. Anything not confirmed is left false so the UI
@@ -21,6 +21,9 @@ public sealed class HardwareCapabilities
 
     public bool HasFanControl { get; set; }
     public int FanCount { get; set; } = 2;
+    public bool HasCpuFan { get; set; } = true;
+    public bool HasGpuFan { get; set; }
+    public bool HasSystemFan { get; set; }
     public bool HasFanTurbo { get; set; }
     public bool HasPl1Pl2 { get; set; }
 
@@ -51,6 +54,10 @@ public sealed class HardwareCapabilities
     public bool HasCpuPower { get; set; }
     public bool HasGpuTemperature { get; set; }
     public bool HasGpuPower { get; set; }
+    public bool HasDiscreteGpu { get; set; }
+    public bool HasIntegratedGpu { get; set; }
+    public string IntegratedGpuName { get; set; } = string.Empty;
+    public string DiscreteGpuName { get; set; } = string.Empty;
     public bool HasNpu { get; set; }
     public bool HasNpuUsage { get; set; }
     public bool HasMemoryTemperature { get; set; }
@@ -74,6 +81,7 @@ public sealed class TelemetrySnapshot
     public double? CpuUsagePercent { get; set; }
     public double? CpuFrequencyMhz { get; set; }
     public int? CpuFanRpm { get; set; }
+    public int? SystemFanRpm { get; set; }
     public double? CpuTemperatureC { get; set; }
     public double? CpuPowerW { get; set; }
 

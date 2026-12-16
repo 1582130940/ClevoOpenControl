@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>0.0.0.6</Version>
+    <Version>0.0.0.7</Version>
     <Authors>Clevo Open Control contributors</Authors>
     <Product>Clevo Open Control</Product>
     <Copyright>Copyright (c) Clevo Open Control contributors</Copyright>

@@ -49,30 +49,47 @@ public sealed class OsHardwareProvider
 
     public string GetGpuName()
     {
+        var names = GetGpuNames();
+        // Prefer a discrete GPU over integrated or virtual display adapters.
+        var preferred = names.FirstOrDefault(IsDiscreteGpuName) ?? names.FirstOrDefault();
+        return preferred ?? "GPU";
+    }
+
+    /// <summary>Returns present, non-virtual display adapter names reported by Windows.</summary>
+    public List<string> GetGpuNames()
+    {
+        var names = new List<string>();
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
-            var names = new List<string>();
             foreach (ManagementObject obj in searcher.Get())
             {
-                var n = obj["Name"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(n)) names.Add(n.Trim());
+                var n = obj["Name"]?.ToString()?.Trim();
+                if (string.IsNullOrWhiteSpace(n)) continue;
+                if (n.Contains("Oray", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Basic Display", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Remote Display", StringComparison.OrdinalIgnoreCase) ||
+                    n.Contains("Parsec", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n);
             }
-            // Prefer a discrete GPU (NVIDIA / AMD) over virtual display adapters or iGPU.
-            var preferred = names.FirstOrDefault(n =>
-                n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
-                n.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
-                n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
-                n.Contains("Arc", StringComparison.OrdinalIgnoreCase));
-            if (preferred is not null) return preferred;
-            var real = names.FirstOrDefault(n =>
-                !n.Contains("Oray", StringComparison.OrdinalIgnoreCase) &&
-                !n.Contains("Virtual", StringComparison.OrdinalIgnoreCase) &&
-                !n.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) &&
-                !n.Contains("Basic Display", StringComparison.OrdinalIgnoreCase));
-            return real ?? names.FirstOrDefault() ?? "GPU";
         }
-        catch { return "GPU"; }
+        catch { }
+        return names;
+    }
+
+    public static bool IsDiscreteGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Quadro", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Radeon Pro", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("FirePro", StringComparison.OrdinalIgnoreCase) ||
+               System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\s+[AB]\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
 
     /// <summary>Reads present Insyde ACPI bridge devices (ACPI\CLV0001 and ACPI\CLV0002) from the PnP registry.</summary>
