@@ -172,7 +172,6 @@ public partial class FnPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Fn.Title"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;

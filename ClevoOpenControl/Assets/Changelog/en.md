@@ -1,3 +1,10 @@
+## 0.0.0.10
+- Removed redundant page titles and tightened card padding, gaps and alignment across all pages, including telemetry card right margins, switch column alignment and the Windows power mode card.
+- Replaced sidebar glyph icons with uniform-height Fluent vector icons and switched the title bar logo to a high-resolution PNG to remove jagged edges.
+- OSD display duration is now set in whole seconds (1–5 s, default 2 s); existing 1.2 s defaults migrate to 2 s.
+- Fixed the keyboard sleep timer input boxes clipping their text; the default 0 h / 0 min / 30 s is shown correctly.
+- Tuned the default window height so the dashboard fits without a large empty area at the bottom; added the FluentSetup CLI workflow to produce the installer.
+
 ## 0.0.0.9
 - Localized Fluent GUI setup helper (PawnIO / AcpiBridge status, progress, log copy, re-check) with English, Simplified and Traditional Chinese UI.
 - Added memory module count/slots, type (DDR4/DDR5) and speed (MT/s), plus Intel NPU usage from the NPU device LUID and Windows GPU Engine counters.

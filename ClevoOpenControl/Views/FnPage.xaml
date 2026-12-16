@@ -3,12 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                  Padding="20,16,20,16" Focusable="False" FocusVisualStyle="{x:Null}">
+                  Padding="20,14,20,14" Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel>
-            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

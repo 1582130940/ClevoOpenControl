@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -244,7 +244,6 @@ public partial class BatteryPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Battery.Title"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;

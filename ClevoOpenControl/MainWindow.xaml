@@ -3,7 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Clevo Open Control"
-                 Width="1080" Height="950"
+                 Width="1080" Height="820"
                  MinWidth="940" MinHeight="600"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -29,7 +29,8 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="pack://application:,,,/Assets/app.ico" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <Image Source="pack://application:,,,/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                 <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -66,43 +67,57 @@
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavDashboardIcon" Style="{StaticResource NavIconStyle}" Text="&#xE80F;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavDashboardIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconHome}" Height="16" Width="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavFan" Tag="fan">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavFanIcon" Style="{StaticResource NavIconStyle}" Text="&#xE9D9;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavFanIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPulse}" Height="16" Width="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavFanText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavLightingIcon" Style="{StaticResource NavIconStyle}" Text="&#xE706;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavLightingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconLightbulb}" Height="16" Width="12" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavBatteryIcon" Style="{StaticResource NavIconStyle}" Text="&#xE83F;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavBatteryIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconBattery}" Height="16" Width="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavFn" Tag="fn">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavFnIcon" Style="{StaticResource NavIconStyle}" Text="&#xE765;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavFnIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconKeyboard}" Height="16" Width="23" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavFnText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavSettingsIcon" Style="{StaticResource NavIconStyle}" Text="&#xE713;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavSettingsIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconSettings}" Height="16" Width="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavSettingsText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavAbout" Tag="about">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavAboutIcon" Style="{StaticResource NavIconStyle}" Text="&#xE946;" />
+                            <Grid Height="20" HorizontalAlignment="Center">
+                                <Path x:Name="NavAboutIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconInfo}" Height="16" Width="16" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock x:Name="NavAboutText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>

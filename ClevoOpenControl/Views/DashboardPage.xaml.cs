@@ -101,8 +101,11 @@ public partial class DashboardPage : UserControl
             TelemetryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (int i = 0; i < cards.Length; i++)
         {
-            Grid.SetColumn(cards[i], i % columns);
-            Grid.SetRow(cards[i], i / columns);
+            int col = i % columns;
+            int row = i / columns;
+            Grid.SetColumn(cards[i], col);
+            Grid.SetRow(cards[i], row);
+            cards[i].Margin = new Thickness(0, 0, col == columns - 1 ? 0 : 10, 10);
         }
     }
 
@@ -418,7 +421,8 @@ public partial class DashboardPage : UserControl
 
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter)
     {
-        var row = new Grid { Margin = new Thickness(0, 7, 18, 7), MinHeight = 28 };
+        int index = host.Children.Count;
+        var row = new Grid { Margin = new Thickness(0, 5, index % 2 == 0 ? 20 : 0, 5), MinHeight = 32 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -690,7 +694,6 @@ public partial class DashboardPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Nav.Dashboard"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;

@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.0.9",
+    "Version": "0.0.0.10",
     "PawnIOVersion": "2.2.0.0"
   },
   "app": {
@@ -60,7 +60,16 @@
         "runtime": "desktop",
         "version": "11.0.0",
         "rollForward": "minor",
-        "auto": "bundle",
+        "download": {
+          "url": "https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe",
+          "size": 0,
+          "signer": ".NET"
+        },
+        "arguments": [
+          "/install",
+          "/quiet",
+          "/norestart"
+        ],
         "onFailure": "fail"
       }
     ]

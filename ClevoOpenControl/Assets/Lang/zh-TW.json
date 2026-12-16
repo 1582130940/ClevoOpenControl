@@ -379,7 +379,7 @@
   "Overview.MemorySpecValue": "{0} 條 · {1}{2} MT/s",
   "Overview.MemorySlots": "已安裝 {0} / {1} 插槽",
   "Settings.Osd.Duration": "顯示時長",
-  "Osd.DurationValue": "{0:0.0} 秒",
+  "Osd.DurationValue": "{0:0} 秒",
   "Lighting.Effect.PerKey": "單鍵 RGB",
   "Lighting.PaintColor": "繪製顏色",
   "Lighting.PerKey.Hint": "點擊或拖曳鍵帽可用目前顏色塗色；套用效果時會將 120 顆 LED 顏色寫入鍵盤。",

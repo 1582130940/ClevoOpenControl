@@ -379,7 +379,7 @@
   "Overview.MemorySpecValue": "{0} modules · {1}{2} MT/s",
   "Overview.MemorySlots": "{0} of {1} slots populated",
   "Settings.Osd.Duration": "Display duration",
-  "Osd.DurationValue": "{0:0.0} s",
+  "Osd.DurationValue": "{0:0} s",
   "Lighting.Effect.PerKey": "Per-key RGB",
   "Lighting.PaintColor": "Paint color",
   "Lighting.PerKey.Hint": "Click or drag keys to paint them with the selected color. Per-key colors are written when you apply the effect.",

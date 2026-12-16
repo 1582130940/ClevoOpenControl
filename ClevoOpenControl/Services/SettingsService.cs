@@ -46,6 +46,15 @@ public sealed class SettingsService
                         loaded.FnHotkeysEnabled = false;
                         loaded.SettingsSchema = 2;
                     }
+                    // Schema 3 (0.0.0.10): OSD duration uses whole seconds; the old 1.2 s default becomes 2 s.
+                    if (loaded.SettingsSchema < 3)
+                    {
+                        int seconds = loaded.OsdDurationMs == 1200
+                            ? 2
+                            : (int)Math.Round(loaded.OsdDurationMs / 1000.0);
+                        loaded.OsdDurationMs = Math.Clamp(seconds, 1, 5) * 1000;
+                        loaded.SettingsSchema = 3;
+                    }
                     return loaded;
                 }
             }

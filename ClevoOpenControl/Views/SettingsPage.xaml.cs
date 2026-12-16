@@ -83,8 +83,8 @@ public partial class SettingsPage : UserControl
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
-            OsdDurationSlider.Value = Math.Clamp(s.OsdDurationMs, 500, 3000);
-            OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value / 1000.0);
+            OsdDurationSlider.Value = Math.Clamp(Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
+            OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             RefreshAcpiStatus();
@@ -158,7 +158,7 @@ public partial class SettingsPage : UserControl
         if (OsdOpacityValue is null) return;
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
         if (_loading) return;
-        int value = (int)Math.Round(e.NewValue);
+        int value = (int)Math.Round(e.NewValue) * 1000;
         AppServices.Settings.Current.OsdOpacity = value;
         AppServices.Settings.Save();
         AppServices.Osd.OpacityPercent = value;
@@ -167,9 +167,9 @@ public partial class SettingsPage : UserControl
     private void OsdDurationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (OsdDurationValue is null) return;
-        OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], e.NewValue / 1000.0);
+        OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], e.NewValue);
         if (_loading) return;
-        int value = (int)Math.Round(e.NewValue);
+        int value = (int)Math.Round(e.NewValue) * 1000;
         AppServices.Settings.Current.OsdDurationMs = value;
         AppServices.Settings.Save();
         AppServices.Osd.DurationMs = value;
@@ -307,7 +307,6 @@ public partial class SettingsPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Settings.Title"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
@@ -317,7 +316,7 @@ public partial class SettingsPage : UserControl
         OsdLabel.Text = loc["Settings.Osd"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
         OsdDurationLabel.Text = loc["Settings.Osd.Duration"];
-        OsdDurationValue.Text = string.Format(loc["Osd.DurationValue"], OsdDurationSlider.Value / 1000.0);
+        OsdDurationValue.Text = string.Format(loc["Osd.DurationValue"], OsdDurationSlider.Value);
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];

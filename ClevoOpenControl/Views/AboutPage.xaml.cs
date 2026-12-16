@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -127,7 +127,6 @@ public partial class AboutPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Nav.About"];
         UpdatesTitle.Text = loc["Settings.Updates"];
         UpdateChannelLabel.Text = loc["Settings.UpdateChannel"];
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
