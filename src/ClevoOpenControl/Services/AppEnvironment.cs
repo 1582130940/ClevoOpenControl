@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -30,7 +30,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.0.5 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.0.6 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -50,7 +50,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.0.5" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.0.6" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using ClevoOpenControl.Models;
 using Microsoft.Win32;
 
@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// operations are invoked explicitly by the user. Unsupported features remain disabled and
 /// hidden by the UI.
 /// </summary>
-public sealed class HardwareService
+public sealed class HardwareService : IDisposable
 {
     private const int AppKeyMode = 544;
     private const int AppKeySpeed = 546;
@@ -34,6 +34,7 @@ public sealed class HardwareService
 
     public OsHardwareProvider Os { get; } = new();
     public PawnIoPchTemperature Pch { get; } = new();
+    public PawnIoPmtPchTemperature PmtPch { get; } = new();
     public LightBarService LightBar { get; } = new();
     public HardwareCapabilities Capabilities { get; private set; } = new();
     public bool IsInitialized { get; private set; }
@@ -195,10 +196,12 @@ public sealed class HardwareService
         ChargeModeInfo? chargeInfo = null;
         if (hasDchu && hasBattery) chargeInfo = GetChargeModeInfo();
 
-        // PCH temperature: PawnIO signed IntelPCHThermal module, with EC SYS sensor fallback.
+        // PCH temperature: PawnIO signed IntelPCHThermal first, then the signed OOBMSM PMT
+        // route for non-zero-bus PCH platforms (Arrow Lake-HX), then EC SYS sensor fallback.
         bool pchPawnIo = Pch.TryInitialize();
+        bool pchPmt = !pchPawnIo && PmtPch.TryInitialize();
         bool pchFallback = ecSysTemp.HasValue;
-        bool hasPch = pchPawnIo || pchFallback;
+        bool hasPch = pchPawnIo || pchPmt || pchFallback;
 
         bool cpuTempAvailable = ecCpuTemp.HasValue || thermalTemp.HasValue;
         bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
@@ -422,7 +425,7 @@ public sealed class HardwareService
         };
     }
 
-    /// <summary>Returns PCH temperature from PawnIO, or EC SYS sensor as documented fallback.</summary>
+    /// <summary>Returns PCH temperature from PawnIO (thermal PCI/PMT), or EC SYS sensor fallback.</summary>
     public bool TryReadPchTemperature(out double temperatureC, out string source)
     {
         if (AppEnvironment.IsSafeMode)
@@ -432,6 +435,8 @@ public sealed class HardwareService
             return true;
         }
         if (Pch.TryRead(out temperatureC, out source))
+            return true;
+        if (PmtPch.TryRead(out temperatureC, out source))
             return true;
         var ec = PlausibleTemp(DchuProtocol.TryGetBuffer(12, out var b) ? b[40] : (byte)0);
         if (ec.HasValue)
@@ -1045,5 +1050,12 @@ public sealed class HardwareService
         bool num = (GetKeyState(0x90) & 0x0001) != 0;
         bool scroll = (GetKeyState(0x91) & 0x0001) != 0;
         return (caps, num, scroll);
+    }
+
+    public void Dispose()
+    {
+        try { Pch.Dispose(); } catch { }
+        try { PmtPch.Dispose(); } catch { }
+        try { LightBar.Dispose(); } catch { }
     }
 }

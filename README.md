@@ -11,36 +11,48 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 
 ## Features
 
-- **Unified Dashboard** — live CPU/GPU/NPU telemetry, fan RPM, temperatures (when readable),
-  power, VRAM, PCH/battery status, memory usage and C: drive usage/temperature are combined
-  with the basic controls on one page, inspired by Lenovo Legion Toolkit's dashboard layout.
-- **Performance modes** — Quiet, Entertainment and Performance written through the EC/DCHU
-  interface and controllable from the tray menu.
+- **Dashboard & basic controls** — live CPU, GPU, mainboard/battery and memory/disk telemetry
+  in four responsive cards, combined with power modes, linked default fan rule, Windows power
+  mode, GPU switch, system switches and display/audio controls on one page, inspired by Lenovo
+  Legion Toolkit's dashboard layout.
+- **Telemetry** — CPU temperature, usage, frequency, fan speed and power; GPU temperature,
+  usage, clock, fan speed, power and VRAM; PCH temperature and system fan; battery status and
+  level; memory usage, capacity and temperature (when readable); C: drive usage, capacity and
+  temperature (when readable). PCH temperature is read through the signed PawnIO modules
+  (`IntelPCHThermal`, with an `IntelOOBMSM` PMT telemetry fallback for PCHs on non-zero PCI
+  buses such as Arrow Lake-HX), and finally falls back to the EC SYS sensor.
+- **Performance modes** — Quiet, Entertainment and Performance written through the
+  EC/DCHU interface, with per-mode fan settings remembered and linked to each mode.
 - **Windows power mode** — AC and battery Windows 11 power modes (Best power efficiency /
   Balanced / Best performance) synced with Windows Settings using the same overlay API and
   registry values as Lenovo Legion Toolkit.
-- **Fan control** — per-power-mode fan modes (Automatic / Maximum / Silent / Turbo / Custom),
-  plus a 10-point custom fan curve editor per fan using the Clevo fan-table layout. The curve
-  view uses monotone cubic (PCHIP) interpolation, and an optional low-latency scheduler polls
-  temperatures every 0.5 s with rate-limited transitions to avoid the original Control Center
-  fan lag while keeping speed changes smooth.
-- **GPU switch** — Integrated / MSHybrid-Dynamic / Discrete when the device reports the
-  capability, with an explicit restart prompt.
-- **System switches** — touchpad, camera, airplane mode, Windows-key lock, Fn-key lock and
-  read-only Caps/Num/Scroll Lock status.
-- **Display & audio** — blue-light filter (0–10), brightness (0–100), volume and mute.
+- **Cooling & Power** — per-power-mode fan modes (Automatic / Maximum / Silent / Turbo /
+  Custom), an optional low-latency active fan scheduler, and a 10-point custom fan curve editor
+  per fan using the Clevo fan-table layout with monotone cubic (PCHIP) interpolation.
+  PL1/PL2 limits are always editable when the firmware exposes them.
+- **GPU switch** — a drop-down of the modes reported by the firmware (Integrated / MSHybrid /
+  Dynamic / Discrete) with Apply & restart, hidden when unsupported.
+- **System switches** — touchpad, camera, airplane mode, Windows-key lock, Fn-key lock, plus
+  clickable Caps Lock, Num Lock and Scroll Lock switches.
+- **Display & audio** — blue-light filter (0–10), brightness (0–100), volume (0–100) and a
+  mute switch on the same row.
 - **Lighting** — per-key or multi-zone RGB control: brightness (0–4), speed (1–3), effects
   (Wave, Breathe, Blink, Random, Scan, Ripple, Snake, Fn, Fade in/out, Custom), random/custom
-  variants, sleep timer, default color and palette. Light bar controls appear only when the
-  device reports a light bar.
-- **Battery** — charge level, status, capacities, charge/discharge power, and FlexiCharger
-  modes (Maximum / Recommended / Custom) written through EC to BIOS.
+  variants, sleep timer, default color and palette. Light bar controls (Static, Breathe, Wave,
+  Random, Scan, Color, brightness 0–4, speed 1–3, palette) appear only when supported.
+- **Battery** — charge level, status, current/full/design capacity, charge and discharge power,
+  and charging modes (Maximum 100%, Recommended 70–80%, Custom thresholds) written through
+  EC to BIOS with a read-back check and a short description on each mode.
 - **Settings** — English / Simplified Chinese / Traditional Chinese (follows Windows by
-  default), dark/light/system theme, OSD (lock keys, volume keys, mode changes), start
-  minimized, show-on-startup, elevated auto-start, CC shield / deep clean, update checks
-  against GitHub Releases. The CC shield is enabled by default: it terminates Control Center
-  on startup, disables its launch hooks, and keeps a lightweight guard running to prevent
-  CC from respawning while Clevo Open Control is active.
+  default), system/dark/light theme, OSD toggle and preview, a single startup behavior choice
+  (minimize to tray or show the main window), elevated auto-start, Control Center shield /
+  cleanup and driver status. The shield is enabled by default: it terminates Control Center on
+  startup, disables its launch hooks, and keeps a lightweight guard running to prevent CC from
+  respawning while Clevo Open Control is active.
+- **Updates & About** — GitHub Releases update checks with release info, a built-in changelog
+  dialog, project link and a donation QR popup.
+- **Tray menu** — right-click the tray icon to switch power modes (Performance / Entertainment
+  / Quiet), show the window, or exit.
 - **Compatibility** — imports existing Control Center registry settings and
   `C:\ComboKey\profile_Fan.xml`. Flexikey macros and CPU/GPU overclocking are intentionally
   **not** implemented; their old configs can be removed with one click.
@@ -53,14 +65,16 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 This project targets **Clevo laptops with an Insyde ACPI Bridge** (`ACPI\CLV0001`,
 `ACPI\CLV0002` and `InsydeDCHU.dll`). Both ACPI bridge devices are detected at runtime and
 shown with their driver versions in Settings; the setup helper supports both matching OEM
-INF packages (`AcpiBridge.Inf` for `CLV0001`, `AcpiBridge1.Inf` for `CLV0002`). It was developed by analysing the interface of
-the Clevo X58xWNx Control Center packages (CC 3.0 / CC 4.0), but every machine differs:
-capability detection decides which pages, switches, fan modes and lighting effects are shown.
-Anything that cannot be confirmed is hidden rather than guessed. Other EC-only or non-Insyde
-Clevo models are not supported.
+INF packages (`AcpiBridge.Inf` for `CLV0001`, `AcpiBridge1.Inf` for `CLV0002`). It was
+developed by analysing the interface of the Clevo X58xWNx Control Center packages
+(CC 3.0 / CC 4.0), but every machine differs: capability detection decides which pages,
+switches, fan modes and lighting effects are shown. Anything that cannot be confirmed is
+hidden rather than guessed. Other EC-only or non-Insyde Clevo models are not supported.
 
-The app runs as administrator (required for EC/ACPI and driver access) and defaults to
-starting minimized to tray with auto-start enabled; both are configurable in Settings.
+`InsydeDCHU.dll` is resolved at runtime from the installed `CCDCHUService` driver package
+(DriverStore) or the Control Center DCHU folder instead of being bundled with the app. The
+app runs as administrator (required for EC/ACPI and driver access) and starts minimized to
+tray with auto-start enabled by default; both are configurable in Settings.
 
 ## Download
 
@@ -80,6 +94,8 @@ The FluentSetup installer bundles the .NET 11 Desktop Runtime when needed, insta
 - [.NET 11](https://dotnet.microsoft.com/) — WPF desktop runtime
 - [WPF UI](https://github.com/lepoco/wpfui) — Fluent design controls and theming
 - [FluentSetup](https://github.com/TIANLI0/FluentSetup) — installer
+- [PawnIO](https://github.com/namazso/PawnIO) and signed modules from
+  [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) — PCH thermal monitoring
 - [Octokit](https://github.com/octokit/octokit.net) — GitHub Releases update checks
 - [NAudio](https://github.com/naudio/NAudio) — CoreAudio volume/mute
 - [TaskScheduler](https://github.com/dahall/TaskScheduler) — elevated logon auto-start
@@ -100,7 +116,7 @@ Everything needed to compile is kept inside the working directory and is ignored
 # 3. Publish app + setup helper into publish\app
 .\scripts\build.ps1
 # 4. Build the FluentSetup installer (requires FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.5 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.6 -D PawnIOVersion=2.2.0.0
 ```
 
 Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
@@ -109,7 +125,7 @@ Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Version format: `0.0.0.5 <8-char commit id>` (for example `0.0.0.5 1234abcd`).
+Version format: `0.0.0.6 <8-char commit id>` (for example `0.0.0.6 1234abcd`).
 
 ## Warnings
 
@@ -127,11 +143,16 @@ Version format: `0.0.0.5 <8-char commit id>` (for example `0.0.0.5 1234abcd`).
 
 ## Donation
 
-If this project is useful to you, consider supporting its development:
+If Clevo Open Control has been helpful to you, feel free to scan the QR code below to support
+the author:
+
+![Donation QR code](src/ClevoOpenControl/Assets/Donate/donate.png)
 
 - GitHub Sponsors: <https://github.com/sponsors/1582130940>
 - Share bug reports and hardware capability dumps via GitHub Issues — they help extend
   support to more Clevo Insyde models.
+
+Thank you for your support!
 
 ## License
 
