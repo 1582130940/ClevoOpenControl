@@ -135,6 +135,22 @@ For UI work only:
 
 Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.11 <8-char commit id>`.
 
+## Third-party components
+
+All libraries are pinned to their latest stable releases (checked 2026-12-16); license details are in [NOTICE.md](NOTICE.md).
+
+| Component | Version | License | Use |
+|---|---|---|---|
+| .NET SDK / .NET 11 Desktop Runtime | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
+| WPF UI | 4.3.0 | MIT | Fluent controls, themes and dialog windows |
+| Octokit | 14.0.0 | MIT | GitHub Releases update checks |
+| NAudio.Wasapi | 22.0.0 | MIT | Windows audio endpoint volume/mute |
+| TaskScheduler | 2.12.2 | MIT | Elevated logon auto-start task |
+| System.Management | 11.0.1 | MIT | WMI hardware and driver queries |
+| FluentSetup | 1.6.1 | MIT | Installer builder and bootstrapper |
+| PawnIO + PawnIO.Modules | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH telemetry and CPU power |
+| OEM AcpiBridge / AcpiBridge1 / DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
+
 ## Warnings
 
 - EC/ACPI writes can destabilize a laptop. Only use features shown on hardware you own; fan curves, GPU switching,
