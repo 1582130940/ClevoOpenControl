@@ -27,7 +27,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.2"
+$version = "0.0.0.3"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
@@ -39,7 +39,8 @@ if (Test-Path $appPublish) { Remove-Item $appPublish -Recurse -Force }
 
 & $dotnet publish (Join-Path $root "src\ClevoOpenControl\ClevoOpenControl.csproj") `
     -c $Configuration -r win-x64 --self-contained false -o $appPublish `
-    -p:InformationalVersion=$informational -p:DebugType=None -p:DebugSymbols=false
+    -p:InformationalVersion=$informational -p:ApplicationIcon="$root\src\ClevoOpenControl\Assets\app.ico" `
+    -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
 if (-not $SkipHelper) {
