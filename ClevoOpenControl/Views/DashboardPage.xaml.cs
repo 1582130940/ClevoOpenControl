@@ -551,7 +551,7 @@ public partial class DashboardPage : UserControl
         };
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("TextFillColorPrimaryBrush") };
-        var state = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") };
+        var state = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") };
         panel.Children.Add(dot);
         panel.Children.Add(text);
         panel.Children.Add(state);

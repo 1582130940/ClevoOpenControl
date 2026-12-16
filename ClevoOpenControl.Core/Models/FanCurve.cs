@@ -49,18 +49,21 @@ public sealed class FanCurve
         return copy;
     }
 
-    /// <summary>Light smoothing of interior duty values using a 1-2-1 kernel (endpoints kept).</summary>
-    public void SmoothDuties(double strength = 0.35, int passes = 2)
+    /// <summary>
+    /// One-shot smoothing of interior duty values using a 1-2-1 kernel (endpoints kept).
+    /// Runs a fixed number of passes so a single click produces the final curve.
+    /// </summary>
+    public void SmoothDuties(int passes = 5)
     {
         if (Points.Count < 3) return;
-        strength = Math.Clamp(strength, 0.05, 0.5);
+        passes = Math.Clamp(passes, 1, 8);
         for (int pass = 0; pass < passes; pass++)
         {
             var original = Points.Select(p => (double)p.Duty).ToArray();
             for (int i = 1; i < Points.Count - 1; i++)
             {
                 double smoothed = original[i - 1] * 0.25 + original[i] * 0.5 + original[i + 1] * 0.25;
-                Points[i].Duty = (int)Math.Round(original[i] + (smoothed - original[i]) * strength * 2.0);
+                Points[i].Duty = (int)Math.Round(smoothed);
                 Points[i].Duty = Math.Clamp(Points[i].Duty, 0, 100);
             }
         }

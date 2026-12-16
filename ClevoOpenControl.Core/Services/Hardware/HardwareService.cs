@@ -118,7 +118,6 @@ public sealed class HardwareService : IDisposable
                 HasAirplaneControl = true,
                 HasKeyboardSettings = true,
                 HasMicrophone = true,
-                HasFnHotkeys = true,
                 KeyboardBackend = KeyboardBackend.PerKey,
                 MultiZoneCount = 3,
                 LegacyRgbKeyboard = false,
@@ -288,7 +287,6 @@ public sealed class HardwareService : IDisposable
         bool winFn = hasDchu && TryReadLiveKeyboard(out _);
         bool airplane = hasWireless && RadioManagementService.TryGetAirplaneMode(out _);
         bool microphone = Os.HasMicrophone();
-        bool fnHotkeys = hasDchu && Os.HasOutLog();
 
         // Battery charge protection: firmware package sub 30 with valid candidate lists.
         ChargeModeInfo? chargeInfo = null;
@@ -345,7 +343,6 @@ public sealed class HardwareService : IDisposable
             HasAirplaneControl = airplane,
             HasKeyboardSettings = winFn,
             HasMicrophone = microphone,
-            HasFnHotkeys = fnHotkeys,
             KeyboardBackend = backend,
             MultiZoneCount = multiZoneCount,
             LegacyRgbKeyboard = legacyRgb,

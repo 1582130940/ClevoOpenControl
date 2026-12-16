@@ -14,8 +14,6 @@
             </Border>
 
             <StackPanel x:Name="CoolingPanel">
-                <TextBlock x:Name="CoolingTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
-
                 <ui:CardControl x:Name="FanModeCard" Margin="0,0,0,8" Padding="14,12"
                                 CornerRadius="{DynamicResource PopupCornerRadius}">
                     <ui:CardControl.Icon>
@@ -102,7 +100,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SubSectionTitleStyle}" VerticalAlignment="Center" Margin="0" />
+                            <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" Margin="0" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="FanSelectLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,8,0" VerticalAlignment="Center" />
                                 <ComboBox x:Name="FanSelectorCombo" Width="150" SelectionChanged="FanSelectorCombo_SelectionChanged" />
@@ -110,6 +108,7 @@
                         </Grid>
                         <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" />
                         <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>

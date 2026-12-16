@@ -69,7 +69,6 @@ public partial class MainWindow : FluentWindow
         NavPower.Visibility = caps.HasPowerControls ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
-        NavFn.Visibility = (caps.HasFnHotkeys || AppEnvironment.IsSafeMode) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyLanguage()

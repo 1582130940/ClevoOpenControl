@@ -40,12 +40,9 @@ public sealed class SettingsService
                 {
                     if (loaded.CustomFanCurves.Count == 0)
                         loaded.CustomFanCurves = AppSettings.CreateDefaultFanCurves();
-                    // Schema 2 (0.0.0.9): Fn hotkey monitoring is opt-in and off by default.
+                    // Schema 2 marker (0.0.0.9).
                     if (loaded.SettingsSchema < 2)
-                    {
-                        loaded.FnHotkeysEnabled = false;
                         loaded.SettingsSchema = 2;
-                    }
                     // Schema 3 (0.0.0.10): OSD duration uses whole seconds; the old 1.2 s default becomes 2 s.
                     if (loaded.SettingsSchema < 3)
                     {
