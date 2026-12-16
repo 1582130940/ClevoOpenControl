@@ -15,13 +15,13 @@ The installer is generated with [FluentSetup](https://github.com/TIANLI0/FluentS
 3. Build the installer with FluentSetup:
 
    ```powershell
-   fsetup build installer\fluentsetup.json -D Version=0.0.0.9 -D PawnIOVersion=2.2.0.0
+   fsetup build installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2.2.0.0
    ```
 
 ## What the installer does
 
 - Installs `ClevoOpenControl.exe` and runtime dependencies into `%ProgramFiles%\Clevo Open Control`.
-- Requires the .NET 11 Desktop Runtime (bundled by FluentSetup when missing).
+- Requires the .NET 11 Desktop Runtime (downloaded by FluentSetup when missing; signed by `.NET`).
 - Runs `ClevoOpenControl.SetupHelper.exe --silent`:
   - **PawnIO**: installs when missing, updates when older, skips when current.
   - **AcpiBridge**: handles `ACPI\CLV0001` and `ACPI\CLV0002` independently, installs newer matching INFs, and removes

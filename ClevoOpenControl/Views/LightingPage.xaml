@@ -6,10 +6,9 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel>
-            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,10" />
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,10">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
@@ -95,11 +94,11 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <ui:ToggleSwitch x:Name="SleepToggle" Margin="0,0,10,0" VerticalAlignment="Center" />
                                 <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepHoursBox" Width="40" Margin="0,0,8,0" MaxLength="2" TextAlignment="Center" />
+                                <TextBox x:Name="SleepHoursBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
                                 <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepMinutesBox" Width="40" Margin="0,0,8,0" MaxLength="2" TextAlignment="Center" />
+                                <TextBox x:Name="SleepMinutesBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
                                 <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepSecondsBox" Width="40" Margin="0,0,8,0" MaxLength="2" TextAlignment="Center" />
+                                <TextBox x:Name="SleepSecondsBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
                                 <ui:Button x:Name="SleepApplyButton" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" />
                             </StackPanel>
                         </Grid>

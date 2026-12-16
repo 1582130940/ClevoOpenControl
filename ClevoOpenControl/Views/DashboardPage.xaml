@@ -6,14 +6,13 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel>
-            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,10" />
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
             <!-- Live telemetry: 4 cards reflow between 4, 2 and 1 columns -->
-            <Grid x:Name="TelemetryGrid" Margin="0,0,0,2">
+            <Grid x:Name="TelemetryGrid">
                 <!-- CPU -->
-                <Border x:Name="CpuCard" Style="{StaticResource CardStyle}" Margin="0,0,10,8">
+                <Border x:Name="CpuCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
@@ -37,7 +36,7 @@
                 </Border>
 
                 <!-- GPU -->
-                <Border x:Name="GpuCard" Style="{StaticResource CardStyle}" Margin="0,0,10,8">
+                <Border x:Name="GpuCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
@@ -63,7 +62,7 @@
                 </Border>
 
                 <!-- Mainboard + battery (upstream layout: two sections per card) -->
-                <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}" Margin="0,0,10,8">
+                <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="BoardSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
                         <Grid>
@@ -90,7 +89,7 @@
                 </Border>
 
                 <!-- Memory + disk combined (upstream layout: two sections per card) -->
-                <Border x:Name="StorageCard" Style="{StaticResource CardStyle}" Margin="0,0,10,8">
+                <Border x:Name="StorageCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="MemorySectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
                         <Grid>
@@ -156,9 +155,14 @@
                 </Border>
 
                 <Border Grid.Column="2" Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="WinPowerTitle" Grid.Row="0" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Grid.Row="1" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="150" />
@@ -166,7 +170,7 @@
                             <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
-                        <Grid>
+                        <Grid Grid.Row="2" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="150" />
@@ -174,12 +178,12 @@
                             <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
-                    </StackPanel>
+                    </Grid>
                 </Border>
             </Grid>
 
             <!-- Left column: GPU switch + Display & audio. Right column: System switches. -->
-            <Grid x:Name="ControlRow" Margin="0,0,0,2">
+            <Grid x:Name="ControlRow">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
@@ -189,7 +193,7 @@
                 <StackPanel x:Name="LeftControlColumn" Grid.Column="0" VerticalAlignment="Stretch">
                     <Border x:Name="GpuSwitchCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock x:Name="GpuSwitchTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
+                            <TextBlock x:Name="GpuSwitchTitle" Style="{StaticResource SectionTitleStyle}" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -247,7 +251,7 @@
 
                 <Border x:Name="SystemCard" Grid.Column="2" Style="{StaticResource CardStyle}" VerticalAlignment="Top">
                     <StackPanel>
-                        <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
+                        <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" />
                         <UniformGrid x:Name="SystemTogglePanel" Columns="2" />
                     </StackPanel>
                 </Border>
