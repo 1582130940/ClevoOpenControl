@@ -1,4 +1,4 @@
-# Installer
+﻿# Installer
 
 The installer is generated with [FluentSetup](https://github.com/TIANLI0/FluentSetup).
 
@@ -11,11 +11,12 @@ The installer is generated with [FluentSetup](https://github.com/TIANLI0/FluentS
      for `ACPI\CLV0002`, and `AcpiBridge\AcpiBridge.Inf` (+ `.Sys`, `.cat`)
      for `ACPI\CLV0001`, copied from the local Clevo OEM driver packages
 2. Run `scripts\build.ps1` — it publishes the app into `publish\app`, copies `drivers\` next to the
-   executable, and omits debug symbols. `InsydeDCHU.dll` is copied from the local OEM install when present.
+   executable, and omits debug symbols. `InsydeDCHU.dll` is resolved at runtime from the installed
+   `CCDCHUService` driver package or the Control Center DCHU folder, so it is not bundled.
 3. Build the installer with FluentSetup:
 
    ```powershell
-   fsetup build installer\fluentsetup.json -D Version=0.0.0.5 -D PawnIOVersion=2.2.0.0
+   fsetup build installer\fluentsetup.json -D Version=0.0.0.6 -D PawnIOVersion=2.2.0.0
    ```
 
 ## What the installer does

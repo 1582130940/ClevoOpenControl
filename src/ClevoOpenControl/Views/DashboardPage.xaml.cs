@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,6 +13,13 @@ public sealed class WindowsPowerModeOption
 {
     public WindowsPowerMode Mode { get; init; }
     public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
+public sealed class GpuModeOption
+{
+    public GpuMode Mode { get; init; }
+    public string Display { get; init; } = string.Empty;
     public override string ToString() => Display;
 }
 
@@ -74,12 +81,12 @@ public partial class DashboardPage : UserControl
 
     private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTelemetryLayout(e.NewSize.Width);
 
-    /// <summary>Reflows the 5 telemetry cards into 5, 3, 2 or 1 columns based on available width.</summary>
+    /// <summary>Reflows the 4 telemetry cards into 4, 2 or 1 columns based on available width.</summary>
     private void UpdateTelemetryLayout(double viewportWidth)
     {
         if (TelemetryGrid is null || viewportWidth <= 0) return;
         double contentWidth = Math.Max(0, viewportWidth - 40);
-        int columns = contentWidth >= 900 ? 5 : contentWidth >= 680 ? 3 : contentWidth >= 460 ? 2 : 1;
+        int columns = contentWidth >= 860 ? 4 : contentWidth >= 620 ? 2 : 1;
         if (columns == _telemetryColumns && TelemetryGrid.ColumnDefinitions.Count == columns) return;
         _telemetryColumns = columns;
 
@@ -87,7 +94,7 @@ public partial class DashboardPage : UserControl
         TelemetryGrid.RowDefinitions.Clear();
         for (int c = 0; c < columns; c++)
             TelemetryGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Border[] cards = [CpuCard, GpuCard, MainboardCard, MemoryCard, DiskCard];
+        Border[] cards = [CpuCard, GpuCard, MainboardCard, StorageCard];
         int rows = (cards.Length + columns - 1) / columns;
         for (int r = 0; r < rows; r++)
             TelemetryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -120,8 +127,7 @@ public partial class DashboardPage : UserControl
             if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
             BuildSystemToggles();
-            ControlRow.Visibility = (GpuSwitchCard.Visibility == Visibility.Visible || SystemCard.Visibility == Visibility.Visible)
-                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateControlLayout();
 
             _suppressSliderWrites = true;
             if (cap.HasBlueLightFilter && AppServices.Hardware.Os.TryGetBlueLightLevel(out var blue))
@@ -184,6 +190,22 @@ public partial class DashboardPage : UserControl
             MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    private void UpdateControlLayout()
+    {
+        bool leftVisible = GpuSwitchCard.Visibility == Visibility.Visible || DisplayCard.Visibility == Visibility.Visible;
+        LeftControlColumn.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (leftVisible)
+        {
+            Grid.SetColumn(SystemCard, 2);
+            Grid.SetColumnSpan(SystemCard, 1);
+        }
+        else
+        {
+            Grid.SetColumn(SystemCard, 0);
+            Grid.SetColumnSpan(SystemCard, 3);
+        }
+    }
+
     // -----------------------------------------------------------------
     // Power mode + default fan rule
     // -----------------------------------------------------------------
@@ -201,7 +223,6 @@ public partial class DashboardPage : UserControl
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
-        AppServices.Tray?.RefreshModeChecks();
     }
 
     public void RefreshPowerModeFromHardware(PowerMode mode)
@@ -244,41 +265,48 @@ public partial class DashboardPage : UserControl
     }
 
     // -----------------------------------------------------------------
-    // GPU switch
+    // GPU switch (upstream-style drop-down)
     // -----------------------------------------------------------------
     private void ReloadGpuSwitch()
     {
         var cap = AppServices.Hardware.Capabilities;
         _gpuInfo = cap.HasGpuSwitch ? AppServices.Hardware.GetGpuSwitchInfo() : null;
-        bool show = _gpuInfo is not null;
-        if (!show)
-        {
-            GpuSwitchCard.Visibility = Visibility.Collapsed;
-            Grid.SetColumn(SystemCard, 0);
-            Grid.SetColumnSpan(SystemCard, 3);
-            return;
-        }
-        GpuSwitchCard.Visibility = Visibility.Visible;
-        Grid.SetColumn(SystemCard, 2);
-        Grid.SetColumnSpan(SystemCard, 1);
-        RbGpuIntegrated.Visibility = _gpuInfo!.SupportsIntegrated ? Visibility.Visible : Visibility.Collapsed;
-        RbGpuHybrid.Visibility = _gpuInfo.SupportsHybrid ? Visibility.Visible : Visibility.Collapsed;
-        RbGpuDynamic.Visibility = _gpuInfo.SupportsDynamic ? Visibility.Visible : Visibility.Collapsed;
-        RbGpuDiscrete.Visibility = _gpuInfo.SupportsDiscrete ? Visibility.Visible : Visibility.Collapsed;
-        RbGpuIntegrated.IsChecked = _gpuInfo.CurrentMode == GpuMode.Integrated;
-        RbGpuHybrid.IsChecked = _gpuInfo.CurrentMode == GpuMode.Hybrid;
-        RbGpuDynamic.IsChecked = _gpuInfo.CurrentMode == GpuMode.Dynamic;
-        RbGpuDiscrete.IsChecked = _gpuInfo.CurrentMode == GpuMode.Discrete;
+        bool show = _gpuInfo is not null &&
+                    (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
+        GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) BuildGpuOptions();
     }
+
+    private void BuildGpuOptions()
+    {
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            if (_gpuInfo is null)
+            {
+                GpuModeCombo.ItemsSource = null;
+                return;
+            }
+            var loc = AppServices.Loc;
+            var options = new List<GpuModeOption>();
+            if (_gpuInfo.SupportsIntegrated) options.Add(new GpuModeOption { Mode = GpuMode.Integrated, Display = loc["Controls.Gpu.Integrated"] });
+            if (_gpuInfo.SupportsHybrid) options.Add(new GpuModeOption { Mode = GpuMode.Hybrid, Display = loc["Controls.Gpu.Hybrid"] });
+            if (_gpuInfo.SupportsDynamic) options.Add(new GpuModeOption { Mode = GpuMode.Dynamic, Display = loc["Controls.Gpu.Dynamic"] });
+            if (_gpuInfo.SupportsDiscrete) options.Add(new GpuModeOption { Mode = GpuMode.Discrete, Display = loc["Controls.Gpu.Discrete"] });
+            GpuModeCombo.ItemsSource = options;
+            GpuModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == _gpuInfo.CurrentMode) ?? options.FirstOrDefault();
+        }
+        finally { _loading = previous; }
+    }
+
+    private void GpuModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) { /* applied explicitly with the button */ }
 
     private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_gpuInfo is null) return;
-        GpuMode mode = RbGpuIntegrated.IsChecked == true ? GpuMode.Integrated
-            : RbGpuDiscrete.IsChecked == true ? GpuMode.Discrete
-            : RbGpuDynamic.IsChecked == true && _gpuInfo.SupportsDynamic ? GpuMode.Dynamic
-            : GpuMode.Hybrid;
-        bool ok = AppServices.Hardware.SetGpuMode(mode);
+        if (_gpuInfo is null || GpuModeCombo.SelectedItem is not GpuModeOption option) return;
+        if (option.Mode == _gpuInfo.CurrentMode) return;
+        bool ok = AppServices.Hardware.SetGpuMode(option.Mode);
         if (!ok)
         {
             MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -471,14 +499,20 @@ public partial class DashboardPage : UserControl
             : loc["Common.Dash"];
         GpuVramValue.ToolTip = GpuVramValue.Text;
 
+        // Mainboard / battery
         PchTempValue.Text = Temp(s.PchTemperatureC);
         PchTempValue.ToolTip = string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource;
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
+        BoardFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
+        SetRowVisible(BoardFanLabel, s.CpuFanRpm.HasValue);
         BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
         SetRowVisible(BatteryLevelLabel, caps.HasBattery);
+        BatterySectionTitle.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        BatteryDivider.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
 
+        // Memory / disk
         MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
         MemoryCapacityValue.Text = FormatCapacity(s.MemoryUsedGb, s.MemoryTotalGb, loc);
         MemoryCapacityValue.ToolTip = MemoryCapacityValue.Text;
@@ -581,9 +615,10 @@ public partial class DashboardPage : UserControl
 
         CpuTitle.Text = loc["Overview.CPU"];
         GpuTitle.Text = loc["Overview.GPU"];
-        BoardBatteryTitle.Text = loc["Overview.BoardBattery"];
-        MemoryTitle.Text = loc["Overview.Memory"];
-        DiskTitle.Text = loc["Overview.Disk"];
+        BoardSectionTitle.Text = loc["Overview.Board"];
+        BatterySectionTitle.Text = loc["Overview.Battery"];
+        MemorySectionTitle.Text = loc["Overview.Memory"];
+        DiskSectionTitle.Text = loc["Overview.Disk"];
         CpuUsageLabel.Text = loc["Overview.ShortUsage"];
         CpuFreqLabel.Text = loc["Overview.ShortFreq"];
         CpuFanLabel.Text = loc["Overview.ShortFan"];
@@ -595,9 +630,10 @@ public partial class DashboardPage : UserControl
         GpuTempLabel.Text = loc["Overview.ShortTemp"];
         GpuPowerLabel.Text = loc["Overview.ShortPower"];
         GpuVramLabel.Text = loc["Overview.ShortVram"];
-        PchTempLabel.Text = loc["Overview.ShortPch"];
-        BatteryStatusLabel.Text = loc["Overview.ShortBatteryStatus"];
-        BatteryLevelLabel.Text = loc["Overview.ShortBatteryLevel"];
+        PchTempLabel.Text = loc["Overview.PchTemp"];
+        BoardFanLabel.Text = loc["Overview.Fan"];
+        BatteryStatusLabel.Text = loc["Overview.BatteryStatus"];
+        BatteryLevelLabel.Text = loc["Overview.BatteryLevel"];
         MemoryUsageLabel.Text = loc["Overview.ShortUsage"];
         MemoryCapacityLabel.Text = loc["Overview.ShortCapacity"];
         MemoryTempLabel.Text = loc["Overview.ShortTemp"];
@@ -606,11 +642,8 @@ public partial class DashboardPage : UserControl
         DiskTempLabel.Text = loc["Overview.ShortTemp"];
 
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
-        RbGpuIntegrated.Content = loc["Controls.Gpu.Integrated"];
-        RbGpuHybrid.Content = loc["Controls.Gpu.Hybrid"];
-        RbGpuDynamic.Content = loc["Controls.Gpu.Dynamic"];
-        RbGpuDiscrete.Content = loc["Controls.Gpu.Discrete"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
+        BuildGpuOptions();
         SystemTitle.Text = loc["Controls.SystemToggles"];
 
         DisplayTitle.Text = loc["Controls.DisplayAudio"];

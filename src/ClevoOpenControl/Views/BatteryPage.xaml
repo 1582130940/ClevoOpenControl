@@ -1,4 +1,4 @@
-<UserControl x:Class="ClevoOpenControl.Views.BatteryPage"
+﻿<UserControl x:Class="ClevoOpenControl.Views.BatteryPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
@@ -18,8 +18,7 @@
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="OverviewTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
-                            <TextBlock x:Name="BatteryDeviceText" Style="{StaticResource CaptionTextStyle}" />
+                            <TextBlock x:Name="BatteryDeviceText" Style="{StaticResource SubtleTextStyle}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                             <TextBlock x:Name="PercentText" Style="{StaticResource MetricValueLargeStyle}" HorizontalAlignment="Right" />
@@ -87,15 +86,24 @@
                     <TextBlock x:Name="ChargeTitle" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock x:Name="ChargeUnavailableText" Style="{StaticResource SubtleTextStyle}" Visibility="Collapsed" Margin="0,0,0,8" />
                     <StackPanel x:Name="ChargeOptionsPanel">
-                        <UniformGrid Columns="3" Margin="0,0,0,10">
-                            <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,8">
-                                <TextBlock x:Name="RbMaximumTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <UniformGrid Columns="3" Margin="0,0,0,12">
+                            <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="RbMaximumTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="RbMaximumDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                </StackPanel>
                             </RadioButton>
-                            <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,8">
-                                <TextBlock x:Name="RbRecommendedTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="RbRecommendedTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                </StackPanel>
                             </RadioButton>
-                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,8">
-                                <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,10">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="RbCustomDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                </StackPanel>
                             </RadioButton>
                         </UniformGrid>
 

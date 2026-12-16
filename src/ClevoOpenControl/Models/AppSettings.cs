@@ -1,4 +1,4 @@
-namespace ClevoOpenControl.Models;
+﻿namespace ClevoOpenControl.Models;
 
 /// <summary>Persistent user configuration stored in %LOCALAPPDATA%\ClevoOpenControl\settings.json.</summary>
 public sealed class AppSettings
@@ -8,7 +8,6 @@ public sealed class AppSettings
 
     public bool OsdEnabled { get; set; } = true;
     public bool StartMinimized { get; set; } = true;
-    public bool ShowMainWindowOnStartup { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CcShieldEnabled { get; set; } = true;
     public bool SidebarCollapsed { get; set; }

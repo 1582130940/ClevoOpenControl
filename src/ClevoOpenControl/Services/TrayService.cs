@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Windows.Forms;
 using ClevoOpenControl.Models;
 
@@ -69,8 +69,6 @@ public sealed class TrayService : IDisposable
     {
         _notifyIcon.Text = $"{AppEnvironment.AppName} {AppEnvironment.VersionOnly}";
     }
-
-    public void RefreshModeChecks() => RefreshTexts();
 
     public void ShowBalloon(string title, string message)
     {

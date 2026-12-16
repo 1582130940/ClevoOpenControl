@@ -38,14 +38,9 @@
                 <StackPanel>
                     <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
                     <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="StartMinimizedLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                        <ui:ToggleSwitch x:Name="StartMinimizedToggle" Grid.Column="1" VerticalAlignment="Center" Click="StartMinimizedToggle_Click" />
-                    </Grid>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ShowOnStartupLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                        <ui:ToggleSwitch x:Name="ShowOnStartupToggle" Grid.Column="1" VerticalAlignment="Center" Click="ShowOnStartupToggle_Click" />
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
                     </Grid>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -77,7 +72,7 @@
             </Border>
 
             <!-- Drivers -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
                     <Border Style="{StaticResource PillStyle}" Margin="0,0,0,10" Padding="10,6">
@@ -89,36 +84,6 @@
                     <StackPanel Orientation="Horizontal">
                         <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
                         <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Updates -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock x:Name="UpdatesTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="UpdateChannelLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="UpdateChannelCombo" Grid.Column="1" SelectionChanged="UpdateChannelCombo_SelectionChanged" />
-                    </Grid>
-                    <StackPanel Orientation="Horizontal">
-                        <ui:Button x:Name="CheckUpdateButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CheckUpdateButton_Click" Margin="0,0,8,0" />
-                        <ui:Button x:Name="OpenReleaseButton" Style="{StaticResource AppButtonStyle}" Click="OpenReleaseButton_Click" IsEnabled="False" Margin="0,0,8,0" />
-                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- About -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="AboutTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" Margin="0,0,18,0" />
-                        <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" />
                     </StackPanel>
                 </StackPanel>
             </Border>

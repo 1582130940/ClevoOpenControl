@@ -17,15 +17,40 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <ui:TitleBar x:Name="AppTitleBar" Grid.Row="0" Title="Clevo Open Control" ShowHelp="False" ShowMinimize="True" ShowMaximize="True" ShowClose="True">
-            <ui:TitleBar.TrailingContent>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                    <Border x:Name="ModelPill" CornerRadius="10" Padding="10,3" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                        <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                    </Border>
-                </StackPanel>
-            </ui:TitleBar.TrailingContent>
-        </ui:TitleBar>
+        <!-- Custom title bar built from WPF controls: app name/version, DMI model, caption buttons. -->
+        <Grid x:Name="TitleBarHost" Grid.Row="0" Background="Transparent"
+              MouseLeftButtonDown="TitleBarHost_MouseLeftButtonDown"
+              MouseRightButtonUp="TitleBarHost_MouseRightButtonUp">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                <Image Source="pack://application:,,,/Assets/app.ico" Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           VerticalAlignment="Center" Margin="8,0,0,0" />
+            </StackPanel>
+
+            <Border x:Name="ModelPill" Grid.Column="2" CornerRadius="10" Padding="10,3" Margin="0,0,10,0"
+                    VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+            </Border>
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
+                <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE921;"
+                        Click="MinimizeButton_Click" FocusVisualStyle="{x:Null}" />
+                <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE922;"
+                        Click="MaximizeButton_Click" FocusVisualStyle="{x:Null}" />
+                <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
+                        Click="CloseButton_Click" FocusVisualStyle="{x:Null}" />
+            </StackPanel>
+        </Grid>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -33,19 +58,13 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Background="{DynamicResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
                 <DockPanel Margin="8,8,8,8">
-                    <Grid DockPanel.Dock="Bottom" Margin="6,8,4,2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition x:Name="SidebarFooterColumn" Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel x:Name="SidebarFooter" VerticalAlignment="Center">
-                            <TextBlock x:Name="SidebarVersion" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                            <TextBlock x:Name="SidebarDevice" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Button x:Name="SidebarToggleButton" Grid.Column="1" Style="{StaticResource SidebarToggleStyle}" HorizontalAlignment="Right"
-                                VerticalAlignment="Center" FocusVisualStyle="{x:Null}" Click="SidebarToggleButton_Click">
+                    <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <Button x:Name="SidebarToggleButton" Style="{StaticResource SidebarToggleStyle}"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                FocusVisualStyle="{x:Null}" Click="SidebarToggleButton_Click">
                             <TextBlock x:Name="SidebarToggleIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE76B;" FontSize="12" />
                         </Button>
                     </Grid>
@@ -82,23 +101,17 @@
                                 <TextBlock x:Name="NavSettingsText" FontSize="13.5" VerticalAlignment="Center" Margin="2,0,0,0" />
                             </StackPanel>
                         </ListBoxItem>
+                        <ListBoxItem x:Name="NavAbout" Tag="about">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="NavAboutIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE946;" FontSize="15" Width="24" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NavAboutText" FontSize="13.5" VerticalAlignment="Center" Margin="2,0,0,0" />
+                            </StackPanel>
+                        </ListBoxItem>
                     </ListBox>
                 </DockPanel>
             </Border>
 
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <ContentControl x:Name="PageHost" Grid.Row="0" Margin="0" />
-                <Border Grid.Row="1" Padding="24,6" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-                    <DockPanel LastChildFill="False">
-                        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="StatusRightText" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
-            </Grid>
+            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="0" />
         </Grid>
     </Grid>
 </ui:FluentWindow>
