@@ -8,6 +8,9 @@ namespace ClevoOpenControl.Services;
 /// <summary>Applies WPF UI theme preference (System / Dark / Light).</summary>
 public static class ThemeService
 {
+    /// <summary>Raised after the application theme changes so custom-drawn controls can repaint.</summary>
+    public static event EventHandler? ThemeApplied;
+
     public static void Apply(ThemePreference preference, Window window)
     {
         try
@@ -32,6 +35,7 @@ public static class ThemeService
         {
             AppEnvironment.Log("Theme apply failed", ex);
         }
+        ThemeApplied?.Invoke(null, EventArgs.Empty);
     }
 
     public static ApplicationTheme Resolve(ThemePreference preference) => preference switch

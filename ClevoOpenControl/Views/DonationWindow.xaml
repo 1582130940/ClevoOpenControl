@@ -18,10 +18,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowHelp="False" ShowMinimize="False" ShowMaximize="False" ShowClose="True" />
-        <Border Grid.Row="1" Margin="20,4,20,12" CornerRadius="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="18,16">
+        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
             <StackPanel HorizontalAlignment="Center">
-                <Border Width="360" Height="360" CornerRadius="10" Background="#FF1E1E1E"
+                <Border Width="360" Height="360" CornerRadius="{DynamicResource PopupCornerRadius}" Background="#FF1E1E1E"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <Image x:Name="DonationImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"
                            Source="pack://application:,,,/Assets/Donate/donate.png" />
@@ -33,7 +32,7 @@
             </StackPanel>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CloseButton" Appearance="Primary" Click="CloseButton_Click" />
+            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

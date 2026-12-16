@@ -13,8 +13,8 @@
                 <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Padding" Value="16,14" />
+                <Setter Property="CornerRadius" Value="{DynamicResource PopupCornerRadius}" />
+                <Setter Property="Padding" Value="14,12" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

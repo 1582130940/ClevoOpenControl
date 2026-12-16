@@ -299,7 +299,7 @@ public sealed class OsdWindow : Window
         {
             Width = 36,
             Height = 36,
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = GetRadius("ControlCornerRadius", 4),
             Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
             Child = _icon,
             VerticalAlignment = VerticalAlignment.Center,
@@ -333,7 +333,7 @@ public sealed class OsdWindow : Window
             Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x1A, 0x1E, 0x27)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = GetRadius("PopupCornerRadius", 8),
             Padding = new Thickness(14, 10, 20, 10),
             Margin = new Thickness(18),
             Child = panel,
@@ -351,6 +351,16 @@ public sealed class OsdWindow : Window
             PositionBottomCenter();
         };
         SizeChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };
+    }
+
+    private static CornerRadius GetRadius(string key, double fallback)
+    {
+        try
+        {
+            if (System.Windows.Application.Current?.TryFindResource(key) is CornerRadius radius) return radius;
+        }
+        catch { }
+        return new CornerRadius(fallback);
     }
 
     /// <summary>Updates content and plays the open animation. Repeated calls smoothly refresh content.</summary>

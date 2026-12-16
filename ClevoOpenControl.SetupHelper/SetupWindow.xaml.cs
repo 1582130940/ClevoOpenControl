@@ -11,6 +11,7 @@ public partial class SetupWindow : FluentWindow
     private bool _running;
     private int _exitCode;
     private string _lastLog = string.Empty;
+    private bool _rebootRequired;
 
     public SetupWindow(SetupOptions options)
     {
@@ -29,6 +30,7 @@ public partial class SetupWindow : FluentWindow
         SubtitleText.Text = SetupText.T("Subtitle");
         ProgressTitle.Text = SetupText.T("ProgressTitle");
         LogTitle.Text = SetupText.T("LogTitle");
+        ComponentTitle.Text = SetupText.T("ComponentsTitle");
         PawnTitle.Text = SetupText.T("PawnIoTitle");
         AcpiTitle.Text = SetupText.T("AcpiTitle");
         RerunButton.Content = SetupText.T("Rerun");
@@ -53,10 +55,12 @@ public partial class SetupWindow : FluentWindow
         if (_running) return;
         _running = true;
         _exitCode = 0;
+        _rebootRequired = false;
         RerunButton.IsEnabled = false;
         CloseButton.IsEnabled = false;
         ActivityBar.Visibility = Visibility.Visible;
         ActivityBar.IsIndeterminate = true;
+        SetStatus(ComponentGlyph, ComponentStatusText, null, SetupText.T("Ready"));
         SetStatus(PawnGlyph, PawnStatusText, null, SetupText.T("Ready"));
         SetStatus(AcpiGlyph, AcpiStatusText, null, SetupText.T("Ready"));
         LogBox.Text = SetupText.T("Running");
@@ -80,11 +84,21 @@ public partial class SetupWindow : FluentWindow
             ActivityBar.Visibility = Visibility.Collapsed;
             RerunButton.IsEnabled = true;
             CloseButton.IsEnabled = true;
-            bool ok = _exitCode == 0;
-            SetInfo(AdminBar, true,
-                ok ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning,
-                ok ? SetupText.T("FinishedOk") : SetupText.T("FinishedWarn"),
-                ok ? string.Empty : SetupText.T("FinishedWarn"));
+            if (_exitCode == 0 && _rebootRequired)
+            {
+                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                    SetupText.T("FinishedReboot"), SetupText.T("FinishedRebootMsg"));
+            }
+            else if (_exitCode == 0)
+            {
+                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Success,
+                    SetupText.T("FinishedOk"), string.Empty);
+            }
+            else
+            {
+                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                    SetupText.T("FinishedWarn"), SetupText.T("FinishedWarnMsg"));
+            }
         }
     }
 
@@ -96,6 +110,8 @@ public partial class SetupWindow : FluentWindow
             LogBox.Text = _lastLog;
             LogBox.ScrollToEnd();
         }
+        _rebootRequired = report.RebootRequired;
+        SetStatus(ComponentGlyph, ComponentStatusText, report.ComponentsOk, report.ComponentsStatus);
         SetStatus(PawnGlyph, PawnStatusText, report.PawnIoOk, report.PawnIoStatus);
         SetStatus(AcpiGlyph, AcpiStatusText, report.AcpiOk, report.AcpiStatus);
         if (report.Done)

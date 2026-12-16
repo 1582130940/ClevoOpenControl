@@ -106,7 +106,7 @@ public partial class TrayMenuWindow : Window
         return new Border
         {
             Child = grid,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = this.FindResource("ControlCornerRadius") is CornerRadius radius ? radius : new CornerRadius(4),
             Padding = new Thickness(8, 7, 8, 7),
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -46,9 +47,11 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             _phase += 0.04;
             InvalidateVisual();
         };
-        Loaded += (_, _) => { if (!_timer.IsEnabled) _timer.Start(); };
-        Unloaded += (_, _) => _timer.Stop();
+        Loaded += (_, _) => { ThemeService.ThemeApplied += OnThemeApplied; if (!_timer.IsEnabled) _timer.Start(); };
+        Unloaded += (_, _) => { ThemeService.ThemeApplied -= OnThemeApplied; _timer.Stop(); };
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
 
     public void UpdatePreview(KeyboardEffect effect, int colorRgb, int brightness, int speed, bool perKey, bool randomVariant)
     {
@@ -134,19 +137,6 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         if (w < 20 || h < 20) return;
 
-        var deckRect = new Rect(0, 0, w, h);
-        var deckBrush = new LinearGradientBrush
-        {
-            StartPoint = new Point(0.5, 0),
-            EndPoint = new Point(0.5, 1),
-            GradientStops =
-            {
-                new GradientStop(Color.FromRgb(0x21, 0x24, 0x2B), 0),
-                new GradientStop(Color.FromRgb(0x15, 0x17, 0x1C), 1),
-            },
-        };
-        dc.DrawRoundedRectangle(deckBrush, new Pen(new SolidColorBrush(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF)), 1), deckRect, 12, 12);
-
         double padX = Math.Max(10, w * 0.026);
         double padY = Math.Max(8, h * 0.055);
         double availW = w - padX * 2;
@@ -162,7 +152,10 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         bool lit = Brightness > 0;
         double brightnessScale = Brightness / 4.0;
         Color baseColor = ColorFromRgb(ColorRgb);
-        Color deckDim = Color.FromRgb(0x27, 0x2B, 0x33);
+        bool dark = IsDarkTheme();
+        Color deckDim = dark ? Color.FromRgb(0x27, 0x2B, 0x33) : Color.FromRgb(0xE7, 0xEB, 0xF2);
+        Color bevelColor = dark ? Color.FromRgb(0x0D, 0x0F, 0x13) : Color.FromRgb(0xC8, 0xCF, 0xDA);
+        Color idleBorder = dark ? Color.FromRgb(0x3A, 0x3F, 0x49) : Color.FromRgb(0xB5, 0xBD, 0xCA);
         int[]? perKey = EditingPerKey ? PerKeyColors : null;
 
         foreach (var key in PerKeyLayout.Keys)
@@ -194,7 +187,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
                 dc.DrawRoundedRectangle(new SolidColorBrush(glow), null, glowRect, radius + 2, radius + 2);
             }
             var bevelRect = new Rect(rect.X + 0.5, rect.Y + 2.5, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x0D, 0x0F, 0x13)), null, bevelRect, radius, radius);
+            dc.DrawRoundedRectangle(new SolidColorBrush(bevelColor), null, bevelRect, radius, radius);
 
             Color faceBase = intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
             if (lit) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
@@ -212,7 +205,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             };
             Color border = intensity > 0.02
                 ? Color.FromArgb((byte)Math.Clamp(70 + 150 * intensity, 0, 255), litColor.R, litColor.G, litColor.B)
-                : Color.FromRgb(0x3A, 0x3F, 0x49);
+                : idleBorder;
             dc.DrawRoundedRectangle(faceBrush, new Pen(new SolidColorBrush(border), 1), faceRect, radius, radius);
         }
     }
@@ -345,4 +338,18 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     private static Color Darken(Color c, double amount) => Blend(c, Colors.Black, amount);
     private static Color ScaleValue(Color c, double factor) =>
         Color.FromRgb((byte)Math.Clamp(c.R * factor, 0, 255), (byte)Math.Clamp(c.G * factor, 0, 255), (byte)Math.Clamp(c.B * factor, 0, 255));
+
+    private bool IsDarkTheme()
+    {
+        try
+        {
+            if (Application.Current?.TryFindResource("ApplicationBackgroundBrush") is SolidColorBrush brush)
+            {
+                Color c = brush.Color;
+                return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) < 128;
+            }
+        }
+        catch { }
+        return false;
+    }
 }
