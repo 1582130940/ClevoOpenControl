@@ -155,6 +155,14 @@ public sealed class TelemetryService : IDisposable
                     snap.MemoryUsedGb = memUsed;
                     snap.MemoryTotalGb = memTotal;
                 }
+                var memInfo = os.GetMemoryHardwareInfo();
+                if (memInfo is not null)
+                {
+                    snap.MemoryModuleCount = memInfo.Modules;
+                    snap.MemorySlotCount = memInfo.Slots;
+                    snap.MemoryType = memInfo.Type;
+                    snap.MemorySpeedMts = memInfo.SpeedMts > 0 ? memInfo.SpeedMts : null;
+                }
                 snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
                 if (os.TryGetDiskCapacity("C:\\", out var diskUsed, out var diskTotal))
                 {
@@ -193,6 +201,10 @@ public sealed class TelemetryService : IDisposable
         snap.MemoryUsagePercent = 38.4;
         snap.MemoryUsedGb = 12.3;
         snap.MemoryTotalGb = 32;
+        snap.MemoryModuleCount = 2;
+        snap.MemorySlotCount = 4;
+        snap.MemoryType = "DDR5";
+        snap.MemorySpeedMts = 4800;
         snap.MemoryTemperatureC = 43;
         snap.DiskUsagePercent = 61.2;
         snap.DiskUsedGb = 610.4;

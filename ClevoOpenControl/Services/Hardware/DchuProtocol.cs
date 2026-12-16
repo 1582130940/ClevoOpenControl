@@ -93,9 +93,10 @@ public static class DchuProtocol
     }
 
     /// <summary>
-    /// Candidate order: CCDCHUService package (ships the full 6-export DLL), app folder,
-    /// ControlCenter DCHU folder, then other installed locations. Two passes prefer a DLL
-    /// that provides SetDCHU_DataEx; a 5-export DLL is only used as a last resort.
+    /// Candidate order: the app's private DCHU folder (the full InsydeDCHU.dll extracted from the
+    /// local OEM package at build/install time), then the CCDCHUService image directory from the
+    /// Windows driver store. The Control Center installation folder is never used.
+    /// Candidates providing SetDCHU_DataEx are preferred.
     /// </summary>
     private static IEnumerable<string> EnumerateCandidates()
     {
@@ -106,15 +107,12 @@ public static class DchuProtocol
             if (!ordered.Contains(path, StringComparer.OrdinalIgnoreCase)) ordered.Add(path);
         }
 
-        // 1. Installed CCDCHUService package (DCHUService.exe directory).
+        // 1. App-private DCHU directory (does not depend on Control Center being installed).
+        Add(Path.Combine(AppContext.BaseDirectory, "DCHU", "InsydeDCHU.dll"));
+        // 2. Installed CCDCHUService service image directory (driver store package).
         var serviceDir = ServiceDirectory();
         if (serviceDir is not null) Add(Path.Combine(serviceDir, "InsydeDCHU.dll"));
-        // 2. App-local copy (bundled only when validated during build).
-        Add(Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"));
-        Add(Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"));
-        // 3. Control Center 4 DCHU folder (full package capability).
-        Add(@"C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll");
-        // 4. Any acpibridge1 / acpibridge package under DriverStore.
+        // 3. Any acpibridge package under DriverStore (driver's own package directories).
         try
         {
             var repository = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
@@ -130,11 +128,10 @@ public static class DchuProtocol
             }
         }
         catch { }
-        // 5. Legacy Control Center folder (may only provide 5 exports).
-        Add(@"C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll");
-        Add(@"C:\Program Files\Clevo\InsydeDCHU.dll");
+        // 4. Legacy app-local copies, if any.
+        Add(Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"));
+        Add(Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"));
 
-        // Prefer candidates that actually export SetDCHU_DataEx.
         var withEx = new List<string>();
         var withoutEx = new List<string>();
         foreach (var path in ordered)
@@ -154,7 +151,11 @@ public static class DchuProtocol
             var image = key?.GetValue("ImagePath")?.ToString();
             if (!string.IsNullOrWhiteSpace(image))
             {
-                image = Environment.ExpandEnvironmentVariables(image.Trim().Trim('"'));
+                image = image.Trim().Trim('"');
+                if (image.StartsWith(@"\??\", StringComparison.Ordinal)) image = image[4..];
+                if (image.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+                    image = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), image[@"\SystemRoot\".Length..]);
+                image = Environment.ExpandEnvironmentVariables(image);
                 var dir = Path.GetDirectoryName(image);
                 if (!string.IsNullOrEmpty(dir)) return dir;
             }

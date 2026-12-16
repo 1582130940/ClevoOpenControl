@@ -83,6 +83,8 @@ public partial class SettingsPage : UserControl
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
+            OsdDurationSlider.Value = Math.Clamp(s.OsdDurationMs, 500, 3000);
+            OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value / 1000.0);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             RefreshAcpiStatus();
@@ -162,6 +164,17 @@ public partial class SettingsPage : UserControl
         AppServices.Osd.OpacityPercent = value;
     }
 
+    private void OsdDurationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OsdDurationValue is null) return;
+        OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], e.NewValue / 1000.0);
+        if (_loading) return;
+        int value = (int)Math.Round(e.NewValue);
+        AppServices.Settings.Current.OsdDurationMs = value;
+        AppServices.Settings.Save();
+        AppServices.Osd.DurationMs = value;
+    }
+
     private void OsdPreviewButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
@@ -213,26 +226,6 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private async void ShieldButton_Click(object sender, RoutedEventArgs e)
-    {
-        var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-        if (AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
-        ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"], FormatResult(result));
-    }
-
-    private async void DeepCleanButton_Click(object sender, RoutedEventArgs e)
-    {
-        var loc = AppServices.Loc;
-        var confirm = MessageBox.Show(loc["Settings.DeepClean.Confirm"], loc["Settings.DeepClean.ConfirmTitle"], MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.Yes) return;
-        var result = await Task.Run(() => AppServices.CcCleanup.DeepClean(removeUserConfigs: true));
-        AppServices.Settings.Current.CcConfigImported = false;
-        AppServices.Settings.Current.UnsupportedConfigsCleaned = true;
-        AppServices.Settings.Save();
-        ShowResult(result.Errors.Count == 0, loc["Settings.DeepClean"], FormatResult(result));
-        if (result.RestartRecommended) AskRestart(result.Errors.Count == 0 ? loc["Settings.Cleanup.Done"] : loc["Common.Failed"]);
-    }
-
     private async void ImportCleanButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
@@ -260,14 +253,6 @@ public partial class SettingsPage : UserControl
             AppEnvironment.Log("Import and clean failed", ex);
             ShowResult(false, loc["Settings.ImportClean"], ex.Message);
         }
-    }
-
-    private async void CleanupUnsupportedButton_Click(object sender, RoutedEventArgs e)
-    {
-        var result = await Task.Run(() => AppServices.CcCleanup.CleanupUnsupportedConfigs());
-        AppServices.Settings.Current.UnsupportedConfigsCleaned = true;
-        AppServices.Settings.Save();
-        ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.Cleanup.Done"], FormatResult(result));
     }
 
     private string FormatResult(CcCleanupService.CleanupResult result)
@@ -299,7 +284,7 @@ public partial class SettingsPage : UserControl
         }
         try
         {
-            Process.Start(new ProcessStartInfo(helper, "--interactive")
+            Process.Start(new ProcessStartInfo(helper, $"--interactive --lang {AppServices.Loc.CurrentLanguage}")
             {
                 UseShellExecute = true,
                 WorkingDirectory = AppEnvironment.BaseDirectory,
@@ -331,18 +316,17 @@ public partial class SettingsPage : UserControl
         ThemeLabel.Text = loc["Settings.Theme"];
         OsdLabel.Text = loc["Settings.Osd"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
+        OsdDurationLabel.Text = loc["Settings.Osd.Duration"];
+        OsdDurationValue.Text = string.Format(loc["Osd.DurationValue"], OsdDurationSlider.Value / 1000.0);
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
+        CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
         ImportCleanDesc.Text = loc["Settings.ImportClean.Desc"];
         ImportCleanButton.Content = loc["Settings.ImportClean"];
-        CleanupUnsupportedLabel.Text = loc["Settings.CleanupUnsupported"];
-        CleanupUnsupportedButton.Content = loc["Settings.RunCleanup"];
-        ShieldButton.Content = loc["Settings.ApplyShield"];
-        DeepCleanButton.Content = loc["Settings.DeepClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];

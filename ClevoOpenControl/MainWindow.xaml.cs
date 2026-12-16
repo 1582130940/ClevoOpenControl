@@ -25,10 +25,20 @@ public partial class MainWindow : FluentWindow
     private bool _initialized;
     private bool _reallyClose;
 
+    private bool _initialCentered;
+
     public MainWindow()
     {
         InitializeComponent();
-        SourceInitialized += (_, _) => FitToWorkArea();
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Min(Width, Math.Max(MinWidth, workArea.Width - 24));
+        Height = Math.Min(Height, Math.Max(MinHeight, workArea.Height - 24));
+        Loaded += (_, _) =>
+        {
+            if (_initialCentered) return;
+            _initialCentered = true;
+            CenterOnCurrentMonitor();
+        };
         StateChanged += (_, _) => UpdateWindowStateVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
@@ -201,25 +211,44 @@ public partial class MainWindow : FluentWindow
         Dispatcher.BeginInvoke(() => _dashboardPage.RefreshPowerModeFromHardware(mode));
     }
 
-    private void FitToWorkArea()
+    /// <summary>Centers the window in the work area of the monitor it is on, clamping to fit.</summary>
+    private void CenterOnCurrentMonitor()
     {
         try
         {
             var hwnd = new WindowInteropHelper(this).Handle;
-            var monitor = MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+            if (hwnd == IntPtr.Zero) return;
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor == IntPtr.Zero) return;
             var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return;
-            uint dpi = GetDpiForWindow(hwnd);
-            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-            double workW = (info.rcWork.Right - info.rcWork.Left) / scale;
-            double workH = (info.rcWork.Bottom - info.rcWork.Top) / scale;
-            Width = Math.Min(Width, Math.Max(MinWidth, workW - 16));
-            Height = Math.Min(Height, Math.Max(MinHeight, workH - 16));
-            Left = info.rcWork.Left / scale + Math.Max(0, (workW - Width) / 2);
-            Top = info.rcWork.Top / scale + Math.Max(0, (workH - Height) / 2);
+            if (!GetMonitorInfo(monitor, ref info)) return;
+            if (!GetWindowRect(hwnd, out var rect)) return;
+            int width = rect.Right - rect.Left;
+            int height = rect.Bottom - rect.Top;
+            int workLeft = info.rcWork.Left;
+            int workTop = info.rcWork.Top;
+            int workWidth = info.rcWork.Right - info.rcWork.Left;
+            int workHeight = info.rcWork.Bottom - info.rcWork.Top;
+            int maxWidth = Math.Max(640, workWidth - 24);
+            int maxHeight = Math.Max(480, workHeight - 24);
+            if (width > maxWidth || height > maxHeight)
+            {
+                width = Math.Min(width, maxWidth);
+                height = Math.Min(height, maxHeight);
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, SwpNoMove | SwpNoZOrder | SwpNoActivate);
+            }
+            int left = workLeft + (workWidth - width) / 2;
+            int top = workTop + (workHeight - height) / 2;
+            SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
         }
         catch { }
     }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -240,7 +269,10 @@ public partial class MainWindow : FluentWindow
     private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {

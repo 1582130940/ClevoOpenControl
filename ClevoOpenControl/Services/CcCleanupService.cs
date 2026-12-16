@@ -7,9 +7,9 @@ namespace ClevoOpenControl.Services;
 
 /// <summary>
 /// Control Center shielding/cleanup. Shield stops CC processes and removes its auto-start hooks;
-/// deep clean also uninstalls CC AppX packages and removes the installation folder.
-/// Actuator service CCDCHUService belongs to the AcpiBridge driver package and is intentionally
-/// left running so InsydeDCHU communication keeps working.
+/// deep clean also uninstalls CC AppX packages, removes the installation folder and old configs.
+/// The CCDCHUService driver package lives in the Windows driver store; the app carries its own
+/// DCHU\InsydeDCHU.dll, so no file inside the Control Center folder is needed after cleanup.
 /// </summary>
 public sealed class CcCleanupService
 {

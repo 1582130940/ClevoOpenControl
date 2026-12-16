@@ -3,7 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Clevo Open Control"
-                 Width="1220" Height="740"
+                 Width="1080" Height="950"
                  MinWidth="940" MinHeight="600"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -59,51 +59,51 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- LLT-style vertical rail: icon above label, no collapse-only abstract state. -->
+            <!-- LLT-style vertical rail: uniform icon above label. -->
             <Border Grid.Column="0" Background="{DynamicResource LayerFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
                 <ListBox x:Name="NavList" Style="{StaticResource NavListStyle}" SelectionChanged="NavList_SelectionChanged"
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavDashboardIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE80F;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavDashboardText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavDashboardIcon" Style="{StaticResource NavIconStyle}" Text="&#xE80F;" />
+                            <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavFan" Tag="fan">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavFanIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE9D9;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavFanText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavFanIcon" Style="{StaticResource NavIconStyle}" Text="&#xE9D9;" />
+                            <TextBlock x:Name="NavFanText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavLightingIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE7E8;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavLightingText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavLightingIcon" Style="{StaticResource NavIconStyle}" Text="&#xE706;" />
+                            <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavBatteryIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE83F;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavBatteryText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavBatteryIcon" Style="{StaticResource NavIconStyle}" Text="&#xE83F;" />
+                            <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavFn" Tag="fn">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavFnIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE765;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavFnText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavFnIcon" Style="{StaticResource NavIconStyle}" Text="&#xE765;" />
+                            <TextBlock x:Name="NavFnText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavSettingsIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE713;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavSettingsText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavSettingsIcon" Style="{StaticResource NavIconStyle}" Text="&#xE713;" />
+                            <TextBlock x:Name="NavSettingsText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavAbout" Tag="about">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock x:Name="NavAboutIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE946;" FontSize="19" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="NavAboutText" FontSize="10.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="72" Margin="0,5,0,0" />
+                            <TextBlock x:Name="NavAboutIcon" Style="{StaticResource NavIconStyle}" Text="&#xE946;" />
+                            <TextBlock x:Name="NavAboutText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                 </ListBox>

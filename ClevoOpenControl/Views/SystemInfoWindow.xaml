@@ -3,7 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Clevo Open Control"
-                 Width="620" Height="620" MinWidth="520" MinHeight="460"
+                 Width="560" SizeToContent="Height"
+                 ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
@@ -13,13 +14,14 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowHelp="False" ShowMinimize="False" ShowMaximize="False" ShowClose="True" />
         <Border Grid.Row="1" Margin="20,4,20,10" CornerRadius="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="18,12">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="18,10">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="600"
+                          Focusable="False" FocusVisualStyle="{x:Null}">
                 <StackPanel x:Name="RowsPanel" />
             </ScrollViewer>
         </Border>

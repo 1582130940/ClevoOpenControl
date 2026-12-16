@@ -41,6 +41,7 @@ public sealed class HardwareCapabilities
 
     public KeyboardBackend KeyboardBackend { get; set; }
     public bool HasKeyboardLed { get; set; }
+    public bool HasPerKeyCustomColors { get; set; }
     public bool HasLightBar { get; set; }
     public bool HasKeyboardSleepTimer { get; set; }
 
@@ -107,6 +108,10 @@ public sealed class TelemetrySnapshot
     public double? MemoryUsagePercent { get; set; }
     public double? MemoryUsedGb { get; set; }
     public double? MemoryTotalGb { get; set; }
+    public int? MemoryModuleCount { get; set; }
+    public int? MemorySlotCount { get; set; }
+    public string? MemoryType { get; set; }
+    public int? MemorySpeedMts { get; set; }
     public double? MemoryTemperatureC { get; set; }
     public double? DiskUsagePercent { get; set; }
     public double? DiskUsedGb { get; set; }
@@ -178,7 +183,8 @@ public sealed class KeyboardState
     public int Brightness { get; set; } = 4;
     public bool Enabled { get; set; } = true;
     public bool SleepTimerEnabled { get; set; }
-    public int SleepTimerMinutes { get; set; } = 30;
+    public int SleepTimerSeconds { get; set; } = 30;
+    public int[] PerKeyColors { get; set; } = Enumerable.Repeat(0x0000FF, 120).ToArray();
     public bool BreatheCustom { get; set; }
     public int BreatheColor { get; set; } = 0x0000FF;
     public bool BlinkCustom { get; set; }
@@ -230,4 +236,15 @@ public sealed class SystemInfoSnapshot
     public string AcpiBridges { get; set; } = string.Empty;
     public string DchuDll { get; set; } = string.Empty;
     public string Model { get; set; } = string.Empty;
+}
+
+
+/// <summary>Static memory hardware details read once from SMBIOS/WMI.</summary>
+public sealed class MemoryHardwareInfo
+{
+    public int Modules { get; set; }
+    public int Slots { get; set; }
+    public string Type { get; set; } = string.Empty;
+    public int SpeedMts { get; set; }
+    public double TotalGb { get; set; }
 }

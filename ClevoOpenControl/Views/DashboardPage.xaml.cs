@@ -598,6 +598,9 @@ public partial class DashboardPage : UserControl
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
         BoardFanValue.Text = s.SystemFanRpm.HasValue ? $"{s.SystemFanRpm.Value} RPM" : loc["Common.Dash"];
         SetRowVisible(BoardFanLabel, s.SystemFanRpm.HasValue);
+        NpuUsageValue.Text = s.NpuUsagePercent.HasValue ? $"{s.NpuUsagePercent.Value:0.#}%" : loc["Common.Dash"];
+        NpuUsageValue.ToolTip = string.IsNullOrWhiteSpace(s.NpuName) ? null : s.NpuName;
+        SetRowVisible(NpuUsageLabel, caps.HasNpu);
         BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
@@ -612,6 +615,16 @@ public partial class DashboardPage : UserControl
         MemoryTempValue.Text = Temp(s.MemoryTemperatureC);
         SetRowVisible(MemoryTempLabel, s.MemoryTemperatureC.HasValue);
         SetRowVisible(MemoryCapacityLabel, s.MemoryUsedGb.HasValue && s.MemoryTotalGb.HasValue);
+        bool hasMemSpec = s.MemoryModuleCount is > 0;
+        MemorySpecValue.Text = hasMemSpec
+            ? string.Format(loc["Overview.MemorySpecValue"], s.MemoryModuleCount,
+                string.IsNullOrWhiteSpace(s.MemoryType) ? "RAM" : s.MemoryType,
+                s.MemorySpeedMts.HasValue ? $" {s.MemorySpeedMts.Value}" : string.Empty)
+            : loc["Common.Dash"];
+        MemorySpecValue.ToolTip = s.MemorySlotCount is > 0
+            ? string.Format(loc["Overview.MemorySlots"], s.MemoryModuleCount, s.MemorySlotCount)
+            : null;
+        SetRowVisible(MemorySpecLabel, hasMemSpec);
 
         DiskUsageValue.Text = Percent(s.DiskUsagePercent);
         DiskCapacityValue.Text = FormatCapacity(s.DiskUsedGb, s.DiskTotalGb, loc);
@@ -724,10 +737,12 @@ public partial class DashboardPage : UserControl
         GpuVramLabel.Text = loc["Overview.ShortVram"];
         PchTempLabel.Text = loc["Overview.PchTemp"];
         BoardFanLabel.Text = loc["Overview.Fan"];
+        NpuUsageLabel.Text = loc["Overview.NpuUsage"];
         BatteryStatusLabel.Text = loc["Overview.BatteryStatus"];
         BatteryLevelLabel.Text = loc["Overview.BatteryLevel"];
         MemoryUsageLabel.Text = loc["Overview.ShortUsage"];
         MemoryCapacityLabel.Text = loc["Overview.ShortCapacity"];
+        MemorySpecLabel.Text = loc["Overview.ShortMemorySpec"];
         MemoryTempLabel.Text = loc["Overview.ShortTemp"];
         DiskUsageLabel.Text = loc["Overview.ShortUsage"];
         DiskCapacityLabel.Text = loc["Overview.ShortCapacity"];

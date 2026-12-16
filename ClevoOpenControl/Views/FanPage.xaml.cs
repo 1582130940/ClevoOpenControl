@@ -382,6 +382,7 @@ public partial class FanPage : UserControl
         ActiveFanLabel.Text = loc["Controls.Fan.Active"];
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
+        FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
         PlTitle.Text = loc["Fan.PowerLimits"];
         Pl1Label.Text = loc["Controls.Pl1"];
