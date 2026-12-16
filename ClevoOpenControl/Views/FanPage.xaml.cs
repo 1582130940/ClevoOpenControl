@@ -22,6 +22,7 @@ public partial class FanPage : UserControl
     private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private bool _drawingPreview;
     private GpuPowerLimitInfo? _gpuInfo;
+    private bool _fanOffsetUpdating;
     private readonly DispatcherTimer _livePowerTimer;
 
     public FanPage()
@@ -67,7 +68,6 @@ public partial class FanPage : UserControl
 
             if (cap.HasFanControl)
             {
-                AppServices.Hardware.EnsureFanDefaultsCaptured();
                 _powerMode = AppServices.Hardware.GetPowerMode();
                 ReloadFanOptions();
                 ReloadFanExtras();
@@ -130,9 +130,21 @@ public partial class FanPage : UserControl
             for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
             InitializeFanSelector(count);
         }
+        UpdateFanCurveEditingState(current);
         AppServices.FanController?.SetCurves(_fanCurves);
         if (current == FanMode.Custom) AppServices.SyncFanController(FanMode.Custom);
         else AppServices.FanController?.Deactivate();
+    }
+
+    /// <summary>Fan table editing is only meaningful and allowed in Custom fan mode.</summary>
+    private void UpdateFanCurveEditingState(FanMode mode)
+    {
+        bool editable = mode == FanMode.Custom;
+        if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
+        if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable;
+        if (FanResetButton is not null) FanResetButton.IsEnabled = editable;
+        if (FanSmoothButton is not null) FanSmoothButton.IsEnabled = editable;
+        if (FanCurveHint is not null) FanCurveHint.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ReloadFanExtras()
@@ -146,14 +158,68 @@ public partial class FanPage : UserControl
             if (cap.HasFanOffsetControl)
             {
                 int offset = Math.Clamp(AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0, 0, 100);
+                // Hardware offset wins when non-zero (e.g. set by Control Center); otherwise the toggle is opt-in.
+                bool enabled = offset > 0 || AppServices.Settings.Current.FanOffsetEnabled;
+                FanOffsetToggle.IsChecked = enabled;
                 FanOffsetSlider.Value = offset;
                 FanOffsetBox.Text = offset.ToString(CultureInfo.InvariantCulture);
+                UpdateFanOffsetEditorState(enabled);
             }
             TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasTurboFanSwitch)
                 TurboFanToggle.IsChecked = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
         }
         finally { _loading = previous; }
+    }
+
+    private void UpdateFanOffsetEditorState(bool enabled)
+    {
+        if (FanOffsetEditor is null) return;
+        FanOffsetEditor.IsEnabled = enabled;
+    }
+
+    private void FanOffsetToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _fanOffsetUpdating) return;
+        bool enabling = FanOffsetToggle.IsChecked == true;
+        _fanOffsetUpdating = true;
+        FanOffsetToggle.IsEnabled = false;
+        try
+        {
+            if (enabling)
+            {
+                AppServices.Settings.Current.FanOffsetEnabled = true;
+                AppServices.Settings.Save();
+                UpdateFanOffsetEditorState(true);
+                AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc["Osd.On"], "\uE9E9");
+            }
+            else
+            {
+                bool ok;
+                try { ok = AppServices.Hardware.SetFanOffset(0); }
+                catch (Exception ex) { AppEnvironment.Log("Disable fan offset failed", ex); ok = false; }
+                if (ok)
+                {
+                    FanOffsetSlider.Value = 0;
+                    FanOffsetBox.Text = "0";
+                    AppServices.Settings.Current.FanOffsetEnabled = false;
+                    AppServices.Settings.Current.FanOffsetPercent = 0;
+                    AppServices.Settings.Save();
+                    UpdateFanOffsetEditorState(false);
+                    AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc["Osd.Off"], "\uE9E9");
+                }
+                else
+                {
+                    FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+                    FanOffsetToggle.IsChecked = true;
+                }
+            }
+        }
+        finally
+        {
+            _fanOffsetUpdating = false;
+            FanOffsetToggle.IsEnabled = true;
+        }
     }
 
     private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -174,6 +240,11 @@ public partial class FanPage : UserControl
     private void CommitFanOffsetBox()
     {
         if (FanOffsetBox is null) return;
+        if (FanOffsetToggle?.IsChecked != true)
+        {
+            FanOffsetBox.Text = $"{Math.Round(FanOffsetSlider.Value):0}";
+            return;
+        }
         if (int.TryParse(FanOffsetBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
         {
             value = Math.Clamp(value, 0, 100);
@@ -188,7 +259,7 @@ public partial class FanPage : UserControl
 
     private void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || FanOffsetToggle?.IsChecked != true) return;
         CommitFanOffsetBox();
         int percent = (int)Math.Round(FanOffsetSlider.Value);
         FanOffsetApplyButton.IsEnabled = false;
@@ -197,6 +268,7 @@ public partial class FanPage : UserControl
         finally { FanOffsetApplyButton.IsEnabled = true; }
         if (ok)
         {
+            AppServices.Settings.Current.FanOffsetEnabled = true;
             AppServices.Settings.Current.FanOffsetPercent = percent;
             AppServices.Settings.Save();
             AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "\uE9E9");
@@ -218,7 +290,7 @@ public partial class FanPage : UserControl
         finally { TurboFanToggle.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
         }
         else
         {
@@ -428,6 +500,7 @@ public partial class FanPage : UserControl
         {
             AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
             UpdateNoiselessEnabled(option.Mode);
+            UpdateFanCurveEditingState(option.Mode);
         }
         else
         {
@@ -460,7 +533,7 @@ public partial class FanPage : UserControl
         }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
         }
         else
         {
@@ -477,6 +550,7 @@ public partial class FanPage : UserControl
 
     private void FanApplyButton_Click(object sender, RoutedEventArgs e)
     {
+        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
         var curve = BuildCurveFromRows();
         _fanCurves[_selectedFanIndex] = curve;
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
@@ -497,10 +571,11 @@ public partial class FanPage : UserControl
         AppServices.SyncFanController(FanMode.Custom);
     }
 
-    /// <summary>Restores the selected fan's own captured CC/EC default curve (not fan 1's).</summary>
+    /// <summary>Loads Control Center's built-in default 10-point fan curve into the editor.</summary>
     private void FanResetButton_Click(object sender, RoutedEventArgs e)
     {
-        var defaults = AppServices.Hardware.GetFanDefault(_selectedFanIndex);
+        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
+        var defaults = new FanCurve();
         for (int i = 0; i < _fanRows.Count && i < defaults.Points.Count; i++)
         {
             _fanRows[i].Temperature = defaults.Points[i].Temperature;
@@ -511,6 +586,7 @@ public partial class FanPage : UserControl
 
     private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
     {
+        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
         var curve = BuildCurveFromRows();
         curve.SmoothDuties();
         for (int i = 0; i < _fanRows.Count && i < curve.Points.Count; i++)
@@ -544,22 +620,33 @@ public partial class FanPage : UserControl
         _loading = true;
         try
         {
-            bool dchuOk = AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2);
+            var loc = AppServices.Loc;
             var s = AppServices.Settings.Current;
-            int shownPl1 = dchuOk ? pl1 : Math.Max(HardwareService.PowerLimitMinWatts, s.Pl1Watts > 0 ? s.Pl1Watts : 45);
-            int shownPl2 = dchuOk ? pl2 : Math.Max(HardwareService.PowerLimitMinWatts, s.Pl2Watts > 0 ? s.Pl2Watts : 80);
-            DchuPl1Value.Text = dchuOk ? $"{pl1} W" : AppServices.Loc["Common.Dash"];
-            DchuPl2Value.Text = dchuOk ? $"{pl2} W" : AppServices.Loc["Common.Dash"];
-            DchuPlTimeValue.Text = AppServices.Hardware.TryReadPlTime(out var plTime)
-                ? $"{plTime:0.#} s"
-                : AppServices.Loc["Common.Dash"];
+            AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2, out var savedTime,
+                out var pl1Saved, out var pl2Saved, out var timeSaved);
+            DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : loc["Power.NotSet"];
+            DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : loc["Power.NotSet"];
+            DchuPlTimeValue.Text = timeSaved ? $"{savedTime:0.#} s" : loc["Power.NotSet"];
 
-            UpdateLivePowerReadout();
+            bool liveOk = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
+            ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2);
+            AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2, out var defTime);
 
-            Pl1Box.Text = shownPl1.ToString();
-            Pl2Box.Text = shownPl2.ToString();
-            float currentTime = AppServices.Hardware.TryReadPlTime(out var t) ? t : 28;
-            PlTimeBox.Text = $"{currentTime:0.##}";
+            int shownPl1 = pl1Saved ? savedPl1
+                : liveOk ? (int)Math.Round(live1)
+                : defPl1 > 0 ? defPl1
+                : Math.Max(0, s.Pl1Watts);
+            int shownPl2 = pl2Saved ? savedPl2
+                : liveOk ? (int)Math.Round(live2)
+                : defPl2 > 0 ? defPl2
+                : Math.Max(0, s.Pl2Watts);
+            float shownTime = timeSaved ? savedTime
+                : defTime > 0 ? defTime
+                : 28f;
+
+            Pl1Box.Text = shownPl1 > 0 ? shownPl1.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            Pl2Box.Text = shownPl2 > 0 ? shownPl2.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            PlTimeBox.Text = $"{shownTime:0.##}";
         }
         finally { _loading = previous; }
     }
@@ -567,32 +654,39 @@ public partial class FanPage : UserControl
     private void UpdateLivePowerReadout()
     {
         if (LivePl1Value is null) return;
-        if (AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveTime1, out var liveTime2))
-        {
-            LivePl1Value.Text = $"{live1:0.#} W";
-            LivePl2Value.Text = $"{live2:0.#} W";
-            LivePlTimeValue.Text = liveTime1 <= 0 && liveTime2 <= 0
-                ? AppServices.Loc["Common.Dash"]
-                : $"{FormatSeconds(liveTime1)} / {FormatSeconds(liveTime2)}";
-            LivePlTimeValue.ToolTip = "PL1 / PL2";
-        }
-        else
-        {
-            LivePl1Value.Text = AppServices.Loc["Common.Dash"];
-            LivePl2Value.Text = AppServices.Loc["Common.Dash"];
-            LivePlTimeValue.Text = AppServices.Loc["Common.Dash"];
-            LivePlTimeValue.ToolTip = null;
-        }
+        bool ok = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
+        ApplyLivePowerReadout(ok, live1, live2, liveT1, liveT2);
         double? pkg = AppServices.Telemetry?.Current?.CpuPowerW;
         if (!pkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) pkg = p;
         PkgPowerValue.Text = pkg.HasValue ? $"{pkg.Value:0.#} W" : AppServices.Loc["Common.Dash"];
     }
 
-    private static string FormatSeconds(double seconds)
+    private void ApplyLivePowerReadout(bool ok, double pl1, double pl2, double plTime1, double plTime2)
     {
-        if (seconds <= 0) return "0 s";
-        if (seconds < 1) return $"{seconds * 1000:0.#} ms";
-        if (seconds < 10) return $"{seconds:0.##} s";
+        if (LivePl1Value is null) return;
+        if (!ok)
+        {
+            LivePl1Value.Text = AppServices.Loc["Common.Dash"];
+            LivePl2Value.Text = AppServices.Loc["Common.Dash"];
+            LivePlTimeValue.Text = AppServices.Loc["Common.Dash"];
+            LivePlTimeValue.ToolTip = null;
+            return;
+        }
+        LivePl1Value.Text = $"{pl1:0.#} W";
+        LivePl2Value.Text = $"{pl2:0.#} W";
+        string t1 = FormatWindow(plTime1);
+        string t2 = FormatWindow(plTime2);
+        LivePlTimeValue.Text = t1 == AppServices.Loc["Common.Dash"] && t2 == AppServices.Loc["Common.Dash"]
+            ? AppServices.Loc["Common.Dash"]
+            : $"{t1} / {t2}";
+        LivePlTimeValue.ToolTip = "PL1 / PL2";
+    }
+
+    /// <summary>Formats a RAPL time window; unknown or implausible values are shown as a dash.</summary>
+    private string FormatWindow(double seconds)
+    {
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 1 || seconds > 128)
+            return AppServices.Loc["Common.Dash"];
         return $"{seconds:0.#} s";
     }
 
@@ -675,7 +769,7 @@ public partial class FanPage : UserControl
         finally { SpeedStepToggle.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
         }
         else
         {
@@ -846,6 +940,8 @@ public partial class FanPage : UserControl
         ActiveFanHeader.Title = loc["Controls.Fan.Active"];
         ActiveFanHeader.Subtitle = loc["Controls.Fan.ActiveNote"];
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
+        FanCurveNote.Text = loc["Fan.Curve.CCNote"];
+        FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
@@ -857,6 +953,7 @@ public partial class FanPage : UserControl
         PlTitle.Text = loc["Power.Title"];
         PlDesc.Text = loc["Power.PlDesc"];
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
+        DchuCurrentTitle.ToolTip = loc["Power.DchuCurrentTip"];
         DchuPl1Label.Text = loc["Power.DchuPl1"];
         DchuPl2Label.Text = loc["Power.DchuPl2"];
         DchuPlTimeLabel.Text = loc["Power.DchuPlTime"];

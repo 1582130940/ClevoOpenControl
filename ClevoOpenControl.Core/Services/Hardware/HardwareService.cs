@@ -510,8 +510,8 @@ public sealed class HardwareService : IDisposable
     /// <summary>
     /// Direct per-fan duty override used by the low-latency custom fan scheduler.
     /// Uses the SetDCHU_Data(4) PK04(1) packet with EC command 0xC1, matching
-    /// ClevoFanControl: [1, fanIndex+1, rawDuty, 0, 0, 0, 0xC1, ...]. Falls back to
-    /// CC's fan offset command when the direct packet is rejected.
+    /// ClevoFanControl: [1, fanIndex+1, rawDuty, 0, 0, 0, 0xC1, ...]. The fan offset
+    /// field (AppSettings 4/7) is a separate EC setting and is never written here.
     /// </summary>
     public bool ApplyManualFanDuty(int percent)
     {
@@ -529,11 +529,7 @@ public sealed class HardwareService : IDisposable
             packet[6] = 0xC1;
             ok &= DchuProtocol.TrySetData(4, packet, 256);
         }
-        if (ok) return true;
-        // Fallback: CC fan offset (121/14 + AppSettings 4/7).
-        int normalized = (int)Math.Round(255.0 * percent / 100.0);
-        return DchuProtocol.SetSubCommand(121, 14, (uint)normalized) &&
-               DchuProtocol.WriteAppByte(4, 7, (byte)percent);
+        return ok;
     }
 
     /// <summary>Applies separate per-fan duties (0..100) using the PK04(1)/0xC1 direct protocol.</summary>
@@ -553,9 +549,7 @@ public sealed class HardwareService : IDisposable
             packet[6] = 0xC1;
             ok &= DchuProtocol.TrySetData(4, packet, 256);
         }
-        if (ok) return true;
-        int fallback = duties.Max();
-        return ApplyManualFanDuty(fallback);
+        return ok;
     }
 
     /// <summary>Returns the fan channels to firmware-automatic control (SetDCHU_Data 0x69 mask).</summary>
@@ -734,49 +728,10 @@ public sealed class HardwareService : IDisposable
     private sealed class RawFanTable
     {
         public byte[] Bytes { get; init; } = new byte[112];
-        public int MaxRpm => (Bytes[8] << 8) | Bytes[9];
+        // [8..13]: idle RPM, max RPM, turbo max RPM (u16 big-endian each).
+        public int MaxRpm => (Bytes[10] << 8) | Bytes[11];
         public int TurboMaxRpm => (Bytes[12] << 8) | Bytes[13];
     }
-
-    /// <summary>
-    /// Captures each fan's firmware default curve the first time the fan tables are read,
-    /// so Restore default always restores the selected fan's own default instead of fan 1's.
-    /// </summary>
-    public void EnsureFanDefaultsCaptured()
-    {
-        if (Capabilities.FanCount <= 0) return;
-        bool allCaptured = true;
-        for (int i = 0; i < Capabilities.FanCount; i++)
-            if (!_settings.Current.FanDefaults.ContainsKey(i)) { allCaptured = false; break; }
-        if (allCaptured) return;
-        if (AppEnvironment.IsSafeMode)
-        {
-            bool mockChanged = false;
-            for (int i = 0; i < Math.Max(1, Capabilities.FanCount); i++)
-            {
-                if (_settings.Current.FanDefaults.ContainsKey(i)) continue;
-                _settings.Current.FanDefaults[i] = new FanCurve();
-                mockChanged = true;
-            }
-            if (mockChanged) _settings.Save();
-            return;
-        }
-        var current = ReadFanCurves();
-        if (current is null) return;
-        bool changed = false;
-        foreach (var (index, curve) in current)
-        {
-            if (index < 0 || index >= Capabilities.FanCount) continue;
-            if (_settings.Current.FanDefaults.ContainsKey(index)) continue;
-            _settings.Current.FanDefaults[index] = curve.Clone();
-            changed = true;
-        }
-        if (changed) _settings.Save();
-    }
-
-    /// <summary>Returns the captured per-fan default curve, or the CC built-in default table.</summary>
-    public FanCurve GetFanDefault(int fanIndex) =>
-        _settings.Current.GetFanDefault(fanIndex)?.Clone() ?? new FanCurve();
 
     /// <summary>Reads fan tables on explicit user request (fan curve panel).</summary>
     public Dictionary<int, FanCurve>? ReadFanCurves()
@@ -844,7 +799,8 @@ public sealed class HardwareService : IDisposable
             tables[i] = raw[i]?.Bytes.ToArray() ?? new byte[112];
             if (!curves.TryGetValue(i, out var curve)) continue;
             if (tables[i][0] == 0) continue; // not present on this device
-            int max = (tables[i][8] << 8) | tables[i][9];
+            // Max RPM lives at [10..11]; [8..9] is the idle RPM and must not be used here.
+            int max = (tables[i][10] << 8) | tables[i][11];
             if (max <= 0) max = 4000;
             for (int j = 0; j < FanCurve.PointCount; j++)
             {
@@ -884,7 +840,10 @@ public sealed class HardwareService : IDisposable
     }
 
     // ---------------------------------------------------------------------
-    // PL1 / PL2 / PL time (CC 4.0 AppSettings page 6: 33/37/41 current, 110/112/114 defaults)
+    // PL1 / PL2 / PL time
+    //   page 6 offsets 33/37/41: values saved by Control Center (0 = never saved)
+    //   package 18 offsets 8..15 / 219: firmware defaults
+    //   MSR 0x610: limits actually active on the CPU
     // ---------------------------------------------------------------------
     public const int PowerLimitMinWatts = 1;
     public const int PowerLimitMaxWatts = 330;
@@ -892,43 +851,52 @@ public sealed class HardwareService : IDisposable
     /// <summary>PL time values offered by Control Center's CPU OC panel (seconds).</summary>
     public static readonly int[] PlTimeOptions = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128];
 
-    public bool TryReadPl1Pl2(out int pl1, out int pl2)
+    /// <summary>
+    /// Reads the PL values saved by Control Center in DCHU AppSettings page 6. A saved
+    /// value of 0 means Control Center has never stored that field; it is not an error.
+    /// </summary>
+    public bool TryReadDchuPowerState(out int pl1, out int pl2, out float plTime,
+        out bool pl1Set, out bool pl2Set, out bool plTimeSet)
     {
-        pl1 = 0; pl2 = 0;
-        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; return true; }
-        if (DchuProtocol.TryReadApp(6, 33, 4, out var cur1) && DchuProtocol.TryReadApp(6, 37, 4, out var cur2))
+        pl1 = pl2 = 0;
+        plTime = 0;
+        pl1Set = pl2Set = plTimeSet = false;
+        if (AppEnvironment.IsSafeMode)
         {
-            int a = BitConverter.ToInt32(cur1, 0);
-            int b = BitConverter.ToInt32(cur2, 0);
-            if (a is >= PowerLimitMinWatts and <= PowerLimitMaxWatts && b is >= PowerLimitMinWatts and <= PowerLimitMaxWatts)
-            {
-                pl1 = a; pl2 = b;
-                return true;
-            }
+            pl1 = 55; pl2 = 90; plTime = 28;
+            pl1Set = pl2Set = plTimeSet = true;
+            return true;
         }
-        if (!DchuProtocol.TryReadApp(6, 110, 2, out var b1)) return false;
-        if (!DchuProtocol.TryReadApp(6, 112, 4, out var b2)) return false;
-        int def1 = BitConverter.ToUInt16(b1, 0);
-        int def2 = BitConverter.ToInt32(b2, 0);
-        if (def1 is < PowerLimitMinWatts or > PowerLimitMaxWatts || def2 is < PowerLimitMinWatts or > PowerLimitMaxWatts) return false;
-        pl1 = def1; pl2 = def2;
+        if (!DchuProtocol.TryReadApp(6, 33, 4, out var b1) ||
+            !DchuProtocol.TryReadApp(6, 37, 4, out var b2) ||
+            !DchuProtocol.TryReadApp(6, 41, 4, out var b3)) return false;
+        int a = BitConverter.ToInt32(b1, 0);
+        int b = BitConverter.ToInt32(b2, 0);
+        float t = BitConverter.ToSingle(b3, 0);
+        if (a is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl1 = a; pl1Set = true; }
+        if (b is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl2 = b; pl2Set = true; }
+        if (!float.IsNaN(t) && !float.IsInfinity(t) && t is >= 1 and <= 128) { plTime = t; plTimeSet = true; }
         return true;
     }
 
-    public bool TryReadPlTime(out float seconds)
+    /// <summary>
+    /// Reads the firmware default PL values from DCHU package 18: u32 LE at [8..11] and
+    /// [12..15] auto-scaled from uW/mW/W, and the default PL time window u16 LE at [219..220].
+    /// </summary>
+    public bool TryReadDchuPowerDefaults(out int pl1, out int pl2, out float plTime)
     {
-        seconds = 0;
-        if (AppEnvironment.IsSafeMode) { seconds = 28; return true; }
-        if (DchuProtocol.TryReadApp(6, 41, 4, out var cur))
-        {
-            float value = BitConverter.ToSingle(cur, 0);
-            if (value is >= 1 and <= 128) { seconds = value; return true; }
-        }
-        if (!DchuProtocol.TryReadApp(6, 114, 4, out var def)) return false;
-        float fallback = BitConverter.ToSingle(def, 0);
-        if (fallback is < 1 or > 128) return false;
-        seconds = fallback;
-        return true;
+        pl1 = pl2 = 0;
+        plTime = 0;
+        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; plTime = 28; return true; }
+        if (!DchuProtocol.TryGetBuffer(18, out var pkg) || pkg.Length < 221) return false;
+        static double Scale(uint raw) => raw > 1_000_000 ? raw / 1_000_000.0 : raw > 1_000 ? raw / 1_000.0 : raw;
+        int d1 = (int)Math.Round(Scale(BitConverter.ToUInt32(pkg, 8)));
+        int d2 = (int)Math.Round(Scale(BitConverter.ToUInt32(pkg, 12)));
+        if (d1 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl1 = d1;
+        if (d2 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl2 = d2;
+        int t = BitConverter.ToUInt16(pkg, 219);
+        if (t is >= 1 and <= 128) plTime = t;
+        return pl1 > 0 || pl2 > 0 || plTime > 0;
     }
 
     /// <summary>
