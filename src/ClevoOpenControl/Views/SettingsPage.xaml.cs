@@ -85,7 +85,6 @@ public partial class SettingsPage : UserControl
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             VersionValue.Text = AppEnvironment.VersionDisplay;
-            UpdateMetaText.Text = string.Format(AppServices.Loc["Settings.LocalChangelog"], AppEnvironment.VersionOnly);
             RefreshAcpiStatus();
         }
         finally { _loading = false; }
@@ -187,7 +186,7 @@ public partial class SettingsPage : UserControl
         AppServices.Settings.Current.AutoStart = value;
         AppServices.Settings.Save();
         bool ok = AutoStartService.SetEnabled(value);
-        ShowResult(ok, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.AutoStart.Desc"]);
+        ShowResult(ok, AppServices.Loc["Settings.Saved"], string.Empty);
     }
 
     private async void CcShieldToggle_Click(object sender, RoutedEventArgs e)
@@ -205,7 +204,7 @@ public partial class SettingsPage : UserControl
         else
         {
             AppServices.CcGuard.Stop();
-            ShowResult(true, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.CcShield.Desc"]);
+            ShowResult(true, AppServices.Loc["Settings.Saved"], string.Empty);
         }
     }
 
@@ -340,7 +339,6 @@ public partial class SettingsPage : UserControl
     {
         var loc = AppServices.Loc;
         TitleText.Text = loc["Settings.Title"];
-        SubtitleText.Text = loc["Settings.Subtitle"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
@@ -348,25 +346,18 @@ public partial class SettingsPage : UserControl
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
         OsdLabel.Text = loc["Settings.Osd"];
-        OsdDesc.Text = loc["Settings.Osd.Desc"];
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
-        OsdToggle.OnContent = loc["Controls.On"];
-        OsdToggle.OffContent = loc["Controls.Off"];
         WindowTitle.Text = loc["Settings.Window"];
         StartMinimizedLabel.Text = loc["Settings.StartMinimized"];
         ShowOnStartupLabel.Text = loc["Settings.ShowOnStartup"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
-        AutoStartDesc.Text = loc["Settings.AutoStart.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
-        CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
         CleanupUnsupportedLabel.Text = loc["Settings.CleanupUnsupported"];
-        CleanupUnsupportedDesc.Text = loc["Settings.CleanupUnsupported.Desc"];
         CleanupUnsupportedButton.Content = loc["Settings.RunCleanup"];
         ShieldButton.Content = loc["Settings.ApplyShield"];
         DeepCleanButton.Content = loc["Settings.DeepClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
-        DriversDesc.Text = loc["Settings.Drivers.Desc"];
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
@@ -375,9 +366,7 @@ public partial class SettingsPage : UserControl
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
         OpenReleaseButton.Content = loc["Settings.OpenRelease"];
         ChangelogButton.Content = loc["Settings.ViewChangelog"];
-        UpdateMetaText.Text = string.Format(loc["Settings.LocalChangelog"], AppEnvironment.VersionOnly);
         AboutTitle.Text = loc["Settings.About"];
-        AboutDesc.Text = loc["Settings.About.Desc"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];
         VersionLabel.Text = loc["Settings.Version"];
         GitHubButton.Content = loc["Settings.GitHub"];

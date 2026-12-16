@@ -183,7 +183,7 @@ public sealed class HardwareService
             }
         }
 
-        bool pl1Pl2 = hasDchu && TryReadPl1Pl2(out _, out _);
+        bool pl1Pl2 = hasDchu;
 
         bool gpuSwitchCap = cap is not null && (cap[18] & 0x01) != 0;
         bool touchpad = hasDchu && ((cap is not null && (cap[21] & 0x20) != 0) || Os.HasPrecisionTouchpad());
@@ -557,18 +557,28 @@ public sealed class HardwareService
     }
 
     // ---------------------------------------------------------------------
-    // PL1 / PL2 (optional, only exposed when current values read back plausibly)
+    // PL1 / PL2 (CC 4.0 AppSettings page 6 offsets 33/37, defaults at 110/112)
     // ---------------------------------------------------------------------
     public bool TryReadPl1Pl2(out int pl1, out int pl2)
     {
         pl1 = 0; pl2 = 0;
         if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; return true; }
+        if (DchuProtocol.TryReadApp(6, 33, 4, out var cur1) && DchuProtocol.TryReadApp(6, 37, 4, out var cur2))
+        {
+            int a = BitConverter.ToInt32(cur1, 0);
+            int b = BitConverter.ToInt32(cur2, 0);
+            if (a is >= 5 and <= 350 && b is >= 5 and <= 450)
+            {
+                pl1 = a; pl2 = b;
+                return true;
+            }
+        }
         if (!DchuProtocol.TryReadApp(6, 110, 2, out var b1)) return false;
         if (!DchuProtocol.TryReadApp(6, 112, 4, out var b2)) return false;
-        int a = BitConverter.ToUInt16(b1, 0);
-        int b = BitConverter.ToInt32(b2, 0);
-        if (a < 5 || a > 300 || b < 5 || b > 400) return false;
-        pl1 = a; pl2 = b;
+        int def1 = BitConverter.ToUInt16(b1, 0);
+        int def2 = BitConverter.ToInt32(b2, 0);
+        if (def1 is < 5 or > 350 || def2 is < 5 or > 450) return false;
+        pl1 = def1; pl2 = def2;
         return true;
     }
 

@@ -9,6 +9,7 @@
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
         Focusable="True"
+        FontFamily="{StaticResource AppFontFamily}"
         PreviewKeyDown="Window_PreviewKeyDown">
     <Border Width="324" Margin="12" CornerRadius="10" Background="#F51C1C1C" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10">
         <Border.Effect>
