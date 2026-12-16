@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Runtime.InteropServices;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Views;
@@ -23,6 +26,7 @@ public partial class MainWindow : FluentWindow
     public MainWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => FitToWorkArea();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
 
@@ -38,6 +42,7 @@ public partial class MainWindow : FluentWindow
         SidebarVersion.Text = $"{AppEnvironment.VersionOnly} {AppEnvironment.CommitShort}";
         SidebarDevice.Text = AppServices.Hardware.Capabilities.Model;
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
+
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
         _dashboardPage.UpdateTelemetry(AppServices.Telemetry.Current);
         Navigate("dashboard");
@@ -86,7 +91,7 @@ public partial class MainWindow : FluentWindow
 
     public void ApplySidebarState()
     {
-        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 60 : 220);
+        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 60 : 200);
         SidebarFooter.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
         SidebarFooterColumn.Width = _sidebarCollapsed ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         SidebarToggleIcon.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
@@ -164,6 +169,47 @@ public partial class MainWindow : FluentWindow
     {
         _dashboardPage.RefreshPowerModeFromHardware(AppServices.Hardware.GetPowerMode());
     }
+
+    private void FitToWorkArea()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            var monitor = MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return;
+            uint dpi = GetDpiForWindow(hwnd);
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            double workW = (info.rcWork.Right - info.rcWork.Left) / scale;
+            double workH = (info.rcWork.Bottom - info.rcWork.Top) / scale;
+            Width = Math.Min(Width, Math.Max(MinWidth, workW - 16));
+            Height = Math.Min(Height, Math.Max(MinHeight, workH - 16));
+            Left = info.rcWork.Left / scale + Math.Max(0, (workW - Width) / 2);
+            Top = info.rcWork.Top / scale + Math.Max(0, (workH - Height) / 2);
+        }
+        catch { }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {

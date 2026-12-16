@@ -49,8 +49,14 @@ public partial class FanPage : UserControl
 
             _powerMode = AppServices.Hardware.GetPowerMode();
             if (hasFan) ReloadFanOptions();
-            if (hasPl && AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
+            if (hasPl)
             {
+                if (!AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
+                {
+                    var s = AppServices.Settings.Current;
+                    pl1 = s.Pl1Watts > 0 ? s.Pl1Watts : 45;
+                    pl2 = s.Pl2Watts > 0 ? s.Pl2Watts : 80;
+                }
                 Pl1Box.Text = pl1.ToString();
                 Pl2Box.Text = pl2.ToString();
             }
@@ -70,26 +76,19 @@ public partial class FanPage : UserControl
         {
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
-            UpdateFanCurveVisibility(current);
             ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
         }
         finally { _loading = false; }
 
-        if (current == FanMode.Custom)
+        if (_fanCurves.Count == 0)
         {
-            if (_fanCurves.Count == 0)
-            {
-                int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
-                for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
-                InitializeFanSelector(count);
-            }
-            AppServices.FanController?.SetCurves(_fanCurves);
-            AppServices.SyncFanController(FanMode.Custom);
+            int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+            for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
+            InitializeFanSelector(count);
         }
-        else
-        {
-            AppServices.FanController?.Deactivate();
-        }
+        AppServices.FanController?.SetCurves(_fanCurves);
+        if (current == FanMode.Custom) AppServices.SyncFanController(FanMode.Custom);
+        else AppServices.FanController?.Deactivate();
     }
 
     private void InitializeFanSelector(int count)
@@ -108,11 +107,6 @@ public partial class FanPage : UserControl
         ShowFanCurve(FanSelectorCombo.SelectedIndex);
     }
 
-    private void UpdateFanCurveVisibility(FanMode mode)
-    {
-        FanCurvePanel.Visibility = mode == FanMode.Custom ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void LoadFanCurvesFromHardware()
     {
         var curves = AppServices.Hardware.ReadFanCurves();
@@ -120,7 +114,12 @@ public partial class FanPage : UserControl
         int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
         if (curves is not null)
         {
-            foreach (var (index, curve) in curves) _fanCurves[index] = curve;
+            foreach (var (index, curve) in curves)
+            {
+                _fanCurves[index] = curve;
+                AppServices.Settings.Current.CustomFanCurves[index] = curve.Clone();
+            }
+            if (curves.Count > 0) AppServices.Settings.Save();
         }
         if (_fanCurves.Count == 0)
         {
@@ -175,7 +174,7 @@ public partial class FanPage : UserControl
             double maxTemp = Math.Max(100, points.Max(p => p.Temperature));
             if (maxTemp - minTemp < 10) maxTemp = minTemp + 10;
 
-            const double left = 48, top = 18, right = 16, bottom = 30;
+            const double left = 44, top = 14, right = 12, bottom = 26;
             double plotW = width - left - right;
             double plotH = height - top - bottom;
             if (plotW <= 10 || plotH <= 10) return;
@@ -183,10 +182,10 @@ public partial class FanPage : UserControl
             var accentBrush = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0, 120, 212));
             var accent = accentBrush.Color;
             var labelBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
-            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.2 };
+            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.18 };
             var accentLine = new SolidColorBrush(accent);
             var fillBrush = new LinearGradientBrush(
-                Color.FromArgb(70, accent.R, accent.G, accent.B),
+                Color.FromArgb(60, accent.R, accent.G, accent.B),
                 Color.FromArgb(4, accent.R, accent.G, accent.B), 90);
 
             double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
@@ -270,7 +269,6 @@ public partial class FanPage : UserControl
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
         bool ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
         AppServices.Settings.Save();
-        UpdateFanCurveVisibility(option.Mode);
         if (option.Mode == FanMode.Custom)
         {
             LoadFanCurvesFromHardware();
@@ -295,14 +293,21 @@ public partial class FanPage : UserControl
         var curve = BuildCurveFromRows();
         _fanCurves[_selectedFanIndex] = curve;
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
-        if (ok)
+        if (!ok)
         {
-            foreach (var (idx, c) in _fanCurves) AppServices.Settings.Current.CustomFanCurves[idx] = c.Clone();
-            AppServices.Settings.Save();
-            ShowFanCurve(_selectedFanIndex);
-            AppServices.SyncFanController(FanMode.Custom);
+            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        foreach (var (idx, c) in _fanCurves) AppServices.Settings.Current.CustomFanCurves[idx] = c.Clone();
+        // Applying a custom table implicitly selects Custom fan mode for the current power mode.
+        if (AppServices.Hardware.GetFanMode() != FanMode.Custom)
+        {
+            AppServices.Hardware.SetFanModeForPowerMode(_powerMode, FanMode.Custom);
+            ReloadFanOptions();
+        }
+        AppServices.Settings.Save();
+        ShowFanCurve(_selectedFanIndex);
+        AppServices.SyncFanController(FanMode.Custom);
     }
 
     private void FanResetButton_Click(object sender, RoutedEventArgs e)
@@ -355,7 +360,7 @@ public partial class FanPage : UserControl
             AppServices.Settings.Current.Pl1Watts = pl1;
             AppServices.Settings.Current.Pl2Watts = pl2;
             AppServices.Settings.Save();
-            AppServices.Osd.Show(AppServices.Loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W");
+            AppServices.Osd.Show(AppServices.Loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", "\uE9D9");
         }
         else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -364,31 +369,24 @@ public partial class FanPage : UserControl
     {
         var loc = AppServices.Loc;
         TitleText.Text = loc["Fan.Title"];
-        SubtitleText.Text = loc["Fan.Subtitle"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.Unsupported"];
         FanTitle.Text = loc["Controls.Fan"];
-        FanDesc.Text = loc["Controls.Fan.Desc"];
         FanModeLabel.Text = loc["Controls.FanMode"];
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
         ActiveFanLabel.Text = loc["Controls.Fan.Active"];
-        ActiveFanNoteText.Text = loc["Controls.Fan.ActiveNote"];
-        ActiveFanToggle.OnContent = loc["Controls.On"];
-        ActiveFanToggle.OffContent = loc["Controls.Off"];
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
-        FanNoteText.Text = loc["Controls.Fan.Note"];
         PlTitle.Text = loc["Fan.PowerLimits"];
         Pl1Label.Text = loc["Controls.Pl1"];
         Pl2Label.Text = loc["Controls.Pl2"];
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
-        PlNoteText.Text = loc["Controls.Pl.Note"];
 
         if (!_initialized) return;
         bool previous = _loading;
@@ -396,9 +394,14 @@ public partial class FanPage : UserControl
         try
         {
             if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
-            if (AppServices.Hardware.Capabilities.HasPl1Pl2 &&
-                AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
+            if (AppServices.Hardware.Capabilities.HasPl1Pl2)
             {
+                if (!AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
+                {
+                    var s = AppServices.Settings.Current;
+                    pl1 = s.Pl1Watts > 0 ? s.Pl1Watts : 45;
+                    pl2 = s.Pl2Watts > 0 ? s.Pl2Watts : 80;
+                }
                 Pl1Box.Text = pl1.ToString();
                 Pl2Box.Text = pl2.ToString();
             }
