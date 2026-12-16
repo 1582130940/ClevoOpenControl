@@ -28,11 +28,6 @@ public partial class BatteryPage : UserControl
         _ = RefreshPageAsync();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
-    {
-        await RefreshPageAsync();
-    }
-
     private async Task RefreshPageAsync()
     {
         try
@@ -117,10 +112,10 @@ public partial class BatteryPage : UserControl
         DischargeRateValue.Text = info.DischargeRateW.HasValue ? $"{info.DischargeRateW.Value:0.##} W" : loc["Common.Dash"];
         MaxChargeValue.Text = info.MaxChargeW.HasValue ? $"{info.MaxChargeW.Value:0.##} W" : loc["Common.Dash"];
         MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
-        SetRowVisible(ChargeRateLabel, true);
-        SetRowVisible(DischargeRateLabel, true);
-        SetRowVisible(MaxChargeLabel, info.MaxChargeW.HasValue);
-        SetRowVisible(MinChargeLabel, info.MinChargeW.HasValue);
+        SetPairVisible(ChargeRateLabel, ChargeRateValue, true);
+        SetPairVisible(DischargeRateLabel, DischargeRateValue, true);
+        SetPairVisible(MaxChargeLabel, MaxChargeValue, info.MaxChargeW.HasValue);
+        SetPairVisible(MinChargeLabel, MinChargeValue, info.MinChargeW.HasValue);
     }
 
     private static string FormatCapacity(double? wh, long? mah, LocalizationService loc)
@@ -227,7 +222,7 @@ public partial class BatteryPage : UserControl
         if (mode == BatteryChargeMode.Custom) { settings.BatteryCustomStart = start; settings.BatteryCustomStop = stop; }
         AppServices.Settings.Save();
         if (ok) _chargeInfo = AppServices.Hardware.GetChargeModeInfo();
-        ShowResult(ok, ok ? loc["Battery.Saved"] : loc["Common.Failed"], ok ? loc["Battery.Mode.Desc"] : loc["Battery.ReadFailed"]);
+        ShowResult(ok, ok ? loc["Battery.Saved"] : loc["Common.Failed"], string.Empty);
         RenderChargeInfo(_chargeInfo);
     }
 
@@ -239,25 +234,17 @@ public partial class BatteryPage : UserControl
         ResultBar.IsOpen = true;
     }
 
-    private static void SetRowVisible(FrameworkElement element, bool visible)
+    private static void SetPairVisible(UIElement label, UIElement value, bool visible)
     {
-        if (element.Parent is not Grid grid) return;
-        int row = Grid.GetRow(element);
-        if (row >= 0 && row < grid.RowDefinitions.Count)
-            grid.RowDefinitions[row].Height = new GridLength(visible ? 30 : 0);
-        foreach (var child in grid.Children.OfType<FrameworkElement>())
-        {
-            if (Grid.GetRow(child) == row)
-                child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
+        var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        label.Visibility = visibility;
+        value.Visibility = visibility;
     }
 
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
         TitleText.Text = loc["Battery.Title"];
-        SubtitleText.Text = loc["Battery.Subtitle"];
-        RefreshButton.Content = loc["Battery.Refresh"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
@@ -272,14 +259,10 @@ public partial class BatteryPage : UserControl
         MaxChargeLabel.Text = loc["Battery.MaxChargePower"];
         MinChargeLabel.Text = loc["Battery.MinChargePower"];
         ChargeTitle.Text = loc["Battery.Mode"];
-        ChargeDesc.Text = loc["Battery.Mode.Desc"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
-        RbMaximumDesc.Text = loc["Battery.Mode.Maximum.Desc"];
         RbRecommendedTitle.Text = loc["Battery.Mode.Recommended"];
-        RbRecommendedDesc.Text = loc["Battery.Mode.Recommended.Desc"];
         RbCustomTitle.Text = loc["Battery.Mode.Custom"];
-        RbCustomDesc.Text = loc["Battery.Mode.Custom.Desc"];
         CustomStartLabel.Text = loc["Battery.CustomStart"];
         CustomStopLabel.Text = loc["Battery.CustomStop"];
         ChargeApplyButton.Content = loc["Battery.Apply"];

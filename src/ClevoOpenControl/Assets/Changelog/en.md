@@ -1,3 +1,9 @@
+## 0.0.0.5
+- Unified Fluent typography, spacing and input controls across all pages.
+- Responsive window sizing and telemetry cards; compact dashboard and battery layouts.
+- Fan curve and PL1/PL2 always editable; applying a curve switches to Custom fan mode.
+- Improved OSD animation and localized lock-key and volume feedback.
+
 ## 0.0.0.4
 - Fixed DCHU loading and package checks; restored GPU switching and battery charge control.
 - Added PCH temperature via PawnIO and restored light bar control.

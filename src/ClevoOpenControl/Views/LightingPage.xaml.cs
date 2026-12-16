@@ -386,7 +386,6 @@ public partial class LightingPage : UserControl
     {
         var loc = AppServices.Loc;
         TitleText.Text = loc["Lighting.Title"];
-        SubtitleText.Text = loc["Lighting.Subtitle"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
@@ -401,13 +400,9 @@ public partial class LightingPage : UserControl
         PaletteLabel.Text = loc["Lighting.Palette"];
         ApplyEffectButton.Content = loc["Lighting.Apply"];
         SleepTitle.Text = loc["Lighting.SleepTimer"];
-        SleepNote.Text = loc["Lighting.SleepTimer.Note"];
-        SleepToggle.OnContent = loc["Lighting.SleepTimer.Enable"];
-        SleepToggle.OffContent = loc["Lighting.SleepTimer.Enable"];
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
         SleepApplyButton.Content = loc["Lighting.SleepTimer.Apply"];
         LightBarTitle.Text = loc["Lighting.LightBar"];
-        LightBarDesc.Text = loc["Lighting.LightBar.Desc"];
         LightBarEffectTitle.Text = loc["Lighting.Effect"];
         LightBarBrightnessLabel.Text = loc["Lighting.Brightness"];
         LightBarSpeedLabel.Text = loc["Lighting.Speed"];

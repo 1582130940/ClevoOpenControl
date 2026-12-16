@@ -51,7 +51,7 @@ public partial class DashboardPage : UserControl
         Loaded += (_, _) =>
         {
             _lockTimer.Start();
-            UpdateTelemetryLayout(ActualWidth > 0 ? ActualWidth : 1040);
+            UpdateTelemetryLayout(ActualWidth);
             if (!_initialized) { _initialized = true; ReloadAll(); }
         };
         Unloaded += (_, _) => _lockTimer.Stop();
@@ -79,7 +79,7 @@ public partial class DashboardPage : UserControl
     {
         if (TelemetryGrid is null || viewportWidth <= 0) return;
         double contentWidth = Math.Max(0, viewportWidth - 40);
-        int columns = contentWidth >= 1020 ? 5 : contentWidth >= 760 ? 3 : contentWidth >= 480 ? 2 : 1;
+        int columns = contentWidth >= 900 ? 5 : contentWidth >= 680 ? 3 : contentWidth >= 460 ? 2 : 1;
         if (columns == _telemetryColumns && TelemetryGrid.ColumnDefinitions.Count == columns) return;
         _telemetryColumns = columns;
 
@@ -96,12 +96,6 @@ public partial class DashboardPage : UserControl
             Grid.SetColumn(cards[i], i % columns);
             Grid.SetRow(cards[i], i / columns);
         }
-    }
-
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
-    {
-        try { await AppServices.Telemetry.PollOnceAsync(); }
-        catch (Exception ex) { AppEnvironment.Log("Manual telemetry refresh failed", ex); }
     }
 
     // -----------------------------------------------------------------
@@ -122,8 +116,6 @@ public partial class DashboardPage : UserControl
             RbQuiet.IsChecked = _powerMode == PowerMode.Quiet;
             RbEntertainment.IsChecked = _powerMode == PowerMode.Entertainment;
             RbPerformance.IsChecked = _powerMode == PowerMode.Performance;
-            UpdatePowerModeHint();
-
             ReloadWindowsPowerModes();
             if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
@@ -206,22 +198,10 @@ public partial class DashboardPage : UserControl
         AppServices.Settings.Current.LastPowerMode = mode;
         AppServices.Settings.Save();
         AppServices.SyncFanController(linkedFan);
-        UpdatePowerModeHint();
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
         AppServices.Tray?.RefreshModeChecks();
-    }
-
-    private void UpdatePowerModeHint()
-    {
-        var loc = AppServices.Loc;
-        PowerModeHint.Text = _powerMode switch
-        {
-            PowerMode.Performance => loc["Mode.Performance.Desc"],
-            PowerMode.Quiet => loc["Mode.Quiet.Desc"],
-            _ => loc["Mode.Entertainment.Desc"],
-        };
     }
 
     public void RefreshPowerModeFromHardware(PowerMode mode)
@@ -232,7 +212,6 @@ public partial class DashboardPage : UserControl
         RbEntertainment.IsChecked = mode == PowerMode.Entertainment;
         RbPerformance.IsChecked = mode == PowerMode.Performance;
         _loading = false;
-        UpdatePowerModeHint();
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
         else AppServices.FanController?.Deactivate();
     }
@@ -321,7 +300,6 @@ public partial class DashboardPage : UserControl
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
-        LockTogglePanel.Children.Clear();
         var cap = AppServices.Hardware.Capabilities;
         var loc = AppServices.Loc;
         if (cap.HasTouchpadControl) AddToggleRow(SystemTogglePanel, loc["Controls.Touchpad"], AppServices.Hardware.ReadTouchpad(), v => AppServices.Hardware.SetTouchpad(v));
@@ -343,17 +321,17 @@ public partial class DashboardPage : UserControl
         }
 
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        _capsToggle = AddToggleRow(LockTogglePanel, loc["Controls.CapsLock"], caps, v =>
+        _capsToggle = AddToggleRow(SystemTogglePanel, loc["Controls.CapsLock"], caps, _ =>
         {
             HardwareService.ToggleLockKey(0x14);
             return true;
         });
-        _numToggle = AddToggleRow(LockTogglePanel, loc["Controls.NumLock"], num, v =>
+        _numToggle = AddToggleRow(SystemTogglePanel, loc["Controls.NumLock"], num, _ =>
         {
             HardwareService.ToggleLockKey(0x90);
             return true;
         });
-        _scrollToggle = AddToggleRow(LockTogglePanel, loc["Controls.ScrollLock"], scroll, v =>
+        _scrollToggle = AddToggleRow(SystemTogglePanel, loc["Controls.ScrollLock"], scroll, _ =>
         {
             HardwareService.ToggleLockKey(0x91);
             return true;
@@ -362,14 +340,14 @@ public partial class DashboardPage : UserControl
 
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter)
     {
-        var row = new Grid { Margin = new Thickness(0, 4, 22, 4) };
+        var row = new Grid { Margin = new Thickness(0, 3, 20, 3) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new TextBlock
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 13,
+            FontSize = 12.5,
             Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
         };
         var toggle = new Wpf.Ui.Controls.ToggleSwitch
@@ -574,26 +552,17 @@ public partial class DashboardPage : UserControl
     {
         var loc = AppServices.Loc;
         TitleText.Text = loc["Nav.Dashboard"];
-        SubtitleText.Text = loc["Dashboard.Subtitle"];
-        RefreshButton.Content = loc["Overview.Refresh"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
-        PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
         RbQuietTitle.Text = loc["Mode.Quiet"];
-        RbQuietDesc.Text = loc["Mode.Quiet.Desc"];
         RbEntertainmentTitle.Text = loc["Mode.Entertainment"];
-        RbEntertainmentDesc.Text = loc["Mode.Entertainment.Desc"];
         RbPerformanceTitle.Text = loc["Mode.Performance"];
-        RbPerformanceDesc.Text = loc["Mode.Performance.Desc"];
-        UpdatePowerModeHint();
         FanRuleTitle.Text = loc["Controls.FanRule"];
-        FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
 
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];
-        WinPowerDesc.Text = loc["PowerModeWindows.Desc"];
         WinPowerAcLabel.Text = loc["PowerModeWindows.Ac"];
         WinPowerDcLabel.Text = loc["PowerModeWindows.Dc"];
         _winPowerOptions[0].Display = loc["PowerModeWindows.Efficiency"];
@@ -637,25 +606,21 @@ public partial class DashboardPage : UserControl
         DiskTempLabel.Text = loc["Overview.ShortTemp"];
 
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
-        GpuDesc.Text = loc["Controls.GpuSwitch.Desc"];
         RbGpuIntegrated.Content = loc["Controls.Gpu.Integrated"];
         RbGpuHybrid.Content = loc["Controls.Gpu.Hybrid"];
         RbGpuDynamic.Content = loc["Controls.Gpu.Dynamic"];
         RbGpuDiscrete.Content = loc["Controls.Gpu.Discrete"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
         SystemTitle.Text = loc["Controls.SystemToggles"];
-        LockSectionTitle.Text = loc["Controls.LockKeys"];
 
         DisplayTitle.Text = loc["Controls.DisplayAudio"];
         BlueLightLabel.Text = loc["Controls.BlueLight"];
         BrightnessLabel.Text = loc["Controls.Brightness"];
         VolumeLabel.Text = loc["Controls.Volume"];
-        MuteToggle.OnContent = loc["Controls.Unmute"];
-        MuteToggle.OffContent = loc["Controls.Mute"];
         RefreshLockKeys();
         if (AppServices.Hardware.Capabilities.HasFanControl && _initialized)
             ReloadFanRuleOptions();
-        if (SystemTogglePanel.Children.Count > 0 || LockTogglePanel.Children.Count > 0) BuildSystemToggles();
+        if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();
         UpdateTelemetry(_snapshot);
     }
 }
