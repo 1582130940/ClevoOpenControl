@@ -39,7 +39,7 @@ hardware feature.
 - **System switches** — touchpad (Windows Precision Touchpad, Ctrl+Win+F24), camera (DCHU command 34 + saved state),
   Windows airplane mode (Radio Management COM), Windows/Fn key lock and Caps/Num/Scroll Lock switches.
 - **Display & audio** — continuous blue-light filter, brightness, volume, mute and OSD with configurable opacity
-  (default 50%) and display duration (default 1.2 s).
+  (default 50%) and display duration in whole seconds (1–5 s, default 2 s).
 - **Fn hotkeys** — opt-in native `OutLog` (`PowerBIOSServer_Out`, `Arg001^`) monitoring for F3 mode cycle, F6
   microphone mute, F9 touchpad, F10 internal display off/wake, F11 airplane mode, brightness and keyboard backlight
   events. The Fn Keys page shows the firmware key map and recent events side by side. Remapping is EC-defined; Control
@@ -67,7 +67,7 @@ Flexikey macros and CPU/GPU overclocking are intentionally not implemented.
 ## Download
 
 Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest).
-The FluentSetup installer bundles the .NET 11 Desktop Runtime when needed and runs the setup helper to install, update
+The FluentSetup installer downloads the .NET 11 Desktop Runtime when missing and runs the setup helper to install, update
 or skip PawnIO, update matching AcpiBridge drivers, remove strictly older matching packages, and register the elevated
 logon task.
 
@@ -90,7 +90,7 @@ scripts\                      build and dependency scripts
 .\scripts\build.ps1
 
 # Build the installer (requires the FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.9 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2.2.0.0
 ```
 
 Requirements: Windows 10 1809+ / Windows 11 x64 and the .NET 11 SDK. For UI work only:
@@ -99,7 +99,7 @@ Requirements: Windows 10 1809+ / Windows 11 x64 and the .NET 11 SDK. For UI work
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.9 <8-char commit id>`.
+Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.10 <8-char commit id>`.
 
 ## Warnings
 
