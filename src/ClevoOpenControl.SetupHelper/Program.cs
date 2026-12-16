@@ -11,8 +11,9 @@ namespace ClevoOpenControl.SetupHelper;
 /// <summary>
 /// Post-install helper used by FluentSetup and the settings page:
 ///  - installs/updates PawnIO only when missing or older than the bundled version;
-///  - updates the Clevo Insyde AcpiBridge driver when a matching newer INF is bundled
-///    and removes strictly older matching driver packages on a best-effort basis.
+///  - updates the Clevo Insyde AcpiBridge drivers for ACPI\CLV0001 and ACPI\CLV0002 when a
+///    matching newer INF is bundled, and removes strictly older matching packages that are no
+///    longer bound to either device.
 /// </summary>
 internal static class Program
 {
@@ -148,68 +149,93 @@ internal static class Program
     }
 
     // ------------------------------------------------------------------
-    // Clevo Insyde AcpiBridge
+    // Clevo Insyde AcpiBridge (ACPI\CLV0001 and ACPI\CLV0002)
     // ------------------------------------------------------------------
+    private sealed record AcpiDriverTarget(string DeviceId, string PackageDir, string InfName, string OriginalInfName);
+
+    private static readonly AcpiDriverTarget[] AcpiTargets =
+    [
+        new(@"ACPI\CLV0001", "AcpiBridge", "AcpiBridge.Inf", "acpibridge.inf"),
+        new(@"ACPI\CLV0002", "AcpiBridge1", "AcpiBridge1.Inf", "acpibridge1.inf"),
+    ];
+
     private static int HandleAcpiBridge(string baseDir, bool dryRun)
     {
-        string driverDir = Path.Combine(baseDir, "drivers", "AcpiBridge1");
-        string infPath = Path.Combine(driverDir, "AcpiBridge1.Inf");
-        if (!File.Exists(infPath))
+        int exit = 0;
+        var presentDevices = AcpiTargets.Where(t => DeviceExists(t.DeviceId)).Select(t => t.DeviceId).ToList();
+        if (presentDevices.Count == 0)
         {
-            Log("AcpiBridge: bundled driver package not found, skipping.");
+            Log("AcpiBridge: neither ACPI\\CLV0001 nor ACPI\\CLV0002 is present, skipping.");
             return 0;
         }
+        Log("AcpiBridge: present devices = " + string.Join(", ", presentDevices));
 
-        string infText = File.ReadAllText(infPath);
-        bool matchesClv0002 = infText.Contains(@"ACPI\CLV0002", StringComparison.OrdinalIgnoreCase);
-        bool matchesClv0001 = infText.Contains(@"ACPI\CLV0001", StringComparison.OrdinalIgnoreCase);
-        bool device0002 = DeviceExists(@"ACPI\CLV0002");
-        bool device0001 = DeviceExists(@"ACPI\CLV0001");
-        if (!((matchesClv0002 && device0002) || (matchesClv0001 && device0001)))
+        foreach (var target in AcpiTargets)
         {
-            Log("AcpiBridge: INF hardware IDs do not match a device present on this machine, skipping.");
-            return 0;
-        }
-
-        Version? bundled = ParseInfDriverVersion(infText);
-        Version? installed = ReadInstalledDriverVersion(device0002 ? @"ACPI\CLV0002" : @"ACPI\CLV0001");
-        Log($"AcpiBridge: bundled={bundled?.ToString() ?? "unknown"}, installed={installed?.ToString() ?? "none"}");
-        if (bundled is null)
-        {
-            Log("AcpiBridge: could not parse DriverVer from INF, skipping.");
-            return 1;
-        }
-        if (installed is not null && installed >= bundled)
-        {
-            Log("AcpiBridge: installed driver is already current, skipping.");
-            return 0;
-        }
-
-        Log($"AcpiBridge: installing newer driver '{infPath}'");
-        if (dryRun) return 0;
-        int code = RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out var output);
-        Log($"AcpiBridge: pnputil add-driver exit code {code}");
-        if (!string.IsNullOrWhiteSpace(output)) Log("pnputil: " + output.Trim());
-        if (code != 0) return 1;
-
-        // Remove strictly older matching driver packages that are no longer bound to the device.
-        try
-        {
-            string currentInf = ReadBoundInfName(device0002 ? @"ACPI\CLV0002" : @"ACPI\CLV0001") ?? string.Empty;
-            foreach (var pkg in EnumerateDriverPackages())
+            if (!presentDevices.Contains(target.DeviceId)) continue;
+            string infPath = Path.Combine(baseDir, "drivers", target.PackageDir, target.InfName);
+            if (!File.Exists(infPath))
             {
-                if (!pkg.OriginalName.Equals("acpibridge.inf", StringComparison.OrdinalIgnoreCase) &&
-                    !pkg.OriginalName.Equals("acpibridge1.inf", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (pkg.PublishedName.Equals(currentInf, StringComparison.OrdinalIgnoreCase)) continue;
-                if (pkg.Version is null || pkg.Version >= bundled) continue;
-                Log($"AcpiBridge: removing older driver package {pkg.PublishedName} ({pkg.Version})");
-                int del = RunProcess("pnputil.exe", $"/delete-driver {pkg.PublishedName} /uninstall", out var delOut);
-                Log($"AcpiBridge: delete-driver {pkg.PublishedName} exit code {del} {(del == 0 ? "" : delOut.Trim())}");
+                Log($"AcpiBridge: {target.DeviceId}: bundled INF not found at {infPath}, skipping (existing driver kept).");
+                continue;
             }
+
+            string infText = File.ReadAllText(infPath);
+            if (!infText.Contains(target.DeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                Log($"AcpiBridge: {target.DeviceId}: INF hardware IDs do not match, skipping.");
+                continue;
+            }
+
+            Version? bundled = ParseInfDriverVersion(infText);
+            Version? installed = ReadInstalledDriverVersion(target.DeviceId);
+            string boundInf = ReadBoundInfName(target.DeviceId) ?? "unknown";
+            Log($"AcpiBridge: {target.DeviceId}: bundled={bundled?.ToString() ?? "unknown"}, installed={installed?.ToString() ?? "none"}, bound={boundInf}");
+            if (bundled is null)
+            {
+                Log($"AcpiBridge: {target.DeviceId}: could not parse DriverVer from INF, skipping.");
+                exit |= 1;
+                continue;
+            }
+            if (installed is not null && installed >= bundled)
+            {
+                Log($"AcpiBridge: {target.DeviceId}: installed driver is already current, skipping.");
+                continue;
+            }
+
+            Log($"AcpiBridge: {target.DeviceId}: installing newer driver '{infPath}'");
+            if (dryRun) continue;
+            int code = RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out var output);
+            Log($"AcpiBridge: {target.DeviceId}: pnputil add-driver exit code {code}");
+            if (!string.IsNullOrWhiteSpace(output)) Log("pnputil: " + output.Trim());
+            if (code != 0)
+            {
+                exit |= 1;
+                continue;
+            }
+
+            // Remove strictly older matching driver packages that are no longer bound to any present device.
+            try
+            {
+                var boundInfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var device in presentDevices)
+                {
+                    var bound = ReadBoundInfName(device);
+                    if (!string.IsNullOrWhiteSpace(bound)) boundInfs.Add(bound);
+                }
+                foreach (var pkg in EnumerateDriverPackages())
+                {
+                    if (!pkg.OriginalName.Equals(target.OriginalInfName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (boundInfs.Contains(pkg.PublishedName)) continue;
+                    if (pkg.Version is null || pkg.Version >= bundled) continue;
+                    Log($"AcpiBridge: {target.DeviceId}: removing older driver package {pkg.PublishedName} ({pkg.Version})");
+                    int del = RunProcess("pnputil.exe", $"/delete-driver {pkg.PublishedName} /uninstall", out var delOut);
+                    Log($"AcpiBridge: delete-driver {pkg.PublishedName} exit code {del} {(del == 0 ? "" : delOut.Trim())}");
+                }
+            }
+            catch (Exception ex) { Log($"AcpiBridge: {target.DeviceId}: old package cleanup warning: " + ex.Message); }
         }
-        catch (Exception ex) { Log("AcpiBridge: old package cleanup warning: " + ex.Message); }
-        return 0;
+        return exit;
     }
 
     private static bool DeviceExists(string instancePrefix)

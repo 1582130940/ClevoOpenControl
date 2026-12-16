@@ -32,6 +32,31 @@ public sealed class CcCleanupService
         public bool RestartRecommended { get; set; }
     }
 
+    /// <summary>Stops Control Center user processes only (used by the startup shield guard).</summary>
+    public int StopProcessesOnly()
+    {
+        if (AppEnvironment.IsSafeMode) return 0;
+        int stopped = 0;
+        foreach (var name in CcProcessNames)
+        {
+            try
+            {
+                foreach (var proc in Process.GetProcessesByName(name))
+                {
+                    try
+                    {
+                        proc.Kill(entireProcessTree: true);
+                        proc.WaitForExit(1500);
+                        stopped++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+        return stopped;
+    }
+
     public CleanupResult ApplyShield()
     {
         var result = new CleanupResult();
@@ -171,6 +196,8 @@ public sealed class CcCleanupService
                     foreach (var valueName in key.GetValueNames())
                     {
                         var value = key.GetValue(valueName)?.ToString() ?? string.Empty;
+                        if (valueName.Equals("ClevoOpenControl", StringComparison.OrdinalIgnoreCase) ||
+                            value.Contains("ClevoOpenControl", StringComparison.OrdinalIgnoreCase)) continue;
                         if (needles.Any(n => valueName.Contains(n, StringComparison.OrdinalIgnoreCase) || value.Contains(n, StringComparison.OrdinalIgnoreCase)))
                         {
                             key.DeleteValue(valueName, false);

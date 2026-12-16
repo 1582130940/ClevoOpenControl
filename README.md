@@ -16,7 +16,10 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 - **Performance modes** — Quiet, Entertainment and Performance written through the EC/DCHU
   interface and controllable from the tray menu.
 - **Fan control** — per-power-mode fan modes (Automatic / Maximum / Silent / Turbo / Custom),
-  plus a 10-point custom fan curve editor per fan using the Clevo fan-table layout.
+  plus a 10-point custom fan curve editor per fan using the Clevo fan-table layout. The curve
+  view uses monotone cubic (PCHIP) interpolation, and an optional low-latency scheduler polls
+  temperatures every 0.5 s with rate-limited transitions to avoid the original Control Center
+  fan lag while keeping speed changes smooth.
 - **GPU switch** — Integrated / MSHybrid-Dynamic / Discrete when the device reports the
   capability, with an explicit restart prompt.
 - **System switches** — touchpad, camera, airplane mode, Windows-key lock, Fn-key lock and
@@ -31,7 +34,9 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 - **Settings** — English / Simplified Chinese / Traditional Chinese (follows Windows by
   default), dark/light/system theme, OSD (lock keys, volume keys, mode changes), start
   minimized, show-on-startup, elevated auto-start, CC shield / deep clean, update checks
-  against GitHub Releases.
+  against GitHub Releases. The CC shield is enabled by default: it terminates Control Center
+  on startup, disables its launch hooks, and keeps a lightweight guard running to prevent
+  CC from respawning while Clevo Open Control is active.
 - **Compatibility** — imports existing Control Center registry settings and
   `C:\ComboKey\profile_Fan.xml`. Flexikey macros and CPU/GPU overclocking are intentionally
   **not** implemented; their old configs can be removed with one click.
@@ -42,7 +47,9 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 ## Compatibility & scope
 
 This project targets **Clevo laptops with an Insyde ACPI Bridge** (`ACPI\CLV0001`,
-`ACPI\CLV0002` and `InsydeDCHU.dll`). It was developed by analysing the interface of
+`ACPI\CLV0002` and `InsydeDCHU.dll`). Both ACPI bridge devices are detected at runtime and
+shown with their driver versions in Settings; the setup helper supports both matching OEM
+INF packages (`AcpiBridge.Inf` for `CLV0001`, `AcpiBridge1.Inf` for `CLV0002`). It was developed by analysing the interface of
 the Clevo X58xWNx Control Center packages (CC 3.0 / CC 4.0), but every machine differs:
 capability detection decides which pages, switches, fan modes and lighting effects are shown.
 Anything that cannot be confirmed is hidden rather than guessed. Other EC-only or non-Insyde
@@ -89,7 +96,7 @@ Everything needed to compile is kept inside the working directory and is ignored
 # 3. Publish app + setup helper into publish\app
 .\scripts\build.ps1
 # 4. Build the FluentSetup installer (requires FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.1 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.2 -D PawnIOVersion=2.2.0.0
 ```
 
 Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
@@ -98,7 +105,7 @@ Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Version format: `0.0.0.1 <8-char commit id>` (for example `0.0.0.1 1234abcd`).
+Version format: `0.0.0.2 <8-char commit id>` (for example `0.0.0.2 1234abcd`).
 
 ## Warnings
 

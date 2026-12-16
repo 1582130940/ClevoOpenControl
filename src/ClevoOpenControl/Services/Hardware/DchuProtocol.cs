@@ -61,6 +61,7 @@ public static class DchuProtocol
         {
             Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"),
             Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"),
+            Path.Combine(Environment.SystemDirectory, "DCHU", "InsydeDCHU.dll"),
         };
         list.AddRange(FallbackPaths);
         try

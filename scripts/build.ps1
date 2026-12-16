@@ -27,7 +27,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.1"
+$version = "0.0.0.2"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
@@ -75,7 +75,8 @@ if (-not (Test-Path (Join-Path $publishDrivers "README.txt"))) {
 Optional driver payload:
   PawnIO_setup.exe   - PawnIO installer (detected/updated/skipped by ClevoOpenControl.SetupHelper.exe)
   PawnIO.version     - expected PawnIO version, e.g. 2.2.0.0
-  AcpiBridge1\       - matching Clevo Insyde AcpiBridge INF/SYS/CAT/DLL package
+  AcpiBridge1\       - ACPI\CLV0002 Insyde DCHU bridge INF/SYS/CAT/DLL package
+  AcpiBridge\        - ACPI\CLV0001 legacy Insyde AcpiBridge INF/SYS/CAT package
 Run scripts\fetch-deps.ps1 before building to populate these files.
 "@
 }

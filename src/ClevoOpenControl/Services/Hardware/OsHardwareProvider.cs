@@ -75,6 +75,56 @@ public sealed class OsHardwareProvider
         catch { return "GPU"; }
     }
 
+    /// <summary>Reads present Insyde ACPI bridge devices (ACPI\CLV0001 and ACPI\CLV0002) from the PnP registry.</summary>
+    public List<AcpiBridgeDevice> GetAcpiBridgeDevices()
+    {
+        var result = new List<AcpiBridgeDevice>();
+        foreach (var (baseId, enumKey, deviceName) in new[]
+                 {
+                     (@"ACPI\CLV0001", @"ACPI\CLV0001", "Acpi Bridge"),
+                     (@"ACPI\CLV0002", @"ACPI\CLV0002", "Acpi Bridge1"),
+                 })
+        {
+            try
+            {
+                using var enumRoot = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{enumKey}");
+                if (enumRoot is null) continue;
+                foreach (var instance in enumRoot.GetSubKeyNames())
+                {
+                    using var node = enumRoot.OpenSubKey(instance);
+                    if (node is null) continue;
+                    string driverPath = node.GetValue("Driver")?.ToString() ?? string.Empty;
+                    string version = "unknown";
+                    string infName = string.Empty;
+                    if (!string.IsNullOrWhiteSpace(driverPath))
+                    {
+                        try
+                        {
+                            using var classKey = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{driverPath}");
+                            version = classKey?.GetValue("DriverVersion")?.ToString() ?? "unknown";
+                            infName = classKey?.GetValue("InfPath")?.ToString() ?? string.Empty;
+                        }
+                        catch { }
+                    }
+                    int configFlags = 0;
+                    try { configFlags = Convert.ToInt32(node.GetValue("ConfigFlags", 0)); } catch { }
+                    bool ok = (configFlags & 0x1) == 0;
+                    result.Add(new AcpiBridgeDevice
+                    {
+                        Name = deviceName,
+                        DeviceId = baseId,
+                        Status = ok ? "OK" : $"ConfigFlags 0x{configFlags:X}",
+                        DriverVersion = version,
+                        InfName = infName,
+                    });
+                }
+            }
+            catch { }
+        }
+        return result.GroupBy(d => d.DeviceId).Select(g => g.First())
+            .OrderBy(d => d.DeviceId, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public string? FindNpuName()
     {
         try

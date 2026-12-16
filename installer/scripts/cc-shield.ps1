@@ -34,6 +34,7 @@ foreach ($path in @(
     $key = Get-Item $path
     foreach ($valueName in $key.GetValueNames()) {
         $value = [string]$key.GetValue($valueName)
+        if ($valueName -eq "ClevoOpenControl" -or $value -like "*ClevoOpenControl*") { continue }
         if ($needles | Where-Object { $valueName -like "*$_*" -or $value -like "*$_*" }) {
             if ($PSCmdlet.ShouldProcess("$path\$valueName", "Remove Run value")) {
                 Remove-ItemProperty -Path $path -Name $valueName -ErrorAction SilentlyContinue
