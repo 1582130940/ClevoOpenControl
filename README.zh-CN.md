@@ -35,7 +35,7 @@ Clevo Open Control 是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独
 - **显卡切换** — 显示固件报告的模式（核显、MSHybrid、动态、独显），应用后提示重启。
 - **系统开关** — 触摸板（Windows 精确式触摸板，Ctrl+Win+F24）、摄像头（DCHU 命令 34 及保存状态）、
   飞行模式（Windows 无线电管理 COM）、Win/Fn 键锁，以及 Caps/Num/Scroll Lock 开关。
-- **显示与音频** — 无级蓝光过滤、亮度、音量、静音，OSD 支持透明度（默认 50%）和显示时长（默认 1.2 秒）。
+- **显示与音频** — 无级蓝光过滤、亮度、音量、静音，OSD 支持透明度（默认 50%）和显示时长（1–5 秒整数，默认 2 秒）。
 - **Fn 快捷键** — 可选开启的原生 `OutLog`（`PowerBIOSServer_Out`、`Arg001^`）监听：F3 性能模式循环、F6 麦克风静音、
   F9 触摸板、F10 关闭内屏/唤醒、F11 飞行模式、亮度与键盘背光事件。Fn 快捷键页面左右分栏展示固件映射与最近事件。
   Fn 映射由 EC 固件定义，Control Center 未提供通用重映射接口。
@@ -57,7 +57,7 @@ Clevo Open Control 是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独
 ## 下载
 
 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包。FluentSetup
-安装包会在需要时内置 .NET 11 Desktop Runtime，并运行安装助手：检测/安装/更新/跳过 PawnIO，仅更新匹配的
+安装包会在缺少 .NET 11 Desktop Runtime 时自动下载安装，并运行安装助手：检测/安装/更新/跳过 PawnIO，仅更新匹配的
 AcpiBridge 驱动、移除严格更旧的同款驱动包，并注册管理员登录任务。
 
 ## 编译
@@ -79,7 +79,7 @@ scripts\                      构建与依赖脚本
 .\scripts\build.ps1
 
 # 构建安装包（需要 FluentSetup CLI）
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.9 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2.2.0.0
 ```
 
 要求：Windows 10 1809+ / Windows 11 x64 以及 .NET 11 SDK。仅预览界面时：
@@ -88,7 +88,7 @@ fsetup build .\installer\fluentsetup.json -D Version=0.0.0.9 -D PawnIOVersion=2.
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.9 <8 位提交哈希>`。
+安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.10 <8 位提交哈希>`。
 
 ## 警告
 
