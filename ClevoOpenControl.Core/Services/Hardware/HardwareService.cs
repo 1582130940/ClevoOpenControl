@@ -98,7 +98,6 @@ public sealed class HardwareService : IDisposable
                 HasPowerSavingMode = true,
                 HasSpeedStepControl = true,
                 HasSpeedShiftControl = true,
-                HasC1EControl = true,
                 HasGpuPowerLimit = true,
                 HasFanControl = true,
                 FanCount = 2,
@@ -215,8 +214,8 @@ public sealed class HardwareService : IDisposable
                 if ((cap[23] & 0x20) != 0) multiZoneCount = 6;
             }
         }
-        // Legal/firmware fallback for older Clevo Insyde models (protocol references:
-        // DeviceIoControl/CppKeyboardColour, ClevoControlPanel, Monster Control): DCHU command
+        // Legal/firmware fallback for older Clevo models (protocol references:
+        // CppKeyboardColour and ClevoControlPanel): DCHU command
         // 103 carries one RGB value per zone. KB types 1/6/22/38 are single-zone RGB/15-color
         // (22 = 0x16), type 2 is a 3-zone RGB controller. Types 7/23 use the modern AppSettings
         // multi-zone package 44 path above. Only used when the modern path is unavailable.
@@ -315,7 +314,7 @@ public sealed class HardwareService : IDisposable
 
         // Extended modules: CPU power policies via Windows (safe, no raw MSR writes), GPU
         // board limit through read-only nvidia-smi probing, and CC's Power Saving EC mode.
-        WindowsProcessorPolicyService.Probe(out bool speedStep, out bool speedShift, out bool c1e);
+        WindowsProcessorPolicyService.Probe(out bool speedStep, out bool speedShift);
         bool gpuPowerLimit = Os.TryGetNvidiaPowerLimits(out _);
 
         return new HardwareCapabilities
@@ -328,7 +327,6 @@ public sealed class HardwareService : IDisposable
             HasPowerSavingMode = hasDchu,
             HasSpeedStepControl = speedStep,
             HasSpeedShiftControl = speedShift,
-            HasC1EControl = c1e,
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,
             FanCount = Math.Clamp(fanCount, 1, 4),
@@ -934,17 +932,20 @@ public sealed class HardwareService : IDisposable
     }
 
     /// <summary>
-    /// Live package PL1/PL2 read from MSR 0x610 via PawnIO. Reads values changed by external
-    /// tools such as ThrottleStop, not the cached DCHU values.
+    /// Live package PL1/PL2 limits and time windows read from MSR 0x610 via PawnIO.
+    /// Reflects the actual hardware registers rather than the cached DCHU values.
     /// </summary>
-    public bool TryReadLivePl1Pl2(out double pl1, out double pl2)
+    public bool TryReadLivePl1Pl2(out double pl1, out double pl2, out double pl1Seconds, out double pl2Seconds)
     {
-        pl1 = pl2 = 0;
-        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; return true; }
-        if (!Msr.TryReadRapPowerLimits(out pl1, out pl2)) return false;
+        pl1 = pl2 = pl1Seconds = pl2Seconds = 0;
+        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; pl1Seconds = 28; pl2Seconds = 28; return true; }
+        if (!Msr.TryReadRapPowerLimits(out pl1, out pl2, out pl1Seconds, out pl2Seconds)) return false;
         if (pl1 is < PowerLimitMinWatts or > 1000 || pl2 is < PowerLimitMinWatts or > 1000) return false;
         return true;
     }
+
+    public bool TryReadLivePl1Pl2(out double pl1, out double pl2) =>
+        TryReadLivePl1Pl2(out pl1, out pl2, out _, out _);
 
     public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null)
     {
@@ -967,7 +968,7 @@ public sealed class HardwareService : IDisposable
     }
 
     // ---------------------------------------------------------------------
-    // CPU power policy controls (SpeedStep / Speed Shift EPP / C1E)
+    // CPU power policy controls (SpeedStep / Speed Shift EPP)
     // ---------------------------------------------------------------------
     public bool TryReadSpeedStep(out bool enabled)
     {
@@ -993,19 +994,6 @@ public sealed class HardwareService : IDisposable
     {
         if (!Capabilities.HasSpeedShiftControl) return false;
         return WindowsProcessorPolicyService.SetSpeedShiftEpp(value);
-    }
-
-    public bool TryReadC1E(out bool enabled)
-    {
-        enabled = true;
-        if (!Capabilities.HasC1EControl) return false;
-        return WindowsProcessorPolicyService.TryReadC1E(out enabled);
-    }
-
-    public bool SetC1E(bool enabled)
-    {
-        if (!Capabilities.HasC1EControl) return false;
-        return WindowsProcessorPolicyService.SetC1E(enabled);
     }
 
     // ---------------------------------------------------------------------
@@ -1419,7 +1407,7 @@ public sealed class HardwareService : IDisposable
             }
             if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
             {
-                // Legacy 15-color page-2 layout (Monster Control / CC30): 32 effect, 35 brightness,
+                // Legacy 15-color page-2 layout (CC30): 32 effect, 35 brightness,
                 // 36-39 sleep timer, 80 power, 81..83 all-color, 84+4*i zone [flag,R,G,B].
                 if (DchuProtocol.TryReadApp(2, 80, 1, out var on)) state.Enabled = on[0] != 0;
                 if (DchuProtocol.TryReadApp(2, 32, 1, out var modeByte))
@@ -1769,7 +1757,7 @@ public sealed class HardwareService : IDisposable
     /// 0xF0/0xF1/0xF2 zone colors, 0xF4 brightness, 0xE0 master power and effect packets.
     /// Encoding follows CC 4.0: KB type 6 uses half-range channels; other types scale blue by
     /// 200/255. Protocol cross-checked with CC 4.0, CppKeyboardColour, ClevoControlPanel and
-    /// Monster Control.
+    /// legacy 15-color keyboard protocol.
     /// </summary>
     public bool ApplyLegacyRgb(int[] colors, int brightness, bool enabled, KeyboardEffect effect = KeyboardEffect.Custom, int speed = 1)
     {
