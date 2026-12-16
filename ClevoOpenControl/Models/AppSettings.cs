@@ -10,7 +10,8 @@ public sealed class AppSettings
     public int OsdOpacity { get; set; } = 50; // 20..100 percent
     public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
     public bool FnHotkeysEnabled { get; set; } // Fn hotkey monitoring is opt-in (default off)
-    public int SettingsSchema { get; set; } = 4;
+    public int SettingsSchema { get; set; } = 5;
+    public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CcShieldEnabled { get; set; } = true;

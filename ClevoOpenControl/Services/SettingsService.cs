@@ -63,6 +63,13 @@ public sealed class SettingsService
                             loaded.OsdDurationMs = 2000;
                         loaded.SettingsSchema = 4;
                     }
+                    // Schema 5 (0.0.0.12): existing installs keep their minimized startup; only a fresh
+                    // installation shows the main window on first launch.
+                    if (loaded.SettingsSchema < 5)
+                    {
+                        loaded.FirstRunCompleted = true;
+                        loaded.SettingsSchema = 5;
+                    }
                     return loaded;
                 }
             }

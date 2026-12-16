@@ -330,6 +330,7 @@ public partial class DashboardPage : UserControl
         // Keep the status block from leaving an empty row box when adapters are absent.
         if (!hasIntegrated && !hasDiscrete)
             GpuStatusGrid.Visibility = Visibility.Collapsed;
+        UpdateGpuApplyState();
     }
 
     private void BuildGpuOptions()
@@ -353,9 +354,25 @@ public partial class DashboardPage : UserControl
             GpuModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == _gpuInfo.CurrentMode) ?? options.FirstOrDefault();
         }
         finally { _loading = previous; }
+        UpdateGpuApplyState();
     }
 
-    private void GpuModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) { /* applied explicitly with the button */ }
+    private void GpuModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        UpdateGpuApplyState();
+    }
+
+    /// <summary>Applying is only possible when the selected mode differs from the active one.</summary>
+    private void UpdateGpuApplyState()
+    {
+        if (GpuApplyButton is null) return;
+        bool canApply = _gpuInfo is not null &&
+                        GpuModeCombo.SelectedItem is GpuModeOption option &&
+                        option.Mode != _gpuInfo.CurrentMode;
+        GpuApplyButton.IsEnabled = canApply;
+        GpuApplyButton.ToolTip = canApply ? null : AppServices.Loc["Controls.Gpu.SameModeTip"];
+    }
 
     private async void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
@@ -369,6 +386,7 @@ public partial class DashboardPage : UserControl
         }
         _gpuInfo.CurrentMode = option.Mode;
         RefreshGpuStatus();
+        UpdateGpuApplyState();
         var loc = AppServices.Loc;
         if (await FluentDialog.ConfirmAsync(loc["Controls.Gpu.RestartTitle"], loc["Controls.Gpu.RestartText"]))
         {
