@@ -9,7 +9,6 @@ bin/
 obj/
 publish/
 installer/dist/
-installer/payload/
 *.user
 *.suo
 *.log
