@@ -70,8 +70,8 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
   The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
   default fan table** (the same default points are shared by all fans).
-- **Power** — dedicated sidebar page: PL1/PL2/PL time with valid range (1–330 W), Control Center saved
-  values (DCHU), active MSR 0x610/RAPL limits and time windows, live CPU package power, editable numeric inputs, CPU SpeedStep,
+- **Power** — dedicated sidebar page: active MSR 0x610/RAPL limits and time windows, live CPU package power,
+  Control Center saved values (DCHU), PL1/PL2/PL time inputs with valid range (1–330 W), CPU SpeedStep,
   Speed Shift EPP (0–100), and NVIDIA GPU board power limit with its valid range and default.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, and EC only where firmware requires it.
@@ -80,7 +80,7 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
   Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**; zone colors have
   per-zone pickers. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow
   Windows animation settings.
-- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and optional Fn hotkeys (OutLog).
+- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page listing the fixed firmware default shortcuts (Fn keys cannot be remapped).
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s).
 - **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes with read-back.
@@ -200,7 +200,9 @@ removed. Settings → **Open log folder** opens the directory.
 Import-and-clean removes Control Center through its own uninstall paths first: UWP/AppX packages (`CLEVOCO.*`),
 classic MSI/InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver
 store), the installation folder, shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
-unsupported Flexikey/CPU OC/GPU OC settings. Orphaned MSI registrations after exit codes 1605/1612 are removed.
+unsupported Flexikey/CPU OC/GPU OC settings. Orphaned MSI registrations after exit codes 1605/1612 are removed, and
+leftover CLEVOCO UWP data folders in `ProgramData\Packages` and user `AppData\Local\Packages` are removed once no
+package remains registered. WindowsApps package folders and the AppRepository database are system-managed and left to Windows.
 
 ## Warnings
 

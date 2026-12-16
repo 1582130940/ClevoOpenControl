@@ -1,4 +1,10 @@
-# Changelog
+## 0.0.1.4
+- Unified changelog typography with the app, removed the duplicated heading, and moved the scrollbar to the window edge.
+- Split power readout and power input into separate cards with active MSR values shown before CC saved values.
+- Removed the redundant page headings on Cooling and Power pages and matched PL input widths to their labels.
+- Made fan curve smoothing a one-shot operation; the button stays disabled until a point is edited.
+- Removed the unused Fn hotkey listener; the Fn page now documents the fixed firmware shortcuts.
+- Import and clean now also removes orphaned CLEVOCO UWP data folders after the packages are uninstalled.
 
 ## 0.0.1.3
 - Split Cooling and Power into their own sidebar pages instead of side-by-side columns.
