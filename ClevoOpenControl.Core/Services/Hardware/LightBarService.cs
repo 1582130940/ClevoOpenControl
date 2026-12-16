@@ -5,9 +5,9 @@ namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
 /// Clevo light bar controller implemented directly over the HID collection
-/// VID_048D / PID_8911 / usage page FF89 / usage 00CD (feature reports starting with
-/// 0xCD 0xE2). State is persisted at AppSettings linear 620 (19 bytes):
-/// [mode, colorId, speedIndex, brightness, brightness2, ...].
+/// VID_048D / PID_8911 / usage page FF89 / usage 00CD (64-byte feature reports
+/// starting with 0xCD 0xE2). State is persisted at AppSettings linear 620 (19 bytes):
+/// [effect 0..5, speed 1..3, brightness 0..4, staticColor 1..7, scanColor 1..7, ...].
 /// No OEM DLL or Control Center file is required.
 /// </summary>
 public sealed class LightBarService : IDisposable
@@ -15,6 +15,9 @@ public sealed class LightBarService : IDisposable
     public const int AppLightBarStateAddress = 620;
     private const byte ReportId = 0xCD;
     private const byte Command = 0xE2;
+    // The OEM light bar DLL always sends a 64-byte feature report. The HID descriptor on
+    // some X58 units advertises a shorter length (here 9) but the MCU expects 64 bytes.
+    private const int ReportLength = 64;
     private const int ErrorNoMoreItems = 259;
     private const uint DigcfPresent = 0x00000002;
     private const uint DigcfDeviceInterface = 0x00000010;
@@ -27,7 +30,6 @@ public sealed class LightBarService : IDisposable
 
     private readonly object _gate = new();
     private IntPtr _handle = InvalidHandle;
-    private int _reportLength;
     private bool _initialized;
     private bool _available;
 
@@ -67,9 +69,8 @@ public sealed class LightBarService : IDisposable
                 if (TryOpenDevice(out IntPtr handle, out int featureLength, out string error))
                 {
                     _handle = handle;
-                    _reportLength = featureLength;
                     _available = true;
-                    AppEnvironment.Log($"Light bar: HID opened (reportLength={featureLength})");
+                    AppEnvironment.Log($"Light bar: HID opened (descriptorFeatureLength={featureLength}, reportLength={ReportLength})");
                     return true;
                 }
                 AppEnvironment.Log("Light bar: " + error);
@@ -176,17 +177,30 @@ public sealed class LightBarService : IDisposable
         return false;
     }
 
-    /// <summary>Reads the 19-byte AppSettings light bar block from the firmware.</summary>
+    /// <summary>
+    /// Reads the 19-byte X58 light bar block from AppSettings page 2 offset 108:
+    /// [0] effect 0..5, [1] speed 1..3, [2] brightness 0..4, [3] static color 1..7,
+    /// [4] scan color 1..7. Older app versions wrote a different layout; invalid blocks
+    /// return false so the caller can use its own saved fallback.
+    /// </summary>
     public bool TryReadPersistedState(out byte[] state)
     {
         state = new byte[19];
         if (AppEnvironment.IsSafeMode) return false;
         if (!DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var raw)) return false;
         state = raw;
-        return state[0] <= 5 && state[1] is >= 1 and <= 7 && state[2] <= 4 && state[3] <= 4;
+        if (state[0] > 5 || state[1] is < 1 or > 3 || state[2] > 4) return false;
+        if (state[3] > 7 || state[4] > 7) return false;
+        if (state[0] == 0 && state[3] is < 1 or > 7) return false;
+        if (state[0] == 4 && state[4] is < 1 or > 7) return false;
+        return true;
     }
 
-    /// <summary>Applies effect, brightness (0–4), speed (1–3) and palette color (1–7).</summary>
+    /// <summary>
+    /// Applies an X58 light bar state. The firmware command order is speed (1), effect (5..10),
+    /// color for static/scan modes (3), then brightness (2, encoded as brightness+1). All
+    /// feature reports are 64 bytes (report ID 0xCD, command 0xE2, payload at bytes 2..).
+    /// </summary>
     public bool Apply(int firmwareMode, int brightness, int speed, int colorId)
     {
         if (AppEnvironment.IsSafeMode) return true;
@@ -199,19 +213,39 @@ public sealed class LightBarService : IDisposable
                 brightness = Math.Clamp(brightness, 0, 4);
                 speed = Math.Clamp(speed, 1, 3);
                 colorId = Math.Clamp(colorId, 1, 7);
-                byte speedIndex = (byte)(speed - 1); // firmware expects 0..4, transmitted as 1..5
-
-                Send([(byte)colorId]); // command 1: color palette id
-                Send([(byte)(firmwareMode + 5)]); // command 5..10: effect
-                Send([3, (byte)brightness]); // command 3: brightness
-                Send([2, (byte)(speedIndex + 1)]); // command 2: speed
 
                 var state = new byte[19];
+                if (DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var existing))
+                    Array.Copy(existing, state, Math.Min(existing.Length, state.Length));
                 state[0] = (byte)firmwareMode;
-                state[1] = (byte)colorId;
-                state[2] = speedIndex;
-                state[3] = (byte)brightness;
-                state[4] = (byte)brightness;
+                state[1] = (byte)speed;
+                state[2] = (byte)brightness;
+                if (firmwareMode == 0) state[3] = (byte)colorId;
+                else if (firmwareMode == 4) state[4] = (byte)colorId;
+                // Ensure both color fields are valid even when switching from an older block.
+                if (state[3] is < 1 or > 7) state[3] = (byte)colorId;
+                if (state[4] is < 1 or > 7) state[4] = (byte)colorId;
+
+                var packets = new List<byte[]>
+                {
+                    new byte[] { 1, (byte)speed },
+                    new byte[] { (byte)(firmwareMode + 5) },
+                };
+                if (firmwareMode is 0 or 4) packets.Add(new byte[] { 3, (byte)colorId });
+                packets.Add(new byte[] { 2, (byte)(brightness + 1) });
+
+                bool sent = true;
+                foreach (var packet in packets)
+                {
+                    if (!Send(packet))
+                    {
+                        sent = false;
+                        AppEnvironment.Log($"Light bar command failed: mode={firmwareMode} packet={Convert.ToHexString(packet)}");
+                        break;
+                    }
+                }
+                if (!sent) return false;
+
                 bool saved = DchuProtocol.WriteAppLinearBytes(AppLightBarStateAddress, state);
                 AppEnvironment.Log($"Light bar applied: mode={firmwareMode} brightness={brightness} speed={speed} color={colorId} saved={saved}");
                 return saved;
@@ -226,13 +260,18 @@ public sealed class LightBarService : IDisposable
 
     private bool Send(byte[] payload)
     {
-        if (_handle == InvalidHandle || _handle == IntPtr.Zero || _reportLength < 4) return false;
-        if (payload.Length + 2 > _reportLength) return false;
-        var report = new byte[_reportLength];
+        if (_handle == InvalidHandle || _handle == IntPtr.Zero) return false;
+        if (payload.Length + 2 > ReportLength) return false;
+        var report = new byte[ReportLength];
         report[0] = ReportId;
         report[1] = Command;
         Array.Copy(payload, 0, report, 2, payload.Length);
-        try { return HidD_SetFeature(_handle, report, (uint)report.Length); }
+        try
+        {
+            bool ok = HidD_SetFeature(_handle, report, (uint)report.Length);
+            if (!ok) AppEnvironment.Log($"Light bar HID write failed: Win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+            return ok;
+        }
         catch { return false; }
     }
 

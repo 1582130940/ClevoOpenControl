@@ -27,7 +27,13 @@ public partial class BatteryPage : UserControl
 
     private void OnThemeApplied(object? sender, EventArgs e)
     {
-        if (_batteryInfo is not null) RenderBattery(_batteryInfo);
+        if (_batteryInfo is null) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => RenderBattery(_batteryInfo));
+            return;
+        }
+        RenderBattery(_batteryInfo);
     }
 
     public void OnNavigatedTo()
@@ -74,11 +80,14 @@ public partial class BatteryPage : UserControl
                 var b = AppServices.Hardware.Os.GetBatteryDetails();
                 return (b, c, failed);
             });
-            _batteryInfo = battery;
-            _chargeInfo = charge;
-            _chargeReadFailed = chargeFailed;
-            RenderBattery(_batteryInfo);
-            RenderChargeInfo(_chargeInfo);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _batteryInfo = battery;
+                _chargeInfo = charge;
+                _chargeReadFailed = chargeFailed;
+                RenderBattery(_batteryInfo);
+                RenderChargeInfo(_chargeInfo);
+            });
         }
         catch (Exception ex) { AppEnvironment.Log("Battery refresh failed", ex); }
     }
@@ -101,6 +110,8 @@ public partial class BatteryPage : UserControl
             DischargeRateValue.Text = loc["Common.Dash"];
             MaxChargeValue.Text = loc["Common.Dash"];
             MinChargeValue.Text = loc["Common.Dash"];
+            BatteryVoltageValue.Text = loc["Common.Dash"];
+            ChargeLimitsRow.Visibility = Visibility.Collapsed;
             return;
         }
         PercentText.Text = $"{info.Percent}%";
@@ -127,10 +138,12 @@ public partial class BatteryPage : UserControl
         DischargeRateValue.Text = info.DischargeRateW.HasValue ? $"{info.DischargeRateW.Value:0.##} W" : loc["Common.Dash"];
         MaxChargeValue.Text = info.MaxChargeW.HasValue ? $"{info.MaxChargeW.Value:0.##} W" : loc["Common.Dash"];
         MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
-        SetPairVisible(ChargeRateLabel, ChargeRateValue, true);
-        SetPairVisible(DischargeRateLabel, DischargeRateValue, true);
+        BatteryVoltageValue.Text = info.VoltageV.HasValue ? $"{info.VoltageV.Value:0.##} V" : loc["Common.Dash"];
         SetPairVisible(MaxChargeLabel, MaxChargeValue, info.MaxChargeW.HasValue);
         SetPairVisible(MinChargeLabel, MinChargeValue, info.MinChargeW.HasValue);
+        ChargeLimitsRow.Visibility = info.MaxChargeW.HasValue || info.MinChargeW.HasValue
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private static string FormatCapacity(double? wh, long? mah, LocalizationService loc)
@@ -271,6 +284,7 @@ public partial class BatteryPage : UserControl
         DischargeRateLabel.Text = loc["Battery.DischargeRate"];
         MaxChargeLabel.Text = loc["Battery.MaxChargePower"];
         MinChargeLabel.Text = loc["Battery.MinChargePower"];
+        BatteryVoltageLabel.Text = loc["Battery.Voltage"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];

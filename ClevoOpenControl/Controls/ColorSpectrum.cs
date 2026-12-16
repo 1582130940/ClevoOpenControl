@@ -77,12 +77,16 @@ public sealed class ColorSpectrum : FrameworkElement
         if (IsMouseCaptured) ReleaseMouseCapture();
     }
 
+    private const double MarkerInset = 8;
+
     private void UpdateFromPoint(Point p)
     {
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
-        _saturation = Math.Clamp(p.X / w, 0, 1);
-        _value = Math.Clamp(1 - p.Y / h, 0, 1);
+        double spanW = Math.Max(1, w - MarkerInset * 2);
+        double spanH = Math.Max(1, h - MarkerInset * 2);
+        _saturation = Math.Clamp((p.X - MarkerInset) / spanW, 0, 1);
+        _value = Math.Clamp(1 - (p.Y - MarkerInset) / spanH, 0, 1);
         InvalidateVisual();
         ColorChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -125,8 +129,8 @@ public sealed class ColorSpectrum : FrameworkElement
             ?? new SolidColorBrush(Color.FromArgb(40, 0, 0, 0));
         dc.DrawRoundedRectangle(null, new Pen(borderBrush, 1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), radius, radius);
 
-        double cx = _saturation * w;
-        double cy = (1 - _value) * h;
+        double cx = MarkerInset + _saturation * Math.Max(1, w - MarkerInset * 2);
+        double cy = MarkerInset + (1 - _value) * Math.Max(1, h - MarkerInset * 2);
         dc.DrawEllipse(null, new Pen(Brushes.Black, 3), new Point(cx, cy), 7, 7);
         dc.DrawEllipse(null, new Pen(Brushes.White, 2), new Point(cx, cy), 7, 7);
     }

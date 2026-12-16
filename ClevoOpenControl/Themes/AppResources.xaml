@@ -74,6 +74,12 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             </Style>
 
+            <!-- Shared page column: readable max width, centred on wide windows. -->
+            <Style x:Key="PageContentStyle" TargetType="StackPanel">
+                <Setter Property="MaxWidth" Value="1000" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+            </Style>
+
             <Style x:Key="CardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />

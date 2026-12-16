@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using ClevoOpenControl.Models;
 using Microsoft.Win32;
@@ -48,18 +49,38 @@ public sealed class HardwareService : IDisposable
     public PawnIoSmbusMemoryTemperature MemoryTemp { get; } = new();
     public LightBarService LightBar { get; } = new();
     private readonly object _memoryTempGate = new();
+    private volatile bool _manualFanOverride;
+    private readonly object _perKeyEngineGate = new();
+    private PerKeyEffectEngine? _perKeyEngine;
     private DateTime _memoryTempCheckedUtc = DateTime.MinValue;
     private double? _memoryTempCached;
     private string _memoryTempSource = string.Empty;
     public HardwareCapabilities Capabilities { get; private set; } = new();
     public bool IsInitialized { get; private set; }
+    public bool HasManualFanOverride => _manualFanOverride;
+
+    /// <summary>
+    /// True when the keyboard idle-off timer has elapsed. The light bar follows the same timer
+    /// (it has no independent sleep timer on X58), so UI previews pause for both together.
+    /// </summary>
+    public bool IsLightingAsleep
+    {
+        get
+        {
+            if (AppEnvironment.IsSafeMode) return false;
+            var kb = _settings.Current.Keyboard;
+            if (!kb.SleepTimerEnabled) return false;
+            int seconds = Math.Clamp(kb.SleepTimerSeconds, 5, 43200);
+            return LightingIdleState.IsIdle(seconds);
+        }
+    }
 
     // Safe-mode state used only when --safe-mode is passed for UI development/tests.
     private PowerMode _mockMode = PowerMode.Entertainment;
     private FanMode _mockFanMode = FanMode.Custom;
     private bool _mockWinLock, _mockFnLock, _mockNoiseless;
     private bool _mockTouchpad = true, _mockCamera = true, _mockAirplane;
-    private KeyboardState _mockKeyboard = new() { Effect = KeyboardEffect.Wave, Speed = 2, Brightness = 3 };
+    private KeyboardState _mockKeyboard = new() { Effect = KeyboardEffect.Wave, Speed = 2, Brightness = 2 };
     private readonly GpuSwitchInfo _mockGpu = new()
     {
         CurrentMode = GpuMode.Hybrid, SupportsIntegrated = true, SupportsHybrid = true, SupportsDiscrete = true, SupportsDynamic = true,
@@ -544,10 +565,13 @@ public sealed class HardwareService : IDisposable
         if (!IsFanModeAllowed(powerMode, fanMode)) fanMode = FanMode.Auto;
         bool ok = SetFanMode(fanMode);
         var settings = _settings.Current;
-        settings.FanModeByPowerMode.Set(powerMode, fanMode);
+        if (ok) settings.FanModeByPowerMode.Set(powerMode, fanMode);
         if (AppEnvironment.IsSafeMode) return ok;
-        byte stored = fanMode == FanMode.Max ? (byte)FanMode.Auto : (byte)fanMode;
-        DchuProtocol.WriteAppLinearByte(FanSlotAddress(powerMode), stored);
+        if (ok)
+        {
+            byte stored = fanMode == FanMode.Max ? (byte)FanMode.Auto : (byte)fanMode;
+            DchuProtocol.WriteAppLinearByte(FanSlotAddress(powerMode), stored);
+        }
         return ok;
     }
 
@@ -564,22 +588,110 @@ public sealed class HardwareService : IDisposable
     // ---------------------------------------------------------------------
     // Fan
     // ---------------------------------------------------------------------
+    /// <summary>
+    /// Decodes the live EC D7 fan-mode bitmap returned by cmd13[14]:
+    /// Auto 0x02, Max 0x10, Silent 0x08, MaxQ 0x01, Custom 0x04. Unknown values return null.
+    /// </summary>
+    private static FanMode? DecodeFanModeBits(byte bits) => bits switch
+    {
+        0x02 => FanMode.Auto,
+        0x10 => FanMode.Max,
+        0x08 => FanMode.Silent,
+        0x01 => FanMode.MaxQ,
+        0x04 => FanMode.Custom,
+        _ => null,
+    };
+
+    /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
+    public bool TryReadLiveFanMode(out FanMode mode)
+    {
+        mode = FanMode.Auto;
+        if (AppEnvironment.IsSafeMode) { mode = _mockFanMode; return true; }
+        if (!DchuProtocol.TryGetBuffer(13, out var info)) return false;
+        var decoded = DecodeFanModeBits(info[14]);
+        if (decoded is null) return false;
+        mode = decoded.Value;
+        return true;
+    }
+
     public FanMode GetFanMode()
     {
         if (AppEnvironment.IsSafeMode) return _mockFanMode;
-        if (DchuProtocol.TryReadApp(4, 5, 1, out var data) && Enum.IsDefined(typeof(FanMode), (int)data[0]) && data[0] != 1)
+        if (TryReadLiveFanMode(out var live)) return live;
+        // Fall back to the saved mode when this firmware does not expose cmd13[14].
+        if (DchuProtocol.TryReadApp(4, 5, 1, out var data) && Enum.IsDefined(typeof(FanMode), (int)data[0]))
             return (FanMode)data[0];
-        if (DchuProtocol.TryReadApp(4, 5, 1, out data) && data[0] == 1)
-            return FanMode.Max;
         return FanMode.Auto;
     }
 
+    /// <summary>
+    /// Sets the EC fan mode. Always releases any C1 manual override first, then sends
+    /// cmd121/sub1 (EC D7) and verifies the live cmd13[14] bitmap when the firmware exposes it.
+    /// Firmware builds that ignore D7 (cmd13[14] stays 0x00 and duty does not move, e.g. some
+    /// X58/XMG EC images) still get a working Max/MaxQ through a direct 100% C1 duty override.
+    /// </summary>
     public bool SetFanMode(FanMode mode)
     {
         if (AppEnvironment.IsSafeMode) { _mockFanMode = mode; return true; }
-        bool ok = DchuProtocol.WriteAppByte(4, 5, (byte)mode);
-        ok |= DchuProtocol.SetSubCommand(121, 1, (uint)mode);
-        return ok;
+        if (!Enum.IsDefined(typeof(FanMode), mode)) return false;
+
+        // Hand the channels back to firmware before changing the EC mode. This clears stale
+        // manual C1 duties from the custom scheduler or a previous Max/MaxQ override.
+        if (!RestoreFirmwareFanAuto())
+            AppEnvironment.Log("Fan mode: releasing manual fan override returned failure");
+
+        static bool accepted(FanMode live, FanMode wanted) =>
+            live == wanted || (wanted == FanMode.Auto && live == FanMode.Silent);
+
+        bool cmdOk = DchuProtocol.SetSubCommand(121, 1, (uint)mode);
+        if (cmdOk && TryReadLiveFanMode(out var live) && !accepted(live, mode))
+        {
+            // The EC applied the previous mode; give it time to update cmd13[14] and retry once.
+            bool verified = false;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 400)
+            {
+                Thread.Sleep(50);
+                if (TryReadLiveFanMode(out live) && accepted(live, mode)) { verified = true; break; }
+            }
+            if (!verified)
+            {
+                cmdOk = DchuProtocol.SetSubCommand(121, 1, (uint)mode);
+                if (cmdOk)
+                {
+                    Thread.Sleep(120);
+                    if (TryReadLiveFanMode(out live) && !accepted(live, mode))
+                    {
+                        AppEnvironment.Log($"Fan mode verification failed: requested={mode}, live={live}");
+                        cmdOk = false;
+                    }
+                }
+            }
+        }
+
+        bool overrideOk = true;
+        if (mode is FanMode.Max or FanMode.MaxQ && Capabilities.HasFanControl)
+        {
+            // On ECs where the D7 fan-mode command is a no-op, Max/MaxQ must still change
+            // fan speed. A 100% PK04/C1 override is equivalent to full speed and is released
+            // by RestoreFirmwareFanAuto when the user leaves the mode or exits the app.
+            var duties = Enumerable.Repeat(100, Math.Clamp(Capabilities.FanCount, 1, 4)).ToArray();
+            overrideOk = ApplyManualFanDuties(duties);
+            AppEnvironment.Log(overrideOk
+                ? $"Fan mode {mode}: applied 100% manual duty fallback"
+                : $"Fan mode {mode}: manual duty fallback failed");
+        }
+
+        bool saved = DchuProtocol.WriteAppByte(4, 5, (byte)mode);
+        bool effective = mode is FanMode.Max or FanMode.MaxQ ? overrideOk || cmdOk : cmdOk;
+        if (!effective || !saved || !overrideOk)
+            AppEnvironment.Log($"Fan mode set failed: mode={mode} cmd={cmdOk} saved={saved} override={overrideOk}");
+        else
+        {
+            bool liveKnown = TryReadLiveFanMode(out var verified);
+            AppEnvironment.Log($"Fan mode set: mode={mode} cmd={cmdOk} saved={saved} live={(liveKnown ? verified.ToString() : "unknown")} override={_manualFanOverride}");
+        }
+        return effective && saved && overrideOk;
     }
 
     /// <summary>
@@ -604,6 +716,7 @@ public sealed class HardwareService : IDisposable
             packet[6] = 0xC1;
             ok &= DchuProtocol.TrySetData(4, packet, 256);
         }
+        if (ok) _manualFanOverride = true;
         return ok;
     }
 
@@ -624,6 +737,7 @@ public sealed class HardwareService : IDisposable
             packet[6] = 0xC1;
             ok &= DchuProtocol.TrySetData(4, packet, 256);
         }
+        if (ok) _manualFanOverride = true;
         return ok;
     }
 
@@ -635,7 +749,9 @@ public sealed class HardwareService : IDisposable
         int count = Math.Clamp(Capabilities.FanCount, 1, 4);
         uint mask = (uint)((1 << count) - 1);
         var payload = BitConverter.GetBytes(mask);
-        return DchuProtocol.TrySetData(0x69, payload, payload.Length);
+        bool ok = DchuProtocol.TrySetData(0x69, payload, payload.Length);
+        if (ok) _manualFanOverride = false;
+        return ok;
     }
 
     public bool TryReadFanOffset(out int percent)
@@ -702,6 +818,8 @@ public sealed class HardwareService : IDisposable
     {
         if (AppEnvironment.IsSafeMode) { _mockNoiseless = enabled; return true; }
         if (!Capabilities.HasFanControl) return false;
+        // Drop any Max/MaxQ or custom-scheduler manual duty before handing control back to EC.
+        RestoreFirmwareFanAuto();
         var request = new byte[256];
         request[0] = 55;
         request[1] = enabled ? (byte)8 : (byte)0;
@@ -1100,7 +1218,7 @@ public sealed class HardwareService : IDisposable
     // ---------------------------------------------------------------------
     public bool TryGetGpuPowerLimit(out GpuPowerLimitInfo info)
     {
-        info = new GpuPowerLimitInfo { CurrentW = 150, MinW = 50, MaxW = 175, DefaultW = 150 };
+        info = new GpuPowerLimitInfo { CurrentW = 175, MinW = 5, MaxW = 175, DefaultW = 150, EnforcedW = 175 };
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasGpuPowerLimit) return false;
         return Os.TryGetNvidiaPowerLimits(out info);
@@ -1486,13 +1604,14 @@ public sealed class HardwareService : IDisposable
                 state.SleepTimerSeconds = seconds >= 5 ? seconds : 30;
             }
 
-            if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] != 0;
+            // 0 = random/multicolor (default), 1 = custom color; uninitialised values default to random.
+            if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] == 1;
             if (DchuProtocol.TryReadAppLinear(AppBreatheColor, 3, out var bc)) state.BreatheColor = Rgb(bc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppBlinkStatus, 1, out var bls)) state.BlinkCustom = bls[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppBlinkStatus, 1, out var bls)) state.BlinkCustom = bls[0] == 1;
             if (DchuProtocol.TryReadAppLinear(AppBlinkColor, 3, out var blc)) state.BlinkColor = Rgb(blc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppRippleStatus, 1, out var rs)) state.RippleCustom = rs[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppRippleStatus, 1, out var rs)) state.RippleCustom = rs[0] == 1;
             if (DchuProtocol.TryReadAppLinear(AppRippleColor, 3, out var rc)) state.RippleColor = Rgb(rc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] == 1;
             if (DchuProtocol.TryReadAppLinear(AppFadeColor, 3, out var fc)) state.FadeColor = Rgb(fc, 0);
             if (DchuProtocol.TryReadAppLinear(AppFnColor, 3, out var fnc)) state.FnColor = Rgb(fnc, 0);
             if (Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.LegacyMultiZone)
@@ -1527,7 +1646,8 @@ public sealed class HardwareService : IDisposable
             }
         }
 
-        // Light bar persisted state: 19-byte block at AppSettings linear 620.
+        // Light bar persisted state (X58): 19-byte block at AppSettings linear 620:
+        // [0] effect 0..5, [1] speed 1..3, [2] brightness 0..4, [3] static color, [4] scan color.
         if (LightBar.TryReadPersistedState(out var lb))
         {
             state.LightBarEffect = lb[0] switch
@@ -1540,9 +1660,10 @@ public sealed class HardwareService : IDisposable
                 5 => LightBarEffect.Color,
                 _ => LightBarEffect.Static,
             };
-            state.LightBarBrightness = lb[3];
-            state.LightBarSpeed = Math.Clamp(lb[2] + 1, 1, 3);
-            state.LightBarColor = PaletteIdToRgb(lb[1]);
+            state.LightBarSpeed = Math.Clamp((int)lb[1], 1, 3);
+            state.LightBarBrightness = Math.Clamp((int)lb[2], 0, 4);
+            byte colorId = state.LightBarEffect == LightBarEffect.Scan ? lb[4] : lb[3];
+            if (colorId is >= 1 and <= 7) state.LightBarColor = PaletteIdToRgb(colorId);
         }
         return state;
     }
@@ -1581,28 +1702,33 @@ public sealed class HardwareService : IDisposable
     };
 
     /// <summary>
-    /// Control Center defaults: Wave effect, speed 3, brightness 4, sleep timer 30 s enabled,
-    /// blue accent colors (Fn color red), light bar static blue at brightness 4.
+    /// Defaults: Wave effect, speed 2, brightness 2, sleep timer 30 s enabled, random multicolor
+    /// for every effect that supports it, blue accent colors (Fn color red), light bar static
+    /// blue at speed 2 brightness 2.
     /// </summary>
     public static KeyboardState CreateCcDefaultState() => new()
     {
         Effect = KeyboardEffect.Wave,
-        Speed = 3,
-        Brightness = 4,
+        Speed = 2,
+        Brightness = 2,
         Enabled = true,
         SleepTimerEnabled = true,
         SleepTimerSeconds = 30,
         PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray(),
+        BreatheCustom = false,
         BreatheColor = 0x0000FF,
+        BlinkCustom = false,
         BlinkColor = 0x0000FF,
+        RippleCustom = false,
         RippleColor = 0x0000FF,
+        FadeCustom = false,
         FadeColor = 0x0000FF,
         FnColor = 0xFF0000,
         DefaultColor = 0x0000FF,
         ZoneColors = [0x0000FF, 0x0000FF, 0x0000FF, 0x0000FF, 0x000000, 0x000000],
         LightBarEffect = LightBarEffect.Static,
-        LightBarBrightness = 4,
-        LightBarSpeed = 1,
+        LightBarBrightness = 2,
+        LightBarSpeed = 2,
         LightBarColor = 0x0000FF,
     };
 
@@ -1619,6 +1745,15 @@ public sealed class HardwareService : IDisposable
                 ApplyPerKeyCustom(defaults.PerKeyColors, defaults.Brightness, defaults.Speed, enabled: true);
             }
             ApplyKeyboardState(defaults);
+            // Reset every random-capable effect back to its default random multicolor mode;
+            // ApplyKeyboardState only writes the status byte of the active effect.
+            if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+            {
+                DchuProtocol.WriteAppLinearByte(AppBreatheStatus, 0);
+                DchuProtocol.WriteAppLinearByte(AppBlinkStatus, 0);
+                DchuProtocol.WriteAppLinearByte(AppRippleStatus, 0);
+                DchuProtocol.WriteAppLinearByte(AppFadeStatus, 0);
+            }
         }
         _settings.Current.Keyboard = CloneState(defaults);
         _settings.Save();
@@ -1644,9 +1779,18 @@ public sealed class HardwareService : IDisposable
     {
         brightness = Math.Clamp(brightness, 0, 4);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Brightness = brightness; _mockKeyboard.Enabled = brightness > 0; return true; }
+        EnsureKeyboardAwake();
+        StopPerKeyEffect();
         bool ok = DchuProtocol.WriteAppLinearByte(AppKeyBrightness, (byte)brightness);
         ok |= DchuProtocol.WriteAppLinearByte(AppKeyEnabled, brightness > 0 ? (byte)1 : (byte)0);
-        if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
+        if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+        {
+            int speedIndex = 0;
+            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var sp)) speedIndex = Math.Clamp((int)sp[0], 0, 2);
+            bool hidOk = TrySendPerKeyLevel(brightness, speedIndex, brightness > 0);
+            ok = ok && hidOk;
+        }
+        else if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
         {
             var state = ReadKeyboardState();
             state.Brightness = brightness;
@@ -1667,8 +1811,178 @@ public sealed class HardwareService : IDisposable
     {
         speed = Math.Clamp(speed, 1, 3);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Speed = speed; return true; }
+        EnsureKeyboardAwake();
+        StopPerKeyEffect();
         byte stored = Capabilities.KeyboardBackend == KeyboardBackend.PerKey ? (byte)(speed - 1) : (byte)speed;
-        return DchuProtocol.WriteAppLinearByte(AppKeySpeed, stored);
+        bool ok = DchuProtocol.WriteAppLinearByte(AppKeySpeed, stored);
+        if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+        {
+            int brightness = 0; bool enabled = true;
+            if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var br)) brightness = Math.Clamp((int)br[0], 0, 4);
+            if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) enabled = en[0] != 0;
+            bool hidOk = TrySendPerKeyLevel(brightness, speed - 1, enabled);
+            ok = ok && hidOk;
+        }
+        return ok;
+    }
+
+    private static byte PerKeyBrightnessRaw(int brightness) => brightness switch
+    {
+        0 => 0,
+        1 => 2,
+        2 => 4,
+        3 => 6,
+        _ => 10,
+    };
+
+    /// <summary>Sends only the per-key brightness/speed command [9, level, speed, 0, 0].</summary>
+    private bool TrySendPerKeyLevel(int brightness, int speedIndex, bool enabled)
+    {
+        if (!Capabilities.HasPerKeyCustomColors) return false;
+        EnsureKeyboardAwake();
+        using var hid = PerKeyHidService.TryOpen(out var error);
+        if (hid is null)
+        {
+            AppEnvironment.Log("Per-key HID open failed: " + error);
+            return false;
+        }
+        byte level = enabled ? PerKeyBrightnessRaw(Math.Clamp(brightness, 0, 4)) : (byte)0;
+        byte speed = enabled ? (byte)Math.Clamp(speedIndex, 0, 2) : (byte)0;
+        bool ok = hid.TrySend(9, level, speed, 0, 0);
+        if (!ok) AppEnvironment.Log($"Per-key level command failed (brightness={brightness}, speed={speedIndex}, enabled={enabled})");
+        return ok;
+    }
+
+    private void StopPerKeyEffect()
+    {
+        PerKeyEffectEngine? engine;
+        lock (_perKeyEngineGate) engine = _perKeyEngine;
+        try { engine?.Stop(); } catch (Exception ex) { AppEnvironment.Log("Per-key effect stop failed", ex); }
+    }
+
+    private PerKeyEffectEngine EnsurePerKeyEngine()
+    {
+        lock (_perKeyEngineGate)
+        {
+            _perKeyEngine ??= new PerKeyEffectEngine(() => IsLightingAsleep);
+            return _perKeyEngine;
+        }
+    }
+
+    /// <summary>Exposes the host-driven blink frame to the lighting preview for frame-accurate sync.</summary>
+    public bool TryGetPerKeyBlinkFrame(out bool on, out int[] colors)
+    {
+        PerKeyEffectEngine? engine;
+        lock (_perKeyEngineGate) engine = _perKeyEngine;
+        if (engine is null)
+        {
+            on = false;
+            colors = [];
+            return false;
+        }
+        return engine.TryGetBlinkFrame(out on, out colors);
+    }
+
+    private bool WritePerKeyColorMatrix(int[] colors)
+    {
+        var matrix = new byte[384];
+        for (int i = 0; i < 120 && i < colors.Length; i++)
+        {
+            int offset = PerKeyMatrixOffset(i);
+            int rgb = colors[i] & 0xFFFFFF;
+            matrix[offset] = (byte)((rgb >> 16) & 0xFF);
+            matrix[offset + 1] = (byte)((rgb >> 8) & 0xFF);
+            matrix[offset + 2] = (byte)(rgb & 0xFF);
+        }
+        bool ok = DchuProtocol.TryWriteApp(2, 128, matrix[..128]);
+        ok &= DchuProtocol.TryWriteApp(3, 0, matrix[128..]);
+        return ok;
+    }
+
+    /// <summary>
+    /// Applies the per-key dynamic effect. MCU-native effects are sent directly as before.
+    /// Blink is driven on the host with per-LED frames (matrix colours or random per-LED colours),
+    /// and Ripple / FadeInOut are event-driven: a low-level keyboard hook forwards key presses to
+    /// MCU commands 7/8 so the firmware animates the ripple/fade.
+    /// </summary>
+    private bool TryApplyPerKeyEffect(KeyboardState state)
+    {
+        if (!Capabilities.HasPerKeyCustomColors) return false;
+        EnsureKeyboardAwake();
+        StopPerKeyEffect();
+        int brightness = Math.Clamp(state.Brightness, 0, 4);
+        int speedIndex = Math.Clamp(state.Speed - 1, 0, 2);
+        bool enabled = state.Enabled && brightness > 0;
+
+        if (state.Effect == KeyboardEffect.Blink)
+        {
+            var engine = EnsurePerKeyEngine();
+            bool engineOk = engine.StartBlink(state.PerKeyColors, randomPerKey: !state.BlinkCustom, brightness, state.Speed, enabled);
+            AppEnvironment.Log($"Per-key blink engine {(engineOk ? "started" : "failed")}: random={!state.BlinkCustom} brightness={brightness} speed={state.Speed} enabled={enabled}");
+            return engineOk;
+        }
+
+        if (state.Effect is KeyboardEffect.Ripple or KeyboardEffect.FadeInOut)
+        {
+            if (!enabled)
+            {
+                using var offHid = PerKeyHidService.TryOpen(out var offError);
+                if (offHid is null)
+                {
+                    AppEnvironment.Log("Per-key HID open failed: " + offError);
+                    return false;
+                }
+                return offHid.TrySend(9, 0, 0, 0, 0);
+            }
+            bool custom = state.Effect == KeyboardEffect.Ripple ? state.RippleCustom : state.FadeCustom;
+            int color = state.Effect == KeyboardEffect.Ripple ? state.RippleColor : state.FadeColor;
+            var engine = EnsurePerKeyEngine();
+            bool engineOk = engine.StartReactive(state.Effect, custom, color, brightness, state.Speed, enabled);
+            AppEnvironment.Log($"Per-key {state.Effect} reactive engine {(engineOk ? "started" : "failed")}: custom={custom} brightness={brightness} speed={state.Speed}");
+            return engineOk;
+        }
+
+        using var hid = PerKeyHidService.TryOpen(out var error);
+        if (hid is null)
+        {
+            AppEnvironment.Log("Per-key HID open failed: " + error);
+            return false;
+        }
+        if (!enabled) return hid.TrySend(9, 0, 0, 0, 0);
+
+        bool ok = true;
+        switch (state.Effect)
+        {
+            case KeyboardEffect.Wave:
+                ok = hid.TrySend(0, 4, 0, 0, 0);
+                break;
+            case KeyboardEffect.Breathe:
+                if (state.BreatheCustom)
+                {
+                    var c = RgbBytes(state.BreatheColor);
+                    ok = hid.TrySend(10, 170, c[0], c[1], c[2]);
+                }
+                else ok = hid.TrySend(10, 0, 0, 0, 0);
+                break;
+            case KeyboardEffect.Random:
+                ok = hid.TrySend(0, 9, 0, 0, 0);
+                break;
+            case KeyboardEffect.Scan:
+                ok = hid.TrySend(0, 10, 0, 0, 0);
+                break;
+            case KeyboardEffect.Snake:
+                ok = hid.TrySend(0, 11, 0, 0, 0);
+                break;
+            case KeyboardEffect.Fn:
+                ok = hid.TrySend(0, 12, 0, 0, 0);
+                break;
+            default:
+                ok = hid.TrySend(0, 12, 0, 0, 0);
+                break;
+        }
+        ok &= hid.TrySend(9, PerKeyBrightnessRaw(brightness), (byte)speedIndex, 0, 0);
+        if (!ok) AppEnvironment.Log($"Per-key effect command failed: effect={state.Effect} brightness={brightness} speed={state.Speed}");
+        return ok;
     }
 
     public bool SetKeyboardSleepTimer(bool enabled, int seconds)
@@ -1682,6 +1996,29 @@ public sealed class HardwareService : IDisposable
         uint command = enabled ? (uint)((seconds << 8) + 255) : 0u;
         ok |= DchuProtocol.SetSubCommand(121, 24, command);
         return ok;
+    }
+
+    /// <summary>
+    /// Re-sends the saved keyboard idle-off timer command (cmd121/sub24). Besides programming
+    /// the timer, this wakes the keyboard lighting MCU from its idle sleep; HID feature writes
+    /// alone are ignored while the MCU is asleep (observed on X58: keyboard stays dark until
+    /// this command is sent again). FnKey sends the same command at startup.
+    /// </summary>
+    public bool ReapplyKeyboardSleepTimer()
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasKeyboardLed) return false;
+        var kb = _settings.Current.Keyboard;
+        int seconds = Math.Clamp(kb.SleepTimerSeconds, 5, 43200);
+        uint command = kb.SleepTimerEnabled ? (uint)((seconds << 8) + 255) : 0u;
+        return DchuProtocol.SetSubCommand(121, 24, command);
+    }
+
+    private void EnsureKeyboardAwake()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        if (!Capabilities.HasKeyboardLed) return;
+        try { ReapplyKeyboardSleepTimer(); } catch { }
     }
 
     // ---------------------------------------------------------------------
@@ -1740,6 +2077,8 @@ public sealed class HardwareService : IDisposable
             return true;
         }
         if (!Capabilities.HasPerKeyCustomColors) return false;
+        EnsureKeyboardAwake();
+        StopPerKeyEffect();
         using var hid = PerKeyHidService.TryOpen(out var error);
         if (hid is null)
         {
@@ -1747,21 +2086,12 @@ public sealed class HardwareService : IDisposable
             return false;
         }
         bool ok = hid.ApplyStatic(colors, brightness, speedIndex, enabled);
+        AppEnvironment.Log($"Per-key custom applied: brightness={brightness} speedIndex={speedIndex} enabled={enabled} hid={ok}");
 
         byte[] settings = [12, 1, (byte)speedIndex, (byte)brightness];
         ok &= DchuProtocol.TryWriteApp(2, 32, settings);
         ok &= DchuProtocol.TryWriteApp(2, 80, [enabled ? (byte)1 : (byte)0]);
-        var matrix = new byte[384];
-        for (int i = 0; i < 120; i++)
-        {
-            int offset = PerKeyMatrixOffset(i);
-            int rgb = colors[i] & 0xFFFFFF;
-            matrix[offset] = (byte)((rgb >> 16) & 0xFF);
-            matrix[offset + 1] = (byte)((rgb >> 8) & 0xFF);
-            matrix[offset + 2] = (byte)(rgb & 0xFF);
-        }
-        ok &= DchuProtocol.TryWriteApp(2, 128, matrix[..128]);
-        ok &= DchuProtocol.TryWriteApp(3, 0, matrix[128..]);
+        ok &= WritePerKeyColorMatrix(colors);
         return ok;
     }
 
@@ -1769,38 +2099,53 @@ public sealed class HardwareService : IDisposable
     {
         if (AppEnvironment.IsSafeMode) { _mockKeyboard = CloneState(state); return true; }
         if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
+        EnsureKeyboardAwake();
+        StopPerKeyEffect();
         bool ok = false;
         int effect = (int)state.Effect;
 
         if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
         {
-            ok |= DchuProtocol.WriteAppLinearByte(AppKeyMode, (byte)effect);
-            ok |= DchuProtocol.WriteAppLinearByte(545, 0); // clear per-key static flag (page2[33])
+            if (state.Effect == KeyboardEffect.Custom && Capabilities.HasPerKeyCustomColors)
+                return ApplyPerKeyCustom(state.PerKeyColors, state.Brightness, state.Speed, state.Enabled);
+
+            int speedIndex = Math.Clamp(state.Speed - 1, 0, 2);
+            bool appOk = true;
+            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyMode, (byte)effect);
+            appOk &= DchuProtocol.WriteAppLinearByte(545, 0); // clear per-key static flag (page2[33])
+            appOk &= DchuProtocol.WriteAppLinearByte(AppKeySpeed, (byte)speedIndex);
+            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyBrightness, (byte)Math.Clamp(state.Brightness, 0, 4));
+            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyEnabled, state.Enabled && state.Brightness > 0 ? (byte)1 : (byte)0);
             switch (state.Effect)
             {
                 case KeyboardEffect.Breathe:
-                    ok |= DchuProtocol.WriteAppLinearByte(AppBreatheStatus, state.BreatheCustom ? (byte)1 : (byte)0);
-                    if (state.BreatheCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppBreatheColor, RgbBytes(state.BreatheColor));
+                    appOk &= DchuProtocol.WriteAppLinearByte(AppBreatheStatus, state.BreatheCustom ? (byte)1 : (byte)0);
+                    appOk &= DchuProtocol.WriteAppLinearBytes(AppBreatheColor, RgbBytes(state.BreatheColor));
                     break;
                 case KeyboardEffect.Blink:
-                    ok |= DchuProtocol.WriteAppLinearByte(AppBlinkStatus, state.BlinkCustom ? (byte)1 : (byte)0);
-                    if (state.BlinkCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppBlinkColor, RgbBytes(state.BlinkColor));
+                    appOk &= DchuProtocol.WriteAppLinearByte(AppBlinkStatus, state.BlinkCustom ? (byte)1 : (byte)0);
+                    appOk &= DchuProtocol.WriteAppLinearBytes(AppBlinkColor, RgbBytes(state.BlinkColor));
+                    // Blink (custom variant) blinks the per-key matrix colours; persist it.
+                    if (state.BlinkCustom) appOk &= WritePerKeyColorMatrix(state.PerKeyColors);
                     break;
                 case KeyboardEffect.Ripple:
-                    ok |= DchuProtocol.WriteAppLinearByte(AppRippleColor, state.RippleCustom ? (byte)1 : (byte)0);
-                    if (state.RippleCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppRippleColor, RgbBytes(state.RippleColor));
+                    appOk &= DchuProtocol.WriteAppLinearByte(AppRippleStatus, state.RippleCustom ? (byte)1 : (byte)0);
+                    appOk &= DchuProtocol.WriteAppLinearBytes(AppRippleColor, RgbBytes(state.RippleColor));
                     break;
                 case KeyboardEffect.FadeInOut:
-                    ok |= DchuProtocol.WriteAppLinearByte(AppFadeStatus, state.FadeCustom ? (byte)1 : (byte)0);
-                    if (state.FadeCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppFadeColor, RgbBytes(state.FadeColor));
+                    appOk &= DchuProtocol.WriteAppLinearByte(AppFadeStatus, state.FadeCustom ? (byte)1 : (byte)0);
+                    appOk &= DchuProtocol.WriteAppLinearBytes(AppFadeColor, RgbBytes(state.FadeColor));
                     break;
                 case KeyboardEffect.Fn:
-                    ok |= DchuProtocol.WriteAppLinearBytes(AppFnColor, RgbBytes(state.FnColor));
+                    appOk &= DchuProtocol.WriteAppLinearBytes(AppFnColor, RgbBytes(state.FnColor));
                     break;
                 case KeyboardEffect.Custom:
-                    ok |= DchuProtocol.WriteAppLinearBytes(593, RgbBytes(state.DefaultColor));
+                    appOk &= DchuProtocol.WriteAppLinearBytes(593, RgbBytes(state.DefaultColor));
                     break;
             }
+            bool hidOk = TryApplyPerKeyEffect(state);
+            ok = appOk && hidOk;
+            AppEnvironment.Log($"Keyboard applied: effect={state.Effect} brightness={state.Brightness} speed={state.Speed} enabled={state.Enabled} app={appOk} hid={hidOk}");
         }
         else if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
         {
@@ -2055,6 +2400,12 @@ public sealed class HardwareService : IDisposable
 
     public void Dispose()
     {
+        try { StopPerKeyEffect(); } catch { }
+        // Never leave a manual C1 override behind for the next process or after exiting.
+        if (_manualFanOverride)
+        {
+            try { RestoreFirmwareFanAuto(); } catch { }
+        }
         try { Pch.Dispose(); } catch { }
         try { PmtPch.Dispose(); } catch { }
         try { Msr.Dispose(); } catch { }

@@ -138,16 +138,50 @@ public partial class App : Application
         AppEnvironment.Log($"Hardware probe completed in {probeWatch.ElapsedMilliseconds} ms");
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware) { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
-        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl && settings.ActiveFanControl)
+        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
         {
             try
             {
-                if (AppServices.Hardware.GetFanMode() == FanMode.Custom)
+                var startupFanMode = AppServices.Hardware.GetFanMode();
+                if (startupFanMode == FanMode.Custom && settings.ActiveFanControl)
                     AppServices.FanController.Activate(settings.CustomFanCurves);
+                else if (startupFanMode != FanMode.Custom)
+                    // Re-apply the saved mode: releases any stale C1 duty and, for Max/MaxQ,
+                    // engages the 100% manual fallback on ECs that ignore the D7 mode command.
+                    AppServices.Hardware.SetFanMode(startupFanMode);
+                else
+                    // Custom table without the active scheduler: hand channels back to firmware.
+                    AppServices.Hardware.RestoreFirmwareFanAuto();
             }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
+        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasKeyboardLed)
+        {
+            // FnKey/CC re-arm the keyboard idle-off timer at startup; this also wakes the
+            // keyboard lighting MCU from its sleep state so HID lighting commands take effect.
+            try { AppServices.Hardware.ReapplyKeyboardSleepTimer(); }
+            catch (Exception ex) { AppEnvironment.Log("Keyboard sleep timer startup apply failed", ex); }
+            // Host-driven effects (software blink and event-driven ripple/fade) must be
+            // re-armed after a restart; otherwise the keyboard stays in a mode nothing drives.
+            try
+            {
+                var kbState = AppServices.Hardware.ReadKeyboardState();
+                // Keep the in-memory idle timer in sync with the firmware so preview animations
+                // pause together with the keyboard (and the light bar) when it sleeps.
+                settings.Keyboard.SleepTimerEnabled = kbState.SleepTimerEnabled;
+                settings.Keyboard.SleepTimerSeconds = Math.Clamp(kbState.SleepTimerSeconds, 5, 43200);
+                if (AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+                    AppServices.Hardware.Capabilities.HasPerKeyCustomColors &&
+                    kbState.Effect is KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut &&
+                    kbState.Enabled && kbState.Brightness > 0)
+                {
+                    AppServices.Hardware.ApplyKeyboardState(kbState);
+                }
+            }
+            catch (Exception ex) { AppEnvironment.Log("Keyboard effect startup apply failed", ex); }
+        }
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
 
         var window = new MainWindow();
         AppServices.MainWindow = window;
@@ -263,6 +297,7 @@ public partial class App : Application
         FanMode appliedFan = FanMode.Auto;
         try
         {
+            AppServices.FanController?.Deactivate();
             ok = await Task.Run(() =>
             {
                 bool result = AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var fan);
@@ -275,7 +310,7 @@ public partial class App : Application
         settings.LastPowerMode = mode;
         AppServices.Settings.Save();
         AppServices.SyncFanController(appliedFan);
-        AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
+        AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
         _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
         if (!ok) AppEnvironment.Log($"Tray power mode change failed: {mode}");
     }
@@ -286,6 +321,7 @@ public partial class App : Application
     {
         if (_exitRequested) return;
         _exitRequested = true;
+        try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
@@ -295,6 +331,29 @@ public partial class App : Application
         try { AppServices.Settings.Save(); } catch { }
         try { AppServices.MainWindow?.PrepareExit(); } catch { }
         Shutdown(0);
+    }
+
+    private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+        {
+            // Manual C1 duties would otherwise stay active while the system sleeps.
+            try { AppServices.Hardware.RestoreFirmwareFanAuto(); } catch { }
+        }
+        else if (e.Mode == Microsoft.Win32.PowerModes.Resume)
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var mode = AppServices.Hardware.GetFanMode();
+                    if (mode is FanMode.Max or FanMode.MaxQ)
+                        AppServices.Hardware.SetFanMode(mode);
+                }
+                catch (Exception ex) { AppEnvironment.Log("Fan resume restore failed", ex); }
+            });
+        }
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

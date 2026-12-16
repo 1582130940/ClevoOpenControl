@@ -626,9 +626,9 @@ public sealed class OsHardwareProvider
         _nvidiaSmiChecked = true;
         foreach (var candidate in new[]
                  {
-                     "nvidia-smi.exe",
                      Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
                      @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+                     "nvidia-smi.exe",
                  })
         {
             if (candidate == "nvidia-smi.exe" || File.Exists(candidate))
@@ -674,7 +674,13 @@ public sealed class OsHardwareProvider
         catch { return false; }
     }
 
-    /// <summary>Reads the NVIDIA board power limit range through read-only nvidia-smi queries.</summary>
+    /// <summary>
+    /// Reads the NVIDIA board power limit range and active ceiling through read-only nvidia-smi
+    /// queries. Newer drivers report power.limit (software requested limit) as N/A until software
+    /// sets one, while enforced.power.limit carries the active ceiling; older drivers only support
+    /// the legacy CSV field order, and some builds only expose the values in "-q -d POWER".
+    /// All three layouts are handled so the power-limit card is not hidden when power.limit is N/A.
+    /// </summary>
     public bool TryGetNvidiaPowerLimits(out GpuPowerLimitInfo info)
     {
         info = new GpuPowerLimitInfo();
@@ -682,27 +688,116 @@ public sealed class OsHardwareProvider
         {
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return false;
-            if (!RunNvidiaSmi(nvidiaSmi, ["--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
-                    out var output, out _)) return false;
-            var line = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-            if (string.IsNullOrWhiteSpace(line)) return false;
-            var parts = line.Split(',', StringSplitOptions.TrimEntries);
-            if (parts.Length < 3) return false;
-            var current = ParseDoubleOrNull(parts[0]);
-            var min = ParseDoubleOrNull(parts[1]);
-            var max = ParseDoubleOrNull(parts[2]);
-            var def = parts.Length > 3 ? ParseDoubleOrNull(parts[3]) : null;
-            if (current is null || min is null || max is null || max <= 0 || min > max) return false;
-            info = new GpuPowerLimitInfo
-            {
-                CurrentW = current.Value,
-                MinW = min.Value,
-                MaxW = max.Value,
-                DefaultW = def ?? current.Value,
-            };
-            return true;
+
+            if (RunNvidiaSmi(nvidiaSmi,
+                    ["--query-gpu=power.limit,enforced.power.limit,power.default_limit,power.min_limit,power.max_limit", "--format=csv,noheader,nounits"],
+                    out var output, out var exitCode) && exitCode == 0 &&
+                TryParseNvidiaPowerCsv(output, modern: true, out info))
+                return true;
+
+            if (RunNvidiaSmi(nvidiaSmi,
+                    ["--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
+                    out output, out exitCode) && exitCode == 0 &&
+                TryParseNvidiaPowerCsv(output, modern: false, out info))
+                return true;
+
+            if (RunNvidiaSmi(nvidiaSmi, ["-q", "-d", "POWER"], out var details, out exitCode) && exitCode == 0 &&
+                TryParseNvidiaPowerDetails(details, out info))
+                return true;
+
+            return false;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("NVIDIA power limit query failed", ex);
+            return false;
+        }
+    }
+
+    private static bool TryParseNvidiaPowerCsv(string output, bool modern, out GpuPowerLimitInfo info)
+    {
+        info = new GpuPowerLimitInfo();
+        var line = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        var parts = line.Split(',', StringSplitOptions.TrimEntries);
+        double? requested, enforced, def, min, max;
+        if (modern)
+        {
+            if (parts.Length < 5) return false;
+            requested = ParseDoubleOrNull(parts[0]);
+            enforced = ParseDoubleOrNull(parts[1]);
+            def = ParseDoubleOrNull(parts[2]);
+            min = ParseDoubleOrNull(parts[3]);
+            max = ParseDoubleOrNull(parts[4]);
+        }
+        else
+        {
+            if (parts.Length < 3) return false;
+            requested = ParseDoubleOrNull(parts[0]);
+            enforced = null;
+            min = ParseDoubleOrNull(parts[1]);
+            max = ParseDoubleOrNull(parts[2]);
+            def = parts.Length > 3 ? ParseDoubleOrNull(parts[3]) : null;
+        }
+        return BuildGpuPowerLimitInfo(enforced ?? requested ?? def, min, max, def, requested, enforced, out info);
+    }
+
+    private static bool TryParseNvidiaPowerDetails(string output, out GpuPowerLimitInfo info)
+    {
+        info = new GpuPowerLimitInfo();
+        double? current = null, requested = null, def = null, min = null, max = null;
+        bool inGpuBlock = false;
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith("GPU Power Readings", StringComparison.OrdinalIgnoreCase))
+            {
+                inGpuBlock = true;
+                continue;
+            }
+            if (!inGpuBlock) continue;
+            if (line.StartsWith("Power Samples", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("GPU Memory Power Readings", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Module Power Readings", StringComparison.OrdinalIgnoreCase))
+                break;
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            var label = line[..colon].Trim();
+            if (label.Equals("Current Power Limit", StringComparison.OrdinalIgnoreCase)) current = ParseNvidiaWatts(line[(colon + 1)..]);
+            else if (label.Equals("Requested Power Limit", StringComparison.OrdinalIgnoreCase)) requested = ParseNvidiaWatts(line[(colon + 1)..]);
+            else if (label.Equals("Default Power Limit", StringComparison.OrdinalIgnoreCase)) def = ParseNvidiaWatts(line[(colon + 1)..]);
+            else if (label.Equals("Min Power Limit", StringComparison.OrdinalIgnoreCase)) min = ParseNvidiaWatts(line[(colon + 1)..]);
+            else if (label.Equals("Max Power Limit", StringComparison.OrdinalIgnoreCase)) max = ParseNvidiaWatts(line[(colon + 1)..]);
+        }
+        return BuildGpuPowerLimitInfo(current ?? requested ?? def, min, max, def, requested, current, out info);
+    }
+
+    private static double? ParseNvidiaWatts(string text)
+    {
+        var cleaned = text.Trim();
+        if (cleaned.Length == 0 || cleaned.StartsWith("N/A", StringComparison.OrdinalIgnoreCase)) return null;
+        if (cleaned.EndsWith("W", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[..^1].Trim();
+        return ParseDoubleOrNull(cleaned);
+    }
+
+    private static bool BuildGpuPowerLimitInfo(double? current, double? min, double? max, double? def,
+        double? requested, double? enforced, out GpuPowerLimitInfo info)
+    {
+        info = new GpuPowerLimitInfo();
+        if (current is null || min is null || max is null) return false;
+        if (max <= 0 || min < 0 || min > max) return false;
+        if (current < min - 0.5 || current > max + 0.5) return false;
+        double defaultW = def is { } d && d >= min && d <= max ? d : current.Value;
+        info = new GpuPowerLimitInfo
+        {
+            CurrentW = current.Value,
+            MinW = min.Value,
+            MaxW = max.Value,
+            DefaultW = defaultW,
+            RequestedW = requested is { } r && r >= min && r <= max ? r : null,
+            EnforcedW = enforced is { } e && e >= min && e <= max ? e : null,
+        };
+        return true;
     }
 
     /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
@@ -712,9 +807,22 @@ public sealed class OsHardwareProvider
         {
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return false;
-            if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out _, out var exitCode) || exitCode != 0)
+            if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out var output, out var exitCode) || exitCode != 0)
+            {
+                if (!string.IsNullOrWhiteSpace(output))
+                    AppEnvironment.Log("nvidia-smi -pl output: " + output.Trim());
                 return false;
-            return TryGetNvidiaPowerLimits(out var after) && Math.Abs(after.CurrentW - watts) <= 2.0;
+            }
+            if (!TryGetNvidiaPowerLimits(out var after)) return false;
+            double? requested = after.RequestedW;
+            double? enforced = after.EnforcedW ?? after.CurrentW;
+            bool verified = (requested.HasValue && Math.Abs(requested.Value - watts) <= 2.0) ||
+                            (enforced.HasValue && Math.Abs(enforced.Value - watts) <= 2.0);
+            if (!verified)
+                AppEnvironment.Log($"NVIDIA power limit read-back mismatch: requested {watts:0.##} W, " +
+                                   $"software {(requested.HasValue ? $"{requested.Value:0.##} W" : "n/a")}, " +
+                                   $"enforced {(enforced.HasValue ? $"{enforced.Value:0.##} W" : "n/a")}");
+            return verified;
         }
         catch (Exception ex)
         {
@@ -747,8 +855,12 @@ public sealed class OsHardwareProvider
                 return false;
             }
             exitCode = proc.ExitCode;
-            if (exitCode != 0 && !string.IsNullOrWhiteSpace(error))
-                AppEnvironment.Log($"nvidia-smi failed (exit {exitCode}): {error.Trim()}");
+            if (exitCode != 0)
+            {
+                var detail = !string.IsNullOrWhiteSpace(error) ? error.Trim() : output.Trim();
+                if (!string.IsNullOrWhiteSpace(detail))
+                    AppEnvironment.Log($"nvidia-smi failed (exit {exitCode}): {detail}");
+            }
             return true;
         }
         catch (Exception ex)

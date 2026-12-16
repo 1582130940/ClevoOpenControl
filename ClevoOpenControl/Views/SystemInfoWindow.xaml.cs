@@ -17,7 +17,7 @@ public partial class SystemInfoWindow : FluentWindow
     {
         InitializeComponent();
         var loc = AppServices.Loc;
-        DialogTitleBar.Title = loc["SysInfo.Title"];
+        Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
         CloseButton.Content = loc["Common.OK"];
         Loaded += async (_, _) => await LoadAsync();
