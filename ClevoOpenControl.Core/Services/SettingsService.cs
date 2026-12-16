@@ -70,11 +70,15 @@ public sealed class SettingsService
                         loaded.FirstRunCompleted = true;
                         loaded.SettingsSchema = 5;
                     }
-                    // Schema 6 (0.0.1.0): per-fan defaults and the Control Center Power Saving mode.
+                    // Schema 6 (0.0.1.0): Control Center Power Saving mode marker.
                     if (loaded.SettingsSchema < 6)
-                    {
-                        loaded.FanDefaults ??= new Dictionary<int, FanCurve>();
                         loaded.SettingsSchema = 6;
+                    // Schema 7 (0.0.1.2): the fan offset became opt-in (off by default).
+                    if (loaded.SettingsSchema < 7)
+                    {
+                        loaded.FanOffsetEnabled = false;
+                        loaded.FanOffsetPercent = 0;
+                        loaded.SettingsSchema = 7;
                     }
                     return loaded;
                 }
@@ -90,6 +94,8 @@ public sealed class SettingsService
 
     public void Save()
     {
+        // Safe mode is for UI previews/tests and must not modify the user's saved settings.
+        if (AppEnvironment.IsSafeMode) return;
         lock (_gate)
         {
             try

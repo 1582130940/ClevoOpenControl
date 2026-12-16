@@ -303,7 +303,7 @@ public sealed class OsdWindow : Window
             Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
             Child = _icon,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0),
+            Margin = new Thickness(0, 0, 10, 0),
         };
 
         _title = new TextBlock
@@ -312,29 +312,37 @@ public sealed class OsdWindow : Window
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
             TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 280,
         };
         _subtitle = new TextBlock
         {
             FontSize = 12,
             Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0xBD, 0xCA)),
             Margin = new Thickness(0, 1, 0, 0),
+            MaxWidth = 280,
         };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(_title);
         texts.Children.Add(_subtitle);
 
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
         panel.Children.Add(_iconBadge);
         panel.Children.Add(texts);
 
         _card = new Border
         {
-            MinWidth = 196,
+            // Hug the content: the card should stay compact for short lock-key messages.
+            MinWidth = 108,
             Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x1A, 0x1E, 0x27)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
             CornerRadius = GetRadius("PopupCornerRadius", 8),
-            Padding = new Thickness(14, 10, 20, 10),
+            Padding = new Thickness(14, 10, 14, 10),
             Margin = new Thickness(18),
             Child = panel,
             RenderTransform = _slide,

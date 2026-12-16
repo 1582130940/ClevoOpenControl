@@ -63,10 +63,10 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
   风扇规则、Windows 电源模式、显卡切换及适配器状态、Fn/Win 交换、Win/Fn 锁、独立的 Caps/Num/Scroll 锁定键状态行
   以及显示/音频控制；硬件不支持的项目自动隐藏。
 - **散热控制** — 独立左栏：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
-  调度器，以及 10 点 PCHIP 风扇曲线。**恢复默认会恢复当前所选风扇自己捕获的 EC/CC 默认曲线**，不再错误使用
-  风扇 1 的默认值。
-- **功耗控制** — 独立右栏：PL1/PL2/PL 时间并写明有效范围（1–330 W）；同时显示 DCHU 固件值、MSR 0x610/RAPL
-  实时功耗限制与时间窗口、实时 CPU 封装功耗，并支持直接输入数值；CPU SpeedStep、Speed Shift EPP（0–100），以及
+  调度器，以及 10 点 PCHIP 风扇曲线。风扇转速补偿默认关闭（0%），需手动开启后才能调整。风扇曲线表仅在
+  “自定义”风扇模式下可编辑，**恢复默认会载入 Control Center 内置默认风扇曲线**（所有风扇共用同一组默认点）。
+- **功耗控制** — 独立右栏：PL1/PL2/PL 时间并写明有效范围（1–330 W）；同时显示 Control Center 保存值（DCHU）、
+  MSR 0x610/RAPL 当前生效的功耗限制与时间窗口、实时 CPU 封装功耗，并支持直接输入数值；CPU SpeedStep、Speed Shift EPP（0–100），以及
   NVIDIA 显卡整卡功耗上限（显示范围与默认值）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；仅在固件要求时读取 EC。
