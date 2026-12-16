@@ -100,7 +100,6 @@ public partial class SystemInfoWindow : FluentWindow
             Add("SysInfo.Board", string.Join(" / ", parts));
         }
 
-        Add("SysInfo.Memory", info.MemoryTotal);
         Add("SysInfo.Os", info.OsVersion);
         Add("SysInfo.Acpi", info.AcpiBridges);
 

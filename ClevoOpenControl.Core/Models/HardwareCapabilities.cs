@@ -257,7 +257,6 @@ public sealed class SystemInfoSnapshot
     public string BoardSerial { get; set; } = string.Empty;
     public string CpuName { get; set; } = string.Empty;
     public string GpuNames { get; set; } = string.Empty;
-    public string MemoryTotal { get; set; } = string.Empty;
     public string OsVersion { get; set; } = string.Empty;
     public string AcpiBridges { get; set; } = string.Empty;
     public string DchuDll { get; set; } = string.Empty;

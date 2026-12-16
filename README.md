@@ -66,11 +66,11 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
   modes (Quiet, Power saving, Entertainment, Performance), linked fan rule, Windows power mode, GPU switch with
   adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio controls.
   Everything unsupported is hidden.
-- **Cooling** — separate side-by-side cooling column: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
+- **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
   The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
   default fan table** (the same default points are shared by all fans).
-- **Power** — separate side-by-side power column: PL1/PL2/PL time with valid range (1–330 W), Control Center saved
+- **Power** — dedicated sidebar page: PL1/PL2/PL time with valid range (1–330 W), Control Center saved
   values (DCHU), active MSR 0x610/RAPL limits and time windows, live CPU package power, editable numeric inputs, CPU SpeedStep,
   Speed Shift EPP (0–100), and NVIDIA GPU board power limit with its valid range and default.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
@@ -84,7 +84,7 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s).
 - **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes with read-back.
-- **Memory & NPU** — module count/slots, type (DDR4/DDR5), speed (MT/s), and Intel NPU usage.
+- **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s), and Intel NPU usage.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
 - **Settings** — three languages, theme, startup behavior, elevated auto-start, OSD, CC shield, import-and-clean of old
