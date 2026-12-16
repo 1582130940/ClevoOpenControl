@@ -62,7 +62,7 @@
   "Controls.Fan.Duty": "Duty (%)",
   "Controls.Fan.Apply": "Write fan table",
   "Controls.Fan.Reset": "Load defaults",
-  "Controls.Fan.Note": "10 points per fan are written with the Clevo package layout (41/43).",
+  "Controls.Fan.Note": "10 points per fan. The graph uses monotone cubic (PCHIP) interpolation, so the transition between points stays smooth without overshoot.",
   "Controls.Fan.Fan1": "Fan 1 (CPU)",
   "Controls.Fan.Fan2": "Fan 2 (GPU)",
   "Controls.Fan.Fan3": "Fan 3 (GPU 2)",
@@ -194,7 +194,7 @@
   "Settings.AutoStart.Desc": "Runs elevated at logon through Task Scheduler.",
   "Settings.CcSection": "Control Center coexistence",
   "Settings.CcShield": "Control Center shield",
-  "Settings.CcShield.Desc": "Stop Control Center processes and disable its startup hooks to avoid conflicts.",
+  "Settings.CcShield.Desc": "Stop Control Center on startup, disable its launch hooks, and prevent it from restarting while Clevo Open Control is running.",
   "Settings.ApplyShield": "Apply shield now",
   "Settings.DeepClean": "Deep clean Control Center…",
   "Settings.DeepClean.ConfirmTitle": "Deep clean Control Center",
@@ -204,7 +204,7 @@
   "Settings.RunCleanup": "Clean now",
   "Settings.Cleanup.Done": "Cleanup completed",
   "Settings.Drivers": "Drivers & prerequisites",
-  "Settings.Drivers.Desc": "Setup helper detects and updates PawnIO and the Clevo AcpiBridge driver when bundled packages are available.",
+  "Settings.Drivers.Desc": "Setup helper detects and updates PawnIO and both Clevo AcpiBridge drivers (ACPI\\CLV0001 / ACPI\\CLV0002) when matching packages are bundled.",
   "Settings.RunSetupHelper": "Run setup helper",
   "Settings.OpenInstallFolder": "Open install folder",
   "Settings.Updates": "Updates",
@@ -228,5 +228,10 @@
   "Settings.Saved": "Settings saved",
   "Settings.SafeModeNotice": "Safe mode is active: hardware and system changes are not written.",
   "Settings.CcImported": "Imported existing Control Center configuration",
-  "Settings.UpdateBoxTitle": "Updates"
+  "Settings.UpdateBoxTitle": "Updates",
+  "Settings.AcpiStatus": "ACPI bridges",
+  "Settings.AcpiNone": "None detected (ACPI\\CLV0001 / ACPI\\CLV0002)",
+  "Controls.Fan.Active": "Low-latency active control",
+  "Controls.Fan.ActiveNote": "Reads temperatures every 0.5 s, follows the smooth curve and rate-limits fan changes (fast rise, gentle fall). Falls back to the EC fan table when no sensor is available.",
+  "Controls.Fan.Smooth": "Smooth curve"
 }

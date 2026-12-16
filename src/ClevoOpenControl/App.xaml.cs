@@ -69,8 +69,40 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("CC config import failed", ex); }
         }
 
+        // Default startup behavior: stop Control Center and disable its launch hooks before
+        // probing hardware, then keep a lightweight guard running while the shield is enabled.
+        if (!AppEnvironment.IsSafeMode)
+        {
+            if (settings.CcShieldEnabled)
+            {
+                try
+                {
+                    var shieldResult = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+                    AppEnvironment.Log("Startup CC shield: " + string.Join("; ", shieldResult.Actions));
+                    if (shieldResult.Errors.Count > 0)
+                        AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", shieldResult.Errors));
+                    AppServices.CcGuard.Start();
+                }
+                catch (Exception ex) { AppEnvironment.Log("Startup CC shield failed", ex); }
+            }
+            else
+            {
+                AppServices.CcGuard.Stop();
+            }
+        }
+
         await AppServices.Hardware.InitializeAsync();
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware);
+        AppServices.FanController = new FanController(AppServices.Hardware);
+        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl && settings.ActiveFanControl)
+        {
+            try
+            {
+                if (AppServices.Hardware.GetFanMode() == FanMode.Custom)
+                    AppServices.FanController.Activate(settings.CustomFanCurves);
+            }
+            catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
+        }
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled };
 
         var window = new MainWindow();
@@ -89,21 +121,6 @@ public partial class App : Application
         {
             try { AutoStartService.SetEnabled(settings.AutoStart); }
             catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
-        }
-
-        // Apply CC shield in background when enabled.
-        if (settings.CcShieldEnabled && !AppEnvironment.IsSafeMode)
-        {
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    var result = AppServices.CcCleanup.ApplyShield();
-                    AppEnvironment.Log("CC shield: " + string.Join("; ", result.Actions));
-                    if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
-                }
-                catch (Exception ex) { AppEnvironment.Log("CC shield failed", ex); }
-            });
         }
 
         bool shouldShow = _forceShow
@@ -142,6 +159,8 @@ public partial class App : Application
     {
         if (_exitRequested) return;
         _exitRequested = true;
+        try { AppServices.CcGuard.Dispose(); } catch { }
+        try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
@@ -158,6 +177,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { AppServices.CcGuard.Dispose(); } catch { }
+        try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }

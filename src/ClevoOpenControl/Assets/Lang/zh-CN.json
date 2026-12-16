@@ -62,7 +62,7 @@
   "Controls.Fan.Duty": "转速 (%)",
   "Controls.Fan.Apply": "写入风扇表",
   "Controls.Fan.Reset": "恢复默认",
-  "Controls.Fan.Note": "每个风扇 10 个点，使用 Clevo 包布局 (41/43)。",
+  "Controls.Fan.Note": "每个风扇 10 个点。曲线预览使用单调三次插值（PCHIP），点位之间自然平滑且不会过冲。",
   "Controls.Fan.Fan1": "风扇 1 (CPU)",
   "Controls.Fan.Fan2": "风扇 2 (GPU)",
   "Controls.Fan.Fan3": "风扇 3 (GPU 2)",
@@ -194,7 +194,7 @@
   "Settings.AutoStart.Desc": "通过任务计划程序以管理员权限登录后启动。",
   "Settings.CcSection": "Control Center 共存",
   "Settings.CcShield": "Control Center 屏蔽",
-  "Settings.CcShield.Desc": "停止 Control Center 进程并禁用其启动项，避免冲突。",
+  "Settings.CcShield.Desc": "启动时自动退出 Control Center 并禁用其启动项，在 Clevo Open Control 运行期间防止其重新启动。",
   "Settings.ApplyShield": "立即应用屏蔽",
   "Settings.DeepClean": "彻底清理 Control Center…",
   "Settings.DeepClean.ConfirmTitle": "彻底清理 Control Center",
@@ -204,7 +204,7 @@
   "Settings.RunCleanup": "立即清理",
   "Settings.Cleanup.Done": "清理完成",
   "Settings.Drivers": "驱动与依赖",
-  "Settings.Drivers.Desc": "安装助手会在随包提供安装文件时检测并更新 PawnIO 与 Clevo AcpiBridge 驱动。",
+  "Settings.Drivers.Desc": "安装助手会检测并更新 PawnIO 与 Clevo AcpiBridge 驱动（ACPI\\CLV0001 / ACPI\\CLV0002，仅在随包提供匹配驱动时）。",
   "Settings.RunSetupHelper": "运行安装助手",
   "Settings.OpenInstallFolder": "打开安装目录",
   "Settings.Updates": "更新",
@@ -228,5 +228,10 @@
   "Settings.Saved": "设置已保存",
   "Settings.SafeModeNotice": "安全模式已启用：不会写入硬件与系统更改。",
   "Settings.CcImported": "已导入现有 Control Center 配置",
-  "Settings.UpdateBoxTitle": "更新"
+  "Settings.UpdateBoxTitle": "更新",
+  "Settings.AcpiStatus": "ACPI 桥设备",
+  "Settings.AcpiNone": "未检测到（ACPI\\CLV0001 / ACPI\\CLV0002）",
+  "Controls.Fan.Active": "低延迟主动调度",
+  "Controls.Fan.ActiveNote": "每 0.5 秒读取温度，按平滑曲线与加减速限幅调节风扇（快速升速、平滑降速）；无可用温度传感器时回退到 EC 风扇表。",
+  "Controls.Fan.Smooth": "平滑曲线"
 }
