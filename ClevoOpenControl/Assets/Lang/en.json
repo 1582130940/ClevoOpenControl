@@ -413,5 +413,6 @@
   "Components.MissingMessage": "Some components needed for hardware control are missing ({0}). Open Settings and run Setup Helper to restore them.",
   "Components.StatusOk": "All required components are ready.",
   "Components.StatusMissing": "Missing: {0}. Run Setup Helper to restore them.",
-  "Settings.ComponentsStatus": "Component status"
+  "Settings.ComponentsStatus": "Component status",
+  "Controls.Gpu.SameModeTip": "This graphics mode is already active"
 }

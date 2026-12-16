@@ -18,8 +18,16 @@ public partial class BatteryPage : UserControl
         InitializeComponent();
         Loaded += (_, _) =>
         {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
             if (!_initialized) { _initialized = true; _ = RefreshPageAsync(); }
         };
+        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (_batteryInfo is not null) RenderBattery(_batteryInfo);
     }
 
     public void OnNavigatedTo()
@@ -96,8 +104,11 @@ public partial class BatteryPage : UserControl
             return;
         }
         PercentText.Text = $"{info.Percent}%";
+        bool charging = info.StatusText == "Charging";
         BatteryGauge.Level = info.Percent;
-        BatteryGauge.Charging = info.StatusText == "Charging";
+        BatteryGauge.Charging = charging;
+        string brushKey = charging ? "SystemFillColorSuccessBrush" : info.Percent <= 15 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush";
+        LevelBar.Foreground = TryFindResource(brushKey) as System.Windows.Media.Brush ?? LevelBar.Foreground;
         StatusText.Text = info.StatusText switch
         {
             "Charging" => loc["Battery.Charging"],

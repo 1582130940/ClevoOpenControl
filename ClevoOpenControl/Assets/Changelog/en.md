@@ -1,3 +1,11 @@
+## 0.0.0.12
+- README third-party table no longer includes check-date annotations.
+- First launch after a fresh installation shows the main window; later launches follow the configured minimized-to-tray startup.
+- Build script cleans old publish outputs and previous installer versions before building.
+- Battery page uses semantic colors (green while charging, red when low, neutral otherwise) instead of accent blue.
+- GPU switch Apply button is disabled with a tooltip when the selected mode is already active.
+- Telemetry card dividers use fixed section heights so the Mainboard/Battery and Memory/Disk cards align.
+
 ## 0.0.0.11
 - Moved the driver payload into the tracked `drivers\` directory, added `scripts\setup-env.ps1` and `scripts\uild.ps1 -Installer` for one-click portable toolchain setup and installer builds, and removed GitHub Sponsors from the README.
 - First-install component check in the setup helper now repairs missing `DCHU\InsydeDCHU.dll`, ACPI bridge devices/drivers and `CCDCHUService`, and the Dashboard/Settings show missing components.

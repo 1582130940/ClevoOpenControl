@@ -133,8 +133,12 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
         }
 
-        // A single startup behaviour avoids the previous conflicting pair of options.
-        bool shouldShow = _forceShow || !settings.StartMinimized;
+        // First launch after installation always shows the main window; later launches follow
+        // the configured startup behaviour (minimized to tray by default).
+        bool firstRun = !settings.FirstRunCompleted;
+        bool shouldShow = _forceShow || firstRun || !settings.StartMinimized;
+        settings.FirstRunCompleted = true;
+        AppServices.Settings.Save();
 
         if (shouldShow)
         {
@@ -145,8 +149,8 @@ public partial class App : Application
             AppServices.Tray.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
         }
 
-        // Show the built-in changelog once after the application version changes.
-        if (!settings.LastNotifiedVersion.Equals(AppEnvironment.VersionOnly, StringComparison.OrdinalIgnoreCase))
+        // Show the built-in changelog once after the application version changes (skipped on first install).
+        if (!firstRun && !settings.LastNotifiedVersion.Equals(AppEnvironment.VersionOnly, StringComparison.OrdinalIgnoreCase))
         {
             settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
             AppServices.Settings.Save();
@@ -157,6 +161,11 @@ public partial class App : Application
                 AppEnvironment.Log($"Changelog shown for version {AppEnvironment.VersionOnly}");
             }
             catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
+        }
+        else if (firstRun)
+        {
+            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
+            AppServices.Settings.Save();
         }
 
         if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
