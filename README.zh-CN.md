@@ -19,11 +19,24 @@
 > Clevo Open Control（简称 COC）是一个独立的社区项目，与蓝天（Clevo）、Insyde、Intel、NVIDIA 或任何笔记本 OEM
 > 厂商均无关联，也未获得其认可、赞助或授权。所有产品名称、商标、驱动与二进制载荷均归各自所有者所有，使用风险自负。
 
-Clevo Open Control 是一个面向蓝天笔记本的独立开源控制面板，使用 .NET 11 与 WPF UI 构建，通过与原版 Control
-Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力探测后才显示。
+Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝天笔记本的独立开源控制面板，使用 .NET 11 与 WPF UI
+构建，通过与原版 Control Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力探测后才显示。
+
+## 截图
+
+| 概览 | 散热 |
+| :---: | :---: |
+| <img src="docs/screenshots/dashboard.png" width="100%" alt="概览" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="散热" /> |
+| **功耗** | **灯光** |
+| <img src="docs/screenshots/power.png" width="100%" alt="功耗" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="灯光" /> |
+| **Fn 快捷键** | **关于** |
+| <img src="docs/screenshots/fn.png" width="100%" alt="Fn 快捷键" /> | <img src="docs/screenshots/about.png" width="100%" alt="关于" /> |
+| **主题切换** | **OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="主题切换" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
 ## 目录
 
+- [截图](#截图)
 - [安装教程](#安装教程)
 - [功能](#功能)
 - [兼容性与范围](#兼容性与范围)
@@ -52,7 +65,7 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
      中的 `CCDCHUService`。缺失或较旧的匹配驱动会被安装/更新，严格更旧的残留包会被移除。
    - **DCHU 接口** — 程序自带的 `DCHU\InsydeDCHU.dll`，缺失时从驱动载荷恢复。
    - **PawnIO** — 缺失时安装、较旧时更新、已是最新时跳过（已随程序附带签名的 `IntelMSR`、`IntelPCHThermal`、
-     `IntelOOBMSM` 模块）。
+     `IntelOOBMSM`、`SmbusI801` 模块）。
    如果安装助手提示需要重启，请重启 Windows。
 4. 打开程序。若仍有必需组件缺失，概览页会显示警告条，**设置 → 驱动与依赖** 会列出缺失项；点击
    **运行安装助手** 即可修复。
@@ -61,7 +74,8 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
 
 - **概览与控制** — 响应式 CPU、GPU、主板/电池、内存/硬盘遥测，集成性能模式（安静、省电、娱乐、性能）、联动
   风扇规则、Windows 电源模式、显卡切换及适配器状态、Fn/Win 交换、Win/Fn 锁、独立的 Caps/Num/Scroll 锁定键状态行
-  以及显示/音频控制；硬件不支持的项目自动隐藏。
+  以及显示/音频控制；硬件不支持的项目自动隐藏。检测到 Control Center 进程仍在运行时，概览页和标题栏会显示警示
+  提示。
 - **散热控制** — 独立侧栏页面：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线。风扇转速补偿默认关闭（0%），需手动开启后才能调整。风扇曲线表仅在
   “自定义”风扇模式下可编辑，**恢复默认会载入 Control Center 内置默认风扇曲线**（所有风扇共用同一组默认点）。
@@ -69,19 +83,22 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
   再显示 Control Center 保存值（DCHU）；PL1/PL2/PL 时间可编辑并写明有效范围（1–330 W）；CPU SpeedStep、Speed Shift EPP（0–100），以及
   NVIDIA 显卡整卡功耗上限（显示范围与默认值）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
-  `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；仅在固件要求时读取 EC。
+  `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；硬盘温度走原生 NVMe SMART（WMI/SMART 回退）；DDR5 内存温度
+  通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。
 - **灯光** — 支持单键 RGB（HID PID 8910）、多区 RGB（3/4/6 区），以及旧款 DCHU 命令 103 RGB/15 色键盘
   （单区 KB 类型 1/6/22/38、三区类型 2），支持 `CLEVO_GET` WMI `SetKBLED` 回退。灯效按钮带图标且大小一致；键盘
   和光条均有 **恢复默认**；分区颜色可单独选择。光条带 12 段预览并支持 7 种固件预设色。预览与 OSD 动画遵循
   Windows“显示动画”系统设置。
-- **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态，以及列出固件固定默认快捷键的 Fn 页面（Fn 按键无法重映射）。
+- **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态；Fn 页面从固件读取 EC 版本与 Fn 锁状态，
+  并列出当前固件对应的 Fn 快捷键定义（Fn 按键无法重映射）。
 - **显示与音频** — 蓝光滤镜（默认关闭）、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，
   默认 2 秒）的 OSD。
 - **电池** — 大尺寸电池图标、容量详情、充放电功率与充电模式（写入后回读校验）。
-- **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率。
+- **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）、DDR5 SPD 温度（固件支持时）、
+  硬盘温度以及 Intel NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 三种语言、主题、启动行为、管理员自启动、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录
-  快捷入口。
+- **设置** — 三种语言、主题（也可从标题栏切换）、启动行为、任意用户登录时以最高权限启动的自启动任务（描述与创建者
+  随语言本地化）、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录快捷入口。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
 - **低占用优化** — 无后台服务、无遥测；原生托盘宿主不再依赖 WinForms；渲染画刷缓存；隐藏/最小化时暂停遥测轮询并
   自动回收工作集；日志自动轮转清理。
@@ -170,7 +187,7 @@ scripts\                      一键环境与构建脚本
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 管理员登录自启动任务 |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 硬件/驱动查询与 `CLEVO_GET` 回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建与引导程序 |
-| [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH 遥测与 CPU 功耗 |
+| [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH/SMBus 遥测与 CPU 功耗 |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
 
 > [!NOTE]
@@ -188,9 +205,9 @@ scripts\                      一键环境与构建脚本
 导入并清理会优先走 Control Center 自身的卸载路径：UWP/AppX 包（`CLEVOCO.*`）、经典 MSI/InstallShield 包、
 残留服务（如 `HKClipSvc`，保留驱动库中的 `CCDCHUService`）、安装目录、快捷方式、`%ProgramFiles(x86)%\Hotkey`、
 `clevomof.dll`、启动项以及不支持的 Flexikey/CPU 超频/GPU 超频配置；msiexec 返回 1605/1612 时会清理孤立的
-Windows Installer 注册信息；当不再有任何已注册的 CLEVOCO UWP 包时，还会清理 `ProgramData\Packages` 与各用户
-`AppData\Local\Packages` 中的残留数据目录。`WindowsApps` 包目录与 AppRepository 数据库由 Windows 管理系统，
-不会手动删除。
+Windows Installer 注册信息；当不再有任何已注册的 CLEVOCO UWP 包时，还会清理当前用户 `AppData\Local\Packages`
+中的残留数据目录。`ProgramData\Packages`、其他用户配置、`WindowsApps` 包目录与 AppRepository 数据库受 ACL 或
+Windows 自身管理，不会手动删除，避免权限不足导致清理报错。
 
 ## 警告
 
