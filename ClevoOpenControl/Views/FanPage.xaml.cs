@@ -282,7 +282,7 @@ public partial class FanPage : UserControl
             AppServices.FanController?.Deactivate();
         }
         AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void FanSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -298,7 +298,7 @@ public partial class FanPage : UserControl
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
         if (!ok)
         {
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
         foreach (var (idx, c) in _fanCurves) AppServices.Settings.Current.CustomFanCurves[idx] = c.Clone();
@@ -354,7 +354,7 @@ public partial class FanPage : UserControl
     {
         if (!int.TryParse(Pl1Box.Text, out var pl1) || !int.TryParse(Pl2Box.Text, out var pl2))
         {
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
         bool ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2);
@@ -365,7 +365,7 @@ public partial class FanPage : UserControl
             AppServices.Settings.Save();
             AppServices.Osd.Show(AppServices.Loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", "\uE9D9");
         }
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     public void ApplyLanguage()
