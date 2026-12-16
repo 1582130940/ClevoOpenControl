@@ -32,6 +32,13 @@ public sealed class HardwareService : IDisposable
     // Index 0 = quiet/quiet+, 1 = power-saving, 2 = performance, 3 = entertainment.
     private const int AppFanModeSlotBase = 1094;
 
+    private readonly SettingsService _settings;
+
+    public HardwareService(SettingsService settings)
+    {
+        _settings = settings;
+    }
+
     public OsHardwareProvider Os { get; } = new();
     public PawnIoPchTemperature Pch { get; } = new();
     public PawnIoPmtPchTemperature PmtPch { get; } = new();
@@ -43,7 +50,7 @@ public sealed class HardwareService : IDisposable
     // Safe-mode state used only when --safe-mode is passed for UI development/tests.
     private PowerMode _mockMode = PowerMode.Entertainment;
     private FanMode _mockFanMode = FanMode.Custom;
-    private bool _mockWinLock, _mockFnLock;
+    private bool _mockWinLock, _mockFnLock, _mockNoiseless;
     private bool _mockTouchpad = true, _mockCamera = true, _mockAirplane;
     private KeyboardState _mockKeyboard = new() { Effect = KeyboardEffect.Wave, Speed = 2, Brightness = 3 };
     private readonly GpuSwitchInfo _mockGpu = new()
@@ -101,6 +108,7 @@ public sealed class HardwareService : IDisposable
                 HasGpuFan = true,
                 HasSystemFan = false,
                 HasFanTurbo = true,
+                HasNoiselessMode = true,
                 HasPl1Pl2 = true,
                 HasGpuSwitch = true,
                 GpuIntegratedSupported = true,
@@ -215,6 +223,7 @@ public sealed class HardwareService : IDisposable
             }
         }
 
+        bool noiselessMode = hasDchu && cap is not null && extendedCap && (cap[20] & 0x01) != 0;
         bool pl1Pl2 = hasDchu;
 
         bool gpuSwitchCap = cap is not null && (cap[18] & 0x01) != 0;
@@ -257,6 +266,7 @@ public sealed class HardwareService : IDisposable
             HasGpuFan = hasGpuFan,
             HasSystemFan = hasSystemFan,
             HasFanTurbo = fanTurbo,
+            HasNoiselessMode = noiselessMode,
             HasPl1Pl2 = pl1Pl2,
             HasGpuSwitch = gpuSwitchCap,
             GpuIntegratedSupported = cap is not null && (cap[18] & 0x01) != 0,
@@ -363,7 +373,7 @@ public sealed class HardwareService : IDisposable
     /// </summary>
     public FanMode GetLinkedFanMode(PowerMode powerMode)
     {
-        FanMode saved = AppServices.Settings.Current.FanModeByPowerMode.Get(powerMode);
+        FanMode saved = _settings.Current.FanModeByPowerMode.Get(powerMode);
         if (!AppEnvironment.IsSafeMode && DchuProtocol.TryReadAppLinear(FanSlotAddress(powerMode), 1, out var slot))
         {
             byte value = slot[0];
@@ -379,7 +389,7 @@ public sealed class HardwareService : IDisposable
     {
         if (!IsFanModeAllowed(powerMode, fanMode)) fanMode = FanMode.Auto;
         bool ok = SetFanMode(fanMode);
-        var settings = AppServices.Settings.Current;
+        var settings = _settings.Current;
         settings.FanModeByPowerMode.Set(powerMode, fanMode);
         if (AppEnvironment.IsSafeMode) return ok;
         byte stored = fanMode == FanMode.Max ? (byte)FanMode.Auto : (byte)fanMode;
@@ -430,11 +440,31 @@ public sealed class HardwareService : IDisposable
         return ok;
     }
 
-    public bool SetFanBoost(bool enabled)
+    /// <summary>Reads the Noiseless (quiet fan) flag stored in AppSettings page 4 offset 9.</summary>
+    public bool TryReadNoiselessMode(out bool enabled)
     {
-        if (AppEnvironment.IsSafeMode) return true;
-        bool ok = DchuProtocol.WriteAppByte(4, 9, enabled ? (byte)1 : (byte)0);
-        ok |= DchuProtocol.SetSubCommand(1029, 1, 0);
+        enabled = false;
+        if (AppEnvironment.IsSafeMode) { enabled = _mockNoiseless; return true; }
+        if (!DchuProtocol.TryReadApp(4, 9, 1, out var data)) return false;
+        enabled = data[0] != 0;
+        return true;
+    }
+
+    /// <summary>
+    /// Enables or disables CC's Noiseless mode (same sequence as CC 4.0):
+    /// package 4 [55, 8/0] (PD power level), AppSettings 4/9 = 1/0, fan mode Auto, refresh package [54].
+    /// </summary>
+    public bool SetNoiselessMode(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode) { _mockNoiseless = enabled; return true; }
+        if (!Capabilities.HasFanControl) return false;
+        var request = new byte[256];
+        request[0] = 55;
+        request[1] = enabled ? (byte)8 : (byte)0;
+        bool ok = DchuProtocol.TryPackage(55, request, out _);
+        ok |= DchuProtocol.WriteAppByte(4, 9, enabled ? (byte)1 : (byte)0);
+        ok |= DchuProtocol.WriteAppLinearByte(1029, 0); // fan mode = Auto
+        DchuProtocol.TryPackage(54, null, out _);
         return ok;
     }
 
@@ -918,10 +948,10 @@ public sealed class HardwareService : IDisposable
         bool ok = SetKeyboardBrightness(brightness);
         if (ok)
         {
-            var saved = AppServices.Settings.Current.Keyboard;
+            var saved = _settings.Current.Keyboard;
             saved.Brightness = brightness;
             saved.Enabled = brightness > 0;
-            AppServices.Settings.Save();
+            _settings.Save();
         }
         return ok;
     }

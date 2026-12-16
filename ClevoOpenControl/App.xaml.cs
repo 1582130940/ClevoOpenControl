@@ -96,7 +96,7 @@ public partial class App : Application
 
         await AppServices.Hardware.InitializeAsync();
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware);
-        AppServices.FanController = new FanController(AppServices.Hardware);
+        AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl && settings.ActiveFanControl)
         {
             try

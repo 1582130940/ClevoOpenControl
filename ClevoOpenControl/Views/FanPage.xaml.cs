@@ -43,6 +43,9 @@ public partial class FanPage : UserControl
         {
             bool hasFan = cap.HasFanControl;
             bool hasPl = cap.HasPl1Pl2;
+            FanModeCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
+            NoiselessCard.Visibility = hasFan && cap.HasNoiselessMode ? Visibility.Visible : Visibility.Collapsed;
+            ActiveFanCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
             FanCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
             PlCard.Visibility = hasPl ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = (!hasFan && !hasPl) ? Visibility.Visible : Visibility.Collapsed;
@@ -77,6 +80,13 @@ public partial class FanPage : UserControl
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
             ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
+            bool hasNoiseless = AppServices.Hardware.Capabilities.HasNoiselessMode;
+            NoiselessCard.Visibility = hasNoiseless ? Visibility.Visible : Visibility.Collapsed;
+            if (hasNoiseless)
+            {
+                NoiselessToggle.IsChecked = AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless;
+                UpdateNoiselessEnabled(current);
+            }
         }
         finally { _loading = false; }
 
@@ -267,19 +277,70 @@ public partial class FanPage : UserControl
     private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
-        bool ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
-        AppServices.Settings.Save();
-        if (option.Mode == FanMode.Custom)
+        UpdateNoiselessEnabled(option.Mode);
+        FanModeCombo.IsEnabled = false;
+        bool ok;
+        try
         {
-            LoadFanCurvesFromHardware();
-            AppServices.SyncFanController(FanMode.Custom);
+            ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
+            AppServices.Settings.Save();
+            if (option.Mode == FanMode.Custom)
+            {
+                LoadFanCurvesFromHardware();
+                AppServices.SyncFanController(FanMode.Custom);
+            }
+            else
+            {
+                AppServices.FanController?.Deactivate();
+            }
+        }
+        finally
+        {
+            FanModeCombo.IsEnabled = true;
+        }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
+            UpdateNoiselessEnabled(option.Mode);
         }
         else
         {
-            AppServices.FanController?.Deactivate();
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadFanOptions();
         }
-        AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
-        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+    }
+
+    private void UpdateNoiselessEnabled(FanMode mode)
+    {
+        if (NoiselessToggle is null) return;
+        bool auto = mode == FanMode.Auto;
+        NoiselessToggle.IsEnabled = auto;
+        NoiselessToggle.ToolTip = auto ? null : AppServices.Loc["Fan.Noiseless.AutoOnly"];
+    }
+
+    private void NoiselessToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = NoiselessToggle.IsChecked == true;
+        NoiselessToggle.IsEnabled = false;
+        bool ok;
+        try
+        {
+            ok = AppServices.Hardware.SetNoiselessMode(enabled);
+        }
+        finally
+        {
+            NoiselessToggle.IsEnabled = true;
+        }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            NoiselessToggle.IsChecked = AppServices.Hardware.TryReadNoiselessMode(out var actual) && actual;
+        }
     }
 
     private void FanSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -372,13 +433,17 @@ public partial class FanPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.Unsupported"];
-        FanTitle.Text = loc["Controls.Fan"];
-        FanModeLabel.Text = loc["Controls.FanMode"];
+        FanModeHeader.Title = loc["Controls.FanMode"];
+        FanModeHeader.Subtitle = loc["Fan.Mode.Desc"];
+        NoiselessHeader.Title = loc["Fan.Noiseless"];
+        NoiselessHeader.Subtitle = loc["Fan.Noiseless.Hint"];
+        ActiveFanHeader.Title = loc["Controls.Fan.Active"];
+        ActiveFanHeader.Subtitle = loc["Controls.Fan.ActiveNote"];
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
-        ActiveFanLabel.Text = loc["Controls.Fan.Active"];
+
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];

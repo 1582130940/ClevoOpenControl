@@ -1,0 +1,92 @@
+using System.Text.Json;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
+
+namespace ClevoOpenControl.Probe;
+
+/// <summary>
+/// Read-only hardware capability and telemetry probe (similar to LLT.Probe). Useful for bug
+/// reports and for checking which features the current firmware exposes. No hardware settings
+/// are written; PawnIO modules are loaded read-only for sensor sampling.
+/// </summary>
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        AppEnvironment.ParseArgs(args);
+        bool json = args.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
+        bool skipTelemetry = args.Any(a => a.Equals("--no-telemetry", StringComparison.OrdinalIgnoreCase));
+
+        var settings = new SettingsService();
+        using var hardware = new HardwareService(settings);
+        await hardware.InitializeAsync();
+        var caps = hardware.Capabilities;
+
+        TelemetrySnapshot? telemetry = null;
+        if (!skipTelemetry)
+        {
+            using var service = new TelemetryService(hardware);
+            await service.PollOnceAsync();
+            telemetry = service.Current;
+        }
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { capabilities = caps, telemetry }, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+            }));
+            return 0;
+        }
+
+        Console.WriteLine($"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}");
+        Console.WriteLine($"Model: {caps.Model} ({caps.BoardVendor} {caps.BoardName})");
+        Console.WriteLine($"CPU: {caps.CpuName}");
+        Console.WriteLine($"GPU: {caps.GpuName}");
+        Console.WriteLine($"DCHU: {caps.HasDchu} | CCDCHUService: {caps.HasCcdchuService} | PawnIO: {caps.HasPawnIo}");
+        string acpiText = caps.AcpiDevices.Count == 0
+            ? "none"
+            : string.Join(", ", caps.AcpiDevices.Select(d => $"{d.DeviceId} v{d.DriverVersion} {d.Status}"));
+        Console.WriteLine($"ACPI bridges: {acpiText}");
+
+        var featureFlags = new (string Name, bool Value)[]
+        {
+            ("power modes", caps.HasPowerModes),
+            ("fan control", caps.HasFanControl),
+            ("fan turbo/maxq", caps.HasFanTurbo),
+            ("noiseless mode", caps.HasNoiselessMode),
+            ("PL1/PL2", caps.HasPl1Pl2),
+            ("GPU switch", caps.HasGpuSwitch),
+            ("touchpad", caps.HasTouchpadControl),
+            ("camera", caps.HasCameraControl),
+            ("airplane mode", caps.HasAirplaneControl),
+            ("keyboard locks", caps.HasKeyboardSettings),
+            ("microphone", caps.HasMicrophone),
+            ("Fn hotkeys", caps.HasFnHotkeys),
+            ("keyboard LED", caps.HasKeyboardLed),
+            ("per-key colors", caps.HasPerKeyCustomColors),
+            ("light bar", caps.HasLightBar),
+            ("battery", caps.HasBattery),
+            ("charge mode", caps.HasBatteryChargeMode),
+            ("CPU temperature", caps.HasCpuTemperature),
+            ("CPU power", caps.HasCpuPower),
+            ("PCH temperature", caps.HasPchTemperature),
+            ("disk temperature", caps.HasDiskTemperature),
+            ("NPU usage", caps.HasNpuUsage),
+        };
+        foreach (var (name, value) in featureFlags)
+            Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
+
+        if (telemetry is not null)
+        {
+            Console.WriteLine("Telemetry:");
+            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, fan {telemetry.CpuFanRpm} RPM");
+            Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB");
+            Console.WriteLine($"  PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}), NPU: {telemetry.NpuUsagePercent:0.#}%");
+            Console.WriteLine($"  Battery: {telemetry.BatteryPercent}% {telemetry.BatteryStatus} | Memory: {telemetry.MemoryUsedGb:0.0}/{telemetry.MemoryTotalGb:0.0} GB");
+        }
+        return 0;
+    }
+}

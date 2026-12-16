@@ -1,4 +1,4 @@
-﻿namespace ClevoOpenControl.Services;
+namespace ClevoOpenControl.Services;
 
 /// <summary>
 /// Lightweight guard that keeps Control Center processes terminated while the CC shield is
@@ -7,13 +7,17 @@
 /// </summary>
 public sealed class CcShieldGuard : IDisposable
 {
+    private readonly CcCleanupService _cleanup;
+    private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
     private volatile bool _wanted;
     private int _disposed;
     private int _ticks;
 
-    public CcShieldGuard()
+    public CcShieldGuard(CcCleanupService cleanup, SettingsService settings)
     {
+        _cleanup = cleanup;
+        _settings = settings;
         _timer = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -38,19 +42,19 @@ public sealed class CcShieldGuard : IDisposable
         if (!_wanted || AppEnvironment.IsSafeMode) return;
         try
         {
-            if (!AppServices.Settings.Current.CcShieldEnabled) { Stop(); return; }
+            if (!_settings.Current.CcShieldEnabled) { Stop(); return; }
             int tick = Interlocked.Increment(ref _ticks);
             // Windows may start packaged CC components after the initial shield step when this
             // app launches early at logon, so repeat the hook/startup cleanup shortly after start.
             if (tick is 1 or 3 or 10 || tick % 150 == 0)
             {
-                var result = AppServices.CcCleanup.ApplyShield();
+                var result = _cleanup.ApplyShield();
                 if (tick == 1)
                     AppEnvironment.Log("CC guard re-applied startup shield: " + string.Join("; ", result.Actions));
                 if (result.Errors.Count > 0)
                     AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
             }
-            int stopped = AppServices.CcCleanup.StopProcessesOnly();
+            int stopped = _cleanup.StopProcessesOnly();
             if (stopped > 0) AppEnvironment.Log($"CC guard stopped {stopped} respawned process(es)");
         }
         catch (Exception ex) { AppEnvironment.Log("CC guard tick failed", ex); }
