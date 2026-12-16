@@ -84,6 +84,8 @@ public partial class BatteryPage : UserControl
             StatusText.Text = loc["Battery.Unknown"];
             LevelValue.Text = "—";
             LevelBar.Value = 0;
+            BatteryGauge.Level = 0;
+            BatteryGauge.Charging = false;
             CurrentCapValue.Text = loc["Common.Dash"];
             FullCapValue.Text = loc["Common.Dash"];
             DesignCapValue.Text = loc["Common.Dash"];
@@ -94,6 +96,8 @@ public partial class BatteryPage : UserControl
             return;
         }
         PercentText.Text = $"{info.Percent}%";
+        BatteryGauge.Level = info.Percent;
+        BatteryGauge.Charging = info.StatusText == "Charging";
         StatusText.Text = info.StatusText switch
         {
             "Charging" => loc["Battery.Charging"],

@@ -77,6 +77,22 @@ internal sealed class PawnIoDevice : IDisposable
         }
     }
 
+    /// <summary>Read-only check that the PawnIO device can be opened (no module is loaded).</summary>
+    public static bool IsPresent()
+    {
+        foreach (var devicePath in new[] { @"\\.\PawnIO", @"\\?\GLOBALROOT\Device\PawnIO" })
+        {
+            IntPtr handle = CreateFileW(devicePath, GenericRead | GenericWrite, FileShareRead | FileShareWrite,
+                IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+            if (handle != IntPtr.Zero && handle != InvalidHandle)
+            {
+                CloseHandle(handle);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static string? FindModulePath(string fileName)
     {
         string[] candidates =

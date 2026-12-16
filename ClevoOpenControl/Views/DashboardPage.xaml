@@ -8,6 +8,7 @@
         <StackPanel>
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="ComponentsBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Live telemetry: 4 cards reflow between 4, 2 and 1 columns -->
             <Grid x:Name="TelemetryGrid">

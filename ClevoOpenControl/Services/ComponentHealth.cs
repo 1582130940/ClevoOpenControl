@@ -1,0 +1,42 @@
+using ClevoOpenControl.Models;
+using Microsoft.Win32;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>
+/// Verifies that the components required for hardware control are present. Uninstalling the
+/// original Control Center can remove the AcpiBridge driver package, CCDCHUService or PawnIO;
+/// the app surfaces any missing component and the setup helper restores it from drivers\.
+/// </summary>
+public static class ComponentHealth
+{
+    public static List<string> GetMissing(HardwareCapabilities caps)
+    {
+        var missing = new List<string>();
+        if (AppEnvironment.IsSafeMode) return missing;
+
+        if (caps.AcpiDevices.Count == 0 ||
+            caps.AcpiDevices.Any(d => d.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
+                                      !d.Status.Equals("OK", StringComparison.OrdinalIgnoreCase)))
+        {
+            missing.Add("Component.AcpiBridge");
+        }
+        if (!caps.HasCcdchuService) missing.Add("Component.DchuService");
+        if (!caps.HasPawnIo) missing.Add("Component.PawnIo");
+        if (!caps.HasDchu) missing.Add("Component.Dchu");
+        return missing;
+    }
+
+    public static string FormatMissing(IEnumerable<string> keys, LocalizationService loc) =>
+        string.Join(", ", keys.Select(k => loc[k]));
+
+    public static bool HasCcdchuService()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\CCDCHUService");
+            return key is not null;
+        }
+        catch { return false; }
+    }
+}

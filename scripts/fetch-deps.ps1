@@ -5,7 +5,7 @@ param(
     [string]$AcpiBridgeSource = "G:\Model\Clevo X58xWNx\Driver\Clevo AcpiBridge1 7.0.67.0",
     [string]$AcpiBridgeLegacySource = "G:\Model\Clevo X58xWNx\Driver\Insyde Acpi Bridge 1.0.0.9",
     [string]$DchuSource = "C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
-    [string]$OutputDir = "$PSScriptRoot\..\installer\payload\drivers"
+    [string]$OutputDir = "$PSScriptRoot\..\drivers"
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,7 +25,7 @@ if ($hash -ne $PawnIoSha256.ToLowerInvariant()) {
 Set-Content -Path (Join-Path $OutputDir "PawnIO.version") -Value $PawnIoVersion -Encoding ASCII
 Write-Host "PawnIO $PawnIoVersion ready ($hash)"
 
-# Clevo Insyde AcpiBridge driver packages (copied from the local OEM packages for packaging only).
+# Clevo Insyde AcpiBridge driver packages (refresh the copies committed under drivers/ from local OEM packages).
 # ACPI\CLV0002 -> AcpiBridge1 (newer Insyde DCHU bridge)
 if (Test-Path $AcpiBridgeSource) {
     $driverOut = Join-Path $OutputDir "AcpiBridge1"

@@ -10,9 +10,10 @@ namespace ClevoOpenControl.SetupHelper;
 
 public sealed record SetupReport(
     string PawnIoStatus, bool? PawnIoOk,
+    string ComponentsStatus, bool? ComponentsOk,
     string AcpiStatus, bool? AcpiOk,
     string LogLine, string NewLogLine,
-    bool Running, bool Done, int ExitCode);
+    bool Running, bool Done, int ExitCode, bool RebootRequired);
 
 /// <summary>
 /// Driver setup engine shared by silent installer runs and the GUI helper:
@@ -51,14 +52,17 @@ public static class SetupEngine
         try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
 
         string pawnStatus = SetupText.T("Ready");
+        string componentsStatus = SetupText.T("Ready");
         string acpiStatus = SetupText.T("Ready");
-        bool? pawnOk = null, acpiOk = null;
+        bool? pawnOk = null, componentsOk = null, acpiOk = null;
         int exit = 0;
+        bool rebootRequired = false;
         var logLines = new List<string>();
         string lastLine = string.Empty;
 
         void Emit(bool done = false, bool running = true) => report?.Invoke(new SetupReport(
-            pawnStatus, pawnOk, acpiStatus, acpiOk, string.Join("\n", logLines), lastLine, running, done, exit));
+            pawnStatus, pawnOk, componentsStatus, componentsOk, acpiStatus, acpiOk, string.Join("\n", logLines), lastLine, running, done, exit, rebootRequired));
+        void MarkReboot() { rebootRequired = true; }
 
         void AddLog(string line)
         {
@@ -69,6 +73,7 @@ public static class SetupEngine
         }
 
         void SetPawn(string status, bool? ok) { pawnStatus = status; pawnOk = ok; Emit(); }
+        void SetComponents(string status, bool? ok) { componentsStatus = status; componentsOk = ok; Emit(); }
         void SetAcpi(string status, bool? ok) { acpiStatus = status; acpiOk = ok; Emit(); }
 
         try
@@ -79,12 +84,16 @@ public static class SetupEngine
                 AddLog(SetupText.T("AdminNeeded"));
                 exit = 5;
                 pawnStatus = SetupText.T("FinishedWarn");
+                componentsStatus = SetupText.T("FinishedWarn");
                 acpiStatus = SetupText.T("FinishedWarn");
                 Emit(done: true, running: false);
                 return exit;
             }
-            exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog);
-            exit |= HandleAcpiBridge(baseDir, options.DryRun, SetAcpi, AddLog);
+            RepairPrivateDchu(baseDir, options.DryRun, AddLog);
+            exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog, MarkReboot);
+            exit |= HandleAcpiBridge(baseDir, options.DryRun, SetAcpi, AddLog, MarkReboot);
+            exit |= HandleCoreComponents(baseDir, options.DryRun, SetComponents, AddLog, MarkReboot);
+            if (rebootRequired) Log(SetupText.T("LogRebootRequired"), AddLog);
             Log(exit == 0 ? SetupText.T("LogCompleted", 0) : SetupText.T("LogCompleted", exit), AddLog);
         }
         catch (Exception ex)
@@ -101,9 +110,169 @@ public static class SetupEngine
     }
 
     // ------------------------------------------------------------------
+    // Required components (DCHU DLL, ACPI devices, CCDCHUService, PawnIO)
+    // ------------------------------------------------------------------
+    private static void RepairPrivateDchu(string baseDir, bool dryRun, Action<string> log)
+    {
+        string target = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
+        if (File.Exists(target)) return;
+        string fallback = Path.Combine(baseDir, "drivers", "AcpiBridge1", "InsydeDCHU.dll");
+        if (!File.Exists(fallback))
+        {
+            log(SetupText.T("LogDchuMissing", target));
+            return;
+        }
+        if (dryRun)
+        {
+            log(SetupText.T("DryRunSkipped") + @" (DCHU\InsydeDCHU.dll)");
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(fallback, target, overwrite: true);
+            log(SetupText.T("LogDchuRestored", target));
+        }
+        catch (Exception ex)
+        {
+            log(SetupText.T("LogDchuMissing", ex.Message));
+        }
+    }
+
+    private static int HandleCoreComponents(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log, Action markReboot)
+    {
+        setStatus(SetupText.T("ComponentsChecking"), null);
+        var missing = new List<string>();
+        string dchuPath = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
+        if (!File.Exists(dchuPath)) missing.Add("DCHU\\InsydeDCHU.dll");
+
+        var presentDevices = AcpiTargets.Where(t => DeviceExists(t.DeviceId)).Select(t => t.DeviceId).ToList();
+        bool driverMissing = false;
+        if (presentDevices.Count == 0)
+        {
+            missing.Add("ACPI\\CLV0001 / ACPI\\CLV0002 device");
+        }
+        else
+        {
+            foreach (var deviceId in presentDevices)
+            {
+                bool bound = ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId));
+                if (!bound) { missing.Add(deviceId + " driver"); driverMissing = true; }
+            }
+        }
+
+        bool serviceExists = ServiceKeyExists("CCDCHUService");
+        if (!serviceExists) missing.Add("CCDCHUService");
+        if (dryRun) return ReportComponents(missing, dryRun, setStatus, log);
+
+        if (driverMissing)
+        {
+            // A device may remain after the original Control Center uninstaller removed the driver.
+            foreach (var target in AcpiTargets)
+            {
+                if (!presentDevices.Contains(target.DeviceId)) continue;
+                string infPath = Path.Combine(baseDir, "drivers", target.PackageDir, target.InfName);
+                if (!File.Exists(infPath)) continue;
+                log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
+                RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out _);
+            }
+            RunProcess("pnputil.exe", "/scan-devices", out _);
+            Thread.Sleep(1500);
+            for (int i = missing.Count - 1; i >= 0; i--)
+            {
+                if (!missing[i].EndsWith(" driver", StringComparison.Ordinal)) continue;
+                string deviceId = missing[i][..^" driver".Length];
+                if (ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId)))
+                    missing.RemoveAt(i);
+            }
+        }
+
+        if (!ServiceKeyExists("CCDCHUService") && presentDevices.Contains(@"ACPI\CLV0002"))
+        {
+            string infPath = Path.Combine(baseDir, "drivers", "AcpiBridge1", "AcpiBridge1.Inf");
+            if (File.Exists(infPath))
+            {
+                RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out _);
+                Thread.Sleep(1000);
+            }
+        }
+        if (ServiceKeyExists("CCDCHUService"))
+        {
+            missing.RemoveAll(m => m == "CCDCHUService");
+            if (!ServiceRunning("CCDCHUService"))
+            {
+                RunProcess("sc.exe", "start CCDCHUService", out _);
+                Thread.Sleep(1500);
+                if (!ServiceRunning("CCDCHUService")) missing.Add("CCDCHUService (not running)");
+            }
+        }
+
+        if (ReadPawnIoInstalledVersion() is null || !TryOpenPawnIoDevice())
+        {
+            if (!missing.Any(m => m == "PawnIO")) missing.Add("PawnIO");
+        }
+        return ReportComponents(missing, dryRun, setStatus, log);
+    }
+
+    private static int ReportComponents(List<string> missing, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
+    {
+        if (missing.Count == 0)
+        {
+            setStatus(SetupText.T("ComponentsReady"), true);
+            log(SetupText.T("LogComponentsReady"));
+            return 0;
+        }
+        string list = string.Join(", ", missing);
+        setStatus(SetupText.T("ComponentsMissing", list), false);
+        log(SetupText.T("ComponentsMissing", list));
+        return dryRun ? 0 : 1;
+    }
+
+    private static bool ServiceKeyExists(string serviceName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}");
+            return key is not null;
+        }
+        catch { return false; }
+    }
+
+    private static bool ServiceRunning(string serviceName)
+    {
+        try
+        {
+            int code = RunProcess("sc.exe", $"query \"{serviceName}\"", out var output);
+            return code == 0 && output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private static bool TryOpenPawnIoDevice()
+    {
+        foreach (var path in new[] { @"\\.\PawnIO", @"\\?\GLOBALROOT\Device\PawnIO" })
+        {
+            IntPtr handle = CreateFileW(path, 0x80000000 | 0x40000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (handle != IntPtr.Zero && handle != new IntPtr(-1))
+            {
+                CloseHandle(handle);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(string fileName, uint desiredAccess, uint shareMode,
+        IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    // ------------------------------------------------------------------
     // PawnIO
     // ------------------------------------------------------------------
-    private static int HandlePawnIo(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
+    private static int HandlePawnIo(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log, Action markReboot)
     {
         string setup = Path.Combine(baseDir, "drivers", "PawnIO_setup.exe");
         if (!File.Exists(setup))
@@ -133,17 +302,23 @@ public static class SetupEngine
         log(SetupText.T("LogInstall", setup, arguments));
         int code = RunProcess(setup, arguments, out var output);
         log(SetupText.T("LogExit", "PawnIO_setup.exe", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
-        if (code is 0 or 183)
+        if (code is 0 or 183 or 3010)
         {
-            setStatus(SetupText.T("PawnInstalled", expected), true);
+            bool reboot = code == 3010 || DetectRebootRequired(output);
+            if (reboot) markReboot();
+            string status = SetupText.T("PawnInstalled", expected);
+            setStatus(reboot ? SetupText.T("StatusWithReboot", status) : status, true);
             return 0;
         }
         log(SetupText.T("LogRetry"));
         code = RunProcess(setup, "-install", out output);
         log(SetupText.T("LogExit", "PawnIO_setup.exe", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
-        if (code is 0 or 183)
+        if (code is 0 or 183 or 3010)
         {
-            setStatus(SetupText.T("PawnInstalled", expected), true);
+            bool reboot = code == 3010 || DetectRebootRequired(output);
+            if (reboot) markReboot();
+            string status = SetupText.T("PawnInstalled", expected);
+            setStatus(reboot ? SetupText.T("StatusWithReboot", status) : status, true);
             return 0;
         }
         setStatus(SetupText.T("PawnFailed", code), false);
@@ -194,7 +369,7 @@ public static class SetupEngine
         new(@"ACPI\CLV0002", "AcpiBridge1", "AcpiBridge1.Inf", "acpibridge1.inf"),
     ];
 
-    private static int HandleAcpiBridge(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
+    private static int HandleAcpiBridge(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log, Action markReboot)
     {
         setStatus(SetupText.T("AcpiChecking"), null);
         int exit = 0;
@@ -251,14 +426,17 @@ public static class SetupEngine
             log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
             int code = RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out var output);
             log(SetupText.T("LogExit", "pnputil add-driver", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
-            if (code != 0)
+            bool reboot = code == 3010 || DetectRebootRequired(output);
+            if (code != 0 && code != 3010)
             {
                 setStatus(SetupText.T("AcpiFailed", code), false);
                 exit |= 1;
                 continue;
             }
+            if (reboot) markReboot();
             anyUpdated = true;
-            setStatus(SetupText.T("AcpiUpdated", bundled), true);
+            string updatedStatus = SetupText.T("AcpiUpdated", bundled);
+            setStatus(reboot ? SetupText.T("StatusWithReboot", updatedStatus) : updatedStatus, true);
 
             // Remove strictly older matching packages that are no longer bound to any present device.
             try
@@ -383,6 +561,19 @@ public static class SetupEngine
             return proc.ExitCode;
         }
         catch (Exception ex) { output = ex.Message; return -1; }
+    }
+
+    private static bool DetectRebootRequired(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output)) return false;
+        string[] needles =
+        [
+            "restart required", "reboot required", "restart the system", "restart the computer",
+            "reboot the system", "reboot the computer", "restart your computer",
+            "需要重新启动", "需要重新啟動", "必须重新启动", "必須重新啟動", "需要重启", "需要重啟",
+            "再起動", "재시작",
+        ];
+        return needles.Any(n => output.Contains(n, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string Truncate(string text, int max) =>

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -31,10 +32,12 @@ public sealed class LightBarPreview : FrameworkElement
             _phase += 0.04;
             InvalidateVisual();
         };
-        Loaded += (_, _) => { if (!_timer.IsEnabled) _timer.Start(); };
-        Unloaded += (_, _) => _timer.Stop();
+        Loaded += (_, _) => { ThemeService.ThemeApplied += OnThemeApplied; if (!_timer.IsEnabled) _timer.Start(); };
+        Unloaded += (_, _) => { ThemeService.ThemeApplied -= OnThemeApplied; _timer.Stop(); };
         Height = 58;
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
 
     public void UpdatePreview(LightBarEffect effect, int colorRgb, int brightness, int speed)
     {
@@ -59,23 +62,36 @@ public sealed class LightBarPreview : FrameworkElement
         double ox = (w - artW) / 2, oy = (h - artH) / 2;
         Rect R(double x, double y, double rw, double rh) => new(ox + x * scale, oy + y * scale, rw * scale, rh * scale);
 
+        bool dark = IsDarkTheme();
+        Color shadowColor = dark ? Color.FromRgb(0x0B, 0x0C, 0x0F) : Color.FromArgb(40, 0, 0, 0);
+        Color recessColor = dark ? Color.FromRgb(0x08, 0x09, 0x0C) : Color.FromRgb(0x3B, 0x43, 0x50);
+        Color emptySegment = dark ? Color.FromRgb(0x1B, 0x1E, 0x24) : Color.FromRgb(0x59, 0x62, 0x70);
+        Color segmentBase = dark ? Color.FromRgb(0x15, 0x18, 0x1E) : Color.FromRgb(0x2B, 0x31, 0x3C);
         // Shadow edge under the housing.
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x0B, 0x0C, 0x0F)), null, R(1, 5, 398, 21), 8 * scale, 8 * scale);
-        // Metal housing gradient.
+        dc.DrawRoundedRectangle(new SolidColorBrush(shadowColor), null, R(1, 5, 398, 21), 8 * scale, 8 * scale);
+        // Metal housing gradient (light silver in light theme, gunmetal in dark theme).
         var housing = new LinearGradientBrush
         {
             StartPoint = new Point(0.35, 0),
             EndPoint = new Point(0.55, 1),
-            GradientStops =
-            {
-                new GradientStop(Color.FromRgb(0x8A, 0x90, 0x9B), 0),
-                new GradientStop(Color.FromRgb(0x4A, 0x50, 0x5A), 0.55),
-                new GradientStop(Color.FromRgb(0x2A, 0x2E, 0x36), 1),
-            },
+            GradientStops = dark
+                ? new GradientStopCollection
+                {
+                    new GradientStop(Color.FromRgb(0x8A, 0x90, 0x9B), 0),
+                    new GradientStop(Color.FromRgb(0x4A, 0x50, 0x5A), 0.55),
+                    new GradientStop(Color.FromRgb(0x2A, 0x2E, 0x36), 1),
+                }
+                : new GradientStopCollection
+                {
+                    new GradientStop(Color.FromRgb(0xFB, 0xFC, 0xFD), 0),
+                    new GradientStop(Color.FromRgb(0xDC, 0xE1, 0xE8), 0.55),
+                    new GradientStop(Color.FromRgb(0xB9, 0xC1, 0xCD), 1),
+                },
         };
-        dc.DrawRoundedRectangle(housing, new Pen(new SolidColorBrush(Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF)), 1), R(1, 2, 398, 21), 8 * scale, 8 * scale);
-        // Dark recess.
-        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x08, 0x09, 0x0C)), null, R(5, 6, 390, 12), 5 * scale, 5 * scale);
+        Color housingBorder = dark ? Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF);
+        dc.DrawRoundedRectangle(housing, new Pen(new SolidColorBrush(housingBorder), 1), R(1, 2, 398, 21), 8 * scale, 8 * scale);
+        // LED recess.
+        dc.DrawRoundedRectangle(new SolidColorBrush(recessColor), null, R(5, 6, 390, 12), 5 * scale, 5 * scale);
 
         double time = _phase * (0.65 + 0.35 * Speed);
         double brightness = Brightness <= 0 ? 0 : 0.25 + 0.75 * (Brightness / 4.0);
@@ -94,8 +110,8 @@ public sealed class LightBarPreview : FrameworkElement
                     null, glow, 6 * scale, 6 * scale);
             }
             Color fill = Brightness <= 0
-                ? Color.FromRgb(0x1B, 0x1E, 0x24)
-                : Blend(Color.FromRgb(0x15, 0x18, 0x1E), color, 0.20 + 0.80 * intensity);
+                ? emptySegment
+                : Blend(segmentBase, color, 0.20 + 0.80 * intensity);
             dc.DrawRoundedRectangle(new SolidColorBrush(fill), null, rect, 4 * scale, 4 * scale);
             if (intensity > 0.12)
             {
@@ -186,5 +202,19 @@ public sealed class LightBarPreview : FrameworkElement
     {
         t = Math.Clamp(t, 0, 1);
         return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+    }
+
+    private bool IsDarkTheme()
+    {
+        try
+        {
+            if (Application.Current?.TryFindResource("ApplicationBackgroundBrush") is SolidColorBrush brush)
+            {
+                Color c = brush.Color;
+                return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) < 128;
+            }
+        }
+        catch { }
+        return false;
     }
 }

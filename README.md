@@ -20,9 +20,32 @@
 > associated with Clevo, Insyde, Intel, NVIDIA, or any notebook OEM**. All product names and trademarks belong to their
 > respective owners. Use at your own risk.
 
-Clevo Open Control is an open-source Windows control panel for Clevo laptops with an Insyde ACPI bridge. Built with
-.NET 11 and WPF UI, it controls the same EC/ACPI interfaces as Clevo Control Center while capability-gating every
+Clevo Open Control (COC) is an open-source Windows control panel for Clevo laptops with an Insyde ACPI bridge. Built
+with .NET 11 and WPF UI, it controls the same EC/ACPI interfaces as Clevo Control Center while capability-gating every
 hardware feature.
+
+## Installation
+
+> [!WARNING]
+> **Uninstall the original Clevo Control Center before installing Clevo Open Control (COC).** Both programs drive the
+> same EC/ACPI/DCHU interfaces and must not run at the same time. The Control Center uninstaller can also remove its
+> AcpiBridge/DCHU driver components, so COC performs a component check on first install and repairs anything missing.
+
+1. Uninstall **Control Center** (and its UWP components) from Windows Settings → Apps. Restart Windows if the
+   uninstaller or Windows asks. Keep `ClevoXxx`/BIOS firmware utilities you still need.
+2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
+   and run it. FluentSetup downloads the .NET 11 Desktop Runtime when missing and then launches the localized setup
+   helper.
+3. The setup helper checks the required components and restores them from the bundled `drivers\` payload:
+   - **ACPI bridge devices and drivers** — `ACPI\CLV0001` (AcpiBridge) and `ACPI\CLV0002` (AcpiBridge1), including
+     `CCDCHUService` in the Windows driver store. Missing or older matching drivers are installed/updated and strictly
+     older leftover packages are removed.
+   - **DCHU interface** — the app's private `DCHU\InsydeDCHU.dll`, restored from the payload if missing.
+   - **PawnIO** — installed when missing, updated when older, skipped when current (the `IntelMSR`,
+     `IntelPCHThermal` and `IntelOOBMSM` modules are bundled with the app).
+   Restart Windows if the helper reports that a restart is required.
+4. After installation, open the app. If any required component is still missing, the Dashboard shows a warning banner
+   and **Settings → Drivers** lists the missing items; click **Run Setup Helper** to repair them.
 
 ## Features
 
@@ -48,15 +71,14 @@ hardware feature.
   support painting custom colors per keycap (120-LED matrix over HID). The light bar has a 12-segment preview and
   supports 7 firmware preset colors. Keyboard sleep timer follows CC semantics (default 30 seconds, H/M/S). The light
   bar has no separate firmware sleep timer.
-- **Battery** — capacity details, charge/discharge power and charging modes (100%, Recommended 70–80%, Custom) with
-  read-back verification.
+- **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes (100%, Recommended
+  70–80%, Custom) with read-back verification.
 - **System information** — click the model badge in the title bar for BIOS, EC firmware, serial number, UUID and
   ACPI bridge details.
 - **Settings** — three languages, theme, startup behavior, elevated-only auto-start, OSD options, CC shield and
   import-and-clean of old Control Center configuration.
-- **Drivers & installer** — localized GUI setup helper for PawnIO and AcpiBridge; the app keeps its own
-  `DCHU\InsydeDCHU.dll`, so Control Center can be removed completely.
-- **Updates & About** — GitHub Releases checks, built-in changelog, project link and donation QR popup.
+- **Drivers & installer** — localized GUI setup helper for PawnIO, AcpiBridge/CCDCHUService and DCHU component checks;
+  driver payloads are stored in `drivers\` in this repository, and the app keeps its own `DCHU\InsydeDCHU.dll`.
 
 ## Compatibility & scope
 
@@ -67,48 +89,62 @@ Flexikey macros and CPU/GPU overclocking are intentionally not implemented.
 ## Download
 
 Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest).
-The FluentSetup installer downloads the .NET 11 Desktop Runtime when missing and runs the setup helper to install, update
-or skip PawnIO, update matching AcpiBridge drivers, remove strictly older matching packages, and register the elevated
-logon task.
+Uninstall the original Control Center first, then run the installer. The FluentSetup installer downloads the .NET 11
+Desktop Runtime when missing, runs the setup helper (component check plus PawnIO and AcpiBridge install/update/skip),
+and registers the elevated logon task.
 
 ## Build
 
-Tools can live in the working directory (ignored by git) or use any installed .NET 11 SDK.
+All build tools are portable and placed inside `.tools\` in the working directory; nothing is installed system-wide.
+The driver payloads are already included in the repository under `drivers\`, so no manual downloads are required.
 
 ```text
 ClevoOpenControl\             application
 ClevoOpenControl.SetupHelper\ localized GUI setup helper
+drivers\                      PawnIO installer, AcpiBridge/AcpiBridge1 packages, private InsydeDCHU.dll
 installer\                    FluentSetup project
-scripts\                      build and dependency scripts
+scripts\                      one-click environment and build scripts
 ```
+
+One command to download the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, build the app, and generate the
+installer:
 
 ```powershell
-# Optional: fetch PawnIO installer, copy AcpiBridge driver payload and InsydeDCHU.dll into installer\payload\drivers
-.\scripts\fetch-deps.ps1
-
-# Publish app + setup helper into publish\app (uses .tools\dotnet if present, otherwise `dotnet` from PATH)
-.\scripts\build.ps1
-
-# Build the installer (requires the FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2.2.0.0
+.\scripts\setup-env.ps1 -Build -Installer
 ```
 
-Requirements: Windows 10 1809+ / Windows 11 x64 and the .NET 11 SDK. For UI work only:
+Or step by step:
+
+```powershell
+# Download portable .NET 11 SDK and FluentSetup CLI into .tools\ (safe to delete at any time)
+.\scripts\setup-env.ps1
+
+# Publish app + setup helper and build installer\dist\ClevoOpenControl-<version>-Setup.exe
+.\scripts\build.ps1 -Installer
+```
+
+`scripts\build.ps1 -Installer` automatically runs `setup-env.ps1` when the local toolchain is missing.
+`scripts\fetch-deps.ps1` is only a maintenance helper that refreshes `drivers\` from local OEM packages when updating
+driver versions. Requirements: Windows 10 1809+ / Windows 11 x64 and PowerShell 5.1+; no system .NET SDK is needed.
+
+For UI work only:
 
 ```powershell
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.10 <8-char commit id>`.
+Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.11 <8-char commit id>`.
 
 ## Warnings
 
 - EC/ACPI writes can destabilize a laptop. Only use features shown on hardware you own; fan curves, GPU switching,
   charging thresholds and driver updates are applied at your own risk.
-- Do not run Clevo Open Control and Control Center simultaneously; enable the CC shield or use import-and-clean.
-- `CCDCHUService` belongs to the AcpiBridge driver package in the Windows driver store and is kept for the ACPI bridge;
-  Control Center files and AppX packages are not needed after cleanup.
-- GPU switching and cleanup may require a restart. Nothing restarts without confirmation.
+- Uninstall the original Control Center before installing COC and do not run both at the same time. The CC shield and
+  import-and-clean action in Settings are additional safeguards.
+- Uninstalling Control Center may remove its AcpiBridge/DCHU driver components. The setup helper checks and restores
+  them on first install and on demand; `CCDCHUService` belongs to the AcpiBridge driver package in the Windows driver
+  store and is kept for the ACPI bridge.
+- GPU switching, driver setup and cleanup may require a restart. Nothing restarts without confirmation.
 
 ## Donation
 
@@ -116,7 +152,6 @@ If Clevo Open Control has been helpful, scan the QR code below to support the au
 
 ![Donation QR code](ClevoOpenControl/Assets/Donate/donate.png)
 
-- GitHub Sponsors: <https://github.com/sponsors/1582130940>
 - Bug reports and hardware capability dumps via GitHub Issues are welcome.
 
 ## License

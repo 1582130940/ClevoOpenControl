@@ -17,13 +17,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowHelp="False" ShowMinimize="False" ShowMaximize="False" ShowClose="True" />
-        <Border Grid.Row="1" Margin="20,4,20,10" CornerRadius="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="18,14">
+        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
             <FlowDocumentScrollViewer x:Name="ChangelogViewer" IsToolBarVisible="False" IsSelectionEnabled="True"
                                       VerticalScrollBarVisibility="Auto" Background="Transparent" Padding="0" />
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CloseButton" Appearance="Primary" Click="CloseButton_Click" />
+            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

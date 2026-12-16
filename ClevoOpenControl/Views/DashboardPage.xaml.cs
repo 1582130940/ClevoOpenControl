@@ -167,6 +167,11 @@ public partial class DashboardPage : UserControl
         }
         RefreshLockKeys();
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
+        var loc = AppServices.Loc;
+        var missing = ComponentHealth.GetMissing(cap);
+        ComponentsBar.Title = loc["Components.MissingTitle"];
+        ComponentsBar.Message = string.Format(loc["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc));
+        ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
     }
 
     private void ReloadWindowsPowerModes()
@@ -192,7 +197,7 @@ public partial class DashboardPage : UserControl
             WinPowerDcCombo.SelectedItem is not WindowsPowerModeOption dc) return;
         bool ok = WindowsPowerModeService.Set(ac.Mode, dc.Mode);
         if (!ok)
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void UpdateControlLayout()
@@ -226,7 +231,7 @@ public partial class DashboardPage : UserControl
         AppServices.Settings.Save();
         AppServices.SyncFanController(linkedFan);
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
     }
 
@@ -266,7 +271,7 @@ public partial class DashboardPage : UserControl
         AppServices.Settings.Save();
         AppServices.SyncFanController(option.Mode);
         AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     // -----------------------------------------------------------------
@@ -352,26 +357,25 @@ public partial class DashboardPage : UserControl
 
     private void GpuModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) { /* applied explicitly with the button */ }
 
-    private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
+    private async void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_gpuInfo is null || GpuModeCombo.SelectedItem is not GpuModeOption option) return;
         if (option.Mode == _gpuInfo.CurrentMode) return;
         bool ok = AppServices.Hardware.SetGpuMode(option.Mode);
         if (!ok)
         {
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
         _gpuInfo.CurrentMode = option.Mode;
         RefreshGpuStatus();
         var loc = AppServices.Loc;
-        var answer = MessageBox.Show(loc["Controls.Gpu.RestartText"], loc["Controls.Gpu.RestartTitle"], MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes)
+        if (await FluentDialog.ConfirmAsync(loc["Controls.Gpu.RestartTitle"], loc["Controls.Gpu.RestartText"]))
         {
             try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true }); }
             catch (Exception ex) { AppEnvironment.Log("Reboot request failed", ex); }
         }
-        else MessageBox.Show(loc["Controls.Gpu.Saved"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+        else FluentDialog.Info(loc["Controls.Gpu.Saved"]);
     }
 
     // -----------------------------------------------------------------
@@ -456,7 +460,7 @@ public partial class DashboardPage : UserControl
             {
                 toggle.IsChecked = !value;
                 value = !value;
-                MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             }
             UpdateToggleStatus(toggle, value);
         };
@@ -697,6 +701,10 @@ public partial class DashboardPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        var missing = ComponentHealth.GetMissing(AppServices.Hardware.Capabilities);
+        ComponentsBar.Title = loc["Components.MissingTitle"];
+        ComponentsBar.Message = string.Format(loc["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc));
+        ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
         RbQuietTitle.Text = loc["Mode.Quiet"];

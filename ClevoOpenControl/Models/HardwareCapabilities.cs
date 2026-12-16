@@ -17,6 +17,8 @@ public sealed class HardwareCapabilities
 {
     public bool IsSafeMode { get; set; }
     public bool HasDchu { get; set; }
+    public bool HasCcdchuService { get; set; }
+    public bool HasPawnIo { get; set; }
     public bool HasPowerModes { get; set; }
 
     public bool HasFanControl { get; set; }
