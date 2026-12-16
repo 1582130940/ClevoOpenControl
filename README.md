@@ -100,7 +100,7 @@ Everything needed to compile is kept inside the working directory and is ignored
 # 3. Publish app + setup helper into publish\app
 .\scripts\build.ps1
 # 4. Build the FluentSetup installer (requires FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.3 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.4 -D PawnIOVersion=2.2.0.0
 ```
 
 Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
@@ -109,7 +109,7 @@ Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Version format: `0.0.0.3 <8-char commit id>` (for example `0.0.0.3 1234abcd`).
+Version format: `0.0.0.4 <8-char commit id>` (for example `0.0.0.4 1234abcd`).
 
 ## Warnings
 

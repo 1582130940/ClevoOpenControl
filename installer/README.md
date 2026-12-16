@@ -15,7 +15,7 @@ The installer is generated with [FluentSetup](https://github.com/TIANLI0/FluentS
 3. Build the installer with FluentSetup:
 
    ```powershell
-   fsetup build installer\fluentsetup.json -D Version=0.0.0.3 -D PawnIOVersion=2.2.0.0
+   fsetup build installer\fluentsetup.json -D Version=0.0.0.4 -D PawnIOVersion=2.2.0.0
    ```
 
 ## What the installer does
