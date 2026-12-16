@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace ClevoOpenControl.Services;
@@ -41,18 +42,42 @@ public sealed class LocalizationService : INotifyPropertyChanged
 
     public static string SystemLanguageCode()
     {
-        var culture = CultureInfo.CurrentUICulture;
-        if (culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+        // Prefer the Windows display language; fall back to .NET UI culture.
+        try
         {
-            foreach (var c in new[] { culture, culture.Parent, CultureInfo.CurrentUICulture })
+            ushort langId = GetUserDefaultUILanguage();
+            if ((langId & 0x3FF) == 0x04) // LANG_CHINESE
+                return langId is 0x0404 or 0x0C04 or 0x1404 ? "zh-TW" : "zh-CN";
+            if ((langId & 0x3FF) != 0x09) // not English -> inspect .NET culture below
             {
-                if (c.Name.Contains("TW") || c.Name.Contains("HK") || c.Name.Contains("MO") || c.Name.Contains("Hant"))
-                    return "zh-TW";
+                var ui = CultureInfo.CurrentUICulture;
+                if (ui.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                    return IsTraditional(ui) ? "zh-TW" : "zh-CN";
             }
-            return "zh-CN";
+            return "en";
+        }
+        catch { }
+
+        foreach (var culture in new[] { CultureInfo.CurrentUICulture, CultureInfo.InstalledUICulture })
+        {
+            if (!culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) continue;
+            return IsTraditional(culture) ? "zh-TW" : "zh-CN";
         }
         return "en";
     }
+
+    private static bool IsTraditional(CultureInfo culture)
+    {
+        string name = culture.Name;
+        return name.Contains("TW", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("HK", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("MO", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Hant", StringComparison.OrdinalIgnoreCase) ||
+               (culture.Parent?.Name ?? string.Empty).Contains("Hant", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern ushort GetUserDefaultUILanguage();
 
     public void ApplyPreference(string preference)
     {
@@ -95,8 +120,10 @@ public sealed class LocalizationService : INotifyPropertyChanged
             if (File.Exists(path))
             {
                 var json = File.ReadAllText(path);
-                _strings = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-                           ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+                _strings = parsed is null
+                    ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);
             }
         }
         catch (Exception ex)

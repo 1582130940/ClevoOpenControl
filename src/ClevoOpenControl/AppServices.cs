@@ -1,3 +1,4 @@
+using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
 
@@ -20,4 +21,21 @@ public static class AppServices
     public static MainWindow? MainWindow { get; set; }
 
     public static void SaveSettings() => Settings.Save();
+
+    /// <summary>Starts or stops the active custom fan scheduler to match the selected fan mode.</summary>
+    public static void SyncFanController(FanMode fanMode)
+    {
+        var controller = FanController;
+        if (controller is null) return;
+        var settings = Settings.Current;
+        if (fanMode == FanMode.Custom && settings.ActiveFanControl && Hardware.Capabilities.HasFanControl)
+        {
+            controller.SetCurves(settings.CustomFanCurves);
+            controller.Activate(settings.CustomFanCurves);
+        }
+        else
+        {
+            controller.Deactivate();
+        }
+    }
 }

@@ -121,7 +121,17 @@ public sealed class TelemetryService : IDisposable
                     snap.BatteryStatus = battery.StatusText;
                 }
                 snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
+                if (os.TryGetMemoryCapacity(out var memUsed, out var memTotal))
+                {
+                    snap.MemoryUsedGb = memUsed;
+                    snap.MemoryTotalGb = memTotal;
+                }
                 snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
+                if (os.TryGetDiskCapacity("C:\\", out var diskUsed, out var diskTotal))
+                {
+                    snap.DiskUsedGb = diskUsed;
+                    snap.DiskTotalGb = diskTotal;
+                }
                 if (_hardware.Capabilities.HasDiskTemperature) snap.DiskTemperatureC = os.GetDiskTemperatureC();
                 if (_hardware.Capabilities.HasMemoryTemperature) snap.MemoryTemperatureC = null;
             }
@@ -151,8 +161,12 @@ public sealed class TelemetryService : IDisposable
         snap.BatteryPercent = 69;
         snap.BatteryStatus = "OnAc";
         snap.MemoryUsagePercent = 38.4;
+        snap.MemoryUsedGb = 12.3;
+        snap.MemoryTotalGb = 32;
         snap.MemoryTemperatureC = 43;
         snap.DiskUsagePercent = 61.2;
+        snap.DiskUsedGb = 610.4;
+        snap.DiskTotalGb = 1000;
         snap.DiskTemperatureC = 39;
     }
 

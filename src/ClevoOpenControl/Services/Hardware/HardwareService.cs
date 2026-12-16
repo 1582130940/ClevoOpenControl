@@ -1008,10 +1008,26 @@ public sealed class HardwareService
         [(byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)];
 
     // ---------------------------------------------------------------------
-    // Lock key state (read-only)
+    // Lock keys (synthetic key press + read-back state)
     // ---------------------------------------------------------------------
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    private const uint KeyEventKeyUp = 0x0002;
+
+    /// <summary>Sends a synthetic tap for Caps/Num/Scroll Lock so the switch toggles the OS lock state.</summary>
+    public static void ToggleLockKey(byte virtualKey)
+    {
+        try
+        {
+            keybd_event(virtualKey, 0, 0, UIntPtr.Zero);
+            keybd_event(virtualKey, 0, KeyEventKeyUp, UIntPtr.Zero);
+        }
+        catch (Exception ex) { AppEnvironment.Log($"Toggle lock key 0x{virtualKey:X2} failed", ex); }
+    }
 
     public static (bool Caps, bool Num, bool Scroll) GetLockKeyStates()
     {
