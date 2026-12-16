@@ -93,6 +93,7 @@ public sealed class TelemetrySnapshot
     public double? NpuUsagePercent { get; set; }
 
     public double? PchTemperatureC { get; set; }
+    public string? PchTemperatureSource { get; set; }
     public string BatteryStatus { get; set; } = "—";
     public double? BatteryPercent { get; set; }
 
@@ -113,6 +114,10 @@ public sealed class FanStatus
     public int Fan2Duty { get; set; }
     public int Fan3Duty { get; set; }
     public int Fan4Duty { get; set; }
+    public double? CpuTemperatureC { get; set; }
+    public double? GpuTemperatureC { get; set; }
+    public double? Gpu2TemperatureC { get; set; }
+    public double? SysTemperatureC { get; set; }
     public int GetRpm(int index) => index switch { 0 => Fan1Rpm, 1 => Fan2Rpm, 2 => Fan3Rpm, 3 => Fan4Rpm, _ => 0 };
 }
 
@@ -125,6 +130,11 @@ public sealed class BatteryDetailedInfo
     public long? CurrentCapacityMah { get; set; }
     public long? FullChargeCapacityMah { get; set; }
     public long? DesignCapacityMah { get; set; }
+    public double? DesignCapacityWh { get; set; }
+    public double? FullChargeCapacityWh { get; set; }
+    public double? CurrentCapacityWh { get; set; }
+    public double? MaxChargeW { get; set; }
+    public double? MinChargeW { get; set; }
     public double? ChargeRateW { get; set; }
     public double? DischargeRateW { get; set; }
     public double? VoltageV { get; set; }
