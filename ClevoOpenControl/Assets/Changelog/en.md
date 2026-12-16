@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.1.1
+- Fixed blue-light filter defaulting to 1% instead of 0% by filtering neutral gamma readout noise.
+- Renamed GPU clock labels to Core clock and PKG Power to CPU package power.
+- Added live PL time windows from MSR 0x610; made EPP, fan offset and GPU power limit fields directly editable.
+- Removed the unverifiable C1E toggle; the signed MSR module cannot read its register.
+- Gave Caps/Num/Scroll Lock distinct OSD indicators, equalized lighting effect buttons, fixed the light-bar Wave label.
+- Rebalanced dashboard power cards, moved component links into the README, and audited docs and scope wording.
+
 ## 0.0.1.0
 - Split Cooling and Power into side-by-side modules. Power limits now show DCHU current values, live MSR 0x610/RAPL values, PKG power, PL time, and valid ranges (1–330 W).
 - Added CPU SpeedStep, Speed Shift EPP (0–100), C1E/idle-state switches and NVIDIA GPU power limit with range/default.

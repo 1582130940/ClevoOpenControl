@@ -135,6 +135,7 @@
                 <Border x:Name="PowerModeCard" Grid.Column="0" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="PowerModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" />
                         <ComboBox x:Name="PowerModeCombo" SelectionChanged="PowerModeCombo_SelectionChanged" />
                     </StackPanel>
                 </Border>
@@ -142,6 +143,7 @@
                 <Border x:Name="FanRuleCard" Grid.Column="2" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="FanRuleTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="FanRuleDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" />
                         <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
                     </StackPanel>
                 </Border>
@@ -149,23 +151,20 @@
                 <Border x:Name="WinPowerCard" Grid.Column="4" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="88" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                       TextTrimming="CharacterEllipsis" />
-                            <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
-                        </Grid>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="88" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                       TextTrimming="CharacterEllipsis" />
-                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
+                            <StackPanel Grid.Column="0">
+                                <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                <ComboBox x:Name="WinPowerAcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                <ComboBox x:Name="WinPowerDcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
+                            </StackPanel>
                         </Grid>
                     </StackPanel>
                 </Border>

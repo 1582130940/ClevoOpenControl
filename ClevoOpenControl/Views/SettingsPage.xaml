@@ -93,7 +93,6 @@
             <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <WrapPanel x:Name="ComponentLinksPanel" Margin="0,0,0,10" />
                     <Border Style="{StaticResource PillStyle}" Margin="0,0,0,10" Padding="10,6">
                         <StackPanel>
                             <TextBlock x:Name="ComponentsStatusLabel" Style="{StaticResource CaptionTextStyle}" Margin="0,0,0,2" />
