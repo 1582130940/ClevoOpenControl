@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
@@ -6,29 +7,19 @@ using ClevoOpenControl.Models;
 namespace ClevoOpenControl.Controls;
 
 /// <summary>
-/// Illustrated keyboard deck that previews the selected lighting effect, color, brightness
-/// and speed. Purely visual (no hardware access). Keycaps are blank blocks, inspired by the
-/// Lenovo Legion Toolkit keyboard preview, with larger spacing and no printed legends.
+/// Illustrated 6-row Clevo per-key keyboard deck. Keycaps are blank blocks laid out from the
+/// 120-LED matrix geometry (no printed legends). Supports animated lighting effects and, when
+/// per-key editing is active, click/drag painting of individual key colors.
 /// </summary>
 public sealed class KeyboardLightingPreview : FrameworkElement
 {
-    private sealed record KeyDef(double X, double Y, double W, double H, int Row);
-
-    private static readonly KeyDef[][] Rows =
-    [
-        // Row 0: Esc + F1..F12 + Del (function row slightly narrower keys)
-        BuildRow([1.0, .. Enumerable.Repeat(0.88, 12), 1.0], 0),
-        BuildRow([1.0, .. Enumerable.Repeat(1.0, 10), 1.0, 1.0, 2.0], 1),
-        BuildRow([1.5, .. Enumerable.Repeat(1.0, 10), 1.0, 1.0, 1.5], 2),
-        BuildRow([1.85, .. Enumerable.Repeat(1.0, 9), 1.0, 1.0, 2.15], 3),
-        BuildRow([2.3, .. Enumerable.Repeat(1.0, 7), 1.0, 1.0, 1.0, 2.3], 4),
-        BuildRow([1.3, 1.05, 1.15, 1.15, 6.2, 1.15, 1.3, 0.9, 0.9, 0.9], 5),
-    ];
-
-    private static readonly double[] RowUnits = Rows.Select(r => r.Sum(k => k.W)).ToArray();
-
+    private const int LedCount = 120;
     private readonly DispatcherTimer _timer;
     private double _phase;
+    private double _scale = 1;
+    private double _offsetX;
+    private double _offsetY;
+    private bool _painting;
 
     public KeyboardEffect PreviewEffect { get; set; } = KeyboardEffect.Wave;
     public int ColorRgb { get; set; } = 0x0000FF;
@@ -37,13 +28,21 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     public bool IsPerKey { get; set; } = true;
     public bool RandomVariant { get; set; }
 
+    /// <summary>When true, renders and edits <see cref="PerKeyColors"/> instead of an animated effect.</summary>
+    public bool EditingPerKey { get; set; }
+    public int PaintColor { get; set; } = 0x0000FF;
+    public int[]? PerKeyColors { get; set; }
+    public event EventHandler? PerKeyChanged;
+
     public KeyboardLightingPreview()
     {
         SnapsToDevicePixels = true;
         ClipToBounds = true;
+        Focusable = false;
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += (_, _) =>
         {
+            if (EditingPerKey) return;
             _phase += 0.04;
             InvalidateVisual();
         };
@@ -62,16 +61,72 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         InvalidateVisual();
     }
 
-    private static KeyDef[] BuildRow(double[] widths, int row)
+    public void SetPerKeyEditing(int[]? colors, int paintColor, bool editing)
     {
-        var keys = new KeyDef[widths.Length];
-        double x = 0;
-        for (int i = 0; i < widths.Length; i++)
+        PerKeyColors = colors;
+        PaintColor = paintColor & 0xFFFFFF;
+        EditingPerKey = editing;
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        if (!EditingPerKey || PerKeyColors is null) return;
+        _painting = true;
+        CaptureMouse();
+        PaintAt(e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (!_painting || !EditingPerKey || PerKeyColors is null) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { EndPaint(); return; }
+        PaintAt(e.GetPosition(this));
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (!_painting) return;
+        EndPaint();
+        e.Handled = true;
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        _painting = false;
+        base.OnLostMouseCapture(e);
+    }
+
+    private void EndPaint()
+    {
+        _painting = false;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+    }
+
+    private void PaintAt(Point point)
+    {
+        if (PerKeyColors is null || _scale <= 0) return;
+        double x = (point.X - _offsetX) / _scale;
+        double y = (point.Y - _offsetY) / _scale;
+        bool changed = false;
+        foreach (var key in PerKeyLayout.Keys)
         {
-            keys[i] = new KeyDef(x, row, widths[i], 1.0, row);
-            x += widths[i];
+            if (x < key.X || x > key.X + key.Width || y < key.Y || y > key.Y + key.Height) continue;
+            foreach (int led in key.Leds)
+            {
+                if (led < 0 || led >= LedCount) continue;
+                if (PerKeyColors[led] != PaintColor)
+                {
+                    PerKeyColors[led] = PaintColor;
+                    changed = true;
+                }
+            }
+            break;
         }
-        return keys;
+        if (!changed) return;
+        InvalidateVisual();
+        PerKeyChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -92,78 +147,90 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         };
         dc.DrawRoundedRectangle(deckBrush, new Pen(new SolidColorBrush(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF)), 1), deckRect, 12, 12);
 
-        double padX = Math.Max(12, w * 0.034);
-        double padY = Math.Max(12, h * 0.075);
+        double padX = Math.Max(10, w * 0.026);
+        double padY = Math.Max(8, h * 0.055);
         double availW = w - padX * 2;
         double availH = h - padY * 2;
-        double gapX = Math.Max(3.0, w * 0.0085);
-        double gapY = Math.Max(5.0, h * 0.026);
-        double rowH = (availH - gapY * (Rows.Length - 1)) / Rows.Length;
-        if (rowH <= 4) return;
+        if (availW <= 10 || availH <= 10) return;
+        _scale = Math.Min(availW / PerKeyLayout.Width, availH / PerKeyLayout.Height);
+        double drawnW = PerKeyLayout.Width * _scale;
+        double drawnH = PerKeyLayout.Height * _scale;
+        _offsetX = padX + (availW - drawnW) / 2;
+        _offsetY = padY + (availH - drawnH) / 2;
 
         double time = _phase * (0.65 + 0.35 * Speed);
         bool lit = Brightness > 0;
         double brightnessScale = Brightness / 4.0;
         Color baseColor = ColorFromRgb(ColorRgb);
         Color deckDim = Color.FromRgb(0x27, 0x2B, 0x33);
+        int[]? perKey = EditingPerKey ? PerKeyColors : null;
 
-        double top = padY;
-        for (int r = 0; r < Rows.Length; r++)
+        foreach (var key in PerKeyLayout.Keys)
         {
-            var row = Rows[r];
-            double totalUnits = RowUnits[r];
-            double unitW = (availW - gapX * (row.Length - 1)) / totalUnits;
-            double x = padX;
-            double rowHFactor = r == 0 ? 0.86 : 1.0;
-            double kh = rowH * rowHFactor;
-            double y = top + (rowH - kh) * 0.5;
-            for (int i = 0; i < row.Length; i++)
+            var rect = new Rect(_offsetX + key.X * _scale, _offsetY + key.Y * _scale, key.Width * _scale, key.Height * _scale);
+            double radius = Math.Min(7 * _scale, rect.Height * 0.24);
+            int led = key.Leds.Length > 0 ? key.Leds[0] : 0;
+            double xNorm = Math.Clamp((key.X + key.Width * 0.5) / PerKeyLayout.Width, 0, 1);
+            double yNorm = Math.Clamp(led / 20.0 / 5.0, 0, 1);
+            int zone = Math.Min(3, (int)(xNorm * 4.0));
+            Color litColor;
+            double intensity;
+            if (perKey is not null)
             {
-                var key = row[i];
-                double kw = Math.Max(3, unitW * key.W);
-                var rect = new Rect(x, y, kw, kh);
-                double xNorm = Math.Clamp((x + kw * 0.5 - padX) / Math.Max(1, availW), 0, 1);
-                double yNorm = Rows.Length > 1 ? r / (double)(Rows.Length - 1) : 0;
-                int keyIndex = r * 16 + i;
-                int zone = Math.Min(3, (int)(xNorm * 4));
-                Color litColor = EvaluateColor(keyIndex, zone, xNorm, yNorm, time, baseColor, out double intensity);
+                litColor = AverageKeyColor(perKey, key.Leds);
+                intensity = (litColor.R == 0 && litColor.G == 0 && litColor.B == 0) ? 0 : (lit ? 0.55 + 0.45 * brightnessScale : 0);
+            }
+            else
+            {
+                litColor = EvaluateColor(led, zone, xNorm, yNorm, time, baseColor, out intensity);
                 intensity = Math.Clamp(intensity, 0, 1);
                 if (!lit) intensity = 0;
-
-                double radius = Math.Min(7, kh * 0.22);
-                // Glow rim under the keycap.
-                if (intensity > 0.04)
-                {
-                    var glowRect = new Rect(rect.X - 2, rect.Y - 1.5, rect.Width + 4, rect.Height + 4);
-                    var glow = Color.FromArgb((byte)(58 * intensity), litColor.R, litColor.G, litColor.B);
-                    dc.DrawRoundedRectangle(new SolidColorBrush(glow), null, glowRect, radius + 2, radius + 2);
-                }
-                // Key bevel (lower shadow edge).
-                var bevelRect = new Rect(rect.X + 0.5, rect.Y + 2.5, rect.Width - 1, rect.Height - 2);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x0D, 0x0F, 0x13)), null, bevelRect, radius, radius);
-
-                Color faceBase = intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
-                if (lit) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
-                var faceRect = new Rect(rect.X + 0.5, rect.Y + 0.5, rect.Width - 1, rect.Height - 3.5);
-                var faceBrush = new LinearGradientBrush
-                {
-                    StartPoint = new Point(0.5, 0),
-                    EndPoint = new Point(0.5, 1),
-                    GradientStops =
-                    {
-                        new GradientStop(Lighten(faceBase, 0.16), 0),
-                        new GradientStop(faceBase, 0.52),
-                        new GradientStop(Darken(faceBase, 0.18), 1),
-                    },
-                };
-                Color border = intensity > 0.02
-                    ? Color.FromArgb((byte)Math.Clamp(70 + 150 * intensity, 0, 255), litColor.R, litColor.G, litColor.B)
-                    : Color.FromRgb(0x3A, 0x3F, 0x49);
-                dc.DrawRoundedRectangle(faceBrush, new Pen(new SolidColorBrush(border), 1), faceRect, radius, radius);
-                x += kw + gapX;
             }
-            top += rowH + gapY;
+
+            if (intensity > 0.04)
+            {
+                var glowRect = new Rect(rect.X - 2, rect.Y - 1.5, rect.Width + 4, rect.Height + 4);
+                var glow = Color.FromArgb((byte)(58 * intensity), litColor.R, litColor.G, litColor.B);
+                dc.DrawRoundedRectangle(new SolidColorBrush(glow), null, glowRect, radius + 2, radius + 2);
+            }
+            var bevelRect = new Rect(rect.X + 0.5, rect.Y + 2.5, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(0x0D, 0x0F, 0x13)), null, bevelRect, radius, radius);
+
+            Color faceBase = intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
+            if (lit) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
+            var faceRect = new Rect(rect.X + 0.5, rect.Y + 0.5, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 3.5));
+            var faceBrush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0.5, 0),
+                EndPoint = new Point(0.5, 1),
+                GradientStops =
+                {
+                    new GradientStop(Lighten(faceBase, 0.16), 0),
+                    new GradientStop(faceBase, 0.52),
+                    new GradientStop(Darken(faceBase, 0.18), 1),
+                },
+            };
+            Color border = intensity > 0.02
+                ? Color.FromArgb((byte)Math.Clamp(70 + 150 * intensity, 0, 255), litColor.R, litColor.G, litColor.B)
+                : Color.FromRgb(0x3A, 0x3F, 0x49);
+            dc.DrawRoundedRectangle(faceBrush, new Pen(new SolidColorBrush(border), 1), faceRect, radius, radius);
         }
+    }
+
+    private static Color AverageKeyColor(int[] colors, int[] leds)
+    {
+        if (leds.Length == 0) return Colors.Black;
+        int r = 0, g = 0, b = 0, n = 0;
+        foreach (int led in leds)
+        {
+            if (led < 0 || led >= colors.Length) continue;
+            int rgb = colors[led];
+            r += (rgb >> 16) & 0xFF;
+            g += (rgb >> 8) & 0xFF;
+            b += rgb & 0xFF;
+            n++;
+        }
+        return n == 0 ? Colors.Black : Color.FromRgb((byte)(r / n), (byte)(g / n), (byte)(b / n));
     }
 
     private Color EvaluateColor(int index, int zone, double xNorm, double yNorm, double time, Color baseColor, out double intensity)
@@ -224,7 +291,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             }
             case KeyboardEffect.Fn:
             {
-                bool isFn = index == 81; // row 5, key 1 = Fn
+                bool isFn = index == 81;
                 intensity = isFn ? bright : bright * 0.12;
                 return isFn ? baseColor : Color.FromRgb(0x55, 0x5B, 0x66);
             }

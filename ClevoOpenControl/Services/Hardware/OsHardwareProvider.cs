@@ -310,6 +310,12 @@ public sealed class OsHardwareProvider
         try
         {
             if (TryGetMemoryCapacity(out _, out var totalGb)) info.MemoryTotal = $"{totalGb:0.#} GB";
+            var mem = GetMemoryHardwareInfo();
+            if (mem is not null)
+            {
+                string typeSpeed = (mem.Type.Length > 0 ? mem.Type : "RAM") + (mem.SpeedMts > 0 ? $" {mem.SpeedMts} MT/s" : string.Empty);
+                info.MemoryTotal = $"{info.MemoryTotal} · {mem.Modules}/{mem.Slots} · {typeSpeed}".Trim();
+            }
         }
         catch { }
         try
@@ -330,7 +336,9 @@ public sealed class OsHardwareProvider
             var bridges = GetAcpiBridgeDevices();
             info.AcpiBridges = bridges.Count == 0
                 ? string.Empty
-                : string.Join("; ", bridges.Select(b => $"{b.DeviceId} v{b.DriverVersion} ({b.Status})"));
+                : string.Join(" · ", bridges.Select(b =>
+                    $"{b.DeviceId.Replace(@"ACPI\", "", StringComparison.OrdinalIgnoreCase)} {b.DriverVersion}" +
+                    (string.Equals(b.Status, "OK", StringComparison.OrdinalIgnoreCase) ? string.Empty : $" ({b.Status})")));
         }
         catch { }
         info.DchuDll = DchuProtocol.LoadedPath ?? string.Empty;
@@ -603,22 +611,148 @@ public sealed class OsHardwareProvider
         catch { return null; }
     }
 
-    public double? TryGetNpuUsagePercent()
+    private bool _npuProbeDone;
+    private string? _npuLuidHex;
+    private string? _npuPhyIdHex;
+
+    private void EnsureNpuIdentifiers()
     {
+        if (_npuProbeDone) return;
+        _npuProbeDone = true;
         try
         {
-            foreach (var cat in PerformanceCounterCategory.GetCategories())
+            var classGuid = new Guid("f01a9d53-3ff6-48d2-9f97-c8a7004be10c");
+            var propGuid = new Guid("60b193cb-5276-4d0f-96fc-f173abad3ec6");
+            IntPtr set = SetupDiGetClassDevsW(ref classGuid, IntPtr.Zero, IntPtr.Zero, 0x0A); // PRESENT|PROFILE
+            if (set == InvalidHandle || set == IntPtr.Zero) return;
+            try
             {
-                if (!cat.CategoryName.Contains("NPU", StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (var counterName in new[] { "Utilization Percentage", "Utility" })
+                var luidKey = new DEVPROPKEY { fmtid = propGuid, pid = 2 };
+                var phyKey = new DEVPROPKEY { fmtid = propGuid, pid = 3 };
+                for (uint index = 0; index < 64; index++)
                 {
-                    var v = TryGetPerfCounterMax(cat.CategoryName, counterName);
-                    if (v.HasValue) return v;
+                    var data = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+                    if (!SetupDiEnumDeviceInfo(set, index, ref data)) break;
+                    byte[] buffer = new byte[16];
+                    if (SetupDiGetDevicePropertyW(set, ref data, ref luidKey, out _, buffer, (uint)buffer.Length, out uint required, 0) && required >= 8)
+                    {
+                        ulong luid = BitConverter.ToUInt64(buffer, 0);
+                        if (luid != 0) _npuLuidHex = luid.ToString("X");
+                    }
+                    if (SetupDiGetDevicePropertyW(set, ref data, ref phyKey, out _, buffer, (uint)buffer.Length, out required, 0) && required >= 4)
+                    {
+                        uint phy = BitConverter.ToUInt32(buffer, 0);
+                        if (phy != 0) _npuPhyIdHex = phy.ToString("X");
+                    }
+                    if (_npuLuidHex is not null) break;
                 }
             }
+            finally { SetupDiDestroyDeviceInfoList(set); }
         }
         catch { }
-        return null;
+    }
+
+    public double? TryGetNpuUsagePercent()
+    {
+        EnsureNpuIdentifiers();
+        if (_npuLuidHex is null && _npuPhyIdHex is null) return null;
+        try
+        {
+            var category = new PerformanceCounterCategory("GPU Engine");
+            var instances = category.GetInstanceNames();
+            double max = -1;
+            bool any = false;
+            foreach (var instance in instances)
+            {
+                if (_npuLuidHex is not null && !instance.Contains(_npuLuidHex, StringComparison.OrdinalIgnoreCase)) continue;
+                bool neural = instance.Contains("engtype_Neural", StringComparison.OrdinalIgnoreCase);
+                bool compute = instance.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase) ||
+                               instance.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase);
+                if (!neural && !compute) continue;
+                try
+                {
+                    using var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", instance, readOnly: true);
+                    double value = counter.NextValue();
+                    if (value is >= 0 and <= 100)
+                    {
+                        max = Math.Max(max, value);
+                        any = true;
+                    }
+                }
+                catch { }
+            }
+            return any ? Math.Clamp(max, 0, 100) : null;
+        }
+        catch { return null; }
+    }
+
+    private MemoryHardwareInfo? _memoryInfo;
+    private bool _memoryProbeDone;
+
+    /// <summary>Reads installed module count, populated slots, memory type and speed from SMBIOS/WMI.</summary>
+    public MemoryHardwareInfo? GetMemoryHardwareInfo()
+    {
+        if (_memoryProbeDone) return _memoryInfo;
+        _memoryProbeDone = true;
+        try
+        {
+            var info = new MemoryHardwareInfo();
+            int count = 0, speedMax = 0;
+            double totalGb = 0;
+            int typeCode = 0;
+            using (var searcher = new ManagementObjectSearcher("SELECT Capacity, SMBIOSMemoryType, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
+            {
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    count++;
+                    if (TryToDouble(obj["Capacity"], out var capacity) && capacity > 0) totalGb += capacity / (1024.0 * 1024.0 * 1024.0);
+                    if (TryToDouble(obj["ConfiguredClockSpeed"], out var clock) && clock > 0) speedMax = Math.Max(speedMax, (int)Math.Round(clock));
+                    if (TryToDouble(obj["Speed"], out var speed) && speed > speedMax) speedMax = (int)Math.Round(speed);
+                    int type = 0;
+                    if (obj["SMBIOSMemoryType"] is not null) int.TryParse(obj["SMBIOSMemoryType"]!.ToString(), out type);
+                    if (type != 0) typeCode = type;
+                }
+            }
+            if (count == 0) return _memoryInfo = null;
+            int slots = count;
+            try
+            {
+                using var arraySearcher = new ManagementObjectSearcher("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray");
+                foreach (ManagementObject obj in arraySearcher.Get())
+                {
+                    if (TryToDouble(obj["MemoryDevices"], out var devices) && devices > 0)
+                    {
+                        slots = (int)Math.Round(devices);
+                        break;
+                    }
+                }
+            }
+            catch { }
+            info.Modules = count;
+            info.Slots = Math.Max(slots, count);
+            info.SpeedMts = speedMax;
+            info.TotalGb = totalGb;
+            info.Type = typeCode switch
+            {
+                18 => "DDR",
+                19 => "DDR2",
+                20 => "DDR2",
+                21 => "DDR2",
+                24 => "DDR3",
+                26 => "DDR4",
+                27 => "LPDDR",
+                28 => "LPDDR2",
+                29 => "LPDDR3",
+                30 => "LPDDR4",
+                34 => "DDR5",
+                35 => "LPDDR5",
+                36 => "LPDDR5X",
+                _ => string.Empty,
+            };
+            _memoryInfo = info;
+        }
+        catch { _memoryInfo = null; }
+        return _memoryInfo;
     }
 
     public double? GetGpuMemoryTotalMb(string? gpuName)
@@ -1014,4 +1148,36 @@ public sealed class OsHardwareProvider
 
     [DllImport("gdi32.dll", SetLastError = true)]
     private static extern bool SetDeviceGammaRamp(IntPtr hDC, ref GAMMARAMP lpRamp);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SP_DEVINFO_DATA
+    {
+        public uint cbSize;
+        public Guid ClassGuid;
+        public uint DevInst;
+        public IntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DEVPROPKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    private static readonly IntPtr InvalidHandle = new(-1);
+
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, uint flags);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDevicePropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData,
+        ref DEVPROPKEY propertyKey, out uint propertyType, byte[] propertyBuffer, uint propertyBufferSize,
+        out uint requiredSize, uint flags);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 }

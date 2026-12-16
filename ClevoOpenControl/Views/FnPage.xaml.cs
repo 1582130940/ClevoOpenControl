@@ -38,12 +38,50 @@ public partial class FnPage : UserControl
         Dispatcher.BeginInvoke(() =>
         {
             _eventCount++;
-            string line = $"{DateTime.Now:HH:mm:ss}  Arg001^{e.Raw}  code={e.Code}  data={e.Data}";
+            string line = $"{DateTime.Now:HH:mm:ss}  {Describe(e)}";
             if (_events.Length > 4000) _events.Clear();
             _events.AppendLine(line);
             EventLogText.Text = _events.ToString();
-            if (EventLogText.Parent is ScrollViewer sv) sv.ScrollToEnd();
+            EventScroll.ScrollToEnd();
         });
+    }
+
+    private string Describe(FnHotkeyEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        string key = e.Code switch
+        {
+            32 or 129 => "Fn.Event.KbdBrightDown",
+            33 or 130 => "Fn.Event.KbdBrightUp",
+            38 => "Fn.Event.MicMute",
+            37 => "Fn.Event.FnLock",
+            89 => "Fn.Event.ModeCycle",
+            78 => "Fn.Event.BrightDown",
+            79 => "Fn.Event.BrightUp",
+            48 or 49 or 50 or 51 or 52 or 53 or 54 or 55 or 56 => "Fn.Event.Brightness",
+            133 => "Fn.Event.Airplane",
+            252 or 253 => "Fn.Event.Touchpad",
+            215 => "Fn.Event.DisplayOff",
+            246 => "Fn.Event.CameraOff",
+            247 => "Fn.Event.CameraOn",
+            248 => "Fn.Event.CameraMicOff",
+            249 => "Fn.Event.CameraMicOn",
+            201 => "Fn.Event.CapsOff",
+            202 => "Fn.Event.CapsOn",
+            199 => "Fn.Event.NumOff",
+            200 => "Fn.Event.NumOn",
+            203 => "Fn.Event.ScrollOff",
+            204 => "Fn.Event.ScrollOn",
+            149 => "Fn.Event.OpenMain",
+            84 => "Fn.Event.PanelWake",
+            72 => "Fn.Event.Shutdown",
+            192 => "Fn.Event.Lid",
+            240 => "Fn.Event.ChargerOn",
+            241 => "Fn.Event.ChargerOff",
+            _ => "Fn.Event.Unknown",
+        };
+        string text = loc[key];
+        return key == "Fn.Event.Unknown" ? string.Format(text, e.Code) : text;
     }
 
     private void ReloadState()
@@ -98,8 +136,8 @@ public partial class FnPage : UserControl
         var secondary = (Brush)FindResource("TextFillColorSecondaryBrush");
         foreach (var (key, locKey) in Mapping)
         {
-            var row = new Grid { Margin = new Thickness(0, 6, 0, 6) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+            var row = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var pill = new Border
             {

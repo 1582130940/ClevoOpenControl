@@ -1,3 +1,16 @@
+## 0.0.0.9
+- Localized Fluent GUI setup helper (PawnIO / AcpiBridge status, progress, log copy, re-check) with English, Simplified and Traditional Chinese UI.
+- Added memory module count/slots, type (DDR4/DDR5) and speed (MT/s), plus Intel NPU usage from the NPU device LUID and Windows GPU Engine counters.
+- Fixed keyboard sleep timer units: CC stores hours/minutes/seconds, default 30 seconds; applying now also sends cmd121/sub24.
+- Implemented per-key RGB static color editing: click/drag blank keycaps on a 6x20 Clevo layout, apply via HID (PID 8910) and persist the 120-LED matrix.
+- Keyboard color picker now supports arbitrary RGB colors; light bar shows its 7 firmware preset colors only and uses the shared Apply effect label.
+- Fn hotkey monitoring is opt-in (default off); Fn Keys page now shows firmware key map and recent events side by side with friendly event names.
+- System information dialog trimmed to non-duplicated fields; DMI model badge opens it.
+- Added OSD display duration setting (default 1.2 s) alongside opacity (default 50%).
+- App keeps its own DCHU\InsydeDCHU.dll payload so Control Center folder can be fully removed; reset fan curve defaults to CC's default table with an explicit tooltip.
+- Centered the main window on its monitor with a slightly narrower/taller default size, unified sidebar icon sizes, simplified Control Center card to one switch and one import-and-clean action.
+- Rewrote README files with a centered logo header, badges and Chinese translation.
+
 ## 0.0.0.8
 - Relicensed the project under GNU GPL v3.0 or later, flattened the repository layout, and rewrote the README with a Chinese translation and generic build instructions.
 - Fixed Clevo protocol details: Win/Fn lock via DCHU cmd4 sub24/sub25, touchpad via Windows Ctrl+Win+F24, camera via command 34 and saved state, and airplane mode via Windows Radio Management COM.

@@ -21,6 +21,21 @@ public sealed class OsdService : IDisposable
 
     public event EventHandler? CapsLockPressed;
 
+    private int _durationMs = 1200;
+
+    /// <summary>How long the OSD stays visible after the last update, in milliseconds (500..4000).</summary>
+    public int DurationMs
+    {
+        get => _durationMs;
+        set
+        {
+            _durationMs = Math.Clamp(value, 500, 4000);
+            var app = System.Windows.Application.Current;
+            if (app is null) { _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs); return; }
+            app.Dispatcher.BeginInvoke(() => _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs));
+        }
+    }
+
     private int _opacityPercent = 50;
     /// <summary>OSD card opacity in percent (20..100). Defaults to 50.</summary>
     public int OpacityPercent
@@ -37,7 +52,7 @@ public sealed class OsdService : IDisposable
 
     public OsdService()
     {
-        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
         _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); _window?.HideAnimated(); };
         _hook = new LowLevelKeyboardHook();
         _hook.KeyUp += OnGlobalKeyUp;

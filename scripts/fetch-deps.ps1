@@ -4,6 +4,7 @@ param(
     [string]$PawnIoSha256 = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032",
     [string]$AcpiBridgeSource = "G:\Model\Clevo X58xWNx\Driver\Clevo AcpiBridge1 7.0.67.0",
     [string]$AcpiBridgeLegacySource = "G:\Model\Clevo X58xWNx\Driver\Insyde Acpi Bridge 1.0.0.9",
+    [string]$DchuSource = "C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
     [string]$OutputDir = "$PSScriptRoot\..\installer\payload\drivers"
 )
 
@@ -49,4 +50,16 @@ if (Test-Path $AcpiBridgeLegacySource) {
     Write-Host "Copied AcpiBridge driver package (ACPI\CLV0001) from $AcpiBridgeLegacySource"
 } else {
     Write-Warning "AcpiBridge legacy source not found: $AcpiBridgeLegacySource (CLV0001 driver payload skipped)"
+}
+
+
+# Full InsydeDCHU.dll (package-capable build) for the app's private DCHU directory.
+# It is copied into the publish app's own DCHU\ folder, never left in Control Center's folder.
+if (Test-Path $DchuSource) {
+    $dchuOut = Join-Path $OutputDir "DCHU"
+    New-Item -ItemType Directory -Force -Path $dchuOut | Out-Null
+    Copy-Item $DchuSource (Join-Path $dchuOut "InsydeDCHU.dll") -Force
+    Write-Host "Copied InsydeDCHU.dll from $DchuSource into the private DCHU payload"
+} else {
+    Write-Warning "InsydeDCHU.dll source not found: $DchuSource (app will fall back to the CCDCHUService driver directory)"
 }

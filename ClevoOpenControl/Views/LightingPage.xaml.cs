@@ -1,5 +1,6 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -14,6 +15,8 @@ public partial class LightingPage : UserControl
         0x7F00FF, 0xFF00FF, 0xFF4F9A, 0xFFFFFF, 0xFFE0B0, 0x8A2BE2, 0x39FF14, 0x00E5FF, 0xFF4500,
     ];
 
+    private static readonly int[] LightBarPalette = [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF];
+
     private bool _loading = true;
     private bool _initialized;
     private KeyboardState _state = new();
@@ -21,13 +24,13 @@ public partial class LightingPage : UserControl
     private LightBarEffect _selectedLightBarEffect = LightBarEffect.Static;
     private int _selectedColor = 0x0000FF;
     private int _selectedLightBarColor = 0x0000FF;
+    private int[] _perKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
 
     public LightingPage()
     {
         InitializeComponent();
         BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); UpdateKeyboardPreview(); });
-        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); UpdateLightBarPreview(); },
-            [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF]);
+        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetColorPreview(LightBarColorPreview, color); UpdateLightBarPreview(); }, LightBarPalette);
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; ReloadFromHardware(); }
@@ -42,7 +45,7 @@ public partial class LightingPage : UserControl
             var button = new Button
             {
                 Style = (Style)FindResource("SwatchButtonStyle"),
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF))),
+                Background = new SolidColorBrush(Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF))),
                 ToolTip = AppEnvironment.HexColor(color),
             };
             button.Click += (_, _) => onPick(color);
@@ -75,7 +78,7 @@ public partial class LightingPage : UserControl
             if (_state.FadeColor == 0) _state.FadeColor = saved.FadeColor;
             if (_state.FnColor == 0) _state.FnColor = saved.FnColor;
             if (_state.DefaultColor == 0) _state.DefaultColor = saved.DefaultColor;
-            if (_state.SleepTimerMinutes < 5) _state.SleepTimerMinutes = saved.SleepTimerMinutes >= 5 ? saved.SleepTimerMinutes : 30;
+            if (_state.SleepTimerSeconds < 5) _state.SleepTimerSeconds = saved.SleepTimerSeconds >= 5 ? saved.SleepTimerSeconds : 30;
             bool persistedLightBar = caps.HasLightBar && AppServices.Hardware.LightBar.TryReadPersistedState(out _);
             if (!persistedLightBar)
             {
@@ -84,6 +87,15 @@ public partial class LightingPage : UserControl
                 _state.LightBarSpeed = saved.LightBarSpeed;
                 _state.LightBarColor = saved.LightBarColor;
             }
+
+            // Per-key static matrix: prefer a non-empty hardware matrix, otherwise keep the saved colors.
+            if (saved.PerKeyColors is { Length: 120 }) _perKeyColors = saved.PerKeyColors.ToArray();
+            if (caps.HasPerKeyCustomColors && AppServices.Hardware.TryReadPerKeyColors(out var hwColors) &&
+                hwColors.Any(c => (c & 0xFFFFFF) != 0))
+            {
+                _perKeyColors = hwColors;
+            }
+            _state.PerKeyColors = _perKeyColors.ToArray();
 
             BackendText.Text = caps.KeyboardBackend == KeyboardBackend.PerKey ? AppServices.Loc["Lighting.Backend.PerKey"] : AppServices.Loc["Lighting.Backend.MultiZone"];
             BrightnessSlider.Value = Math.Clamp(_state.Brightness, 0, 4);
@@ -96,7 +108,10 @@ public partial class LightingPage : UserControl
             LoadEffectSpecificUi(_selectedEffect);
 
             SleepToggle.IsChecked = _state.SleepTimerEnabled;
-            SleepMinutesBox.Text = Math.Clamp(_state.SleepTimerMinutes, 5, 720).ToString();
+            int sec = Math.Clamp(_state.SleepTimerSeconds, 5, 43200);
+            SleepHoursBox.Text = (sec / 3600).ToString();
+            SleepMinutesBox.Text = ((sec / 60) % 60).ToString();
+            SleepSecondsBox.Text = (sec % 60).ToString();
 
             _selectedLightBarEffect = _state.LightBarEffect;
             SelectLightBarRadio(_selectedLightBarEffect);
@@ -105,7 +120,7 @@ public partial class LightingPage : UserControl
             LightBarSpeedSlider.Value = Math.Clamp(_state.LightBarSpeed, 1, 3);
             LightBarSpeedValue.Text = LightBarSpeedSlider.Value.ToString("0");
             _selectedLightBarColor = _state.LightBarColor;
-            SetHex(LightBarColorHexBox, LightBarColorPreview, _selectedLightBarColor);
+            SetColorPreview(LightBarColorPreview, _selectedLightBarColor);
         }
         finally
         {
@@ -114,6 +129,11 @@ public partial class LightingPage : UserControl
             UpdateLightBarPreview();
         }
     }
+
+    private bool IsPerKeyCustomEditing =>
+        _selectedEffect == KeyboardEffect.Custom &&
+        AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+        AppServices.Hardware.Capabilities.HasPerKeyCustomColors;
 
     private void UpdateKeyboardPreview()
     {
@@ -127,6 +147,8 @@ public partial class LightingPage : UserControl
             (int)Math.Round(SpeedSlider.Value),
             caps.KeyboardBackend == KeyboardBackend.PerKey,
             randomVariant);
+        bool perKeyEditing = IsPerKeyCustomEditing;
+        KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, perKeyEditing);
     }
 
     private void UpdateLightBarPreview()
@@ -163,9 +185,12 @@ public partial class LightingPage : UserControl
                          KeyboardEffect.FadeInOut, KeyboardEffect.Custom,
                      })
             {
+                string label = effect == KeyboardEffect.Custom && AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey
+                    ? loc["Lighting.Effect.PerKey"]
+                    : loc[$"Lighting.Effect.{effect}"];
                 var rb = new RadioButton
                 {
-                    Content = loc[$"Lighting.Effect.{effect}"],
+                    Content = label,
                     Tag = effect,
                     GroupName = "KeyboardEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
@@ -215,6 +240,10 @@ public partial class LightingPage : UserControl
     private void LoadEffectSpecificUi(KeyboardEffect effect)
     {
         VariantPanel.Visibility = EffectHasVariant(effect) ? Visibility.Visible : Visibility.Collapsed;
+        PerKeyPanel.Visibility = effect == KeyboardEffect.Custom &&
+                                 AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+                                 AppServices.Hardware.Capabilities.HasPerKeyCustomColors
+            ? Visibility.Visible : Visibility.Collapsed;
         if (EffectHasVariant(effect))
         {
             bool custom = effect switch
@@ -238,6 +267,10 @@ public partial class LightingPage : UserControl
         {
             _selectedColor = _state.FnColor;
         }
+        else if (effect == KeyboardEffect.Custom && AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+        {
+            // Keep the current paint color while editing per-key colors.
+        }
         else
         {
             _selectedColor = _state.DefaultColor;
@@ -245,6 +278,7 @@ public partial class LightingPage : UserControl
         ColorLabel.Text = effect switch
         {
             KeyboardEffect.Fn => AppServices.Loc["Lighting.Color"],
+            KeyboardEffect.Custom when AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey => AppServices.Loc["Lighting.PaintColor"],
             KeyboardEffect.Custom => AppServices.Loc["Lighting.DefaultColor"],
             _ => AppServices.Loc["Lighting.Color"],
         };
@@ -269,7 +303,26 @@ public partial class LightingPage : UserControl
     private void SetHex(TextBox box, Border preview, int color)
     {
         box.Text = AppEnvironment.HexColor(color);
-        preview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF)));
+        SetColorPreview(preview, color);
+    }
+
+    private static void SetColorPreview(Border preview, int color)
+    {
+        preview.Background = new SolidColorBrush(Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF)));
+    }
+
+    private void ColorPreview_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.Color.FromArgb((_selectedColor >> 16) & 0xFF, (_selectedColor >> 8) & 0xFF, _selectedColor & 0xFF),
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        _selectedColor = (dialog.Color.R << 16) | (dialog.Color.G << 8) | dialog.Color.B;
+        SetHex(ColorHexBox, ColorPreview, _selectedColor);
+        UpdateKeyboardPreview();
+        e.Handled = true;
     }
 
     private void ColorHexBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -278,20 +331,23 @@ public partial class LightingPage : UserControl
         if (AppEnvironment.TryParseHexColor(ColorHexBox.Text, out var rgb))
         {
             _selectedColor = rgb;
-            ColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+            SetColorPreview(ColorPreview, rgb);
             UpdateKeyboardPreview();
         }
     }
 
-    private void LightBarColorHexBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void PerKeyFillButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        if (AppEnvironment.TryParseHexColor(LightBarColorHexBox.Text, out var rgb))
-        {
-            _selectedLightBarColor = rgb;
-            LightBarColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
-            UpdateLightBarPreview();
-        }
+        for (int i = 0; i < _perKeyColors.Length; i++) _perKeyColors[i] = _selectedColor & 0xFFFFFF;
+        KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, true);
+        KeyboardPreview.InvalidateVisual();
+    }
+
+    private void PerKeyClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        Array.Clear(_perKeyColors);
+        KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, true);
+        KeyboardPreview.InvalidateVisual();
     }
 
     private void BrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -324,6 +380,23 @@ public partial class LightingPage : UserControl
 
     private void ApplyEffectButton_Click(object sender, RoutedEventArgs e)
     {
+        int brightness = (int)Math.Round(BrightnessSlider.Value);
+        int speed = (int)Math.Round(SpeedSlider.Value);
+
+        if (IsPerKeyCustomEditing)
+        {
+            bool perKeyOk = AppServices.Hardware.ApplyPerKeyCustom(_perKeyColors, brightness, speed, brightness > 0);
+            _state.Effect = KeyboardEffect.Custom;
+            _state.Brightness = brightness;
+            _state.Speed = speed;
+            _state.Enabled = brightness > 0;
+            _state.PerKeyColors = _perKeyColors.ToArray();
+            SaveKeyboardState();
+            if (perKeyOk) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Effect.PerKey"]);
+            else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         _state.Effect = _selectedEffect;
         if (EffectHasVariant(_selectedEffect))
         {
@@ -338,8 +411,8 @@ public partial class LightingPage : UserControl
         }
         else if (_selectedEffect == KeyboardEffect.Fn) _state.FnColor = _selectedColor;
         else _state.DefaultColor = _selectedColor;
-        _state.Brightness = (int)Math.Round(BrightnessSlider.Value);
-        _state.Speed = (int)Math.Round(SpeedSlider.Value);
+        _state.Brightness = brightness;
+        _state.Speed = speed;
 
         bool ok = AppServices.Hardware.ApplyKeyboardState(_state);
         SaveKeyboardState();
@@ -349,19 +422,24 @@ public partial class LightingPage : UserControl
 
     private void SleepApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(SleepMinutesBox.Text, out var minutes))
+        int hours = 0, minutes = 0, seconds = 0;
+        bool valid =
+            int.TryParse(SleepHoursBox.Text, out hours) &&
+            int.TryParse(SleepMinutesBox.Text, out minutes) &&
+            int.TryParse(SleepSecondsBox.Text, out seconds) &&
+            hours >= 0 && hours <= 12 && minutes is >= 0 and <= 59 && seconds is >= 0 and <= 59;
+        int total = valid ? (hours * 60 + minutes) * 60 + seconds : 0;
+        if (!valid || total < 5)
         {
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(AppServices.Loc["Lighting.SleepTimer.Invalid"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        minutes = Math.Clamp(minutes, 5, 720);
-        SleepMinutesBox.Text = minutes.ToString();
         bool enabled = SleepToggle.IsChecked == true;
-        bool ok = AppServices.Hardware.SetKeyboardSleepTimer(enabled, minutes);
+        bool ok = AppServices.Hardware.SetKeyboardSleepTimer(enabled, total);
         _state.SleepTimerEnabled = enabled;
-        _state.SleepTimerMinutes = minutes;
+        _state.SleepTimerSeconds = total;
         AppServices.Settings.Current.Keyboard.SleepTimerEnabled = enabled;
-        AppServices.Settings.Current.Keyboard.SleepTimerMinutes = minutes;
+        AppServices.Settings.Current.Keyboard.SleepTimerSeconds = total;
         AppServices.Settings.Save();
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -409,7 +487,8 @@ public partial class LightingPage : UserControl
         s.Brightness = _state.Brightness;
         s.Enabled = _state.Enabled;
         s.SleepTimerEnabled = _state.SleepTimerEnabled;
-        s.SleepTimerMinutes = _state.SleepTimerMinutes;
+        s.SleepTimerSeconds = _state.SleepTimerSeconds;
+        s.PerKeyColors = _perKeyColors.ToArray();
         s.BreatheCustom = _state.BreatheCustom; s.BreatheColor = _state.BreatheColor;
         s.BlinkCustom = _state.BlinkCustom; s.BlinkColor = _state.BlinkColor;
         s.RippleCustom = _state.RippleCustom; s.RippleColor = _state.RippleColor;
@@ -437,18 +516,25 @@ public partial class LightingPage : UserControl
         EffectTitle.Text = loc["Lighting.Effect"];
         RbVariantRandom.Content = loc["Lighting.Variant.Random"];
         RbVariantCustom.Content = loc["Lighting.Variant.Custom"];
+        PerKeyHint.Text = loc["Lighting.PerKey.Hint"];
+        PerKeyFillButton.Content = loc["Lighting.PerKey.Fill"];
+        PerKeyClearButton.Content = loc["Lighting.PerKey.Clear"];
         ColorLabel.Text = loc["Lighting.Color"];
+        ColorPreview.ToolTip = loc["Lighting.Color.Pick"];
         PaletteLabel.Text = loc["Lighting.Palette"];
         ApplyEffectButton.Content = loc["Lighting.Apply"];
         SleepTitle.Text = loc["Lighting.SleepTimer"];
+        SleepHoursLabel.Text = loc["Lighting.SleepTimer.Hours"];
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
+        SleepSecondsLabel.Text = loc["Lighting.SleepTimer.Seconds"];
         SleepApplyButton.Content = loc["Lighting.SleepTimer.Apply"];
         LightBarTitle.Text = loc["Lighting.LightBar"];
         LightBarEffectTitle.Text = loc["Lighting.Effect"];
         LightBarBrightnessLabel.Text = loc["Lighting.Brightness"];
         LightBarSpeedLabel.Text = loc["Lighting.Speed"];
         LightBarColorLabel.Text = loc["Lighting.Color"];
-        LightBarApplyButton.Content = loc["Lighting.LightBar.Apply"];
+        LightBarColorHint.Text = loc["Lighting.LightBar.PaletteNote"];
+        LightBarApplyButton.Content = loc["Lighting.Apply"];
         EffectPanel.Children.Clear();
         LightBarEffectPanel.Children.Clear();
         BuildEffectRadios();
