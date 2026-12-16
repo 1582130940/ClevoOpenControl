@@ -195,17 +195,24 @@ public sealed class GpuSwitchInfo
 
 public sealed class GpuPowerLimitInfo
 {
+    /// <summary>Effective ceiling: enforced limit when reported, otherwise the requested limit.</summary>
     public double CurrentW { get; set; }
     public double MinW { get; set; }
     public double MaxW { get; set; }
     public double DefaultW { get; set; }
+    /// <summary>Software-requested limit (nvidia-smi power.limit); null when left at the firmware default.</summary>
+    public double? RequestedW { get; set; }
+    /// <summary>Power-management ceiling reported by the driver (enforced.power.limit / Current Power Limit).</summary>
+    public double? EnforcedW { get; set; }
+    /// <summary>Range between the default TGP and the maximum limit (Dynamic Boost headroom).</summary>
+    public double DynamicBoostW => Math.Max(0, MaxW - DefaultW);
 }
 
 public sealed class KeyboardState
 {
     public KeyboardEffect Effect { get; set; }
-    public int Speed { get; set; } = 1;
-    public int Brightness { get; set; } = 4;
+    public int Speed { get; set; } = 2;
+    public int Brightness { get; set; } = 2;
     public bool Enabled { get; set; } = true;
     public bool SleepTimerEnabled { get; set; }
     public int SleepTimerSeconds { get; set; } = 30;
@@ -224,8 +231,8 @@ public sealed class KeyboardState
 
     // Light bar
     public LightBarEffect LightBarEffect { get; set; } = LightBarEffect.Static;
-    public int LightBarBrightness { get; set; } = 4;
-    public int LightBarSpeed { get; set; } = 1;
+    public int LightBarBrightness { get; set; } = 2;
+    public int LightBarSpeed { get; set; } = 2;
     public int LightBarColor { get; set; } = 0x0000FF;
 }
 

@@ -34,7 +34,7 @@ public partial class ColorPickerWindow : FluentWindow
     private void ApplyTexts()
     {
         var loc = AppServices.Loc;
-        DialogTitleBar.Title = loc["ColorPicker.Title"];
+        Title = DialogTitleBar.Title = loc["ColorPicker.Title"];
         HueLabel.Text = loc["ColorPicker.Hue"];
         PreviewLabel.Text = loc["ColorPicker.Preview"];
         HexLabel.Text = loc["ColorPicker.Hex"];
@@ -53,6 +53,9 @@ public partial class ColorPickerWindow : FluentWindow
                 Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
                 ToolTip = AppEnvironment.HexColor(color),
+                Margin = new Thickness(0, 0, 0, 6),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
             };
             button.Click += (_, _) => LoadColor(color);
             PresetPanel.Children.Add(button);

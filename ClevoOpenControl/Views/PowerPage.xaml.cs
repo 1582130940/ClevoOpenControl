@@ -51,11 +51,14 @@ public partial class PowerPage : UserControl
             UnsupportedCard.Visibility = hasPower ? Visibility.Collapsed : Visibility.Visible;
             PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
             PowerStatusCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
-            PlGrid.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
+            PowerSavedCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
+            GpuPowerRow.Visibility = cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
+            TotalPowerRow.Visibility = cap.HasCpuPower && cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
 
             if (cap.HasPl1Pl2) ReloadPowerLimits();
             ReloadCpuFeatures();
             ReloadGpuLimit();
+            UpdateLivePowerReadout();
         }
         finally { _loading = false; }
     }
@@ -81,6 +84,9 @@ public partial class PowerPage : UserControl
             bool liveOk = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
             ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2);
             AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2, out var defTime);
+            FwDefaultPl1Value.Text = defPl1 > 0 ? $"{defPl1} W" : loc["Common.Dash"];
+            FwDefaultPl2Value.Text = defPl2 > 0 ? $"{defPl2} W" : loc["Common.Dash"];
+            FwDefaultPlTimeValue.Text = defTime > 0 ? $"{defTime:0.#} s" : loc["Common.Dash"];
 
             int shownPl1 = pl1Saved ? savedPl1
                 : liveOk ? (int)Math.Round(live1)
@@ -116,11 +122,29 @@ public partial class PowerPage : UserControl
     private void UpdateLivePowerReadout()
     {
         if (LivePl1Value is null) return;
+        var loc = AppServices.Loc;
+        var cap = AppServices.Hardware.Capabilities;
         bool ok = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
         ApplyLivePowerReadout(ok, live1, live2, liveT1, liveT2);
-        double? pkg = AppServices.Telemetry?.Current?.CpuPowerW;
-        if (!pkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) pkg = p;
-        PkgPowerValue.Text = pkg.HasValue ? $"{pkg.Value:0.#} W" : AppServices.Loc["Common.Dash"];
+
+        var snap = AppServices.Telemetry?.Current;
+        double? cpuPkg = snap?.CpuPowerW;
+        if (!cpuPkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) cpuPkg = p;
+        PkgPowerValue.Text = FormatWatts(cpuPkg);
+
+        double? gpuPkg = cap.HasGpuPower ? snap?.GpuPowerW : null;
+        GpuPowerValue.Text = FormatWatts(gpuPkg);
+        TotalPowerValue.Text = cpuPkg.HasValue && gpuPkg.HasValue
+            ? $"{cpuPkg.Value + gpuPkg.Value:0.#} W"
+            : loc["Common.Dash"];
+
+    }
+
+    private string FormatWatts(double? watts)
+    {
+        if (watts is null || double.IsNaN(watts.Value) || double.IsInfinity(watts.Value) || watts.Value < 0)
+            return AppServices.Loc["Common.Dash"];
+        return $"{watts.Value:0.#} W";
     }
 
     private void ApplyLivePowerReadout(bool ok, double pl1, double pl2, double plTime1, double plTime2)
@@ -187,7 +211,7 @@ public partial class PowerPage : UserControl
             AppServices.Settings.Current.Pl1Watts = pl1;
             AppServices.Settings.Current.Pl2Watts = pl2;
             AppServices.Settings.Save();
-            AppServices.Osd.Show(loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", "\uE9D9");
+            AppServices.Osd.Show(loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", OsdGlyphs.Tuning);
             ReloadPowerLimits();
         }
         else FluentDialog.Warn(loc["Common.Failed"]);
@@ -230,7 +254,7 @@ public partial class PowerPage : UserControl
         finally { SpeedStepToggle.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.Tuning);
         }
         else
         {
@@ -279,7 +303,7 @@ public partial class PowerPage : UserControl
         finally { EppApplyButton.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.SpeedShift"], $"EPP {value}", "\uE9D9");
+            AppServices.Osd.Show(AppServices.Loc["Power.SpeedShift"], $"EPP {value}", OsdGlyphs.Tuning);
             ReloadCpuFeatures();
         }
         else
@@ -309,7 +333,14 @@ public partial class PowerPage : UserControl
             double current = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuLimitSlider.Value = current;
             GpuLimitBox.Text = $"{current:0.#}";
-            GpuRangeText.Text = string.Format(AppServices.Loc["Power.GpuRange"], _gpuInfo.MinW, _gpuInfo.MaxW, _gpuInfo.CurrentW, _gpuInfo.DefaultW);
+            GpuRangeText.Text = string.Format(AppServices.Loc["Power.GpuRange"], _gpuInfo.MinW, _gpuInfo.MaxW);
+            GpuCurrentLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
+            GpuDefaultLimitValue.Text = $"{_gpuInfo.DefaultW:0.#} W";
+            double boost = _gpuInfo.DynamicBoostW;
+            bool hasBoost = boost > 0.5;
+            GpuDynamicRow.Visibility = hasBoost ? Visibility.Visible : Visibility.Collapsed;
+            if (hasBoost)
+                GpuDynamicValue.Text = string.Format(AppServices.Loc["Power.GpuDynamic"], boost);
         }
         finally { _loading = previous; }
     }
@@ -362,7 +393,7 @@ public partial class PowerPage : UserControl
         finally { GpuApplyButton.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.GpuLimit"], $"{watts:0.#} W", "\uE9D9");
+            AppServices.Osd.Show(AppServices.Loc["Power.GpuLimit"], $"{watts:0.#} W", OsdGlyphs.Tuning);
             ReloadGpuLimit();
         }
         else
@@ -392,6 +423,7 @@ public partial class PowerPage : UserControl
         PlDesc.Text = loc["Power.PlDesc"];
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
         DchuCurrentTitle.ToolTip = loc["Power.DchuCurrentTip"];
+        PowerSavedCard.ToolTip = loc["Power.DchuCurrentTip"];
         DchuPl1Label.Text = loc["Power.DchuPl1"];
         DchuPl2Label.Text = loc["Power.DchuPl2"];
         DchuPlTimeLabel.Text = loc["Power.DchuPlTime"];
@@ -400,6 +432,14 @@ public partial class PowerPage : UserControl
         LivePl2Label.Text = loc["Power.LivePl2"];
         LivePlTimeLabel.Text = loc["Power.LivePlTime"];
         PkgPowerLabel.Text = loc["Power.PkgPower"];
+        LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
+        GpuPowerLabel.Text = loc["Power.GpuPower"];
+        TotalPowerLabel.Text = loc["Power.TotalPower"];
+        FwDefaultsSectionTitle.Text = loc["Power.FirmwareDefaults"];
+        FwDefaultsSectionTitle.ToolTip = loc["Power.FirmwareDefaultsTip"];
+        FwDefaultPl1Label.Text = loc["Power.DefaultPl1"];
+        FwDefaultPl2Label.Text = loc["Power.DefaultPl2"];
+        FwDefaultPlTimeLabel.Text = loc["Power.DefaultPlTime"];
         Pl1Label.Text = loc["Power.Pl1Input"];
         Pl2Label.Text = loc["Power.Pl2Input"];
         PlTimeLabel.Text = loc["Power.PlTime"];
@@ -415,6 +455,9 @@ public partial class PowerPage : UserControl
 
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
         GpuLimitDesc.Text = loc["Power.GpuLimitDesc"];
+        GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
+        GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
+        GpuDynamicLabel.Text = loc["Power.GpuDynamicHeadroom"];
         GpuApplyButton.Content = loc["Common.Apply"];
         GpuDefaultButton.Content = loc["Power.GpuDefault"];
 

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -25,16 +26,44 @@ public partial class LightingPage : UserControl
     private int _selectedColor = 0x0000FF;
     private int _selectedLightBarColor = 0x0000FF;
     private int[] _perKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
+    private readonly DispatcherTimer _keyboardApplyTimer;
+    private readonly DispatcherTimer _lightBarApplyTimer;
 
     public LightingPage()
     {
         InitializeComponent();
-        BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); UpdateKeyboardPreview(); });
-        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetColorPreview(LightBarColorPreview, color); UpdateLightBarPreview(); }, LightBarPalette);
+        _keyboardApplyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+        _keyboardApplyTimer.Tick += (_, _) =>
+        {
+            _keyboardApplyTimer.Stop();
+            ApplyKeyboardSelection(showOsd: false);
+        };
+        _lightBarApplyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _lightBarApplyTimer.Tick += (_, _) =>
+        {
+            _lightBarApplyTimer.Stop();
+            ApplyLightBarSelection(showOsd: false);
+        };
+        BuildPalette(PalettePanel, color =>
+        {
+            _selectedColor = color;
+            SetHex(ColorHexBox, ColorPreview, color);
+            UpdateKeyboardPreview();
+            if (!IsPerKeyCustomEditing && !IsPerKeyBlinkEditing) ScheduleKeyboardApply();
+        });
+        BuildPalette(LightBarPalettePanel, color =>
+        {
+            _selectedLightBarColor = color;
+            SetColorPreview(LightBarColorPreview, color);
+            UpdateLightBarPreview();
+            ApplyLightBarSelection(showOsd: false);
+        }, LightBarPalette);
+        KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply();
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; ReloadFromHardware(); }
         };
+        Unloaded += (_, _) => { _keyboardApplyTimer.Stop(); _lightBarApplyTimer.Stop(); };
     }
 
     private void BuildPalette(WrapPanel panel, Action<int> onPick, int[]? colors = null)
@@ -61,6 +90,8 @@ public partial class LightingPage : UserControl
 
     private void ReloadFromHardware()
     {
+        _keyboardApplyTimer.Stop();
+        _lightBarApplyTimer.Stop();
         var caps = AppServices.Hardware.Capabilities;
         KeyboardCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
         LightBarCard.Visibility = caps.HasLightBar ? Visibility.Visible : Visibility.Collapsed;
@@ -79,6 +110,9 @@ public partial class LightingPage : UserControl
             if (_state.FnColor == 0) _state.FnColor = saved.FnColor;
             if (_state.DefaultColor == 0) _state.DefaultColor = saved.DefaultColor;
             if (_state.SleepTimerSeconds < 5) _state.SleepTimerSeconds = saved.SleepTimerSeconds >= 5 ? saved.SleepTimerSeconds : 30;
+            // Mirror the live keyboard sleep timer into settings for preview animation pause.
+            saved.SleepTimerEnabled = _state.SleepTimerEnabled;
+            saved.SleepTimerSeconds = _state.SleepTimerSeconds;
             bool persistedLightBar = caps.HasLightBar && AppServices.Hardware.LightBar.TryReadPersistedState(out _);
             if (!persistedLightBar)
             {
@@ -163,6 +197,12 @@ public partial class LightingPage : UserControl
         AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
         AppServices.Hardware.Capabilities.HasPerKeyCustomColors;
 
+    private bool IsPerKeyBlinkEditing =>
+        _selectedEffect == KeyboardEffect.Blink &&
+        RbVariantCustom.IsChecked == true &&
+        AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+        AppServices.Hardware.Capabilities.HasPerKeyCustomColors;
+
     private bool IsLegacyBackend => AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone;
 
     private int ZoneCount => AppServices.Hardware.Capabilities.KeyboardBackend switch
@@ -188,7 +228,7 @@ public partial class LightingPage : UserControl
             randomVariant);
         KeyboardPreview.ZoneCount = perKey ? 4 : Math.Max(1, ZoneCount);
         KeyboardPreview.ZoneColors = !perKey && ZoneCount > 0 ? _state.ZoneColors.ToArray() : null;
-        bool perKeyEditing = IsPerKeyCustomEditing;
+        bool perKeyEditing = IsPerKeyCustomEditing || IsPerKeyBlinkEditing;
         KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, perKeyEditing);
     }
 
@@ -204,14 +244,22 @@ public partial class LightingPage : UserControl
 
     private void SelectEffectRadio(KeyboardEffect effect)
     {
-        if (EffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is KeyboardEffect e && e == effect) is { } rb)
-            rb.IsChecked = true;
+        if (EffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is KeyboardEffect e && e == effect) is not { } rb) return;
+        if (rb.IsChecked == true) return;
+        bool previous = _loading;
+        _loading = true;
+        try { rb.IsChecked = true; }
+        finally { _loading = previous; }
     }
 
     private void SelectLightBarRadio(LightBarEffect effect)
     {
-        if (LightBarEffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is LightBarEffect e && e == effect) is { } rb)
-            rb.IsChecked = true;
+        if (LightBarEffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is LightBarEffect e && e == effect) is not { } rb) return;
+        if (rb.IsChecked == true) return;
+        bool previous = _loading;
+        _loading = true;
+        try { rb.IsChecked = true; }
+        finally { _loading = previous; }
     }
 
     private void BuildEffectRadios()
@@ -265,6 +313,7 @@ public partial class LightingPage : UserControl
                     _selectedEffect = (KeyboardEffect)((RadioButton)s).Tag;
                     LoadEffectSpecificUi(_selectedEffect);
                     UpdateKeyboardPreview();
+                    ApplyKeyboardSelection(showOsd: true);
                 };
                 EffectPanel.Children.Add(rb);
             }
@@ -292,6 +341,7 @@ public partial class LightingPage : UserControl
                     if (_loading) return;
                     _selectedLightBarEffect = (LightBarEffect)((RadioButton)s).Tag;
                     UpdateLightBarPreview();
+                    ApplyLightBarSelection(showOsd: true);
                 };
                 LightBarEffectPanel.Children.Add(rb);
             }
@@ -397,6 +447,7 @@ public partial class LightingPage : UserControl
             _state.ZoneColors[zone] = picker.SelectedRgb & 0xFFFFFF;
             BuildZoneEditors();
             UpdateKeyboardPreview();
+            ScheduleKeyboardApply();
         }
     }
 
@@ -404,6 +455,14 @@ public partial class LightingPage : UserControl
         effect is KeyboardEffect.Breathe or KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut;
 
     private void LoadEffectSpecificUi(KeyboardEffect effect)
+    {
+        bool previous = _loading;
+        _loading = true;
+        try { LoadEffectSpecificUiCore(effect); }
+        finally { _loading = previous; }
+    }
+
+    private void LoadEffectSpecificUiCore(KeyboardEffect effect)
     {
         if (IsLegacyBackend)
         {
@@ -414,11 +473,8 @@ public partial class LightingPage : UserControl
             UpdateKeyboardPreview();
             return;
         }
+        int paintColor = _selectedColor;
         VariantPanel.Visibility = EffectHasVariant(effect) ? Visibility.Visible : Visibility.Collapsed;
-        PerKeyPanel.Visibility = effect == KeyboardEffect.Custom &&
-                                 AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
-                                 AppServices.Hardware.Capabilities.HasPerKeyCustomColors
-            ? Visibility.Visible : Visibility.Collapsed;
         if (EffectHasVariant(effect))
         {
             bool custom = effect switch
@@ -450,10 +506,17 @@ public partial class LightingPage : UserControl
         {
             _selectedColor = _state.DefaultColor;
         }
+        bool perKeyBackend = AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+                             AppServices.Hardware.Capabilities.HasPerKeyCustomColors;
+        bool blinkMatrixEditing = effect == KeyboardEffect.Blink && perKeyBackend && RbVariantCustom.IsChecked == true;
+        PerKeyPanel.Visibility = (effect == KeyboardEffect.Custom && perKeyBackend) || blinkMatrixEditing
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (blinkMatrixEditing) _selectedColor = paintColor;
         ColorLabel.Text = effect switch
         {
             KeyboardEffect.Fn => AppServices.Loc["Lighting.Color"],
-            KeyboardEffect.Custom when AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey => AppServices.Loc["Lighting.PaintColor"],
+            KeyboardEffect.Custom when perKeyBackend => AppServices.Loc["Lighting.PaintColor"],
+            KeyboardEffect.Blink when blinkMatrixEditing => AppServices.Loc["Lighting.PaintColor"],
             KeyboardEffect.Custom => AppServices.Loc["Lighting.DefaultColor"],
             _ => AppServices.Loc["Lighting.Color"],
         };
@@ -472,7 +535,8 @@ public partial class LightingPage : UserControl
             case KeyboardEffect.Ripple: _state.RippleCustom = custom; break;
             case KeyboardEffect.FadeInOut: _state.FadeCustom = custom; break;
         }
-        UpdateKeyboardPreview();
+        LoadEffectSpecificUi(_selectedEffect);
+        ScheduleKeyboardApply();
     }
 
     private void SetHex(TextBox box, Border preview, int color)
@@ -499,6 +563,7 @@ public partial class LightingPage : UserControl
             _selectedColor = picker.SelectedRgb;
             SetHex(ColorHexBox, ColorPreview, _selectedColor);
             UpdateKeyboardPreview();
+            if (!IsPerKeyCustomEditing && !IsPerKeyBlinkEditing) ScheduleKeyboardApply();
         }
         e.Handled = true;
     }
@@ -511,6 +576,7 @@ public partial class LightingPage : UserControl
             _selectedColor = rgb;
             SetColorPreview(ColorPreview, rgb);
             UpdateKeyboardPreview();
+            if (!IsPerKeyCustomEditing && !IsPerKeyBlinkEditing) ScheduleKeyboardApply();
         }
     }
 
@@ -519,6 +585,7 @@ public partial class LightingPage : UserControl
         for (int i = 0; i < _perKeyColors.Length; i++) _perKeyColors[i] = _selectedColor & 0xFFFFFF;
         KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, true);
         KeyboardPreview.InvalidateVisual();
+        ScheduleKeyboardApply();
     }
 
     private void PerKeyClearButton_Click(object sender, RoutedEventArgs e)
@@ -526,6 +593,7 @@ public partial class LightingPage : UserControl
         Array.Clear(_perKeyColors);
         KeyboardPreview.SetPerKeyEditing(_perKeyColors, _selectedColor, true);
         KeyboardPreview.InvalidateVisual();
+        ScheduleKeyboardApply();
     }
 
     private void BrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -536,9 +604,12 @@ public partial class LightingPage : UserControl
         int b = (int)Math.Round(e.NewValue);
         bool ok = AppServices.Hardware.SetKeyboardBrightness(b);
         _state.Brightness = b;
+        _state.Enabled = b > 0;
         AppServices.Settings.Current.Keyboard.Brightness = b;
         AppServices.Settings.Save();
         UpdateKeyboardPreview();
+        if (IsLegacyBackend || AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.PerKey)
+            ScheduleKeyboardApply();
         if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
@@ -553,11 +624,21 @@ public partial class LightingPage : UserControl
         AppServices.Settings.Current.Keyboard.Speed = s;
         AppServices.Settings.Save();
         UpdateKeyboardPreview();
+        if (IsLegacyBackend || AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.PerKey)
+            ScheduleKeyboardApply();
         if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
-    private void ApplyEffectButton_Click(object sender, RoutedEventArgs e)
+    private void ScheduleKeyboardApply()
     {
+        if (_loading) return;
+        _keyboardApplyTimer.Stop();
+        _keyboardApplyTimer.Start();
+    }
+
+    private void ApplyKeyboardSelection(bool showOsd)
+    {
+        if (_loading) return;
         int brightness = (int)Math.Round(BrightnessSlider.Value);
         int speed = (int)Math.Round(SpeedSlider.Value);
 
@@ -573,7 +654,7 @@ public partial class LightingPage : UserControl
             _state.Speed = speed;
             _state.Enabled = brightness > 0;
             SaveKeyboardState();
-            if (legacyOk) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Legacy.Applied"]);
+            if (legacyOk) { if (showOsd) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Legacy.Applied"], OsdGlyphs.Lighting); }
             else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
@@ -587,7 +668,7 @@ public partial class LightingPage : UserControl
             _state.Enabled = brightness > 0;
             _state.PerKeyColors = _perKeyColors.ToArray();
             SaveKeyboardState();
-            if (perKeyOk) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Effect.PerKey"]);
+            if (perKeyOk) { if (showOsd) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Effect.PerKey"], OsdGlyphs.Lighting); }
             else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
@@ -608,10 +689,12 @@ public partial class LightingPage : UserControl
         else _state.DefaultColor = _selectedColor;
         _state.Brightness = brightness;
         _state.Speed = speed;
+        _state.Enabled = brightness > 0;
+        _state.PerKeyColors = _perKeyColors.ToArray();
 
         bool ok = AppServices.Hardware.ApplyKeyboardState(_state);
         SaveKeyboardState();
-        if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc[$"Lighting.Effect.{_selectedEffect}"]);
+        if (ok) { if (showOsd) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc[$"Lighting.Effect.{_selectedEffect}"], OsdGlyphs.Lighting); }
         else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
@@ -623,7 +706,7 @@ public partial class LightingPage : UserControl
             var defaults = AppServices.Hardware.ResetKeyboardDefaults();
             _perKeyColors = defaults.PerKeyColors.ToArray();
             ReloadFromHardware();
-            AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Reset"]);
+            AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Reset"], OsdGlyphs.Lighting);
         }
         catch (Exception ex)
         {
@@ -643,7 +726,7 @@ public partial class LightingPage : UserControl
         {
             AppServices.Hardware.ResetLightBarDefaults();
             ReloadFromHardware();
-            AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc["Lighting.Reset"]);
+            AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc["Lighting.Reset"], OsdGlyphs.Lighting);
         }
         catch (Exception ex)
         {
@@ -684,18 +767,30 @@ public partial class LightingPage : UserControl
     {
         if (LightBarBrightnessValue is null) return;
         LightBarBrightnessValue.Text = e.NewValue.ToString("0");
-        if (!_loading) UpdateLightBarPreview();
+        if (_loading) return;
+        UpdateLightBarPreview();
+        ScheduleLightBarApply();
     }
 
     private void LightBarSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (LightBarSpeedValue is null) return;
         LightBarSpeedValue.Text = e.NewValue.ToString("0");
-        if (!_loading) UpdateLightBarPreview();
+        if (_loading) return;
+        UpdateLightBarPreview();
+        ScheduleLightBarApply();
     }
 
-    private void LightBarApplyButton_Click(object sender, RoutedEventArgs e)
+    private void ScheduleLightBarApply()
     {
+        if (_loading) return;
+        _lightBarApplyTimer.Stop();
+        _lightBarApplyTimer.Start();
+    }
+
+    private void ApplyLightBarSelection(bool showOsd)
+    {
+        if (_loading) return;
         int brightness = (int)Math.Round(LightBarBrightnessSlider.Value);
         int speed = (int)Math.Round(LightBarSpeedSlider.Value);
         bool ok = AppServices.Hardware.ApplyLightBar(_selectedLightBarEffect, brightness, speed, _selectedLightBarColor);
@@ -711,7 +806,10 @@ public partial class LightingPage : UserControl
         AppServices.Settings.Save();
         UpdateKeyboardPreview();
         UpdateLightBarPreview();
-        if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"]);
+        if (ok)
+        {
+            if (showOsd) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"], OsdGlyphs.Lighting);
+        }
         else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
@@ -758,7 +856,6 @@ public partial class LightingPage : UserControl
         ColorLabel.Text = loc["Lighting.Color"];
         ColorPreview.ToolTip = loc["Lighting.Color.Pick"];
         PaletteLabel.Text = loc["Lighting.Palette"];
-        ApplyEffectButton.Content = loc["Lighting.Apply"];
         KeyboardResetButton.Content = loc["Lighting.Reset"];
         KeyboardResetButton.ToolTip = loc["Lighting.ResetTip"];
         SleepTitle.Text = loc["Lighting.SleepTimer"];
@@ -772,7 +869,6 @@ public partial class LightingPage : UserControl
         LightBarSpeedLabel.Text = loc["Lighting.Speed"];
         LightBarColorLabel.Text = loc["Lighting.Color"];
         LightBarColorHint.Text = loc["Lighting.LightBar.PaletteNote"];
-        LightBarApplyButton.Content = loc["Lighting.Apply"];
         LightBarResetButton.Content = loc["Lighting.Reset"];
         LightBarResetButton.ToolTip = loc["Lighting.ResetTip"];
         EffectPanel.Children.Clear();

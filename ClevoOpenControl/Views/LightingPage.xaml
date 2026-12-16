@@ -5,7 +5,7 @@
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
             <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,10">
@@ -87,10 +87,9 @@
                             <TextBox x:Name="ColorHexBox" Width="88" VerticalAlignment="Center" TextChanged="ColorHexBox_TextChanged" />
                         </StackPanel>
 
-                        <TextBlock x:Name="PaletteLabel" Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,5" />
+                        <TextBlock x:Name="PaletteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,10,0,5" />
                         <WrapPanel x:Name="PalettePanel" />
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <ui:Button x:Name="ApplyEffectButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="ApplyEffectButton_Click" Margin="0,0,8,0" />
                             <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" />
                         </StackPanel>
 
@@ -120,10 +119,10 @@
                 <Border x:Name="LightBarCard" Grid.Column="2" Style="{StaticResource CardStyle}" Visibility="Collapsed" VerticalAlignment="Top">
                     <StackPanel>
                         <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" />
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,6">
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,4">
                             <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" Margin="0,2,0,2" />
                         </Border>
+                        <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,6,0,6" />
                         <UniformGrid x:Name="LightBarEffectPanel" Columns="2" />
 
                         <Grid Margin="0,10,0,8">
@@ -156,7 +155,6 @@
                         </StackPanel>
                         <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,4" />
                         <StackPanel Orientation="Horizontal">
-                            <ui:Button x:Name="LightBarApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="LightBarApplyButton_Click" Margin="0,0,8,0" />
                             <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" />
                         </StackPanel>
                     </StackPanel>
