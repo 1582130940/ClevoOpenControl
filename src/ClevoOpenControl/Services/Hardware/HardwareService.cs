@@ -34,7 +34,7 @@ public sealed class HardwareService
 
     // Safe-mode state used only when --safe-mode is passed for UI development/tests.
     private PowerMode _mockMode = PowerMode.Entertainment;
-    private FanMode _mockFanMode = FanMode.Auto;
+    private FanMode _mockFanMode = FanMode.Custom;
     private bool _mockWinLock, _mockFnLock;
     private bool _mockTouchpad = true, _mockCamera = true, _mockAirplane;
     private KeyboardState _mockKeyboard = new() { Effect = KeyboardEffect.Wave, Speed = 2, Brightness = 3 };
@@ -65,6 +65,7 @@ public sealed class HardwareService
         bool hasBattery = Os.HasBattery();
         bool hasBrightness = Os.TryGetBrightness(out _);
         bool hasVolume = Os.TryGetVolume(out _, out _);
+        var acpiDevices = Os.GetAcpiBridgeDevices();
         bool hasWireless = Os.HasWirelessAdapter();
         double? diskTemp = Os.GetDiskTemperatureC();
         double? thermalTemp = Os.GetThermalZoneTemperatureC();
@@ -110,6 +111,7 @@ public sealed class HardwareService
                 HasDiskTemperature = true,
                 HasPchTemperature = true,
                 NpuName = npuName,
+                AcpiDevices = acpiDevices,
                 Model = model,
                 BoardName = boardName,
                 BoardVendor = boardVendor,
@@ -184,6 +186,7 @@ public sealed class HardwareService
             HasDiskTemperature = diskTemp.HasValue,
             HasPchTemperature = false,
             NpuName = npuName,
+            AcpiDevices = acpiDevices,
             Model = model,
             BoardName = boardName,
             BoardVendor = boardVendor,
@@ -247,6 +250,18 @@ public sealed class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockFanMode = mode; return true; }
         return DchuProtocol.WriteAppByte(4, 5, (byte)mode);
+    }
+
+    /// <summary>Direct fan duty override used by the low-latency custom fan scheduler.</summary>
+    public bool ApplyManualFanDuty(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasFanControl) return false;
+        int normalized = (int)Math.Round(255.0 * percent / 100.0);
+        bool ok = DchuProtocol.SetSubCommand(121, 14, (uint)normalized);
+        ok |= DchuProtocol.WriteAppByte(4, 7, (byte)percent);
+        return ok;
     }
 
     public bool SetFanBoost(bool enabled)

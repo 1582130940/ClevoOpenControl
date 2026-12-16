@@ -3,6 +3,7 @@ param(
     [string]$PawnIoVersion = "2.2.0.0",
     [string]$PawnIoSha256 = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032",
     [string]$AcpiBridgeSource = "G:\Model\Clevo X58xWNx\Driver\Clevo AcpiBridge1 7.0.67.0",
+    [string]$AcpiBridgeLegacySource = "G:\Model\Clevo X58xWNx\Driver\Insyde Acpi Bridge 1.0.0.9",
     [string]$OutputDir = "$PSScriptRoot\..\installer\payload\drivers"
 )
 
@@ -23,7 +24,8 @@ if ($hash -ne $PawnIoSha256.ToLowerInvariant()) {
 Set-Content -Path (Join-Path $OutputDir "PawnIO.version") -Value $PawnIoVersion -Encoding ASCII
 Write-Host "PawnIO $PawnIoVersion ready ($hash)"
 
-# Clevo Insyde AcpiBridge driver package (copied from the local OEM package for packaging only).
+# Clevo Insyde AcpiBridge driver packages (copied from the local OEM packages for packaging only).
+# ACPI\CLV0002 -> AcpiBridge1 (newer Insyde DCHU bridge)
 if (Test-Path $AcpiBridgeSource) {
     $driverOut = Join-Path $OutputDir "AcpiBridge1"
     New-Item -ItemType Directory -Force -Path $driverOut | Out-Null
@@ -31,7 +33,20 @@ if (Test-Path $AcpiBridgeSource) {
         $src = Join-Path $AcpiBridgeSource $name
         if (Test-Path $src) { Copy-Item $src $driverOut -Force }
     }
-    Write-Host "Copied AcpiBridge1 driver package from $AcpiBridgeSource"
+    Write-Host "Copied AcpiBridge1 driver package (ACPI\CLV0002) from $AcpiBridgeSource"
 } else {
-    Write-Warning "AcpiBridge source not found: $AcpiBridgeSource (driver update payload skipped)"
+    Write-Warning "AcpiBridge1 source not found: $AcpiBridgeSource (CLV0002 driver payload skipped)"
+}
+
+# ACPI\CLV0001 -> older Insyde AcpiBridge package (still present on machines such as X58xWNx)
+if (Test-Path $AcpiBridgeLegacySource) {
+    $driverOut = Join-Path $OutputDir "AcpiBridge"
+    New-Item -ItemType Directory -Force -Path $driverOut | Out-Null
+    foreach ($name in @("AcpiBridge.Inf", "AcpiBridge.Sys", "acpibridge.cat")) {
+        $src = Join-Path $AcpiBridgeLegacySource $name
+        if (Test-Path $src) { Copy-Item $src $driverOut -Force }
+    }
+    Write-Host "Copied AcpiBridge driver package (ACPI\CLV0001) from $AcpiBridgeLegacySource"
+} else {
+    Write-Warning "AcpiBridge legacy source not found: $AcpiBridgeLegacySource (CLV0001 driver payload skipped)"
 }

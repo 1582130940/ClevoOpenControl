@@ -7,7 +7,10 @@ public sealed class FanCurvePoint
     public int Duty { get; set; } // percent, 0..100
 }
 
-/// <summary>Editable fan curve for one fan.</summary>
+/// <summary>
+/// Editable fan curve for one fan. Evaluation uses monotone cubic Hermite interpolation
+/// (PCHIP), which produces a smooth curve without overshoot between the 10 EC breakpoints.
+/// </summary>
 public sealed class FanCurve
 {
     public const int PointCount = 10;
@@ -16,8 +19,9 @@ public sealed class FanCurve
 
     public static List<FanCurvePoint> CreateDefaultPoints()
     {
-        int[] temps = [35, 40, 45, 50, 60, 65, 70, 80, 90, 100];
-        int[] duties = [0, 30, 40, 45, 50, 60, 70, 80, 90, 100];
+        // Smooth monotone default: dense in the low-temperature range where fan ramp begins.
+        int[] temps = [35, 40, 45, 50, 55, 60, 70, 80, 90, 100];
+        int[] duties = [0, 14, 28, 40, 50, 59, 69, 79, 89, 100];
         return Enumerable.Range(0, PointCount)
             .Select(i => new FanCurvePoint { Temperature = temps[i], Duty = duties[i] })
             .ToList();
@@ -27,6 +31,123 @@ public sealed class FanCurve
     {
         Points = Points.Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList(),
     };
+
+    /// <summary>Returns a sanitized copy: clamped values and strictly increasing temperatures.</summary>
+    public FanCurve Normalized()
+    {
+        var copy = Clone();
+        int prev = -1;
+        for (int i = 0; i < copy.Points.Count; i++)
+        {
+            var p = copy.Points[i];
+            p.Temperature = Math.Clamp(p.Temperature, 0, 110);
+            p.Duty = Math.Clamp(p.Duty, 0, 100);
+            if (i > 0 && p.Temperature <= prev) p.Temperature = Math.Min(110, prev + 1);
+            prev = p.Temperature;
+        }
+        return copy;
+    }
+
+    /// <summary>Light smoothing of interior duty values using a 1-2-1 kernel (endpoints kept).</summary>
+    public void SmoothDuties(double strength = 0.35, int passes = 2)
+    {
+        if (Points.Count < 3) return;
+        strength = Math.Clamp(strength, 0.05, 0.5);
+        for (int pass = 0; pass < passes; pass++)
+        {
+            var original = Points.Select(p => (double)p.Duty).ToArray();
+            for (int i = 1; i < Points.Count - 1; i++)
+            {
+                double smoothed = original[i - 1] * 0.25 + original[i] * 0.5 + original[i + 1] * 0.25;
+                Points[i].Duty = (int)Math.Round(original[i] + (smoothed - original[i]) * strength * 2.0);
+                Points[i].Duty = Math.Clamp(Points[i].Duty, 0, 100);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Evaluates the smooth monotone curve at a temperature in °C. Uses PCHIP tangents so the
+    /// result never overshoots the edited points and never runs below 0 or above 100 %.
+    /// </summary>
+    public double Evaluate(double temperatureC)
+    {
+        var ordered = Points
+            .Where(p => p is not null)
+            .Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = Math.Clamp(p.Duty, 0, 100) })
+            .OrderBy(p => p.Temperature)
+            .ToList();
+
+        // Merge duplicate temperatures.
+        var unique = new List<FanCurvePoint>();
+        foreach (var p in ordered)
+        {
+            if (unique.Count > 0 && unique[^1].Temperature == p.Temperature)
+                unique[^1].Duty = (int)Math.Round((unique[^1].Duty + p.Duty) / 2.0);
+            else
+                unique.Add(p);
+        }
+        if (unique.Count == 0) return 0;
+        if (unique.Count == 1) return Math.Clamp(unique[0].Duty, 0, 100);
+        if (temperatureC <= unique[0].Temperature) return Math.Clamp(unique[0].Duty, 0, 100);
+        if (temperatureC >= unique[^1].Temperature) return Math.Clamp(unique[^1].Duty, 0, 100);
+
+        int n = unique.Count;
+        double[] x = new double[n];
+        double[] y = new double[n];
+        for (int i = 0; i < n; i++) { x[i] = unique[i].Temperature; y[i] = unique[i].Duty; }
+
+        double[] h = new double[n - 1];
+        double[] delta = new double[n - 1];
+        for (int i = 0; i < n - 1; i++)
+        {
+            h[i] = x[i + 1] - x[i];
+            delta[i] = (y[i + 1] - y[i]) / h[i];
+        }
+
+        double[] m = new double[n];
+        if (n == 2)
+        {
+            m[0] = m[1] = delta[0];
+        }
+        else
+        {
+            m[0] = EndpointSlope(h[0], h[1], delta[0], delta[1]);
+            m[n - 1] = EndpointSlope(h[n - 2], h[n - 3], delta[n - 2], delta[n - 3]);
+            for (int i = 1; i < n - 1; i++)
+            {
+                if (delta[i - 1] * delta[i] <= 0)
+                {
+                    m[i] = 0;
+                }
+                else
+                {
+                    double w1 = 2 * h[i] + h[i - 1];
+                    double w2 = h[i] + 2 * h[i - 1];
+                    m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+                }
+            }
+        }
+
+        int k = 0;
+        while (k < n - 2 && temperatureC > x[k + 1]) k++;
+        double t = (temperatureC - x[k]) / h[k];
+        double t2 = t * t;
+        double t3 = t2 * t;
+        double h00 = 2 * t3 - 3 * t2 + 1;
+        double h10 = t3 - 2 * t2 + t;
+        double h01 = -2 * t3 + 3 * t2;
+        double h11 = t3 - t2;
+        double value = h00 * y[k] + h10 * h[k] * m[k] + h01 * y[k + 1] + h11 * h[k] * m[k + 1];
+        return Math.Clamp(value, 0, 100);
+    }
+
+    private static double EndpointSlope(double h0, double h1, double d0, double d1)
+    {
+        double m = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+        if (Math.Sign(m) != Math.Sign(d0)) return 0;
+        if (Math.Sign(d0) != Math.Sign(d1) && Math.Abs(m) > 3 * Math.Abs(d0)) return 3 * d0;
+        return m;
+    }
 }
 
 /// <summary>Per-power-mode fan selection saved by the user.</summary>

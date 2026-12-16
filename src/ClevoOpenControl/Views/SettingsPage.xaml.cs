@@ -84,8 +84,23 @@ public partial class SettingsPage : UserControl
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             VersionValue.Text = AppEnvironment.VersionDisplay;
             UpdateNotesText.Text = AppServices.Loc["Settings.ReleaseNotes"];
+            RefreshAcpiStatus();
         }
         finally { _loading = false; }
+    }
+
+    private void RefreshAcpiStatus()
+    {
+        var loc = AppServices.Loc;
+        var devices = AppServices.Hardware.Capabilities.AcpiDevices;
+        AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
+        if (devices.Count == 0)
+        {
+            AcpiStatusText.Text = loc["Settings.AcpiNone"];
+            return;
+        }
+        AcpiStatusText.Text = string.Join(Environment.NewLine, devices.Select(d =>
+            $"{d.DeviceId}  |  {d.Name}  |  v{d.DriverVersion}  |  {d.Status}"));
     }
 
     private void BuildOptionDisplays()
@@ -167,13 +182,20 @@ public partial class SettingsPage : UserControl
         if (value)
         {
             var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+            AppServices.CcGuard.Start();
             ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"], FormatResult(result));
+        }
+        else
+        {
+            AppServices.CcGuard.Stop();
+            ShowResult(true, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.CcShield.Desc"]);
         }
     }
 
     private async void ShieldButton_Click(object sender, RoutedEventArgs e)
     {
         var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+        if (AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
         ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"], FormatResult(result));
     }
 
@@ -316,6 +338,7 @@ public partial class SettingsPage : UserControl
         DeepCleanButton.Content = loc["Settings.DeepClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
         DriversDesc.Text = loc["Settings.Drivers.Desc"];
+        RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
         UpdatesTitle.Text = loc["Settings.Updates"];

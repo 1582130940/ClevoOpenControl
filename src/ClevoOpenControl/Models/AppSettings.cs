@@ -15,6 +15,7 @@ public sealed class AppSettings
 
     public PowerMode LastPowerMode { get; set; } = PowerMode.Entertainment;
     public FanSelectionByMode FanModeByPowerMode { get; set; } = new();
+    public bool ActiveFanControl { get; set; } = true;
     public Dictionary<int, FanCurve> CustomFanCurves { get; set; } = CreateDefaultFanCurves();
 
     public KeyboardState Keyboard { get; set; } = new();
