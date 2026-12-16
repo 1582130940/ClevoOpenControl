@@ -1,3 +1,8 @@
+## 0.0.0.13
+- Power mode is now a drop-down menu; power mode, default fan rule and Windows power mode sit in one row of three equal-width cards.
+- Default fan rule is separated from the power mode card and shows only when fan control is supported.
+- Fan modes keep the original Control Center set: Auto, Max, Silent (under Entertainment), Custom and Turbo/MaxQ (under Performance when supported).
+
 ## 0.0.0.12
 - README third-party table no longer includes check-date annotations.
 - First launch after a fresh installation shows the main window; later launches follow the configured minimized-to-tray startup.
