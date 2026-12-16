@@ -376,7 +376,7 @@ public partial class LightingPage : UserControl
                 Text = $"{AppServices.Loc["Lighting.Zone"]} {captured + 1}",
                 Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 12,
+                FontSize = 11.5,
                 Foreground = textBrush,
             });
             ZoneSwatchesPanel.Children.Add(panel);

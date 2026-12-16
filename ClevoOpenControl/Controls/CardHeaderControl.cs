@@ -13,14 +13,14 @@ public sealed class CardHeaderControl : StackPanel
 {
     private readonly TextBlock _title = new()
     {
-        FontSize = 13.5,
+        FontSize = 14,
         FontWeight = FontWeights.SemiBold,
         TextWrapping = TextWrapping.Wrap,
     };
 
     private readonly TextBlock _subtitle = new()
     {
-        FontSize = 12,
+        FontSize = 11.5,
         Margin = new Thickness(0, 2, 0, 0),
         TextWrapping = TextWrapping.Wrap,
         Visibility = Visibility.Collapsed,

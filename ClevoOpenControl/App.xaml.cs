@@ -25,9 +25,6 @@ public partial class App : Application
     private bool _ownsMutex;
     private bool _exitRequested;
     private bool _forceShow;
-    private DateTime _lastModeCycleUtc = DateTime.MinValue;
-    private DateTime _lastTouchpadUtc = DateTime.MinValue;
-    private DateTime _lastCameraUtc = DateTime.MinValue;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -168,14 +165,6 @@ public partial class App : Application
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
 
-        // Native Fn hotkey observer (OutLog/PowerBIOSServer_Out); disabled in safe mode.
-        AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
-        if (!AppEnvironment.IsSafeMode && settings.FnHotkeysEnabled && AppServices.Hardware.Capabilities.HasFnHotkeys)
-        {
-            try { AppServices.FnHotkeys.Start(); }
-            catch (Exception ex) { AppEnvironment.Log("Fn hotkey observer start failed", ex); }
-        }
-
         // Sync autostart preference with Task Scheduler (skipped in safe mode).
         if (!AppEnvironment.IsSafeMode)
         {
@@ -231,142 +220,6 @@ public partial class App : Application
             ShowTrayMenu(520, 520);
     }
 
-    private async void OnFnHotkey(object? sender, FnHotkeyEventArgs e)
-    {
-        try
-        {
-            switch (e.Code)
-            {
-                case 89: // F3: cycle performance mode
-                {
-                    if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3) return;
-                    _lastModeCycleUtc = DateTime.UtcNow;
-                    bool ok = false;
-                    PowerMode mode = PowerMode.Entertainment;
-                    await Task.Run(() => { ok = AppServices.Hardware.CyclePowerMode(out mode); });
-                    if (!ok) return;
-                    var settings = AppServices.Settings.Current;
-                    settings.LastPowerMode = mode;
-                    AppServices.Settings.Save();
-                    AppServices.SyncFanController(AppServices.Hardware.GetLinkedFanMode(mode));
-                    AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
-                    await Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
-                    break;
-                }
-                case 133: // F11: airplane mode toggle
-                {
-                    bool enabled = false;
-                    bool ok = await Task.Run(() => AppServices.Hardware.ToggleAirplaneMode(out enabled));
-                    if (ok) AppServices.Osd.Show(AppServices.Loc["Osd.Airplane"],
-                        AppServices.Loc[enabled ? "Osd.AirplaneOn" : "Osd.AirplaneOff"], "\uE709");
-                    break;
-                }
-                case 252:
-                case 253: // F9: touchpad toggle
-                {
-                    if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
-                    _lastTouchpadUtc = DateTime.UtcNow;
-                    bool enabled = false;
-                    bool ok = await Task.Run(() => AppServices.Hardware.ToggleTouchpad(out enabled));
-                    if (ok) AppServices.Osd.Show(AppServices.Loc["Osd.Touchpad"],
-                        AppServices.Loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], "\uE7C9");
-                    break;
-                }
-                case 38: // F6: microphone mute toggle
-                {
-                    bool muted = false;
-                    bool ok = await Task.Run(() => AppServices.Hardware.ToggleMicrophone(out muted));
-                    if (ok) AppServices.Osd.Show(AppServices.Loc["Osd.Microphone"],
-                        AppServices.Loc[muted ? "Osd.MicrophoneMuted" : "Osd.MicrophoneOn"], "\uE720");
-                    break;
-                }
-                case 37: // Fn lock toggle
-                {
-                    var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
-                    bool target = !fnLock;
-                    bool ok = await Task.Run(() => AppServices.Hardware.WriteKeyboardSettings(winLock, swap, target));
-                    if (ok) AppServices.Osd.Show(AppServices.Loc["Controls.FnKeyLock"],
-                        AppServices.Loc[target ? "Osd.On" : "Osd.Off"], "\uE765");
-                    break;
-                }
-                case 32:
-                case 129: // keyboard backlight down
-                case 33:
-                case 130: // keyboard backlight up
-                {
-                    int delta = e.Code == 32 || e.Code == 129 ? -1 : 1;
-                    int level = 0;
-                    bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level));
-                    if (ok) AppServices.Osd.Show(AppServices.Loc["Osd.KeyboardLight"], $"{level}", "\uE7E8");
-                    break;
-                }
-                case 78: // F1: screen brightness down
-                case 79: // F2: screen brightness up
-                {
-                    int delta = e.Code == 78 ? -5 : 5;
-                    int brightness = 0;
-                    bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustBrightness(delta, out brightness));
-                    if (ok)
-                    {
-                        AppServices.Settings.Current.Brightness = brightness;
-                        AppServices.Settings.Save();
-                        AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{brightness}%", "\uE706");
-                    }
-                    break;
-                }
-                case >= 48 and <= 56: // screen brightness policy targets from cmd17[212..220]
-                {
-                    if (!DchuProtocol.TryGetBuffer(17, out var packet)) break;
-                    int target = packet[212 + (e.Code - 48)];
-                    if (target > 100) break;
-                    bool ok = await Task.Run(() => AppServices.Hardware.Os.TrySetBrightness(target));
-                    if (ok)
-                    {
-                        AppServices.Settings.Current.Brightness = target;
-                        AppServices.Settings.Save();
-                        AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{target}%", "\uE706");
-                    }
-                    break;
-                }
-                case 215: // F10: internal display off with first-input wake
-                {
-                    AppServices.PanelWake.TurnOffAndWatch();
-                    break;
-                }
-                case 246:
-                case 247: // camera off/on report with saved-state sync
-                case 248:
-                case 249: // camera + microphone report
-                {
-                    if ((DateTime.UtcNow - _lastCameraUtc).TotalMilliseconds < 200) return;
-                    _lastCameraUtc = DateTime.UtcNow;
-                    bool on = e.Code == 247 || e.Code == 249;
-                    await Task.Run(() =>
-                    {
-                        if (e.Code is 246 or 247) DchuProtocol.WriteAppLinearByte(262, on ? (byte)1 : (byte)0);
-                        else if (e.Code == 249) DchuProtocol.WriteAppLinearByte(262, 1);
-                    });
-                    string title = AppServices.Loc["Osd.Camera"];
-                    AppServices.Osd.Show(title, AppServices.Loc[on ? "Osd.CameraOn" : "Osd.CameraOff"], "\uE722");
-                    break;
-                }
-                case 149: // open main window
-                    await Dispatcher.BeginInvoke(ShowMainWindow);
-                    break;
-                case 84: // OLED panel wake request
-                    await Task.Run(() => DchuProtocol.SetSubCommand(94, 0, 1u));
-                    break;
-                default:
-                    AppEnvironment.Log($"Fn hotkey: unhandled Arg001^{e.Raw}");
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            AppEnvironment.Log($"Fn hotkey {e.Code} failed", ex);
-        }
-    }
-
     public void ShowMainWindow()
     {
         if (AppServices.MainWindow is null) return;
@@ -415,8 +268,6 @@ public partial class App : Application
     {
         if (_exitRequested) return;
         _exitRequested = true;
-        try { AppServices.FnHotkeys.Dispose(); } catch { }
-        try { AppServices.PanelWake.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
@@ -475,8 +326,6 @@ public partial class App : Application
     {
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
-        try { AppServices.FnHotkeys.Dispose(); } catch { }
-        try { AppServices.PanelWake.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }

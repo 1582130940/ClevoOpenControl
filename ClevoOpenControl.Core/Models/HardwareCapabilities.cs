@@ -46,7 +46,6 @@ public sealed class HardwareCapabilities
     public bool HasAirplaneControl { get; set; }
     public bool HasKeyboardSettings { get; set; }
     public bool HasMicrophone { get; set; }
-    public bool HasFnHotkeys { get; set; }
 
     public KeyboardBackend KeyboardBackend { get; set; }
     public int MultiZoneCount { get; set; } = 3;
