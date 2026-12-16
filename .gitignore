@@ -1,0 +1,27 @@
+# Local toolchains and reference/decompiled locals
+.tools/
+.ref/
+*.zip
+*.nupkg
+
+# Build output
+bin/
+obj/
+publish/
+installer/dist/
+installer/payload/
+*.user
+*.suo
+*.log
+TestResults/
+fluentsetup-cache/
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.DotSettings.user
+
+# OS
+Thumbs.db
+.DS_Store

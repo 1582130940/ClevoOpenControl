@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 1582130940
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
+
+namespace ClevoOpenControl;
+
+/// <summary>Simple composition root shared by pages (no DI container needed for this app size).</summary>
+public static class AppServices
+{
+    public static LocalizationService Loc => LocalizationService.Instance;
+    public static SettingsService Settings { get; } = new();
+    public static HardwareService Hardware { get; } = new();
+    public static TelemetryService Telemetry { get; set; } = null!;
+    public static OsdService Osd { get; set; } = null!;
+    public static CcCompatibilityService CcCompatibility { get; } = new();
+    public static CcCleanupService CcCleanup { get; } = new();
+    public static UpdateService Updates { get; } = new();
+    public static TrayService? Tray { get; set; }
+    public static MainWindow? MainWindow { get; set; }
+
+    public static void SaveSettings() => Settings.Save();
+}

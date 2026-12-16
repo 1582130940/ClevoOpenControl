@@ -1,0 +1,159 @@
+{
+  "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
+  "schemaVersion": 1,
+  "variables": {
+    "Version": "0.0.0.1",
+    "PawnIOVersion": "2.2.0.0"
+  },
+  "app": {
+    "id": "ClevoOpenControl",
+    "name": "Clevo Open Control",
+    "publisher": "Clevo Open Control",
+    "version": "$(Version)",
+    "description": "Independent open-source control panel for Clevo Insyde laptops.",
+    "website": "https://github.com/1582130940/ClevoOpenControl",
+    "supportUrl": "https://github.com/1582130940/ClevoOpenControl/issues",
+    "releaseNotesUrl": "https://github.com/1582130940/ClevoOpenControl/releases",
+    "links": [
+      {
+        "url": "https://github.com/1582130940/ClevoOpenControl"
+      }
+    ],
+    "icon": "../src/ClevoOpenControl/Assets/app.ico",
+    "mainExecutable": "ClevoOpenControl.exe"
+  },
+  "files": {
+    "source": "../publish/app",
+    "include": [
+      "**/*"
+    ],
+    "exclude": [
+      "**/*.pdb",
+      "**/*.xml",
+      "**/*.log"
+    ]
+  },
+  "install": {
+    "scope": "machine",
+    "machineDir": "{ProgramFiles}\\Clevo Open Control",
+    "allowCustomDir": true,
+    "desktopShortcut": "optionalOn",
+    "startMenuShortcut": "on",
+    "launchAfterInstall": "optionalOn",
+    "minWindowsBuild": 17763,
+    "closeProcesses": [
+      "ClevoOpenControl.exe",
+      "ClevoOpenControl.SetupHelper.exe"
+    ],
+    "cleanup": {
+      "removeScheduledTasks": [
+        "ClevoOpenControl"
+      ],
+      "removeRunValues": [
+        "ClevoOpenControl"
+      ]
+    }
+  },
+  "requirements": {
+    "dotNet": [
+      {
+        "runtime": "desktop",
+        "version": "11.0.0",
+        "rollForward": "minor",
+        "auto": "bundle",
+        "onFailure": "fail"
+      }
+    ]
+  },
+  "options": [
+    {
+      "id": "autostart",
+      "label": {
+        "en-US": "Start with Windows",
+        "zh-CN": "开机自启动",
+        "zh-TW": "開機自動啟動"
+      },
+      "default": true,
+      "detect": {
+        "scheduledTask": "ClevoOpenControl",
+        "runValue": "ClevoOpenControl"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "setuphelper",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.SetupHelper.exe",
+      "arguments": [
+        "--silent"
+      ],
+      "timeoutSeconds": 300,
+      "successExitCodes": [
+        0
+      ],
+      "onFailure": "warn",
+      "name": {
+        "en-US": "PawnIO and AcpiBridge driver setup",
+        "zh-CN": "PawnIO 与 AcpiBridge 驱动安装",
+        "zh-TW": "PawnIO 與 AcpiBridge 驅動安裝"
+      }
+    },
+    {
+      "id": "autostart",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.exe",
+      "arguments": [
+        "--install-autostart"
+      ],
+      "timeoutSeconds": 45,
+      "onFailure": "warn",
+      "ifOption": "autostart",
+      "fallbackRunValue": {
+        "name": "ClevoOpenControl",
+        "arguments": [
+          "--autostart"
+        ]
+      },
+      "name": {
+        "en-US": "Registering Clevo Open Control to start with Windows",
+        "zh-CN": "注册 Clevo Open Control 开机自启动",
+        "zh-TW": "註冊 Clevo Open Control 開機自動啟動"
+      }
+    },
+    {
+      "id": "remove-autostart",
+      "when": "beforeUninstall",
+      "run": "ClevoOpenControl.exe",
+      "arguments": [
+        "--remove-autostart"
+      ],
+      "timeoutSeconds": 45,
+      "onFailure": "ignore",
+      "name": {
+        "en-US": "Removing startup registration",
+        "zh-CN": "移除开机自启动注册",
+        "zh-TW": "移除開機自動啟動註冊"
+      }
+    }
+  ],
+  "uninstall": {
+    "removeData": [
+      "{LocalAppData}\\ClevoOpenControl"
+    ]
+  },
+  "ui": {
+    "license": "../LICENSE",
+    "defaultLanguage": "auto"
+  },
+  "output": {
+    "directory": "../installer/dist",
+    "fileName": "ClevoOpenControl-{Version}-Setup.exe",
+    "architecture": "x64",
+    "compression": "max",
+    "includeWinUI": true
+  },
+  "update": {
+    "github": "1582130940/ClevoOpenControl"
+  }
+}
