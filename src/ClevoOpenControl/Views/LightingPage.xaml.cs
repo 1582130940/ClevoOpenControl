@@ -1,0 +1,416 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
+
+namespace ClevoOpenControl.Views;
+
+public partial class LightingPage : UserControl
+{
+    private static readonly int[] PaletteColors =
+    [
+        0xFF0000, 0xFF7F00, 0xFFD400, 0x00FF00, 0x00FFC8, 0x00BFFF, 0x0040FF,
+        0x7F00FF, 0xFF00FF, 0xFF4F9A, 0xFFFFFF, 0xFFE0B0, 0x8A2BE2, 0x39FF14, 0x00E5FF, 0xFF4500,
+    ];
+
+    private bool _loading = true;
+    private bool _initialized;
+    private KeyboardState _state = new();
+    private KeyboardEffect _selectedEffect = KeyboardEffect.Wave;
+    private LightBarEffect _selectedLightBarEffect = LightBarEffect.Static;
+    private int _selectedColor = 0x0000FF;
+    private int _selectedLightBarColor = 0x0000FF;
+
+    public LightingPage()
+    {
+        InitializeComponent();
+        BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); });
+        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); });
+        Loaded += (_, _) =>
+        {
+            if (!_initialized) { _initialized = true; ReloadFromHardware(); }
+        };
+    }
+
+    private void BuildPalette(WrapPanel panel, Action<int> onPick)
+    {
+        panel.Children.Clear();
+        foreach (var color in PaletteColors)
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("SwatchButtonStyle"),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF))),
+                ToolTip = AppEnvironment.HexColor(color),
+            };
+            button.Click += (_, _) => onPick(color);
+            panel.Children.Add(button);
+        }
+    }
+
+    public void OnNavigatedTo()
+    {
+        if (!_initialized) _initialized = true;
+        ReloadFromHardware();
+    }
+
+    private void ReloadFromHardware()
+    {
+        var caps = AppServices.Hardware.Capabilities;
+        KeyboardCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
+        LightBarCard.Visibility = caps.HasLightBar ? Visibility.Visible : Visibility.Collapsed;
+        UnsupportedCard.Visibility = (!caps.HasKeyboardLed && !caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
+
+        _loading = true;
+        try
+        {
+            _state = AppServices.Hardware.ReadKeyboardState();
+            // Settings retain light bar preferences and act as defaults if DCHU reads return zero.
+            var saved = AppServices.Settings.Current.Keyboard;
+            if (_state.BreatheColor == 0) _state.BreatheColor = saved.BreatheColor;
+            if (_state.BlinkColor == 0) _state.BlinkColor = saved.BlinkColor;
+            if (_state.RippleColor == 0) _state.RippleColor = saved.RippleColor;
+            if (_state.FadeColor == 0) _state.FadeColor = saved.FadeColor;
+            if (_state.FnColor == 0) _state.FnColor = saved.FnColor;
+            if (_state.DefaultColor == 0) _state.DefaultColor = saved.DefaultColor;
+            if (_state.SleepTimerMinutes < 5) _state.SleepTimerMinutes = saved.SleepTimerMinutes >= 5 ? saved.SleepTimerMinutes : 30;
+            _state.LightBarEffect = saved.LightBarEffect;
+            _state.LightBarBrightness = saved.LightBarBrightness;
+            _state.LightBarSpeed = saved.LightBarSpeed;
+            _state.LightBarColor = saved.LightBarColor;
+
+            BackendText.Text = caps.KeyboardBackend == KeyboardBackend.PerKey ? AppServices.Loc["Lighting.Backend.PerKey"] : AppServices.Loc["Lighting.Backend.MultiZone"];
+            BrightnessSlider.Value = Math.Clamp(_state.Brightness, 0, 4);
+            BrightnessValue.Text = BrightnessSlider.Value.ToString("0");
+            SpeedSlider.Value = Math.Clamp(_state.Speed, 1, 3);
+            SpeedValue.Text = SpeedSlider.Value.ToString("0");
+
+            _selectedEffect = Enum.IsDefined(typeof(KeyboardEffect), _state.Effect) ? _state.Effect : KeyboardEffect.Wave;
+            SelectEffectRadio(_selectedEffect);
+            LoadEffectSpecificUi(_selectedEffect);
+
+            SleepToggle.IsChecked = _state.SleepTimerEnabled;
+            SleepMinutesBox.Text = Math.Clamp(_state.SleepTimerMinutes, 5, 720).ToString();
+
+            _selectedLightBarEffect = _state.LightBarEffect;
+            SelectLightBarRadio(_selectedLightBarEffect);
+            LightBarBrightnessSlider.Value = Math.Clamp(_state.LightBarBrightness, 0, 4);
+            LightBarBrightnessValue.Text = LightBarBrightnessSlider.Value.ToString("0");
+            LightBarSpeedSlider.Value = Math.Clamp(_state.LightBarSpeed, 1, 3);
+            LightBarSpeedValue.Text = LightBarSpeedSlider.Value.ToString("0");
+            _selectedLightBarColor = _state.LightBarColor;
+            SetHex(LightBarColorHexBox, LightBarColorPreview, _selectedLightBarColor);
+        }
+        finally { _loading = false; }
+    }
+
+    private void SelectEffectRadio(KeyboardEffect effect)
+    {
+        if (EffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is KeyboardEffect e && e == effect) is { } rb)
+            rb.IsChecked = true;
+    }
+
+    private void SelectLightBarRadio(LightBarEffect effect)
+    {
+        if (LightBarEffectPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.Tag is LightBarEffect e && e == effect) is { } rb)
+            rb.IsChecked = true;
+    }
+
+    private void BuildEffectRadios()
+    {
+        if (EffectPanel.Children.Count == 0)
+        {
+            var loc = AppServices.Loc;
+            foreach (var effect in new[]
+                     {
+                         KeyboardEffect.Wave, KeyboardEffect.Breathe, KeyboardEffect.Scan, KeyboardEffect.Blink,
+                         KeyboardEffect.Random, KeyboardEffect.Ripple, KeyboardEffect.Snake, KeyboardEffect.Fn,
+                         KeyboardEffect.FadeInOut, KeyboardEffect.Custom,
+                     })
+            {
+                var rb = new RadioButton
+                {
+                    Content = loc[$"Lighting.Effect.{effect}"],
+                    Tag = effect,
+                    GroupName = "KeyboardEffect",
+                    Style = (Style)FindResource("ModeButtonStyle"),
+                    Margin = new Thickness(0, 0, 8, 8),
+                };
+                rb.Checked += (s, _) =>
+                {
+                    if (_loading) return;
+                    _selectedEffect = (KeyboardEffect)((RadioButton)s).Tag;
+                    LoadEffectSpecificUi(_selectedEffect);
+                };
+                EffectPanel.Children.Add(rb);
+            }
+        }
+        if (LightBarEffectPanel.Children.Count == 0)
+        {
+            var loc = AppServices.Loc;
+            foreach (var effect in new[]
+                     {
+                         LightBarEffect.Static, LightBarEffect.Breathe, LightBarEffect.Wave,
+                         LightBarEffect.Random, LightBarEffect.Scan, LightBarEffect.Color,
+                     })
+            {
+                var rb = new RadioButton
+                {
+                    Content = loc[$"Lighting.LightBarEffect.{effect}"],
+                    Tag = effect,
+                    GroupName = "LightBarEffect",
+                    Style = (Style)FindResource("ModeButtonStyle"),
+                    Margin = new Thickness(0, 0, 8, 8),
+                };
+                rb.Checked += (s, _) =>
+                {
+                    if (_loading) return;
+                    _selectedLightBarEffect = (LightBarEffect)((RadioButton)s).Tag;
+                };
+                LightBarEffectPanel.Children.Add(rb);
+            }
+        }
+    }
+
+    private bool EffectHasVariant(KeyboardEffect effect) =>
+        effect is KeyboardEffect.Breathe or KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut;
+
+    private void LoadEffectSpecificUi(KeyboardEffect effect)
+    {
+        VariantPanel.Visibility = EffectHasVariant(effect) ? Visibility.Visible : Visibility.Collapsed;
+        if (EffectHasVariant(effect))
+        {
+            bool custom = effect switch
+            {
+                KeyboardEffect.Breathe => _state.BreatheCustom,
+                KeyboardEffect.Blink => _state.BlinkCustom,
+                KeyboardEffect.Ripple => _state.RippleCustom,
+                _ => _state.FadeCustom,
+            };
+            RbVariantRandom.IsChecked = !custom;
+            RbVariantCustom.IsChecked = custom;
+            _selectedColor = effect switch
+            {
+                KeyboardEffect.Breathe => _state.BreatheColor,
+                KeyboardEffect.Blink => _state.BlinkColor,
+                KeyboardEffect.Ripple => _state.RippleColor,
+                _ => _state.FadeColor,
+            };
+        }
+        else if (effect == KeyboardEffect.Fn)
+        {
+            _selectedColor = _state.FnColor;
+        }
+        else
+        {
+            _selectedColor = _state.DefaultColor;
+        }
+        ColorLabel.Text = effect switch
+        {
+            KeyboardEffect.Fn => AppServices.Loc["Lighting.Color"],
+            KeyboardEffect.Custom => AppServices.Loc["Lighting.DefaultColor"],
+            _ => AppServices.Loc["Lighting.Color"],
+        };
+        SetHex(ColorHexBox, ColorPreview, _selectedColor);
+    }
+
+    private void Variant_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool custom = RbVariantCustom.IsChecked == true;
+        switch (_selectedEffect)
+        {
+            case KeyboardEffect.Breathe: _state.BreatheCustom = custom; break;
+            case KeyboardEffect.Blink: _state.BlinkCustom = custom; break;
+            case KeyboardEffect.Ripple: _state.RippleCustom = custom; break;
+            case KeyboardEffect.FadeInOut: _state.FadeCustom = custom; break;
+        }
+    }
+
+    private void SetHex(TextBox box, Border preview, int color)
+    {
+        box.Text = AppEnvironment.HexColor(color);
+        preview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((color >> 16) & 0xFF), (byte)((color >> 8) & 0xFF), (byte)(color & 0xFF)));
+    }
+
+    private void ColorHexBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (AppEnvironment.TryParseHexColor(ColorHexBox.Text, out var rgb))
+        {
+            _selectedColor = rgb;
+            ColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+        }
+    }
+
+    private void LightBarColorHexBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (AppEnvironment.TryParseHexColor(LightBarColorHexBox.Text, out var rgb))
+        {
+            _selectedLightBarColor = rgb;
+            LightBarColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+        }
+    }
+
+    private void BrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (BrightnessValue is null) return;
+        BrightnessValue.Text = e.NewValue.ToString("0");
+        if (_loading) return;
+        int b = (int)Math.Round(e.NewValue);
+        bool ok = AppServices.Hardware.SetKeyboardBrightness(b);
+        _state.Brightness = b;
+        AppServices.Settings.Current.Keyboard.Brightness = b;
+        AppServices.Settings.Save();
+        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void SpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (SpeedValue is null) return;
+        SpeedValue.Text = e.NewValue.ToString("0");
+        if (_loading) return;
+        int s = (int)Math.Round(e.NewValue);
+        bool ok = AppServices.Hardware.SetKeyboardSpeed(s);
+        _state.Speed = s;
+        AppServices.Settings.Current.Keyboard.Speed = s;
+        AppServices.Settings.Save();
+        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void ApplyEffectButton_Click(object sender, RoutedEventArgs e)
+    {
+        _state.Effect = _selectedEffect;
+        if (EffectHasVariant(_selectedEffect))
+        {
+            bool custom = RbVariantCustom.IsChecked == true;
+            switch (_selectedEffect)
+            {
+                case KeyboardEffect.Breathe: _state.BreatheCustom = custom; _state.BreatheColor = _selectedColor; break;
+                case KeyboardEffect.Blink: _state.BlinkCustom = custom; _state.BlinkColor = _selectedColor; break;
+                case KeyboardEffect.Ripple: _state.RippleCustom = custom; _state.RippleColor = _selectedColor; break;
+                case KeyboardEffect.FadeInOut: _state.FadeCustom = custom; _state.FadeColor = _selectedColor; break;
+            }
+        }
+        else if (_selectedEffect == KeyboardEffect.Fn) _state.FnColor = _selectedColor;
+        else _state.DefaultColor = _selectedColor;
+        _state.Brightness = (int)Math.Round(BrightnessSlider.Value);
+        _state.Speed = (int)Math.Round(SpeedSlider.Value);
+
+        bool ok = AppServices.Hardware.ApplyKeyboardState(_state);
+        SaveKeyboardState();
+        if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc[$"Lighting.Effect.{_selectedEffect}"]);
+        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void SleepApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(SleepMinutesBox.Text, out var minutes))
+        {
+            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        minutes = Math.Clamp(minutes, 5, 720);
+        SleepMinutesBox.Text = minutes.ToString();
+        bool enabled = SleepToggle.IsChecked == true;
+        bool ok = AppServices.Hardware.SetKeyboardSleepTimer(enabled, minutes);
+        _state.SleepTimerEnabled = enabled;
+        _state.SleepTimerMinutes = minutes;
+        AppServices.Settings.Current.Keyboard.SleepTimerEnabled = enabled;
+        AppServices.Settings.Current.Keyboard.SleepTimerMinutes = minutes;
+        AppServices.Settings.Save();
+        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void LightBarBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (LightBarBrightnessValue is null) return;
+        LightBarBrightnessValue.Text = e.NewValue.ToString("0");
+    }
+
+    private void LightBarSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (LightBarSpeedValue is null) return;
+        LightBarSpeedValue.Text = e.NewValue.ToString("0");
+    }
+
+    private void LightBarApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        int brightness = (int)Math.Round(LightBarBrightnessSlider.Value);
+        int speed = (int)Math.Round(LightBarSpeedSlider.Value);
+        bool ok = AppServices.Hardware.ApplyLightBar(_selectedLightBarEffect, brightness, speed, _selectedLightBarColor);
+        var saved = AppServices.Settings.Current.Keyboard;
+        saved.LightBarEffect = _selectedLightBarEffect;
+        saved.LightBarBrightness = brightness;
+        saved.LightBarSpeed = speed;
+        saved.LightBarColor = _selectedLightBarColor;
+        AppServices.Settings.Save();
+        if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"]);
+        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private void SaveKeyboardState()
+    {
+        var s = AppServices.Settings.Current.Keyboard;
+        s.Effect = _state.Effect;
+        s.Speed = _state.Speed;
+        s.Brightness = _state.Brightness;
+        s.Enabled = _state.Enabled;
+        s.SleepTimerEnabled = _state.SleepTimerEnabled;
+        s.SleepTimerMinutes = _state.SleepTimerMinutes;
+        s.BreatheCustom = _state.BreatheCustom; s.BreatheColor = _state.BreatheColor;
+        s.BlinkCustom = _state.BlinkCustom; s.BlinkColor = _state.BlinkColor;
+        s.RippleCustom = _state.RippleCustom; s.RippleColor = _state.RippleColor;
+        s.FadeCustom = _state.FadeCustom; s.FadeColor = _state.FadeColor;
+        s.FnColor = _state.FnColor;
+        s.DefaultColor = _state.DefaultColor;
+        s.LightBarEffect = _state.LightBarEffect;
+        s.LightBarBrightness = _state.LightBarBrightness;
+        s.LightBarSpeed = _state.LightBarSpeed;
+        s.LightBarColor = _state.LightBarColor;
+        AppServices.Settings.Save();
+    }
+
+    public void ApplyLanguage()
+    {
+        var loc = AppServices.Loc;
+        TitleText.Text = loc["Lighting.Title"];
+        SubtitleText.Text = loc["Lighting.Subtitle"];
+        SafeModeBar.Title = loc["Common.SafeMode"];
+        SafeModeBar.Message = loc["Overview.SafeMode"];
+        SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        UnsupportedText.Text = loc["Lighting.Unsupported"];
+        KeyboardTitle.Text = loc["Lighting.Keyboard"];
+        BrightnessLabel.Text = loc["Lighting.Brightness"];
+        SpeedLabel.Text = loc["Lighting.Speed"];
+        EffectTitle.Text = loc["Lighting.Effect"];
+        RbVariantRandom.Content = loc["Lighting.Variant.Random"];
+        RbVariantCustom.Content = loc["Lighting.Variant.Custom"];
+        ColorLabel.Text = loc["Lighting.Color"];
+        PaletteLabel.Text = loc["Lighting.Palette"];
+        ApplyEffectButton.Content = loc["Lighting.Apply"];
+        SleepTitle.Text = loc["Lighting.SleepTimer"];
+        SleepNote.Text = loc["Lighting.SleepTimer.Note"];
+        SleepToggle.OnContent = loc["Lighting.SleepTimer.Enable"];
+        SleepToggle.OffContent = loc["Lighting.SleepTimer.Enable"];
+        SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
+        SleepApplyButton.Content = loc["Lighting.SleepTimer.Apply"];
+        LightBarTitle.Text = loc["Lighting.LightBar"];
+        LightBarDesc.Text = loc["Lighting.LightBar.Desc"];
+        LightBarEffectTitle.Text = loc["Lighting.Effect"];
+        LightBarBrightnessLabel.Text = loc["Lighting.Brightness"];
+        LightBarSpeedLabel.Text = loc["Lighting.Speed"];
+        LightBarColorLabel.Text = loc["Lighting.Color"];
+        LightBarApplyButton.Content = loc["Lighting.LightBar.Apply"];
+        EffectPanel.Children.Clear();
+        LightBarEffectPanel.Children.Clear();
+        BuildEffectRadios();
+        if (!_loading)
+        {
+            SelectEffectRadio(_selectedEffect);
+            SelectLightBarRadio(_selectedLightBarEffect);
+        }
+    }
+}

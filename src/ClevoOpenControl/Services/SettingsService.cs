@@ -1,0 +1,80 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ClevoOpenControl.Models;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>Loads/saves AppSettings with safe defaults if the file is missing or damaged.</summary>
+public sealed class SettingsService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    private readonly object _gate = new();
+    private AppSettings _current;
+
+    public event EventHandler? SettingsChanged;
+
+    public SettingsService()
+    {
+        _current = Load();
+    }
+
+    public AppSettings Current => _current;
+
+    private static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(AppEnvironment.SettingsFile))
+            {
+                var json = File.ReadAllText(AppEnvironment.SettingsFile);
+                var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+                if (loaded is not null)
+                {
+                    if (loaded.CustomFanCurves.Count == 0)
+                        loaded.CustomFanCurves = AppSettings.CreateDefaultFanCurves();
+                    return loaded;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Failed to load settings, using defaults", ex);
+            try { File.Copy(AppEnvironment.SettingsFile, AppEnvironment.SettingsFile + ".broken", true); } catch { }
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                AppEnvironment.EnsureDirectories();
+                var json = JsonSerializer.Serialize(_current, JsonOptions);
+                var tmp = AppEnvironment.SettingsFile + ".tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, AppEnvironment.SettingsFile, true);
+            }
+            catch (Exception ex)
+            {
+                AppEnvironment.Log("Failed to save settings", ex);
+            }
+        }
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Replace(AppSettings settings)
+    {
+        _current = settings;
+        Save();
+    }
+}

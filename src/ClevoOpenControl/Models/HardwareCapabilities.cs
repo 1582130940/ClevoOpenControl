@@ -1,0 +1,172 @@
+namespace ClevoOpenControl.Models;
+
+/// <summary>
+/// Result of runtime capability probing. Anything not confirmed is left false so the UI
+/// never exposes a control that this machine cannot drive.
+/// </summary>
+public sealed class HardwareCapabilities
+{
+    public bool IsSafeMode { get; set; }
+    public bool HasDchu { get; set; }
+    public bool HasPowerModes { get; set; }
+
+    public bool HasFanControl { get; set; }
+    public int FanCount { get; set; } = 2;
+    public bool HasFanTurbo { get; set; }
+    public bool HasPl1Pl2 { get; set; }
+
+    public bool HasGpuSwitch { get; set; }
+    public bool GpuIntegratedSupported { get; set; }
+    public bool GpuHybridSupported { get; set; }
+    public bool GpuDiscreteSupported { get; set; }
+
+    public bool HasTouchpadControl { get; set; }
+    public bool HasCameraControl { get; set; }
+    public bool HasAirplaneControl { get; set; }
+    public bool HasKeyboardSettings { get; set; }
+
+    public KeyboardBackend KeyboardBackend { get; set; }
+    public bool HasKeyboardLed { get; set; }
+    public bool HasLightBar { get; set; }
+    public bool HasKeyboardSleepTimer { get; set; }
+
+    public bool HasBattery { get; set; }
+    public bool HasBatteryChargeMode { get; set; }
+    public bool HasBatteryChargePower { get; set; }
+
+    public bool HasBrightness { get; set; }
+    public bool HasBlueLightFilter { get; set; }
+    public bool HasVolume { get; set; }
+
+    public bool HasCpuTemperature { get; set; }
+    public bool HasCpuPower { get; set; }
+    public bool HasGpuTemperature { get; set; }
+    public bool HasGpuPower { get; set; }
+    public bool HasNpu { get; set; }
+    public bool HasNpuUsage { get; set; }
+    public bool HasMemoryTemperature { get; set; }
+    public bool HasDiskTemperature { get; set; }
+    public bool HasPchTemperature { get; set; }
+
+    public string? NpuName { get; set; }
+    public string Model { get; set; } = string.Empty;
+    public string BoardName { get; set; } = string.Empty;
+    public string BoardVendor { get; set; } = string.Empty;
+    public string CpuName { get; set; } = string.Empty;
+    public string GpuName { get; set; } = string.Empty;
+    public string Notes { get; set; } = string.Empty;
+}
+
+/// <summary>Safety-relevant live telemetry, each field may be null when unavailable.</summary>
+public sealed class TelemetrySnapshot
+{
+    public string CpuName { get; set; } = "—";
+    public double? CpuUsagePercent { get; set; }
+    public double? CpuFrequencyMhz { get; set; }
+    public int? CpuFanRpm { get; set; }
+    public double? CpuTemperatureC { get; set; }
+    public double? CpuPowerW { get; set; }
+
+    public string GpuName { get; set; } = "—";
+    public double? GpuUsagePercent { get; set; }
+    public double? GpuClockMhz { get; set; }
+    public int? GpuFanRpm { get; set; }
+    public double? GpuTemperatureC { get; set; }
+    public double? GpuPowerW { get; set; }
+    public double? GpuMemoryUsedMb { get; set; }
+    public double? GpuMemoryTotalMb { get; set; }
+
+    public string? NpuName { get; set; }
+    public double? NpuUsagePercent { get; set; }
+
+    public double? PchTemperatureC { get; set; }
+    public string BatteryStatus { get; set; } = "—";
+    public double? BatteryPercent { get; set; }
+
+    public double? MemoryUsagePercent { get; set; }
+    public double? MemoryTemperatureC { get; set; }
+    public double? DiskUsagePercent { get; set; }
+    public double? DiskTemperatureC { get; set; }
+    public DateTime Timestamp { get; set; } = DateTime.Now;
+}
+
+public sealed class FanStatus
+{
+    public int Fan1Rpm { get; set; }
+    public int Fan2Rpm { get; set; }
+    public int Fan3Rpm { get; set; }
+    public int Fan4Rpm { get; set; }
+    public int Fan1Duty { get; set; }
+    public int Fan2Duty { get; set; }
+    public int Fan3Duty { get; set; }
+    public int Fan4Duty { get; set; }
+    public int GetRpm(int index) => index switch { 0 => Fan1Rpm, 1 => Fan2Rpm, 2 => Fan3Rpm, 3 => Fan4Rpm, _ => 0 };
+}
+
+public sealed class BatteryDetailedInfo
+{
+    public int Percent { get; set; }
+    public string StatusText { get; set; } = string.Empty;
+    public bool IsCharging { get; set; }
+    public bool IsOnAc { get; set; }
+    public long? CurrentCapacityMah { get; set; }
+    public long? FullChargeCapacityMah { get; set; }
+    public long? DesignCapacityMah { get; set; }
+    public double? ChargeRateW { get; set; }
+    public double? DischargeRateW { get; set; }
+    public double? VoltageV { get; set; }
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+}
+
+public sealed class ChargeModeInfo
+{
+    public bool Enabled { get; set; }
+    public int StartPercent { get; set; }
+    public int StopPercent { get; set; }
+    public IReadOnlyList<int> AllowedStarts { get; set; } = [];
+    public IReadOnlyList<int> AllowedStops { get; set; } = [];
+}
+
+public sealed class GpuSwitchInfo
+{
+    public GpuMode CurrentMode { get; set; }
+    public bool SupportsIntegrated { get; set; }
+    public bool SupportsHybrid { get; set; }
+    public bool SupportsDiscrete { get; set; }
+    public bool SupportsDynamic { get; set; }
+}
+
+public sealed class KeyboardState
+{
+    public KeyboardEffect Effect { get; set; }
+    public int Speed { get; set; } = 1;
+    public int Brightness { get; set; } = 4;
+    public bool Enabled { get; set; } = true;
+    public bool SleepTimerEnabled { get; set; }
+    public int SleepTimerMinutes { get; set; } = 30;
+    public bool BreatheCustom { get; set; }
+    public int BreatheColor { get; set; } = 0x0000FF;
+    public bool BlinkCustom { get; set; }
+    public int BlinkColor { get; set; } = 0x0000FF;
+    public bool RippleCustom { get; set; }
+    public int RippleColor { get; set; } = 0x0000FF;
+    public bool FadeCustom { get; set; }
+    public int FadeColor { get; set; } = 0x0000FF;
+    public int FnColor { get; set; } = 0xFF0000;
+    public int DefaultColor { get; set; } = 0x0000FF;
+    public List<int> ZoneColors { get; set; } = [0x0000FF, 0x0000FF, 0x0000FF, 0x0000FF, 0x000000, 0x000000];
+
+    // Light bar
+    public LightBarEffect LightBarEffect { get; set; } = LightBarEffect.Static;
+    public int LightBarBrightness { get; set; } = 4;
+    public int LightBarSpeed { get; set; } = 1;
+    public int LightBarColor { get; set; } = 0x0000FF;
+}
+
+public sealed class ChargePowerReadings
+{
+    public double? CurrentChargeW { get; set; }
+    public double? MaxChargeW { get; set; }
+    public double? MinChargeW { get; set; }
+}

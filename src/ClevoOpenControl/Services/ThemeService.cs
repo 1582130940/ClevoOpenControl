@@ -1,0 +1,48 @@
+using System.Windows;
+using ClevoOpenControl.Models;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>Applies WPF UI theme preference (System / Dark / Light).</summary>
+public static class ThemeService
+{
+    public static void Apply(ThemePreference preference, Window window)
+    {
+        try
+        {
+            switch (preference)
+            {
+                case ThemePreference.System:
+                    ApplicationThemeManager.Apply(GetSystemApplicationTheme(), WindowBackdropType.Mica, true);
+                    SystemThemeWatcher.Watch(window, WindowBackdropType.Mica, true);
+                    break;
+                case ThemePreference.Dark:
+                    SystemThemeWatcher.UnWatch(window);
+                    ApplicationThemeManager.Apply(ApplicationTheme.Dark, WindowBackdropType.Mica, true);
+                    break;
+                case ThemePreference.Light:
+                    SystemThemeWatcher.UnWatch(window);
+                    ApplicationThemeManager.Apply(ApplicationTheme.Light, WindowBackdropType.Mica, true);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Theme apply failed", ex);
+        }
+    }
+
+    public static ApplicationTheme Resolve(ThemePreference preference) => preference switch
+    {
+        ThemePreference.Dark => ApplicationTheme.Dark,
+        ThemePreference.Light => ApplicationTheme.Light,
+        _ => GetSystemApplicationTheme(),
+    };
+
+    private static ApplicationTheme GetSystemApplicationTheme() =>
+        ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark
+            ? ApplicationTheme.Dark
+            : ApplicationTheme.Light;
+}

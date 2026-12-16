@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using ClevoOpenControl.Models;
+
+namespace ClevoOpenControl.Services.Hardware;
+
+/// <summary>Polls safe read-only telemetry on a background timer and publishes snapshots.</summary>
+public sealed class TelemetryService : IDisposable
+{
+    private readonly HardwareService _hardware;
+    private readonly System.Threading.Timer _timer;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool _disposed;
+
+    public TelemetrySnapshot Current { get; private set; } = new();
+    public event EventHandler<TelemetrySnapshot>? Updated;
+
+    public TelemetryService(HardwareService hardware)
+    {
+        _hardware = hardware;
+        SeedNames();
+        _timer = new System.Threading.Timer(_ => _ = PollAsync(), null, 300, 2000);
+    }
+
+    private void SeedNames()
+    {
+        var c = _hardware.Capabilities;
+        Current = new TelemetrySnapshot
+        {
+            CpuName = string.IsNullOrWhiteSpace(c.CpuName) ? _hardware.Os.GetCpuName() : c.CpuName,
+            GpuName = string.IsNullOrWhiteSpace(c.GpuName) ? _hardware.Os.GetGpuName() : c.GpuName,
+            NpuName = c.NpuName,
+        };
+    }
+
+    public async Task PollOnceAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return;
+            var os = _hardware.Os;
+            var snap = Current;
+            snap.Timestamp = DateTime.Now;
+
+            snap.CpuUsagePercent = os.GetCpuUsagePercent();
+            snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
+
+            if (_hardware.Capabilities.HasFanControl)
+            {
+                var fans = _hardware.GetFanStatus();
+                snap.CpuFanRpm = fans.Fan1Rpm;
+                snap.GpuFanRpm = _hardware.Capabilities.FanCount >= 3 && fans.Fan3Rpm > 0 ? fans.Fan3Rpm : fans.Fan2Rpm;
+            }
+
+            if (_hardware.Capabilities.IsSafeMode)
+            {
+                ApplyMockTelemetry(snap);
+            }
+            else
+            {
+                // NVIDIA's read-only SMI interface gives temp/power/VRAM when present.
+                double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
+                if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal))
+                {
+                    snap.GpuUsagePercent = gpuUsage;
+                    snap.GpuClockMhz = gpuClock;
+                    snap.GpuTemperatureC = gpuTemp;
+                    snap.GpuPowerW = gpuPower;
+                    snap.GpuMemoryUsedMb = gpuUsed;
+                    snap.GpuMemoryTotalMb = gpuTotal;
+                }
+                else
+                {
+                    // Windows performance counters (Task Manager data source) as fallback.
+                    try
+                    {
+                        var cat = new PerformanceCounterCategory("GPU Engine");
+                        var instances = cat.GetInstanceNames();
+                        double max = 0;
+                        bool any = false;
+                        foreach (var inst in instances)
+                        {
+                            try
+                            {
+                                using var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", inst, true);
+                                var v = pc.NextValue();
+                                if (v > max) max = v;
+                                any = true;
+                            }
+                            catch { }
+                        }
+                        snap.GpuUsagePercent = any ? max : null;
+                    }
+                    catch { snap.GpuUsagePercent = null; }
+                    snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
+                    snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
+                }
+
+                if (_hardware.Capabilities.HasCpuTemperature) snap.CpuTemperatureC = os.GetThermalZoneTemperatureC();
+                if (_hardware.Capabilities.HasNpu) snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
+
+                var battery = os.GetBatteryDetails();
+                if (battery is not null)
+                {
+                    snap.BatteryPercent = battery.Percent;
+                    snap.BatteryStatus = battery.StatusText;
+                }
+                snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
+                snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
+                if (_hardware.Capabilities.HasDiskTemperature) snap.DiskTemperatureC = os.GetDiskTemperatureC();
+                if (_hardware.Capabilities.HasMemoryTemperature) snap.MemoryTemperatureC = null;
+                if (_hardware.Capabilities.HasPchTemperature) snap.PchTemperatureC = null;
+            }
+
+            Updated?.Invoke(this, snap);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void ApplyMockTelemetry(TelemetrySnapshot snap)
+    {
+        snap.CpuUsagePercent = 23.5;
+        snap.CpuFrequencyMhz = 4680;
+        snap.CpuTemperatureC = 54;
+        snap.CpuPowerW = 42;
+        snap.GpuUsagePercent = 17;
+        snap.GpuClockMhz = 2100;
+        snap.GpuTemperatureC = 46;
+        snap.GpuPowerW = 28;
+        snap.GpuMemoryUsedMb = 1536;
+        snap.GpuMemoryTotalMb = 24576;
+        snap.NpuUsagePercent = snap.NpuName is null ? null : 4.5;
+        snap.PchTemperatureC = 45;
+        snap.BatteryPercent = 69;
+        snap.BatteryStatus = "OnAc";
+        snap.MemoryUsagePercent = 38.4;
+        snap.MemoryTemperatureC = 43;
+        snap.DiskUsagePercent = 61.2;
+        snap.DiskTemperatureC = 39;
+    }
+
+    private async Task PollAsync()
+    {
+        try { await PollOnceAsync().ConfigureAwait(false); }
+        catch (Exception ex) { AppEnvironment.Log("Telemetry poll failed", ex); }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _timer.Dispose();
+        _gate.Dispose();
+    }
+}

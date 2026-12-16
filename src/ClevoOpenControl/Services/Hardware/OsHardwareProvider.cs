@@ -1,0 +1,751 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Text;
+using ClevoOpenControl.Models;
+using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+
+namespace ClevoOpenControl.Services.Hardware;
+
+/// <summary>
+/// Read-mostly operating-system hardware access (WMI, GDI, CoreAudio, PDH).
+/// All methods swallow failures and return null/false so unsupported metrics stay hidden.
+/// </summary>
+public sealed class OsHardwareProvider
+{
+    public const string CpuUsageCounter = "CPU";
+
+    private long _prevIdle, _prevKernel, _prevUser;
+    private bool _hasCpuSample;
+
+    // ---------------------------------------------------------------------
+    // System identity
+    // ---------------------------------------------------------------------
+    public string GetSystemModel()
+    {
+        var model = QueryFirstString("Win32_ComputerSystem", "Model");
+        if (!string.IsNullOrWhiteSpace(model) && !model.Equals("System Product Name", StringComparison.OrdinalIgnoreCase))
+            return model.Trim();
+        return QueryFirstString("Win32_BaseBoard", "Product") ?? "Unknown";
+    }
+
+    public (string BoardName, string BoardVendor) GetBoardInfo() =>
+        (QueryFirstString("Win32_BaseBoard", "Product") ?? string.Empty,
+         QueryFirstString("Win32_BaseBoard", "Manufacturer") ?? string.Empty);
+
+    public string GetCpuName()
+    {
+        var name = QueryFirstString("Win32_Processor", "Name");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            try { name = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null) as string; }
+            catch { }
+        }
+        return string.IsNullOrWhiteSpace(name) ? "CPU" : name.Trim();
+    }
+
+    public string GetGpuName()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
+            var names = new List<string>();
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var n = obj["Name"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(n)) names.Add(n.Trim());
+            }
+            // Prefer a discrete GPU (NVIDIA / AMD) over virtual display adapters or iGPU.
+            var preferred = names.FirstOrDefault(n =>
+                n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
+                n.Contains("Arc", StringComparison.OrdinalIgnoreCase));
+            if (preferred is not null) return preferred;
+            var real = names.FirstOrDefault(n =>
+                !n.Contains("Oray", StringComparison.OrdinalIgnoreCase) &&
+                !n.Contains("Virtual", StringComparison.OrdinalIgnoreCase) &&
+                !n.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) &&
+                !n.Contains("Basic Display", StringComparison.OrdinalIgnoreCase));
+            return real ?? names.FirstOrDefault() ?? "GPU";
+        }
+        catch { return "GPU"; }
+    }
+
+    public string? FindNpuName()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "SELECT Name, PNPClass FROM Win32_PnPEntity WHERE PNPClass='ComputeAccelerator' OR Name LIKE '%NPU%' OR Name LIKE '%AI Boost%' OR Name LIKE '%Neural%'");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var name = obj["Name"]?.ToString();
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (name.Contains("NPU", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("AI Boost", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Neural", StringComparison.OrdinalIgnoreCase))
+                    return name.Trim();
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public bool HasWirelessAdapter()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT Name, NetConnectionID, PhysicalAdapter FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var name = obj["Name"]?.ToString() ?? string.Empty;
+                if (name.Contains("Wireless", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("WLAN", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("WiFi", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public bool HasCameraDevice()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_PnPEntity WHERE PNPClass='Camera' OR PNPClass='Image' OR Name LIKE '%Camera%'");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var name = obj["Name"]?.ToString() ?? string.Empty;
+                if (name.Contains("Camera", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Webcam", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Integrated IR", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public bool HasPrecisionTouchpad()
+    {
+        try { return Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status") is not null; }
+        catch { return false; }
+    }
+
+    public bool HasBattery()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Battery");
+            return searcher.Get().Count > 0;
+        }
+        catch { return false; }
+    }
+
+    public string? GetBatteryStatusText() => QueryFirstString("Win32_Battery", "BatteryStatus") is { } s ? s : null;
+
+    // ---------------------------------------------------------------------
+    // CPU / memory / disk
+    // ---------------------------------------------------------------------
+    public double? GetCpuUsagePercent()
+    {
+        try
+        {
+            if (!GetSystemTimes(out var idle, out var kernel, out var user)) return null;
+            long idleTicks = ToInt64(idle), kernelTicks = ToInt64(kernel), userTicks = ToInt64(user);
+            if (!_hasCpuSample)
+            {
+                _prevIdle = idleTicks; _prevKernel = kernelTicks; _prevUser = userTicks; _hasCpuSample = true;
+                return 0;
+            }
+            long idleDelta = idleTicks - _prevIdle;
+            long kernelDelta = kernelTicks - _prevKernel;
+            long userDelta = userTicks - _prevUser;
+            long total = kernelDelta + userDelta;
+            _prevIdle = idleTicks; _prevKernel = kernelTicks; _prevUser = userTicks;
+            if (total <= 0) return 0;
+            double usage = (1.0 - (double)idleDelta / total) * 100.0;
+            return Math.Clamp(usage, 0, 100);
+        }
+        catch { return null; }
+    }
+
+    public double? GetCpuFrequencyMhz()
+    {
+        try
+        {
+            var raw = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null);
+            if (raw is int i && i > 0) return i;
+        }
+        catch { }
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT CurrentClockSpeed FROM Win32_Processor");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var v = obj["CurrentClockSpeed"];
+                if (v is uint u && u > 0) return u;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public double? GetMemoryUsagePercent()
+    {
+        try
+        {
+            var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (!GlobalMemoryStatusEx(ref status)) return null;
+            return status.ullTotalPhys == 0 ? null : (1.0 - (double)status.ullAvailPhys / status.ullTotalPhys) * 100.0;
+        }
+        catch { return null; }
+    }
+
+    public double? GetDiskUsagePercent(string driveRoot = "C:\\")
+    {
+        try
+        {
+            var di = new DriveInfo(driveRoot);
+            if (!di.IsReady || di.TotalSize <= 0) return null;
+            return (1.0 - (double)di.AvailableFreeSpace / di.TotalSize) * 100.0;
+        }
+        catch { return null; }
+    }
+
+    public double? GetDiskTemperatureC()
+    {
+        // Prefer the modern storage reliability counter (Windows 10 1809+), then SMART WMI.
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT Temperature FROM MSFT_StorageReliabilityCounter");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var v = obj["Temperature"];
+                if (v is not null && TryToDouble(v, out var t) && t > 0 && t < 100) return t;
+            }
+        }
+        catch { }
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT VendorSpecific FROM MSStorageDriver_ATAPISmartData");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                if (obj["VendorSpecific"] is not byte[] data) continue;
+                for (int offset = 2; offset + 12 <= data.Length; offset += 12)
+                {
+                    if (data[offset] == 194) // S.M.A.R.T. temperature attribute
+                    {
+                        int raw = data[offset + 5];
+                        if (raw > 0 && raw < 100) return raw;
+                    }
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public double? GetThermalZoneTemperatureC()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var v = obj["CurrentTemperature"];
+                if (v is not null && TryToDouble(v, out var raw))
+                {
+                    double c = raw / 10.0 - 273.15;
+                    if (c > 20 && c < 110) return c;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // ---------------------------------------------------------------------
+    // GPU / NPU telemetry (read-only)
+    // ---------------------------------------------------------------------
+    private string? _nvidiaSmiPath;
+    private bool _nvidiaSmiChecked;
+
+    public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW, out double? memUsedMb, out double? memTotalMb)
+    {
+        usage = clockMhz = tempC = powerW = memUsedMb = memTotalMb = null;
+        try
+        {
+            if (!_nvidiaSmiChecked)
+            {
+                _nvidiaSmiChecked = true;
+                foreach (var candidate in new[]
+                         {
+                             "nvidia-smi.exe",
+                             Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
+                             @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+                         })
+                {
+                    if (candidate == "nvidia-smi.exe" || File.Exists(candidate))
+                    {
+                        _nvidiaSmiPath = candidate;
+                        break;
+                    }
+                }
+            }
+            if (_nvidiaSmiPath is null) return false;
+
+            var psi = new ProcessStartInfo(_nvidiaSmiPath,
+                "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var proc = Process.Start(psi);
+            if (proc is null) return false;
+            var line = proc.StandardOutput.ReadLine();
+            if (!proc.WaitForExit(1500)) { try { proc.Kill(true); } catch { } return false; }
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            var parts = line.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length < 6) return false;
+            usage = ParseDoubleOrNull(parts[0]);
+            clockMhz = ParseDoubleOrNull(parts[1]);
+            tempC = ParseDoubleOrNull(parts[2]);
+            powerW = ParseDoubleOrNull(parts[3]);
+            memUsedMb = ParseDoubleOrNull(parts[4]);
+            memTotalMb = ParseDoubleOrNull(parts[5]);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public double? TryGetPerfCounterMax(string categoryName, string counterName, Func<string, bool>? instanceFilter = null)
+    {
+        try
+        {
+            var category = new PerformanceCounterCategory(categoryName);
+            var instances = category.GetInstanceNames();
+            if (instances.Length == 0) return null;
+            double max = 0;
+            bool any = false;
+            foreach (var instance in instances)
+            {
+                if (instanceFilter is not null && !instanceFilter(instance)) continue;
+                try
+                {
+                    using var counter = new PerformanceCounter(categoryName, counterName, instance, readOnly: true);
+                    var v = counter.NextValue();
+                    if (v >= 0 && v < 1000) { max = Math.Max(max, v); any = true; }
+                }
+                catch { }
+            }
+            return any ? max : null;
+        }
+        catch { return null; }
+    }
+
+    public double? TryGetPerfCounterSum(string categoryName, string counterName, bool isBytes = false)
+    {
+        try
+        {
+            var category = new PerformanceCounterCategory(categoryName);
+            var instances = category.GetInstanceNames();
+            if (instances.Length == 0) return null;
+            double sum = 0;
+            bool any = false;
+            foreach (var instance in instances)
+            {
+                try
+                {
+                    using var counter = new PerformanceCounter(categoryName, counterName, instance, readOnly: true);
+                    var v = counter.NextValue();
+                    if (v >= 0 && (!isBytes || v < 1e13)) { sum += v; any = true; }
+                }
+                catch { }
+            }
+            return any ? sum : null;
+        }
+        catch { return null; }
+    }
+
+    public double? TryGetNpuUsagePercent()
+    {
+        try
+        {
+            foreach (var cat in PerformanceCounterCategory.GetCategories())
+            {
+                if (!cat.CategoryName.Contains("NPU", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var counterName in new[] { "Utilization Percentage", "Utility" })
+                {
+                    var v = TryGetPerfCounterMax(cat.CategoryName, counterName);
+                    if (v.HasValue) return v;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public double? GetGpuMemoryTotalMb(string? gpuName)
+    {
+        try
+        {
+            if (TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total) && total.HasValue) return total;
+        }
+        catch { }
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("SELECT AdapterRAM, Name FROM Win32_VideoController");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var name = obj["Name"]?.ToString() ?? string.Empty;
+                var v = obj["AdapterRAM"];
+                if (v is null) continue;
+                if (TryToDouble(v, out var bytes) && bytes > 0)
+                {
+                    var mb = bytes / (1024.0 * 1024.0);
+                    // AdapterRAM is uint32 and caps at 4096 MB on large VRAM cards; try the registry QWORD.
+                    var reg = ReadGpuMemoryFromRegistry(name);
+                    if (reg.HasValue && reg.Value > mb) return reg.Value;
+                    return mb;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static double? ReadGpuMemoryFromRegistry(string name)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (key is null) return null;
+            foreach (var subName in key.GetSubKeyNames())
+            {
+                if (!int.TryParse(subName, out _)) continue;
+                using var sub = key.OpenSubKey(subName);
+                var desc = sub?.GetValue("DriverDesc")?.ToString() ?? string.Empty;
+                if (!desc.Contains(name.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains(desc.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                var qw = sub?.GetValue("HardwareInformation.qwMemorySize");
+                if (qw is long l && l > 0) return l / (1024.0 * 1024.0);
+                if (qw is byte[] bytes && bytes.Length >= 8) return BitConverter.ToUInt64(bytes, 0) / (1024.0 * 1024.0);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Battery
+    // ---------------------------------------------------------------------
+    public BatteryDetailedInfo? GetBatteryDetails()
+    {
+        try
+        {
+            int percent = 0;
+            int batteryStatus = 0;
+            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus FROM Win32_Battery"))
+            {
+                var first = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                if (first is null) return null;
+                if (first["EstimatedChargeRemaining"] is not null) int.TryParse(first["EstimatedChargeRemaining"].ToString(), out percent);
+                if (first["BatteryStatus"] is not null) int.TryParse(first["BatteryStatus"].ToString(), out batteryStatus);
+            }
+
+            bool charging = false, discharging = false, online = false;
+            long? remainingMah = null, fullMah = null, designMah = null;
+            double? chargeRateW = null, dischargeRateW = null, voltageV = null;
+
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStatus");
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    if (obj["PowerOnline"] is bool po) online = po;
+                    if (obj["Charging"] is bool ch) charging = ch;
+                    if (obj["Discharging"] is bool dis) discharging = dis;
+                    if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMah = (long)rem;
+                    if (obj["Voltage"] is not null && TryToDouble(obj["Voltage"], out var volt) && volt > 0) voltageV = volt / 1000.0;
+                    if (obj["ChargeRate"] is not null && TryToDouble(obj["ChargeRate"], out var cr) && cr > 0) chargeRateW = cr / 1000.0;
+                    if (obj["DischargeRate"] is not null && TryToDouble(obj["DischargeRate"], out var dr) && dr > 0) dischargeRateW = dr / 1000.0;
+                    break;
+                }
+            }
+            catch { }
+
+            if (!charging && !discharging)
+            {
+                // Fall back to Win32_Battery status codes.
+                charging = batteryStatus is 6 or 7 or 8 or 9;
+                discharging = batteryStatus is 1 or 4 or 5;
+                online = batteryStatus is 2 or 3 or 6 or 7 or 8 or 9;
+            }
+
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT DesignedCapacity, FullChargedCapacity FROM BatteryStaticData");
+                using var fullSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
+                // BatteryStaticData does not expose FullChargedCapacity on all systems; read separately.
+                foreach (ManagementObject obj in fullSearcher.Get())
+                {
+                    if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc)) { fullMah = (long)fc; break; }
+                }
+            }
+            catch { }
+            try
+            {
+                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT DesignedCapacity, Manufacturer, DeviceName FROM BatteryStaticData");
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc)) designMah = (long)dc;
+                    break;
+                }
+            }
+            catch { }
+
+            string statusText = charging ? "Charging" : discharging ? "Discharging" : online ? "FullyCharged" : (batteryStatus == 3 ? "FullyCharged" : "Unknown");
+            return new BatteryDetailedInfo
+            {
+                Percent = percent,
+                StatusText = statusText,
+                IsCharging = charging,
+                IsOnAc = online,
+                CurrentCapacityMah = remainingMah,
+                FullChargeCapacityMah = fullMah,
+                DesignCapacityMah = designMah,
+                ChargeRateW = chargeRateW,
+                DischargeRateW = dischargeRateW,
+                VoltageV = voltageV,
+            };
+        }
+        catch { return null; }
+    }
+
+    // ---------------------------------------------------------------------
+    // Brightness / volume / gamma
+    // ---------------------------------------------------------------------
+    public bool TryGetBrightness(out int brightness)
+    {
+        brightness = 0;
+        try
+        {
+            var scope = new ManagementScope(@"\\.\root\wmi");
+            using var cls = new ManagementClass(scope, new ManagementPath("WmiMonitorBrightness"), null);
+            foreach (ManagementObject obj in cls.GetInstances())
+            {
+                if (obj["CurrentBrightness"] is not null)
+                {
+                    brightness = Convert.ToInt32(obj["CurrentBrightness"]);
+                    return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    public bool TrySetBrightness(int value)
+    {
+        value = Math.Clamp(value, 0, 100);
+        try
+        {
+            var scope = new ManagementScope(@"\\.\root\wmi");
+            using var cls = new ManagementClass(scope, new ManagementPath("WmiMonitorBrightnessMethods"), null);
+            foreach (ManagementObject obj in cls.GetInstances())
+            {
+                obj.InvokeMethod("WmiSetBrightness", [1u, (byte)value]);
+                return true;
+            }
+        }
+        catch (Exception ex) { AppEnvironment.Log("Set brightness failed", ex); }
+        return false;
+    }
+
+    public bool TryGetVolume(out int volume, out bool muted)
+    {
+        volume = 0; muted = false;
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)) return false;
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var ep = device.AudioEndpointVolume;
+            volume = (int)Math.Round(ep.MasterVolumeLevelScalar * 100.0);
+            muted = ep.Mute;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public bool TrySetVolume(int volume, bool? mute = null)
+    {
+        volume = Math.Clamp(volume, 0, 100);
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)) return false;
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var ep = device.AudioEndpointVolume;
+            ep.MasterVolumeLevelScalar = (float)(volume / 100.0);
+            if (mute.HasValue) ep.Mute = mute.Value;
+            return true;
+        }
+        catch (Exception ex) { AppEnvironment.Log("Set volume failed", ex); return false; }
+    }
+
+    private ushort[]? _originalRamp;
+
+    public bool TryGetBlueLightLevel(out int level)
+    {
+        level = 0;
+        try
+        {
+            var ramp = new GAMMARAMP { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
+            IntPtr dc = GetDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return false;
+            try
+            {
+                if (!GetDeviceGammaRamp(dc, ref ramp)) return false;
+                // Estimate current gamma from the blue channel midpoint (CC uses 1.0..2.0).
+                double b = ramp.Blue[127] / 65535.0;
+                double gamma = b > 0 ? Math.Log(b) / Math.Log(128.0 / 256.0) : 1.0;
+                level = (int)Math.Round(Math.Clamp(gamma - 1.0, 0, 1) * 10);
+                return true;
+            }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
+        }
+        catch { return false; }
+    }
+
+    public bool TrySetBlueLightLevel(int level)
+    {
+        level = Math.Clamp(level, 0, 10);
+        try
+        {
+            var ramp = new GAMMARAMP { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
+            IntPtr dc = GetDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return false;
+            try
+            {
+                if (_originalRamp is null && GetDeviceGammaRamp(dc, ref ramp))
+                {
+                    _originalRamp = new ushort[256 * 3];
+                    Array.Copy(ramp.Red, 0, _originalRamp, 0, 256);
+                    Array.Copy(ramp.Green, 0, _originalRamp, 256, 256);
+                    Array.Copy(ramp.Blue, 0, _originalRamp, 512, 256);
+                }
+                // Same curve as Clevo CC30: gamma 1.0..2.0 reduces the blue channel only.
+                double gamma = (level + 10) / 10.0;
+                for (int i = 0; i < 256; i++)
+                {
+                    ramp.Red[i] = (ushort)(256 * i);
+                    ramp.Green[i] = (ushort)(256 * i);
+                    ramp.Blue[i] = (ushort)Math.Clamp(256.0 / gamma * i, 0, 65535);
+                }
+                if (level == 0 && _originalRamp is not null)
+                {
+                    Array.Copy(_originalRamp, 0, ramp.Red, 0, 256);
+                    Array.Copy(_originalRamp, 256, ramp.Green, 0, 256);
+                    Array.Copy(_originalRamp, 512, ramp.Blue, 0, 256);
+                }
+                return SetDeviceGammaRamp(dc, ref ramp);
+            }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
+        }
+        catch (Exception ex) { AppEnvironment.Log("Set gamma ramp failed", ex); return false; }
+    }
+
+    // ---------------------------------------------------------------------
+    // WMI helpers
+    // ---------------------------------------------------------------------
+    private static string? QueryFirstString(string wmiClass, string property)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher($"SELECT {property} FROM {wmiClass}");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                var value = obj[property]?.ToString();
+                if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static bool TryToDouble(object? value, out double result)
+    {
+        result = 0;
+        if (value is null) return false;
+        try
+        {
+            result = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static double? ParseDoubleOrNull(string text)
+    {
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) return value;
+        return null;
+    }
+
+    private static long ToInt64(FILETIME ft) => ((long)ft.dwHighDateTime << 32) | (uint)ft.dwLowDateTime;
+
+    // ---------------------------------------------------------------------
+    // Native interop
+    // ---------------------------------------------------------------------
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME { public uint dwLowDateTime; public uint dwHighDateTime; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct GAMMARAMP
+    {
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Red;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Green;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Blue;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern bool GetDeviceGammaRamp(IntPtr hDC, ref GAMMARAMP lpRamp);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern bool SetDeviceGammaRamp(IntPtr hDC, ref GAMMARAMP lpRamp);
+}

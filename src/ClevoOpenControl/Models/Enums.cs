@@ -1,0 +1,104 @@
+namespace ClevoOpenControl.Models;
+
+/// <summary>UI power modes mapped to Clevo EC power-mode IDs.</summary>
+public enum PowerMode
+{
+    Quiet = 0,
+    Entertainment = 1,
+    Performance = 2,
+}
+
+public static class PowerModeExtensions
+{
+    // EC / DCHU values: 0 quiet, 2 performance, 3 entertainment.
+    public static byte ToHardware(this PowerMode mode) => mode switch
+    {
+        PowerMode.Quiet => 0,
+        PowerMode.Performance => 2,
+        PowerMode.Entertainment => 3,
+        _ => 3,
+    };
+
+    public static PowerMode FromHardware(byte value) => value switch
+    {
+        2 => PowerMode.Performance,
+        3 => PowerMode.Entertainment,
+        _ => PowerMode.Quiet,
+    };
+}
+
+/// <summary>Fan table IDs from the decompiled fan control component.</summary>
+public enum FanMode
+{
+    Auto = 0,
+    Max = 1,
+    Silent = 2,
+    MaxQ = 5,
+    Custom = 6,
+}
+
+public enum GpuMode
+{
+    Integrated = 1,
+    Discrete = 2,
+    Hybrid = 3,
+    Dynamic = 4,
+}
+
+public enum BatteryChargeMode
+{
+    Maximum = 0,
+    Recommended = 1,
+    Custom = 2,
+}
+
+public enum KeyboardBackend
+{
+    None = 0,
+    PerKey = 1,
+    MultiZone = 2,
+}
+
+public enum ThemePreference
+{
+    System = 0,
+    Dark = 1,
+    Light = 2,
+}
+
+public enum UpdateChannel
+{
+    GitHubRelease = 0,
+}
+
+/// <summary>Per-key LED effect values from CC 4.0 (AppSettings 544).</summary>
+public enum KeyboardEffect
+{
+    Wave = 0,
+    Breathe = 1,
+    Blink = 2,
+    Random = 3,
+    Scan = 4,
+    Ripple = 5,
+    Snake = 6,
+    Fn = 11,
+    Custom = 12,
+    FadeInOut = 13,
+}
+
+/// <summary>Light bar effects exposed by the lighting page.</summary>
+public enum LightBarEffect
+{
+    Static = 0,
+    Breathe = 1,
+    Wave = 2,
+    Random = 3,
+    Scan = 4,
+    Color = 12,
+}
+
+public enum FanCurvePointKind
+{
+    Temperature,
+    Duty,
+}
