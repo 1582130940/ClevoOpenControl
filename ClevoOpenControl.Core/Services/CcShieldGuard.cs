@@ -4,6 +4,8 @@ namespace ClevoOpenControl.Services;
 /// Lightweight guard that keeps Control Center processes terminated while the CC shield is
 /// enabled. The startup shield already stops CC and disables its launch hooks; this guard
 /// covers packages or launchers that re-spawn a CC process during the current session.
+/// Process checks are cheap and run every 2 seconds; startup hook cleanup is re-applied only
+/// occasionally so logon startup and fan control activation are never blocked by it.
 /// </summary>
 public sealed class CcShieldGuard : IDisposable
 {
@@ -28,7 +30,7 @@ public sealed class CcShieldGuard : IDisposable
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0) return;
         _wanted = true;
         _ticks = 0;
-        try { _timer.Change(TimeSpan.FromMilliseconds(1200), TimeSpan.FromSeconds(2)); } catch { }
+        try { _timer.Change(TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(2)); } catch { }
     }
 
     public void Stop()
@@ -44,16 +46,18 @@ public sealed class CcShieldGuard : IDisposable
         {
             if (!_settings.Current.CcShieldEnabled) { Stop(); return; }
             int tick = Interlocked.Increment(ref _ticks);
-            // Windows may start packaged CC components after the initial shield step when this
-            // app launches early at logon, so repeat the hook/startup cleanup shortly after start.
-            if (tick is 1 or 3 or 10 || tick % 150 == 0)
+
+            // Repeat only the hook/task cleanup after Explorer and logon items have settled
+            // (about 20 seconds after start) and then every 5 minutes.
+            if (tick == 10 || tick % 150 == 0)
             {
-                var result = _cleanup.ApplyShield();
-                if (tick == 1)
-                    AppEnvironment.Log("CC guard re-applied startup shield: " + string.Join("; ", result.Actions));
+                var result = _cleanup.ApplyShieldHooks();
+                if (tick == 10)
+                    AppEnvironment.Log("CC guard re-applied startup hooks: " + string.Join("; ", result.Actions));
                 if (result.Errors.Count > 0)
                     AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
             }
+
             int stopped = _cleanup.StopProcessesOnly();
             if (stopped > 0) AppEnvironment.Log($"CC guard stopped {stopped} respawned process(es)");
         }

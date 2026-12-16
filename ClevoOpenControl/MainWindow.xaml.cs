@@ -1,8 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -25,6 +27,8 @@ public partial class MainWindow : FluentWindow
     private string _currentTag = "dashboard";
     private bool _initialized;
     private bool _reallyClose;
+    private readonly DispatcherTimer _ccWatchTimer;
+    private string _lastCcWarningKey = string.Empty;
 
     private bool _initialCentered;
 
@@ -34,13 +38,17 @@ public partial class MainWindow : FluentWindow
         var workArea = SystemParameters.WorkArea;
         Width = Math.Min(Width, Math.Max(MinWidth, workArea.Width - 24));
         Height = Math.Min(Height, Math.Max(MinHeight, workArea.Height - 24));
+        _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _ccWatchTimer.Tick += (_, _) => RefreshCcWarningState();
         Loaded += (_, _) =>
         {
             if (_initialCentered) return;
             _initialCentered = true;
             CenterOnCurrentMonitor();
         };
+        Closed += (_, _) => _ccWatchTimer.Stop();
         StateChanged += (_, _) => UpdateWindowStateVisuals();
+        ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
 
@@ -49,11 +57,18 @@ public partial class MainWindow : FluentWindow
         if (_initialized) return;
         _initialized = true;
         ApplyCapabilities();
+        BuildThemeMenu();
         ApplyLanguage();
         UpdateWindowStateVisuals();
         TitleVersion.Text = AppEnvironment.VersionDisplay;
-        Title = $"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}";
+        Title = $"{AppServices.Loc["App.Name"]} {AppEnvironment.VersionDisplay}";
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
+        UpdateThemeVisuals();
+        if (!AppEnvironment.IsSafeMode)
+        {
+            RefreshCcWarningState();
+            _ccWatchTimer.Start();
+        }
 
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
         _dashboardPage.UpdateTelemetry(AppServices.Telemetry.Current);
@@ -74,6 +89,13 @@ public partial class MainWindow : FluentWindow
     private void ApplyLanguage()
     {
         var loc = AppServices.Loc;
+        TitleAppName.Text = loc["App.Name"];
+        TitleAltName.Text = loc["Title.AltName"];
+        TitleVersion.Text = AppEnvironment.VersionDisplay;
+        Title = $"{loc["App.Name"]} {AppEnvironment.VersionDisplay}";
+        CcWarningButton.ToolTip = loc["CcWarning.Tip"];
+        BuildThemeMenu();
+        UpdateThemeVisuals();
         NavDashboardText.Text = loc["Nav.Dashboard"];
         NavCoolingText.Text = loc["Nav.Cooling"];
         NavPowerText.Text = loc["Nav.Power"];
@@ -136,6 +158,122 @@ public partial class MainWindow : FluentWindow
             SystemCommands.ShowSystemMenu(this, point);
         }
         catch { }
+    }
+
+    // -----------------------------------------------------------------
+    // Theme switch (title bar) and Control Center warning indicator
+    // -----------------------------------------------------------------
+    private void BuildThemeMenu()
+    {
+        if (ThemeMenuPanel is null) return;
+        var loc = AppServices.Loc;
+        ThemeMenuPanel.Children.Clear();
+        var primary = (Brush)FindResource("TextFillColorPrimaryBrush");
+        var iconFont = (FontFamily)FindResource("IconFontFamily");
+        foreach (var pref in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light })
+        {
+            string label = pref switch
+            {
+                ThemePreference.Dark => loc["Settings.Theme.Dark"],
+                ThemePreference.Light => loc["Settings.Theme.Light"],
+                _ => loc["Settings.Theme.System"],
+            };
+            bool selected = AppServices.Settings.Current.Theme == pref;
+            var content = new Grid();
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontFamily = (FontFamily)FindResource("AppFontFamily"),
+                FontSize = 12.5,
+                Foreground = primary,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            if (selected)
+            {
+                var check = new TextBlock
+                {
+                    Text = "\uE73E",
+                    FontFamily = iconFont,
+                    FontSize = 12,
+                    Foreground = primary,
+                    Margin = new Thickness(12, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                Grid.SetColumn(check, 1);
+                content.Children.Add(check);
+            }
+            var item = new System.Windows.Controls.Button
+            {
+                Style = (Style)FindResource("MenuItemButtonStyle"),
+                Margin = new Thickness(0, 1, 0, 1),
+                Content = content,
+                Tag = pref,
+            };
+            item.Click += ThemeMenuItem_Click;
+            ThemeMenuPanel.Children.Add(item);
+        }
+    }
+
+    private void ThemeButton_Click(object sender, RoutedEventArgs e)
+    {
+        BuildThemeMenu();
+        ThemePopup.IsOpen = !ThemePopup.IsOpen;
+    }
+
+    private void ThemeMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ThemePreference pref }) return;
+        ThemePopup.IsOpen = false;
+        AppServices.Settings.Current.Theme = pref;
+        AppServices.Settings.Save();
+        ThemeService.Apply(pref, this);
+        BuildThemeMenu();
+        UpdateThemeVisuals();
+    }
+
+    private void UpdateThemeVisuals()
+    {
+        if (ThemeButton is null) return;
+        var loc = AppServices.Loc;
+        var pref = AppServices.Settings.Current.Theme;
+        ThemeButton.Content = pref switch
+        {
+            ThemePreference.Dark => "\uE708",
+            ThemePreference.Light => "\uE706",
+            _ => "\uE790",
+        };
+        string label = pref switch
+        {
+            ThemePreference.Dark => loc["Settings.Theme.Dark"],
+            ThemePreference.Light => loc["Settings.Theme.Light"],
+            _ => loc["Settings.Theme.System"],
+        };
+        ThemeButton.ToolTip = string.Format(loc["Theme.SwitchTooltip"], label);
+    }
+
+    private void RefreshCcWarningState()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        IReadOnlyList<string> running;
+        try { running = AppServices.CcCleanup.GetRunningCcProcessNames(); }
+        catch { running = Array.Empty<string>(); }
+        bool shield = AppServices.Settings.Current.CcShieldEnabled;
+        string key = running.Count == 0
+            ? string.Empty
+            : string.Join(",", running.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) + "|" + shield;
+        if (key == _lastCcWarningKey) return;
+        _lastCcWarningKey = key;
+        CcWarningButton.Visibility = running.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _dashboardPage.SetCcWarning(running.Count > 0, running.ToArray(), shield);
+    }
+
+    private void CcWarningButton_Click(object sender, RoutedEventArgs e)
+    {
+        var item = NavList.Items.OfType<ListBoxItem>().FirstOrDefault(i => (string?)i.Tag == "settings");
+        if (item is not null) NavList.SelectedItem = item;
+        else Navigate("settings");
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e)
@@ -290,7 +428,7 @@ public partial class MainWindow : FluentWindow
         {
             e.Cancel = true;
             Hide();
-            AppServices.Tray?.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
+            AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
             AppEnvironment.TrimWorkingSet();
             return;
         }

@@ -1,10 +1,20 @@
+## 0.0.1.5
+- Autostart task now starts at logon of any user with highest privileges, uses localized author/description metadata, and has no logon delay.
+- Faster logon startup: hardware probing runs in parallel, Control Center processes are stopped first, and custom fan control engages as early as possible.
+- Removed cleanup steps that failed on protected paths and fixed the Stop AddFn process-exit race.
+- Added disk temperature (native NVMe SMART) and DDR5 DIMM temperature (SPD5118 via PawnIO SMBus).
+- Fn page now shows the EC version and Fn-lock state read from firmware, with corrected wording.
+- About page order: About, Updates, Donation; localized Chinese app name in the title bar; title-bar theme switch; Control Center still-running warning.
+- Power page uses a two-column status/edit layout with compact input widths; refined OSD glyphs and icon badge.
+- First published GitHub Release.
+
 ## 0.0.1.4
 - Unified changelog typography with the app, removed the duplicated heading, and moved the scrollbar to the window edge.
 - Split power readout and power input into separate cards with active MSR values shown before CC saved values.
 - Removed the redundant page headings on Cooling and Power pages and matched PL input widths to their labels.
 - Made fan curve smoothing a one-shot operation; the button stays disabled until a point is edited.
 - Removed the unused Fn hotkey listener; the Fn page now documents the fixed firmware shortcuts.
-- Import and clean now also removes orphaned CLEVOCO UWP data folders after the packages are uninstalled.
+- Import and clean removes leftover CLEVOCO UWP data in the current user profile after the packages are uninstalled.
 
 ## 0.0.1.3
 - Split Cooling and Power into their own sidebar pages instead of side-by-side columns.

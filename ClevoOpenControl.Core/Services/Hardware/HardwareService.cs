@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using ClevoOpenControl.Models;
 using Microsoft.Win32;
 
@@ -43,7 +45,12 @@ public sealed class HardwareService : IDisposable
     public PawnIoPchTemperature Pch { get; } = new();
     public PawnIoPmtPchTemperature PmtPch { get; } = new();
     public PawnIoIntelMsr Msr { get; } = new();
+    public PawnIoSmbusMemoryTemperature MemoryTemp { get; } = new();
     public LightBarService LightBar { get; } = new();
+    private readonly object _memoryTempGate = new();
+    private DateTime _memoryTempCheckedUtc = DateTime.MinValue;
+    private double? _memoryTempCached;
+    private string _memoryTempSource = string.Empty;
     public HardwareCapabilities Capabilities { get; private set; } = new();
     public bool IsInitialized { get; private set; }
 
@@ -159,34 +166,103 @@ public sealed class HardwareService : IDisposable
             };
         }
 
-        string model = Os.GetSystemModel();
-        var (boardName, boardVendor) = Os.GetBoardInfo();
-        string cpuName = Os.GetCpuName();
-        var gpuNames = Os.GetGpuNames();
+        // Probe independent subsystems in parallel: WMI, DCHU and PawnIO calls are mostly
+        // latency-bound, so running them concurrently keeps logon fan startup fast.
+        var identityTask = Task.Run(() =>
+        {
+            string modelValue = Os.GetSystemModel();
+            var board = Os.GetBoardInfo();
+            string cpuValue = Os.GetCpuName();
+            var gpus = Os.GetGpuNames();
+            string? npuValue = Os.FindNpuName();
+            var bridges = Os.GetAcpiBridgeDevices();
+            int modelId = Os.GetClevoModelId();
+            return (modelValue, board.Item1, board.Item2, cpuValue, gpus, npuValue, bridges, modelId);
+        });
+        var deviceTask = Task.Run(() =>
+        {
+            bool battery = Os.HasBattery();
+            bool brightness = Os.TryGetBrightness(out _);
+            bool volume = Os.TryGetVolume(out _, out _);
+            bool wireless = Os.HasWirelessAdapter();
+            double? disk = Os.GetDiskTemperatureC();
+            double? thermal = Os.GetThermalZoneTemperatureC();
+            bool nv = Os.TryGetNvidiaTelemetry(out _, out _, out var gpuT, out var gpuP, out _, out _);
+            double? npuUsage = Os.TryGetNpuUsagePercent();
+            bool gpuLimit = Os.TryGetNvidiaPowerLimits(out _);
+            bool clevoWmi = ClevoWmiService.IsAvailable();
+            return (battery, brightness, volume, wireless, disk, thermal, nv, gpuT, gpuP, npuUsage, gpuLimit, clevoWmi);
+        });
+        var dchuRawTask = Task.Run(() =>
+        {
+            bool dchu = DchuProtocol.TryGetBuffer(12, out var b12);
+            var b13 = new byte[256];
+            bool fanInfo = DchuProtocol.TryGetBuffer(13, out b13);
+            if (!dchu && fanInfo) dchu = true;
+            if (!dchu && !fanInfo) b12 = new byte[256];
+            byte[]? capValue = DchuProtocol.TryGetCapabilities(out var liveCap) ? liveCap : null;
+            return (dchu, b12, b13, fanInfo, capValue);
+        });
+        var pawnIoTask = Task.Run(() =>
+        {
+            bool pchP = Pch.TryInitialize();
+            bool pchM = !pchP && PmtPch.TryInitialize();
+            bool msr = Msr.TryInitialize();
+            bool msrTemp = msr && Msr.TryReadCpuTemperature(out _);
+            bool msrPower = msr && Msr.TryProbePackageEnergy();
+            bool paired = PawnIoDevice.IsPresent();
+            bool ccdchu = ComponentHealth.HasCcdchuService();
+            double? memTemp = null;
+            if (MemoryTemp.TryRead(out var mt, out _)) memTemp = mt;
+            return (pchP, pchM, msrTemp, msrPower, paired, ccdchu, memTemp);
+        });
+        var policyTask = Task.Run(() =>
+        {
+            WindowsProcessorPolicyService.Probe(out var ss, out var sh);
+            return (ss, sh);
+        });
+        Task.WaitAll(identityTask, deviceTask, dchuRawTask, pawnIoTask, policyTask);
+
+        var identity = identityTask.Result;
+        string model = identity.Item1;
+        string boardName = identity.Item2;
+        string boardVendor = identity.Item3;
+        string cpuName = identity.Item4;
+        var gpuNames = identity.Item5;
         string? discreteGpuName = gpuNames.FirstOrDefault(OsHardwareProvider.IsDiscreteGpuName);
         string? integratedGpuName = gpuNames.FirstOrDefault(n => !OsHardwareProvider.IsDiscreteGpuName(n));
         string gpuName = discreteGpuName ?? gpuNames.FirstOrDefault() ?? Os.GetGpuName();
-        string? npuName = Os.FindNpuName();
-        bool hasBattery = Os.HasBattery();
-        bool hasBrightness = Os.TryGetBrightness(out _);
-        bool hasVolume = Os.TryGetVolume(out _, out _);
-        var acpiDevices = Os.GetAcpiBridgeDevices();
-        bool hasWireless = Os.HasWirelessAdapter();
-        double? diskTemp = Os.GetDiskTemperatureC();
-        double? thermalTemp = Os.GetThermalZoneTemperatureC();
-        bool nvidia = Os.TryGetNvidiaTelemetry(out var gpuUsage, out var gpuClock, out var gpuTemp, out var gpuPower, out var gpuMemUsed, out var gpuMemTotal);
-        bool hasNpuUsage = npuName is not null && Os.TryGetNpuUsagePercent().HasValue;
-
-        bool hasDchu = DchuProtocol.TryGetBuffer(12, out var buf12);
-        byte[] buf13 = new byte[256];
-        bool hasFanInfo = DchuProtocol.TryGetBuffer(13, out buf13);
-        if (!hasDchu && hasFanInfo) hasDchu = true;
-        if (!hasDchu && !hasFanInfo) buf12 = new byte[256];
-
-        // Live BIOS capability packet: SetDCHU_DataEx(4) with request byte 0 = 8.
-        // Never rely on the cached page 7 AppSettings copy.
-        byte[]? cap = DchuProtocol.TryGetCapabilities(out var liveCap) ? liveCap : null;
+        string? npuName = identity.Item6;
+        var acpiDevices = identity.Item7;
+        int clevoModelId = identity.Item8;
+        var device = deviceTask.Result;
+        bool hasBattery = device.Item1;
+        bool hasBrightness = device.Item2;
+        bool hasVolume = device.Item3;
+        bool hasWireless = device.Item4;
+        double? diskTemp = device.Item5;
+        double? thermalTemp = device.Item6;
+        bool nvidia = device.Item7;
+        double? gpuTemp = device.Item8;
+        double? gpuPower = device.Item9;
+        bool hasNpuUsage = npuName is not null && device.Item10.HasValue;
+        bool gpuPowerLimit = device.Item11;
+        bool hasClevoWmi = device.Item12;
+        var dchuRaw = dchuRawTask.Result;
+        bool hasDchu = dchuRaw.Item1;
+        byte[] buf12 = dchuRaw.Item2;
+        byte[] buf13 = dchuRaw.Item3;
+        bool hasFanInfo = dchuRaw.Item4;
+        byte[]? cap = dchuRaw.Item5;
         bool extendedCap = cap is not null && cap[0] == 1;
+        var pawnIo = pawnIoTask.Result;
+        bool pchPawnIo = pawnIo.Item1;
+        bool pchPmt = pawnIo.Item2;
+        bool msrCpuTemp = pawnIo.Item3;
+        bool msrCpuPower = pawnIo.Item4;
+        bool hasPawnIo = pawnIo.Item5;
+        bool hasCcdchuService = pawnIo.Item6;
+        double? memoryTemp = pawnIo.Item7;
 
         // Fan telemetry package 12: CPU temp at [18], GPU1 at [21], GPU2 at [24], SYS at [40].
         double? ecCpuTemp = PlausibleTemp(buf12[18]);
@@ -294,33 +370,35 @@ public sealed class HardwareService : IDisposable
 
         // PCH temperature: PawnIO signed IntelPCHThermal first, then the signed OOBMSM PMT
         // route for non-zero-bus PCH platforms (Arrow Lake-HX), then EC SYS sensor fallback.
-        bool pchPawnIo = Pch.TryInitialize();
-        bool pchPmt = !pchPawnIo && PmtPch.TryInitialize();
         bool pchFallback = ecSysTemp.HasValue;
         bool hasPch = pchPawnIo || pchPmt || pchFallback;
 
         // CPU temperature and package power are read through PawnIO IntelMSR first; the EC/thermal zone
         // readings are only a capability fallback.
-        bool hasClevoWmi = ClevoWmiService.IsAvailable();
         bool hasFanOffset = hasDchu && DchuProtocol.TryReadApp(4, 7, 1, out _);
         bool hasTurboSwitch = hasDchu && DchuProtocol.TryReadApp(4, 8, 1, out _);
-        bool msrInit = Msr.TryInitialize();
-        bool msrCpuTemp = msrInit && Msr.TryReadCpuTemperature(out _);
-        bool msrCpuPower = msrInit && Msr.TryProbePackageEnergy();
         bool cpuTempAvailable = msrCpuTemp || thermalTemp.HasValue || ecCpuTemp.HasValue;
         bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
 
-        // Extended modules: CPU power policies via Windows (safe, no raw MSR writes), GPU
-        // board limit through read-only nvidia-smi probing, and CC's Power Saving EC mode.
-        WindowsProcessorPolicyService.Probe(out bool speedStep, out bool speedShift);
-        bool gpuPowerLimit = Os.TryGetNvidiaPowerLimits(out _);
+        // Extended modules: CPU power policies via Windows (safe, no raw MSR writes) and the
+        // GPU board limit through read-only nvidia-smi probing (both completed in parallel above).
+        bool speedStep = policyTask.Result.ss;
+        bool speedShift = policyTask.Result.sh;
+        if (memoryTemp.HasValue)
+        {
+            lock (_memoryTempGate)
+            {
+                _memoryTempCached = memoryTemp;
+                _memoryTempCheckedUtc = DateTime.UtcNow;
+            }
+        }
 
         return new HardwareCapabilities
         {
             IsSafeMode = false,
             HasDchu = hasDchu,
-            HasCcdchuService = ComponentHealth.HasCcdchuService(),
-            HasPawnIo = PawnIoDevice.IsPresent(),
+            HasCcdchuService = hasCcdchuService,
+            HasPawnIo = hasPawnIo,
             HasPowerModes = hasDchu,
             HasPowerSavingMode = hasDchu,
             HasSpeedStepControl = speedStep,
@@ -348,7 +426,7 @@ public sealed class HardwareService : IDisposable
             LegacyRgbKeyboard = legacyRgb,
             HasLegacyRgbEffects = legacyEffects,
             LegacyRgbZoneCount = legacyZones,
-            ClevoModelId = Os.GetClevoModelId(),
+            ClevoModelId = clevoModelId,
             HasClevoWmi = hasClevoWmi,
             HasKeyboardLed = backend != KeyboardBackend.None,
             HasPerKeyCustomColors = perKeyCustom,
@@ -370,7 +448,7 @@ public sealed class HardwareService : IDisposable
             DiscreteGpuName = discreteGpuName ?? string.Empty,
             HasNpu = npuName is not null,
             HasNpuUsage = hasNpuUsage,
-            HasMemoryTemperature = false,
+            HasMemoryTemperature = memoryTemp.HasValue,
             HasDiskTemperature = diskTemp.HasValue,
             HasPchTemperature = hasPch,
             NpuName = npuName,
@@ -697,6 +775,62 @@ public sealed class HardwareService : IDisposable
         }
         source = string.Empty;
         return false;
+    }
+
+    /// <summary>
+    /// Reads DDR5 SPD5118 DIMM temperature through PawnIO SMBus (cached for 10 seconds so
+    /// telemetry polling does not hammer the SMBus).
+    /// </summary>
+    public bool TryReadMemoryTemperature(out double temperatureC, out string source)
+    {
+        temperatureC = 0;
+        source = string.Empty;
+        if (AppEnvironment.IsSafeMode)
+        {
+            temperatureC = 43;
+            source = "Safe mode";
+            return true;
+        }
+        lock (_memoryTempGate)
+        {
+            if ((DateTime.UtcNow - _memoryTempCheckedUtc).TotalSeconds < 10)
+            {
+                if (_memoryTempCached.HasValue)
+                {
+                    temperatureC = _memoryTempCached.Value;
+                    source = _memoryTempSource;
+                    return true;
+                }
+                return false;
+            }
+            _memoryTempCheckedUtc = DateTime.UtcNow;
+            if (MemoryTemp.TryRead(out var temp, out var sourceText))
+            {
+                _memoryTempCached = temp;
+                _memoryTempSource = sourceText;
+                temperatureC = temp;
+                source = sourceText;
+                return true;
+            }
+            _memoryTempCached = null;
+            _memoryTempSource = string.Empty;
+            return false;
+        }
+    }
+
+    /// <summary>Reads the EC firmware version through the InsydeDCHU package channel (FnKey protocol).</summary>
+    public bool TryReadEcVersion(out string version)
+    {
+        version = string.Empty;
+        if (AppEnvironment.IsSafeMode) { version = "1.00.00"; return true; }
+        return DchuProtocol.TryReadEcVersion(out version);
+    }
+
+    /// <summary>Reads Fn-lock support and state from the firmware (package subcommand 24).</summary>
+    public bool TryReadFnLock(out bool supported, out bool locked)
+    {
+        if (AppEnvironment.IsSafeMode) { supported = true; locked = false; return true; }
+        return DchuProtocol.TryReadFnLock(out supported, out locked);
     }
 
     /// <summary>Reads CPU temperature through PawnIO IntelMSR first, then the OS thermal zone.</summary>
@@ -1924,6 +2058,7 @@ public sealed class HardwareService : IDisposable
         try { Pch.Dispose(); } catch { }
         try { PmtPch.Dispose(); } catch { }
         try { Msr.Dispose(); } catch { }
+        try { MemoryTemp.Dispose(); } catch { }
         try { LightBar.Dispose(); } catch { }
     }
 }

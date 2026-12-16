@@ -20,11 +20,25 @@
 > associated with Clevo, Insyde, Intel, NVIDIA, or any notebook OEM**. All product names, trademarks, drivers and binary
 > payloads belong to their respective owners. Use at your own risk.
 
-Clevo Open Control is an open-source Windows control panel for Clevo laptops. Built with .NET 11 and WPF UI, it
-controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capability-gating every hardware feature.
+Clevo Open Control (known in Chinese as 蓝天开放控制中心) is an open-source Windows control panel for Clevo laptops.
+Built with .NET 11 and WPF UI, it controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while
+capability-gating every hardware feature.
+
+## Screenshots
+
+| Dashboard | Cooling |
+| :---: | :---: |
+| <img src="docs/screenshots/dashboard.png" width="100%" alt="Dashboard" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="Cooling" /> |
+| **Power** | **Lighting** |
+| <img src="docs/screenshots/power.png" width="100%" alt="Power" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
+| **Fn keys** | **About** |
+| <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> | <img src="docs/screenshots/about.png" width="100%" alt="About" /> |
+| **Theme switch** | **OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="Theme switch" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
 ## Table of Contents
 
+- [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Features](#features)
 - [Compatibility & scope](#compatibility--scope)
@@ -55,7 +69,7 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
      older leftover packages are removed.
    - **DCHU interface** — the app-private `DCHU\InsydeDCHU.dll`, restored from the payload if missing.
    - **PawnIO** — installed when missing, updated when older, skipped when current (bundled signed `IntelMSR`,
-     `IntelPCHThermal` and `IntelOOBMSM` modules).
+     `IntelPCHThermal`, `IntelOOBMSM` and `SmbusI801` modules).
    Restart Windows if the helper reports that a restart is required.
 4. Open the app. If any required component is still missing, the Dashboard shows a warning banner and
    **Settings → Drivers** lists the missing items; click **Run Setup Helper** to repair them.
@@ -65,7 +79,8 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
 - **Dashboard & controls** — responsive CPU, GPU, mainboard/battery and memory/disk telemetry combined with power
   modes (Quiet, Power saving, Entertainment, Performance), linked fan rule, Windows power mode, GPU switch with
   adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio controls.
-  Everything unsupported is hidden.
+  Everything unsupported is hidden. A warning banner (and title-bar warning icon) appears when Control Center
+  processes are still running and may override hardware settings.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
   The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
@@ -74,21 +89,26 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
   Control Center saved values (DCHU), PL1/PL2/PL time inputs with valid range (1–330 W), CPU SpeedStep,
   Speed Shift EPP (0–100), and NVIDIA GPU board power limit with its valid range and default.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
-  temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, and EC only where firmware requires it.
+  temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
+  (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
+  where firmware requires it.
 - **Lighting** — per-key RGB (HID PID 8910), multi-zone RGB (3/4/6 zones), and legacy DCHU command-103 RGB/15-color
   keyboards (single-zone KB types 1/6/22/38 and 3-zone type 2) with optional `CLEVO_GET` WMI `SetKBLED` fallback.
   Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**; zone colors have
   per-zone pickers. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow
   Windows animation settings.
-- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page listing the fixed firmware default shortcuts (Fn keys cannot be remapped).
+- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the
+  EC version and Fn-lock state from firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s).
 - **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes with read-back.
-- **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s), and Intel NPU usage.
+- **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s), DDR5 SPD temperature
+  when exposed, disk temperature, and Intel NPU usage.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
-- **Settings** — three languages, theme, startup behavior, elevated auto-start, OSD, CC shield, import-and-clean of old
-  Control Center configs and log folder shortcut.
+- **Settings** — three languages, theme (also switchable from the title bar), startup behavior, elevated auto-start
+  for any user logon with localized task metadata, OSD, CC shield, import-and-clean of old Control Center configs and
+  log folder shortcut.
 - **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
 - **Low footprint** — no background services, no telemetry, native tray host without WinForms, cached render brushes,
   paused polling while hidden or minimized, automatic working-set trimming and automatic log rotation.
@@ -181,7 +201,7 @@ Libraries are pinned to their current stable releases; full license texts are in
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Elevated logon auto-start task |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI hardware/driver queries and `CLEVO_GET` fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder and bootstrapper |
-| [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH telemetry and CPU power |
+| [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH/SMBus telemetry and CPU power |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU packages](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
 
 > [!NOTE]
@@ -201,8 +221,9 @@ Import-and-clean removes Control Center through its own uninstall paths first: U
 classic MSI/InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver
 store), the installation folder, shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
 unsupported Flexikey/CPU OC/GPU OC settings. Orphaned MSI registrations after exit codes 1605/1612 are removed, and
-leftover CLEVOCO UWP data folders in `ProgramData\Packages` and user `AppData\Local\Packages` are removed once no
-package remains registered. WindowsApps package folders and the AppRepository database are system-managed and left to Windows.
+leftover CLEVOCO UWP data folders in the current user's `AppData\Local\Packages` are removed once no package
+remains registered. Shared `ProgramData\Packages`, other users' profiles, `WindowsApps` and the AppRepository
+database are ACL- or system-managed and intentionally left to Windows so cleanup never fails on access denied.
 
 ## Warnings
 

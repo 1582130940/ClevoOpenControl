@@ -132,7 +132,8 @@ public partial class AboutPage : UserControl
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
         OpenReleaseButton.Content = loc["Settings.OpenRelease"];
         ChangelogButton.Content = loc["Settings.ViewChangelog"];
-        AboutTitle.Text = loc["Settings.About"];
+        AboutTitle.Text = loc["App.Name"];
+        AboutSubtitle.Text = loc["Title.AltName"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];
         VersionLabel.Text = loc["Settings.Version"];
         GitHubButton.Content = loc["Settings.GitHub"];

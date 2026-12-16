@@ -290,20 +290,23 @@ public sealed class OsdWindow : Window
         _icon = new TextBlock
         {
             FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
-            FontSize = 17,
+            FontSize = 16,
             Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
         };
         _iconBadge = new Border
         {
-            Width = 36,
-            Height = 36,
+            Width = 34,
+            Height = 34,
             CornerRadius = GetRadius("ControlCornerRadius", 4),
             Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
             Child = _icon,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 9, 0),
         };
 
         _title = new TextBlock
@@ -383,7 +386,7 @@ public sealed class OsdWindow : Window
         _icon.FontFamily = iconFontGlyph
             ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
             : new FontFamily("Segoe UI Variable Display,Segoe UI");
-        _icon.FontSize = iconFontGlyph ? 17 : 16;
+        _icon.FontSize = iconFontGlyph ? 16 : 19;
         _icon.FontWeight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
         _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
 

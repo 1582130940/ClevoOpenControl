@@ -7,6 +7,35 @@
         <StackPanel>
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ReadResultTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        <ui:Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                    </Grid>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <TextBlock x:Name="EcVersionValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="FnLockLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <TextBlock x:Name="FnLockValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="MappingTitle" Style="{StaticResource SectionTitleStyle}" />
