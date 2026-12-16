@@ -202,6 +202,28 @@
                 </Setter>
             </Style>
 
+            <Style x:Key="NavIconStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource IconFontFamily}" />
+                <Setter Property="FontSize" Value="18" />
+                <Setter Property="Height" Value="26" />
+                <Setter Property="LineHeight" Value="26" />
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Style>
+
+            <Style x:Key="NavLabelStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="MaxWidth" Value="74" />
+                <Setter Property="Margin" Value="0,4,0,0" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            </Style>
+
             <Style x:Key="NavItemStyle" TargetType="ListBoxItem">
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="Margin" Value="0,2" />
@@ -211,7 +233,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="4,8" MinHeight="58">
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="4,7" MinHeight="64">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="4" />

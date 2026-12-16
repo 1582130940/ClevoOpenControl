@@ -19,9 +19,10 @@ public sealed class FanCurve
 
     public static List<FanCurvePoint> CreateDefaultPoints()
     {
-        // Smooth monotone default: dense in the low-temperature range where fan ramp begins.
-        int[] temps = [35, 40, 45, 50, 55, 60, 70, 80, 90, 100];
-        int[] duties = [0, 14, 28, 40, 50, 59, 69, 79, 89, 100];
+        // Control Center default fan table (FnKey._000F._0003 defaults):
+        // temperature points 35,40,45,50,60,65,70,80,90,100 °C and duty 0,30,40,45,50,60,70,80,90,100 %.
+        int[] temps = [35, 40, 45, 50, 60, 65, 70, 80, 90, 100];
+        int[] duties = [0, 30, 40, 45, 50, 60, 70, 80, 90, 100];
         return Enumerable.Range(0, PointCount)
             .Select(i => new FanCurvePoint { Temperature = temps[i], Duty = duties[i] })
             .ToList();

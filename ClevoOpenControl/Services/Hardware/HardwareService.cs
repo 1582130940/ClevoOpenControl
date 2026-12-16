@@ -112,6 +112,7 @@ public sealed class HardwareService : IDisposable
                 HasFnHotkeys = true,
                 KeyboardBackend = KeyboardBackend.PerKey,
                 HasKeyboardLed = true,
+                HasPerKeyCustomColors = true,
                 HasLightBar = true,
                 HasKeyboardSleepTimer = true,
                 HasBattery = true,
@@ -168,6 +169,7 @@ public sealed class HardwareService : IDisposable
         if (kbType == 3 && !perKey && hasDchu) perKey = true;
         KeyboardBackend backend = (kbType == 3 || perKey) ? KeyboardBackend.PerKey
             : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
+        bool perKeyCustom = backend == KeyboardBackend.PerKey && PerKeyHidService.IsPresent();
 
         // Light bar: extended capability bit cap[23] & 0x80 (_000F_2004), CC hotkey flag
         // or the dedicated 048D:8911 / usage FF89:00CD HID collection.
@@ -262,6 +264,7 @@ public sealed class HardwareService : IDisposable
             HasFnHotkeys = fnHotkeys,
             KeyboardBackend = backend,
             HasKeyboardLed = backend != KeyboardBackend.None,
+            HasPerKeyCustomColors = perKeyCustom,
             HasLightBar = hasDchu && lightBar,
             HasKeyboardSleepTimer = backend != KeyboardBackend.None,
             HasBattery = hasBattery,
@@ -1018,14 +1021,21 @@ public sealed class HardwareService : IDisposable
         {
             if (DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out var mode))
                 state.Effect = (KeyboardEffect)mode[0];
-            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var speed) && speed[0] is >= 1 and <= 3) state.Speed = speed[0];
+            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var speed))
+            {
+                // Per-key MCU stores speed as 0..2; other backends store 1..3.
+                state.Speed = Capabilities.KeyboardBackend == KeyboardBackend.PerKey
+                    ? Math.Clamp((int)speed[0] + 1, 1, 3)
+                    : Math.Clamp((int)speed[0], 1, 3);
+            }
             if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var bright) && bright[0] <= 4) state.Brightness = bright[0];
             if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) state.Enabled = en[0] != 0;
             if (DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 1, out var st)) state.SleepTimerEnabled = st[0] != 0;
             if (DchuProtocol.TryReadAppLinear(AppKeySleepTime, 3, out var tm))
             {
-                int minutes = tm[0] * 60 + tm[1] + tm[2] / 60;
-                state.SleepTimerMinutes = minutes >= 5 ? minutes : 30;
+                // AppSettings 549..551 stores hours, minutes, seconds (CC computes total seconds).
+                int seconds = (tm[0] * 60 + tm[1]) * 60 + tm[2];
+                state.SleepTimerSeconds = seconds >= 5 ? seconds : 30;
             }
 
             if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] != 0;
@@ -1079,7 +1089,8 @@ public sealed class HardwareService : IDisposable
     private static KeyboardState CloneState(KeyboardState s) => new()
     {
         Effect = s.Effect, Speed = s.Speed, Brightness = s.Brightness, Enabled = s.Enabled,
-        SleepTimerEnabled = s.SleepTimerEnabled, SleepTimerMinutes = s.SleepTimerMinutes,
+        SleepTimerEnabled = s.SleepTimerEnabled, SleepTimerSeconds = s.SleepTimerSeconds,
+        PerKeyColors = s.PerKeyColors.ToArray(),
         BreatheCustom = s.BreatheCustom, BreatheColor = s.BreatheColor,
         BlinkCustom = s.BlinkCustom, BlinkColor = s.BlinkColor,
         RippleCustom = s.RippleCustom, RippleColor = s.RippleColor,
@@ -1108,15 +1119,101 @@ public sealed class HardwareService : IDisposable
     {
         speed = Math.Clamp(speed, 1, 3);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Speed = speed; return true; }
-        return DchuProtocol.WriteAppLinearByte(AppKeySpeed, (byte)speed);
+        byte stored = Capabilities.KeyboardBackend == KeyboardBackend.PerKey ? (byte)(speed - 1) : (byte)speed;
+        return DchuProtocol.WriteAppLinearByte(AppKeySpeed, stored);
     }
 
-    public bool SetKeyboardSleepTimer(bool enabled, int minutes)
+    public bool SetKeyboardSleepTimer(bool enabled, int seconds)
     {
-        minutes = Math.Clamp(minutes, 5, 720);
-        if (AppEnvironment.IsSafeMode) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerMinutes = minutes; return true; }
+        seconds = Math.Clamp(seconds, 5, 43200);
+        if (AppEnvironment.IsSafeMode) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerSeconds = seconds; return true; }
         bool ok = DchuProtocol.WriteAppLinearByte(AppKeySleepEnabled, enabled ? (byte)1 : (byte)0);
-        ok |= DchuProtocol.WriteAppLinearBytes(AppKeySleepTime, (byte)(minutes / 60), (byte)(minutes % 60), 0);
+        ok |= DchuProtocol.WriteAppLinearBytes(AppKeySleepTime,
+            (byte)(seconds / 3600), (byte)((seconds / 60) % 60), (byte)(seconds % 60));
+        // CC also sends the live timer command: cmd121/sub24 = (seconds << 8) | 0xFF, 0 disables.
+        uint command = enabled ? (uint)((seconds << 8) + 255) : 0u;
+        ok |= DchuProtocol.SetSubCommand(121, 24, command);
+        return ok;
+    }
+
+    // ---------------------------------------------------------------------
+    // Per-key RGB (HID PID 8910 + AppSettings page 2/3 matrix)
+    // ---------------------------------------------------------------------
+    private const int AppPerKeyMatrixAddress = 640; // page 2 offset 128
+
+    private static int PerKeyMatrixOffset(int ledIndex)
+    {
+        int row = ledIndex / 20;
+        int col = ledIndex % 20;
+        return row * 64 + col * 3 + col / 5;
+    }
+
+    /// <summary>Reads the saved 120-LED static color matrix (page2 128..255 + page3 0..255).</summary>
+    public bool TryReadPerKeyColors(out int[] colors)
+    {
+        colors = new int[120];
+        if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
+        if (AppEnvironment.IsSafeMode)
+        {
+            colors = _mockKeyboard.PerKeyColors.ToArray();
+            return true;
+        }
+        if (!DchuProtocol.TryReadApp(2, 128, 128, out var first) || !DchuProtocol.TryReadApp(3, 0, 256, out var second))
+            return false;
+        var matrix = new byte[384];
+        Array.Copy(first, 0, matrix, 0, 128);
+        Array.Copy(second, 0, matrix, 128, 256);
+        for (int i = 0; i < 120; i++)
+        {
+            int offset = PerKeyMatrixOffset(i);
+            colors[i] = (matrix[offset] << 16) | (matrix[offset + 1] << 8) | matrix[offset + 2];
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Applies a per-key static color map through the HID MCU and persists the CC layout:
+    /// page2[32..35] = [12 static mode, static flag, speed 0..2, brightness 0..4], page2[80] = enabled,
+    /// matrix at absolute 640 with row padding row*64 + col*3 + col/5.
+    /// </summary>
+    public bool ApplyPerKeyCustom(int[] colors, int brightness, int speed, bool enabled)
+    {
+        if (colors is null || colors.Length < 120) return false;
+        brightness = Math.Clamp(brightness, 0, 4);
+        int speedIndex = Math.Clamp(speed - 1, 0, 2);
+        if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
+        if (AppEnvironment.IsSafeMode)
+        {
+            _mockKeyboard.Effect = KeyboardEffect.Custom;
+            _mockKeyboard.Brightness = brightness;
+            _mockKeyboard.Speed = speed;
+            _mockKeyboard.Enabled = enabled;
+            _mockKeyboard.PerKeyColors = colors.Take(120).ToArray();
+            return true;
+        }
+        if (!Capabilities.HasPerKeyCustomColors) return false;
+        using var hid = PerKeyHidService.TryOpen(out var error);
+        if (hid is null)
+        {
+            AppEnvironment.Log("Per-key HID open failed: " + error);
+            return false;
+        }
+        bool ok = hid.ApplyStatic(colors, brightness, speedIndex, enabled);
+
+        byte[] settings = [12, 1, (byte)speedIndex, (byte)brightness];
+        ok &= DchuProtocol.TryWriteApp(2, 32, settings);
+        ok &= DchuProtocol.TryWriteApp(2, 80, [enabled ? (byte)1 : (byte)0]);
+        var matrix = new byte[384];
+        for (int i = 0; i < 120; i++)
+        {
+            int offset = PerKeyMatrixOffset(i);
+            int rgb = colors[i] & 0xFFFFFF;
+            matrix[offset] = (byte)((rgb >> 16) & 0xFF);
+            matrix[offset + 1] = (byte)((rgb >> 8) & 0xFF);
+            matrix[offset + 2] = (byte)(rgb & 0xFF);
+        }
+        ok &= DchuProtocol.TryWriteApp(2, 128, matrix[..128]);
+        ok &= DchuProtocol.TryWriteApp(3, 0, matrix[128..]);
         return ok;
     }
 
@@ -1130,6 +1227,7 @@ public sealed class HardwareService : IDisposable
         if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
         {
             ok |= DchuProtocol.WriteAppLinearByte(AppKeyMode, (byte)effect);
+            ok |= DchuProtocol.WriteAppLinearByte(545, 0); // clear per-key static flag (page2[33])
             switch (state.Effect)
             {
                 case KeyboardEffect.Breathe:

@@ -32,7 +32,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.8"
+$version = "0.0.0.9"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
@@ -66,14 +66,24 @@ if (-not $SkipHelper) {
 # InsydeDCHU.dll is resolved at runtime from the installed CCDCHUService package
 # (DriverStore AcpiBridge package) or the ControlCenter DCHU folder, matching upstream.
 # Do not bundle a stale 5-export copy from the model driver package.
-Write-Host "InsydeDCHU.dll is resolved at runtime from the installed AcpiBridge package."
+Write-Host "InsydeDCHU.dll is copied into the app's own DCHU folder; CCDCHUService remains in the driver store."
 
 # Copy installer payload (drivers) into the publish tree so FluentSetup can bundle it.
 $payloadDrivers = Join-Path $root "installer\payload\drivers"
 $publishDrivers = Join-Path $appPublish "drivers"
 New-Item -ItemType Directory -Force -Path $publishDrivers | Out-Null
 if (Test-Path $payloadDrivers) {
-    Copy-Item (Join-Path $payloadDrivers "*") $publishDrivers -Recurse -Force
+    Get-ChildItem $payloadDrivers | Where-Object { $_.Name -ne "DCHU" } | ForEach-Object {
+        Copy-Item $_.FullName $publishDrivers -Recurse -Force
+    }
+    $dchuSource = Join-Path $payloadDrivers "DCHU\InsydeDCHU.dll"
+    if (Test-Path $dchuSource) {
+        $dchuOut = Join-Path $appPublish "DCHU"
+        New-Item -ItemType Directory -Force -Path $dchuOut | Out-Null
+        Copy-Item $dchuSource (Join-Path $dchuOut "InsydeDCHU.dll") -Force
+    } else {
+        Write-Warning "Private DCHU payload missing; the app will use the CCDCHUService driver directory."
+    }
 }
 if (-not (Test-Path (Join-Path $publishDrivers "README.txt"))) {
     Set-Content -Path (Join-Path $publishDrivers "README.txt") -Encoding UTF8 -Value @"
@@ -82,6 +92,7 @@ Optional driver payload:
   PawnIO.version     - expected PawnIO version, e.g. 2.2.0.0
   AcpiBridge1\       - ACPI\CLV0002 Insyde DCHU bridge INF/SYS/CAT/DLL package
   AcpiBridge\        - ACPI\CLV0001 legacy Insyde AcpiBridge INF/SYS/CAT package
+  DCHU\InsydeDCHU.dll - package-capable InsydeDCHU.dll copied into the app's own DCHU folder
 Run scripts\fetch-deps.ps1 before building to populate these files.
 "@
 }

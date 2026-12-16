@@ -8,55 +8,25 @@ using Microsoft.Win32;
 
 namespace ClevoOpenControl.SetupHelper;
 
+public sealed record SetupReport(
+    string PawnIoStatus, bool? PawnIoOk,
+    string AcpiStatus, bool? AcpiOk,
+    string LogLine, string NewLogLine,
+    bool Running, bool Done, int ExitCode);
+
 /// <summary>
-/// Post-install helper used by FluentSetup and the settings page:
-///  - installs/updates PawnIO only when missing or older than the bundled version;
-///  - updates the Clevo Insyde AcpiBridge drivers for ACPI\CLV0001 and ACPI\CLV0002 when a
-///    matching newer INF is bundled, and removes strictly older matching packages that are no
-///    longer bound to either device.
+/// Driver setup engine shared by silent installer runs and the GUI helper:
+///  - installs/updates PawnIO when missing or older than the bundled version;
+///  - updates Insyde AcpiBridge drivers (ACPI\CLV0001 / ACPI\CLV0002) when a newer matching INF is bundled,
+///    then removes strictly older matching driver packages not bound to a present device.
 /// </summary>
-internal static class Program
+public static class SetupEngine
 {
+    private static readonly object LogGate = new();
     private static readonly StringBuilder LogBuffer = new();
     private static string? _logFile;
 
-    private static int Main(string[] args)
-    {
-        bool interactive = args.Contains("--interactive", StringComparer.OrdinalIgnoreCase);
-        bool dryRun = args.Contains("--dry-run", StringComparer.OrdinalIgnoreCase);
-        bool fromApp = args.Contains("--from-app", StringComparer.OrdinalIgnoreCase);
-        string baseDir = AppContext.BaseDirectory;
-        _logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ClevoOpenControl", "logs", "setup-helper.log");
-        try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
-
-        int exit = 0;
-        try
-        {
-            Log($"Setup helper started (interactive={interactive}, dryRun={dryRun}, admin={IsAdmin()}) dir={baseDir}");
-            exit |= HandlePawnIo(baseDir, dryRun);
-            exit |= HandleAcpiBridge(baseDir, dryRun);
-            Log(exit == 0 ? "Setup helper completed successfully" : $"Setup helper completed with errors ({exit})");
-        }
-        catch (Exception ex)
-        {
-            Log("Fatal: " + ex);
-            exit = 1;
-        }
-        finally
-        {
-            try { File.AppendAllText(_logFile, LogBuffer.ToString(), Encoding.UTF8); } catch { }
-            if (interactive)
-            {
-                Console.WriteLine();
-                Console.WriteLine(exit == 0 ? "Completed. Press Enter to close." : "Finished with warnings/errors. Press Enter to close.");
-                Console.ReadLine();
-            }
-        }
-        return exit;
-    }
-
-    private static bool IsAdmin()
+    public static bool IsAdministrator()
     {
         try
         {
@@ -66,52 +36,117 @@ internal static class Program
         catch { return false; }
     }
 
-    private static void Log(string message)
+    private static void Log(string message, Action<string>? emit)
     {
         string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}";
-        Console.WriteLine(line);
-        LogBuffer.AppendLine(line);
+        lock (LogGate) LogBuffer.AppendLine(line);
+        emit?.Invoke(line);
+    }
+
+    public static int Run(SetupOptions options, Action<SetupReport>? report)
+    {
+        string baseDir = AppContext.BaseDirectory;
+        _logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ClevoOpenControl", "logs", "setup-helper.log");
+        try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
+
+        string pawnStatus = SetupText.T("Ready");
+        string acpiStatus = SetupText.T("Ready");
+        bool? pawnOk = null, acpiOk = null;
+        int exit = 0;
+        var logLines = new List<string>();
+        string lastLine = string.Empty;
+
+        void Emit(bool done = false, bool running = true) => report?.Invoke(new SetupReport(
+            pawnStatus, pawnOk, acpiStatus, acpiOk, string.Join("\n", logLines), lastLine, running, done, exit));
+
+        void AddLog(string line)
+        {
+            lastLine = line;
+            logLines.Add(line);
+            if (logLines.Count > 400) logLines.RemoveRange(0, logLines.Count - 400);
+            Emit();
+        }
+
+        void SetPawn(string status, bool? ok) { pawnStatus = status; pawnOk = ok; Emit(); }
+        void SetAcpi(string status, bool? ok) { acpiStatus = status; acpiOk = ok; Emit(); }
+
+        try
+        {
+            Log(SetupText.T("LogStarted", IsAdministrator() ? SetupText.T("Yes") : SetupText.T("No"), options.DryRun ? SetupText.T("Yes") : SetupText.T("No")), AddLog);
+            if (!IsAdministrator() && !options.DryRun)
+            {
+                AddLog(SetupText.T("AdminNeeded"));
+                exit = 5;
+                pawnStatus = SetupText.T("FinishedWarn");
+                acpiStatus = SetupText.T("FinishedWarn");
+                Emit(done: true, running: false);
+                return exit;
+            }
+            exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog);
+            exit |= HandleAcpiBridge(baseDir, options.DryRun, SetAcpi, AddLog);
+            Log(exit == 0 ? SetupText.T("LogCompleted", 0) : SetupText.T("LogCompleted", exit), AddLog);
+        }
+        catch (Exception ex)
+        {
+            Log("Fatal: " + ex, AddLog);
+            exit = 1;
+        }
+        finally
+        {
+            try { File.AppendAllText(_logFile, LogBuffer.ToString(), Encoding.UTF8); } catch { }
+            Emit(done: true, running: false);
+        }
+        return exit;
     }
 
     // ------------------------------------------------------------------
     // PawnIO
     // ------------------------------------------------------------------
-    private static int HandlePawnIo(string baseDir, bool dryRun)
+    private static int HandlePawnIo(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
     {
         string setup = Path.Combine(baseDir, "drivers", "PawnIO_setup.exe");
         if (!File.Exists(setup))
         {
-            Log("PawnIO: bundled installer not found, skipping (an existing installation is left untouched).");
+            setStatus(SetupText.T("PawnMissing"), null);
+            log(SetupText.T("PawnMissing"));
             return 0;
         }
-
+        setStatus(SetupText.T("PawnChecking"), null);
         Version expected = ReadPawnIoExpectedVersion(baseDir, setup);
         Version? installed = ReadPawnIoInstalledVersion();
-        Log($"PawnIO: expected={expected}, installed={installed?.ToString() ?? "none"}");
+        log(SetupText.T("LogPawnIo", expected, installed?.ToString() ?? "none"));
         if (installed is not null && installed >= expected)
         {
-            Log("PawnIO: already up to date, skipping installation.");
+            setStatus(SetupText.T("PawnUpToDate", expected), true);
+            log(SetupText.T("PawnUpToDate", expected));
             return 0;
         }
-
         string arguments = "-install -silent";
-        Log($"PawnIO: {(installed is null ? "installing" : "updating")} with '{setup}' {arguments}");
-        if (dryRun) return 0;
-
+        setStatus(installed is null ? SetupText.T("PawnInstalling", expected) : SetupText.T("PawnUpdating", expected, installed), null);
+        if (dryRun)
+        {
+            setStatus(SetupText.T("DryRunSkipped"), true);
+            log(SetupText.T("DryRunSkipped"));
+            return 0;
+        }
+        log(SetupText.T("LogInstall", setup, arguments));
         int code = RunProcess(setup, arguments, out var output);
-        Log($"PawnIO: exit code {code}");
-        if (!string.IsNullOrWhiteSpace(output)) Log("PawnIO output: " + output.Trim());
+        log(SetupText.T("LogExit", "PawnIO_setup.exe", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
         if (code is 0 or 183)
         {
-            Log("PawnIO: installation completed (183 means already installed).");
+            setStatus(SetupText.T("PawnInstalled", expected), true);
             return 0;
         }
-        // Retry once interactively on failure.
-        Log("PawnIO: silent installation failed, retrying with '-install'.");
+        log(SetupText.T("LogRetry"));
         code = RunProcess(setup, "-install", out output);
-        if (!string.IsNullOrWhiteSpace(output)) Log("PawnIO output: " + output.Trim());
-        if (code is 0 or 183) return 0;
-        Log($"PawnIO: installation failed (exit {code}).");
+        log(SetupText.T("LogExit", "PawnIO_setup.exe", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
+        if (code is 0 or 183)
+        {
+            setStatus(SetupText.T("PawnInstalled", expected), true);
+            return 0;
+        }
+        setStatus(SetupText.T("PawnFailed", code), false);
         return 1;
     }
 
@@ -149,7 +184,7 @@ internal static class Program
     }
 
     // ------------------------------------------------------------------
-    // Clevo Insyde AcpiBridge (ACPI\CLV0001 and ACPI\CLV0002)
+    // Clevo Insyde AcpiBridge
     // ------------------------------------------------------------------
     private sealed record AcpiDriverTarget(string DeviceId, string PackageDir, string InfName, string OriginalInfName);
 
@@ -159,16 +194,19 @@ internal static class Program
         new(@"ACPI\CLV0002", "AcpiBridge1", "AcpiBridge1.Inf", "acpibridge1.inf"),
     ];
 
-    private static int HandleAcpiBridge(string baseDir, bool dryRun)
+    private static int HandleAcpiBridge(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
     {
+        setStatus(SetupText.T("AcpiChecking"), null);
         int exit = 0;
+        bool anyUpdated = false, anyWarning = false;
         var presentDevices = AcpiTargets.Where(t => DeviceExists(t.DeviceId)).Select(t => t.DeviceId).ToList();
         if (presentDevices.Count == 0)
         {
-            Log("AcpiBridge: neither ACPI\\CLV0001 nor ACPI\\CLV0002 is present, skipping.");
+            setStatus(SetupText.T("AcpiNoDevice"), null);
+            log(SetupText.T("AcpiNoDevice"));
             return 0;
         }
-        Log("AcpiBridge: present devices = " + string.Join(", ", presentDevices));
+        log(SetupText.T("LogAcpi", string.Join(", ", presentDevices)));
 
         foreach (var target in AcpiTargets)
         {
@@ -176,45 +214,53 @@ internal static class Program
             string infPath = Path.Combine(baseDir, "drivers", target.PackageDir, target.InfName);
             if (!File.Exists(infPath))
             {
-                Log($"AcpiBridge: {target.DeviceId}: bundled INF not found at {infPath}, skipping (existing driver kept).");
+                anyWarning = true;
+                log(SetupText.T("LogWarn", target.DeviceId, SetupText.T("AcpiNoPayload") + " (" + infPath + ")"));
                 continue;
             }
-
             string infText = File.ReadAllText(infPath);
             if (!infText.Contains(target.DeviceId, StringComparison.OrdinalIgnoreCase))
             {
-                Log($"AcpiBridge: {target.DeviceId}: INF hardware IDs do not match, skipping.");
+                anyWarning = true;
+                log(SetupText.T("LogWarn", target.DeviceId, SetupText.T("AcpiMismatch")));
                 continue;
             }
-
             Version? bundled = ParseInfDriverVersion(infText);
             Version? installed = ReadInstalledDriverVersion(target.DeviceId);
-            string boundInf = ReadBoundInfName(target.DeviceId) ?? "unknown";
-            Log($"AcpiBridge: {target.DeviceId}: bundled={bundled?.ToString() ?? "unknown"}, installed={installed?.ToString() ?? "none"}, bound={boundInf}");
+            log(SetupText.T("LogVersions", target.DeviceId, bundled?.ToString() ?? "?", installed?.ToString() ?? "-"));
             if (bundled is null)
             {
-                Log($"AcpiBridge: {target.DeviceId}: could not parse DriverVer from INF, skipping.");
+                anyWarning = true;
+                log(SetupText.T("LogWarn", target.DeviceId, SetupText.T("AcpiNoVersion")));
                 exit |= 1;
                 continue;
             }
             if (installed is not null && installed >= bundled)
             {
-                Log($"AcpiBridge: {target.DeviceId}: installed driver is already current, skipping.");
+                setStatus(SetupText.T("AcpiCurrent", installed), true);
+                log(SetupText.T("LogCurrent", target.DeviceId, installed));
                 continue;
             }
-
-            Log($"AcpiBridge: {target.DeviceId}: installing newer driver '{infPath}'");
-            if (dryRun) continue;
+            if (dryRun)
+            {
+                setStatus(SetupText.T("DryRunSkipped"), true);
+                log(SetupText.T("LogWarn", target.DeviceId, SetupText.T("DryRunSkipped")));
+                continue;
+            }
+            setStatus(SetupText.T("AcpiUpdating", installed?.ToString() ?? "none", bundled), null);
+            log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
             int code = RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out var output);
-            Log($"AcpiBridge: {target.DeviceId}: pnputil add-driver exit code {code}");
-            if (!string.IsNullOrWhiteSpace(output)) Log("pnputil: " + output.Trim());
+            log(SetupText.T("LogExit", "pnputil add-driver", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
             if (code != 0)
             {
+                setStatus(SetupText.T("AcpiFailed", code), false);
                 exit |= 1;
                 continue;
             }
+            anyUpdated = true;
+            setStatus(SetupText.T("AcpiUpdated", bundled), true);
 
-            // Remove strictly older matching driver packages that are no longer bound to any present device.
+            // Remove strictly older matching packages that are no longer bound to any present device.
             try
             {
                 var boundInfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -228,12 +274,20 @@ internal static class Program
                     if (!pkg.OriginalName.Equals(target.OriginalInfName, StringComparison.OrdinalIgnoreCase)) continue;
                     if (boundInfs.Contains(pkg.PublishedName)) continue;
                     if (pkg.Version is null || pkg.Version >= bundled) continue;
-                    Log($"AcpiBridge: {target.DeviceId}: removing older driver package {pkg.PublishedName} ({pkg.Version})");
-                    int del = RunProcess("pnputil.exe", $"/delete-driver {pkg.PublishedName} /uninstall", out var delOut);
-                    Log($"AcpiBridge: delete-driver {pkg.PublishedName} exit code {del} {(del == 0 ? "" : delOut.Trim())}");
+                    log(SetupText.T("LogRemoveOld", target.DeviceId, pkg.PublishedName, pkg.Version));
+                    RunProcess("pnputil.exe", $"/delete-driver {pkg.PublishedName} /uninstall", out _);
                 }
             }
-            catch (Exception ex) { Log($"AcpiBridge: {target.DeviceId}: old package cleanup warning: " + ex.Message); }
+            catch (Exception ex) { log(SetupText.T("LogWarn", target.DeviceId, ex.Message)); }
+        }
+        if (!anyUpdated && !anyWarning && presentDevices.Count > 0)
+        {
+            var installed = ReadInstalledDriverVersion(presentDevices[0]);
+            if (installed is not null) setStatus(SetupText.T("AcpiCurrent", installed), true);
+        }
+        else if (anyWarning && !anyUpdated)
+        {
+            setStatus(SetupText.T("AcpiNoPayload"), null);
         }
         return exit;
     }
@@ -242,7 +296,6 @@ internal static class Program
     {
         try
         {
-            // Enum key is ACPI\CLV0002 -> registry path SYSTEM\CurrentControlSet\Enum\ACPI\CLV0002
             var parts = instancePrefix.Split('\\');
             string path = $@"SYSTEM\CurrentControlSet\Enum\{parts[0]}\{parts[1]}";
             using var k = Registry.LocalMachine.OpenSubKey(path);
@@ -270,7 +323,7 @@ internal static class Program
                 if (Version.TryParse(obj["DriverVersion"]?.ToString(), out var v)) return v;
             }
         }
-        catch (Exception ex) { Log("AcpiBridge: WMI version query failed: " + ex.Message); }
+        catch { }
         return null;
     }
 
@@ -300,9 +353,9 @@ internal static class Program
         var blocks = output.Split(new[] { "\r\n\r\n", "\n\n" }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var block in blocks)
         {
-            var published = Regex.Match(block, @"(?:Published Name|发布名称)\s*:\s*(\S+)", RegexOptions.IgnoreCase);
-            var original = Regex.Match(block, @"(?:Original Name|原始名称)\s*:\s*(\S+)", RegexOptions.IgnoreCase);
-            var version = Regex.Match(block, @"(?:Driver Version|驱动程序版本)\s*:\s*([0-9\.]+)", RegexOptions.IgnoreCase);
+            var published = Regex.Match(block, @"(?:Published Name|发布名称|發佈名稱)\s*:\s*(\S+)", RegexOptions.IgnoreCase);
+            var original = Regex.Match(block, @"(?:Original Name|原始名称|原始名稱)\s*:\s*(\S+)", RegexOptions.IgnoreCase);
+            var version = Regex.Match(block, @"(?:Driver Version|驱动程序版本|驅動程式版本)\s*:\s*([0-9\.]+)", RegexOptions.IgnoreCase);
             if (!published.Success || !original.Success) continue;
             Version.TryParse(version.Success ? version.Groups[1].Value : string.Empty, out var v);
             result.Add(new DriverPackage(Path.GetFileName(published.Groups[1].Value), original.Groups[1].Value, v));
@@ -331,4 +384,7 @@ internal static class Program
         }
         catch (Exception ex) { output = ex.Message; return -1; }
     }
+
+    private static string Truncate(string text, int max) =>
+        text.Length <= max ? text : text[..max] + "…";
 }

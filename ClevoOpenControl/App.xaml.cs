@@ -106,7 +106,7 @@ public partial class App : Application
             }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
-        AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity };
+        AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
 
         var window = new MainWindow();
         AppServices.MainWindow = window;

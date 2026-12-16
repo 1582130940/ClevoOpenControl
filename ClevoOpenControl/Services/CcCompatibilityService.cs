@@ -188,7 +188,7 @@ public sealed class CcCompatibilityService
             int raw = s.KeyboardSleepTimerRaw.Value;
             bool disabled = (raw & unchecked((int)0x80000000)) != 0;
             int seconds = raw & 0x0FFFFFFF;
-            if (seconds >= 5) settings.Keyboard.SleepTimerMinutes = seconds / 60;
+            if (seconds >= 5) settings.Keyboard.SleepTimerSeconds = seconds;
             settings.Keyboard.SleepTimerEnabled = !disabled;
             changed = true;
         }
