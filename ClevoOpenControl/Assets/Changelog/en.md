@@ -1,3 +1,23 @@
+## 0.0.1.7
+- Restored the Power page GPU power-limit card to half width with compact inline stats; the slider and input no longer stretch across the card.
+- Removed repeated words from Power page labels (the duplicated "live MSR / live / default" prefixes/suffixes in the PL, live power and BIOS default rows) and corrected the DCHU tip to match the actual side-by-side layout.
+- Rebuilt the Battery page rows as uniform rows; hidden entries collapse as whole rows so no blank gap remains between charge power and battery voltage; fixed cross-thread UI updates in the battery refresh.
+- Dashboard telemetry cards now size to their visible rows instead of leaving blank space; unified the Mainboard/Memory card heading style with the CPU/GPU cards and aligned the GPU status row height with the other telemetry rows.
+- Another full pass over typography, spacing, alignment and hidden-row behaviour across all pages.
+- Changelog, color picker, system info and donation dialogs now use the same title bar as the main window (icon + title + close button), fixing the misaligned title and close button; the color field marker stays inside the field and presets use an aligned 4×4 grid.
+
+## 0.0.1.6
+- Fixed Maximum / MAX-Q fan modes not taking effect on some ECs: they now force full duty through the PK04(1)/0xC1 duty channel and restore firmware auto control when switching back, exiting or resuming from sleep.
+- Fixed per-key RGB keyboards not responding: reports are sent as 64-byte HID packets, and the keyboard MCU sleep timer is woken and re-armed at startup and before every keyboard operation.
+- Fixed light bar control: uses 64-byte reports and the X58 parameter order so effect, color, brightness and speed apply immediately.
+- Lighting settings now apply immediately with the Apply buttons removed; keyboard and light bar speed and brightness default to 2, random-capable effects default to random colors, and the light bar Effect title position was adjusted.
+- Added per-key Blink (custom matrix or random per-LED colors) and implemented Ripple and FadeInOut through a low-level keyboard hook.
+- Previews mirror the hardware blink frames; preview animations pause while the keyboard/light bar is asleep or the window is minimized, and the light bar follows the keyboard sleep timer.
+- All OSD notifications now have centered icons with a slightly larger badge.
+- Reworked the Power page into a 2×2 layout (live power, CC saved values, CPU power features, PL settings) and added live GPU power, CPU + GPU total and BIOS default PL values; moved battery voltage to the Battery page.
+- Fixed the NVIDIA power-limit card being hidden on newer drivers: when `power.limit` is N/A it reads `enforced.power.limit` with a `-q -d POWER` fallback, and shows the current limit, default limit and Dynamic Boost headroom.
+- Unified heading, label and hint typography and spacing across pages; the Power page uses a compact layout with the GPU power-limit card back at half width instead of full-width value rows, Fn read results are arranged compactly, and hidden battery rows no longer leave blank gaps.
+
 ## 0.0.1.5
 - Autostart task now starts at logon of any user with highest privileges, uses localized author/description metadata, and has no logon delay.
 - Faster logon startup: hardware probing runs in parallel, Control Center processes are stopped first, and custom fan control engages as early as possible.

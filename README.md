@@ -84,24 +84,32 @@ capability-gating every hardware feature.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
   The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
-  default fan table** (the same default points are shared by all fans).
-- **Power** — dedicated sidebar page: active MSR 0x610/RAPL limits and time windows, live CPU package power,
-  Control Center saved values (DCHU), PL1/PL2/PL time inputs with valid range (1–330 W), CPU SpeedStep,
-  Speed Shift EPP (0–100), and NVIDIA GPU board power limit with its valid range and default.
+  default fan table** (the same default points are shared by all fans). Maximum / MAX-Q modes force full duty
+  through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
+  switching back, exit or resume from sleep.
+- **Power** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
+  settings): active MSR 0x610/RAPL limits and time windows, live CPU package power, GPU power and CPU + GPU
+  total, Control Center saved values (DCHU) and BIOS defaults, PL1/PL2/PL time inputs with valid range (1–330 W),
+  CPU SpeedStep, Speed Shift EPP (0–100), and NVIDIA GPU board power limit with live ceiling, default and Dynamic
+  Boost headroom.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
   where firmware requires it.
 - **Lighting** — per-key RGB (HID PID 8910), multi-zone RGB (3/4/6 zones), and legacy DCHU command-103 RGB/15-color
   keyboards (single-zone KB types 1/6/22/38 and 3-zone type 2) with optional `CLEVO_GET` WMI `SetKBLED` fallback.
-  Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**; zone colors have
-  per-zone pickers. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow
-  Windows animation settings.
+  Changes apply immediately; keyboard and light bar speed/brightness default to 2 and random-capable effects
+  default to random colors. Per-key RGB supports per-key Blink (custom matrix or random per-LED colors), with
+  Ripple and FadeInOut driven through a low-level keyboard hook. Previews mirror the hardware blink frames and
+  pause while the keyboard/light bar is asleep or the window is minimized; the light bar follows the keyboard
+  sleep timer. Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**; zone
+  colors have per-zone pickers. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and
+  OSD follow Windows animation settings.
 - **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the
   EC version and Fn-lock state from firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
-  50%) and duration (1–5 s, default 2 s).
-- **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes with read-back.
+  50%) and duration (1–5 s, default 2 s); every OSD notification has a centered icon badge.
+- **Battery** — large battery gauge, capacity details, charge/discharge power, voltage and charging modes with read-back.
 - **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s), DDR5 SPD temperature
   when exposed, disk temperature, and Intel NPU usage.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
