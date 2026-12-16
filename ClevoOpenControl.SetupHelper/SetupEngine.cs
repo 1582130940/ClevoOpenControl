@@ -103,14 +103,43 @@ public static class SetupEngine
         }
         finally
         {
-            try { File.AppendAllText(_logFile, LogBuffer.ToString(), Encoding.UTF8); } catch { }
+            AppendLogRotating(_logFile, LogBuffer.ToString());
             Emit(done: true, running: false);
         }
         return exit;
     }
 
+    private const long MaxLogBytes = 256 * 1024;
+
+    /// <summary>Appends the run log, rotating to setup-helper.log.1 once the file exceeds 256 KB.</summary>
+    private static void AppendLogRotating(string? path, string text)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrEmpty(text)) return;
+        try
+        {
+            if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(text) > MaxLogBytes)
+            {
+                var backup = path + ".1";
+                try
+                {
+                    if (File.Exists(backup)) File.Delete(backup);
+                    File.Move(path, backup);
+                }
+                catch { try { File.WriteAllText(path, string.Empty); } catch { } }
+            }
+            // Skip identical back-to-back runs (e.g. repeated installer retries) to avoid disk spam.
+            if (File.Exists(path) && new FileInfo(path).Length > 0)
+            {
+                var tail = File.ReadAllText(path, Encoding.UTF8);
+                if (tail.EndsWith(text, StringComparison.Ordinal)) return;
+            }
+            File.AppendAllText(path, text, Encoding.UTF8);
+        }
+        catch { }
+    }
+
     // ------------------------------------------------------------------
-    // Required components (DCHU DLL, ACPI devices, CCDCHUService, PawnIO)
+    // Required components (DCHU DLL, ACPI devices, CCDDCHUService, PawnIO)
     // ------------------------------------------------------------------
     private static void RepairPrivateDchu(string baseDir, bool dryRun, Action<string> log)
     {

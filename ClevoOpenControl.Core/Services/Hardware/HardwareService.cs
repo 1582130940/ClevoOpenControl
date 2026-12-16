@@ -75,6 +75,92 @@ public sealed class HardwareService : IDisposable
     // ---------------------------------------------------------------------
     private HardwareCapabilities ProbeCapabilities()
     {
+        // Safe mode returns before any WMI/COM/DLL probing: pure UI preview with no hardware access.
+        if (AppEnvironment.IsSafeMode)
+        {
+            string safeModel = "Safe mode notebook";
+            string safeCpu = "Safe mode CPU";
+            try
+            {
+                safeModel = Convert.ToString(Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName", null)) ?? safeModel;
+                safeCpu = Convert.ToString(Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null)) ?? safeCpu;
+            }
+            catch { }
+            return new HardwareCapabilities
+            {
+                IsSafeMode = true,
+                HasDchu = true,
+                HasCcdchuService = true,
+                HasPawnIo = true,
+                HasPowerModes = true,
+                HasPowerSavingMode = true,
+                HasSpeedStepControl = true,
+                HasSpeedShiftControl = true,
+                HasC1EControl = true,
+                HasGpuPowerLimit = true,
+                HasFanControl = true,
+                FanCount = 2,
+                HasCpuFan = true,
+                HasGpuFan = true,
+                HasSystemFan = false,
+                HasFanTurbo = true,
+                HasTurboFanSwitch = true,
+                HasFanOffsetControl = true,
+                HasNoiselessMode = true,
+                HasPl1Pl2 = true,
+                HasGpuSwitch = true,
+                GpuIntegratedSupported = true,
+                GpuHybridSupported = true,
+                GpuDiscreteSupported = true,
+                HasTouchpadControl = true,
+                HasCameraControl = true,
+                HasAirplaneControl = true,
+                HasKeyboardSettings = true,
+                HasMicrophone = true,
+                HasFnHotkeys = true,
+                KeyboardBackend = KeyboardBackend.PerKey,
+                MultiZoneCount = 3,
+                LegacyRgbKeyboard = false,
+                HasLegacyRgbEffects = false,
+                LegacyRgbZoneCount = 0,
+                ClevoModelId = 0,
+                HasClevoWmi = true,
+                HasKeyboardLed = true,
+                HasPerKeyCustomColors = true,
+                HasLightBar = true,
+                HasKeyboardSleepTimer = true,
+                HasBattery = true,
+                HasBatteryChargeMode = true,
+                HasBatteryChargePower = true,
+                HasBrightness = true,
+                HasBlueLightFilter = true,
+                HasVolume = true,
+                HasCpuTemperature = true,
+                HasCpuPower = true,
+                HasGpuTemperature = true,
+                HasGpuPower = true,
+                HasDiscreteGpu = true,
+                HasIntegratedGpu = true,
+                IntegratedGpuName = "Intel(R) Arc(TM) Graphics (safe mode)",
+                DiscreteGpuName = "NVIDIA GeForce RTX (safe mode)",
+                HasNpu = true,
+                HasNpuUsage = true,
+                HasMemoryTemperature = true,
+                HasDiskTemperature = true,
+                HasPchTemperature = true,
+                NpuName = "Intel(R) AI Boost (safe mode)",
+                AcpiDevices = [],
+                Model = safeModel,
+                BoardName = "Safe mode board",
+                BoardVendor = "Safe mode",
+                CpuName = safeCpu,
+                GpuName = "NVIDIA GeForce RTX (safe mode)",
+                Notes = "Safe mode (hardware access disabled)",
+            };
+        }
+
         string model = Os.GetSystemModel();
         var (boardName, boardVendor) = Os.GetBoardInfo();
         string cpuName = Os.GetCpuName();
@@ -92,68 +178,6 @@ public sealed class HardwareService : IDisposable
         double? thermalTemp = Os.GetThermalZoneTemperatureC();
         bool nvidia = Os.TryGetNvidiaTelemetry(out var gpuUsage, out var gpuClock, out var gpuTemp, out var gpuPower, out var gpuMemUsed, out var gpuMemTotal);
         bool hasNpuUsage = npuName is not null && Os.TryGetNpuUsagePercent().HasValue;
-
-        if (AppEnvironment.IsSafeMode)
-        {
-            return new HardwareCapabilities
-            {
-                IsSafeMode = true,
-                HasDchu = true,
-                HasCcdchuService = true,
-                HasPawnIo = true,
-                HasPowerModes = true,
-                HasFanControl = true,
-                FanCount = 2,
-                HasCpuFan = true,
-                HasGpuFan = true,
-                HasSystemFan = false,
-                HasFanTurbo = true,
-                HasNoiselessMode = true,
-                HasPl1Pl2 = true,
-                HasGpuSwitch = true,
-                GpuIntegratedSupported = true,
-                GpuHybridSupported = true,
-                GpuDiscreteSupported = true,
-                HasTouchpadControl = true,
-                HasCameraControl = true,
-                HasAirplaneControl = true,
-                HasKeyboardSettings = true,
-                HasMicrophone = true,
-                HasFnHotkeys = true,
-                KeyboardBackend = KeyboardBackend.PerKey,
-                HasKeyboardLed = true,
-                HasPerKeyCustomColors = true,
-                HasLightBar = true,
-                HasKeyboardSleepTimer = true,
-                HasBattery = true,
-                HasBatteryChargeMode = true,
-                HasBatteryChargePower = true,
-                HasBrightness = true,
-                HasBlueLightFilter = true,
-                HasVolume = true,
-                HasCpuTemperature = true,
-                HasCpuPower = true,
-                HasGpuTemperature = true,
-                HasGpuPower = true,
-                HasDiscreteGpu = true,
-                HasIntegratedGpu = true,
-                IntegratedGpuName = integratedGpuName ?? "Intel(R) Arc(TM) Graphics",
-                DiscreteGpuName = discreteGpuName ?? gpuName,
-                HasNpu = npuName is not null,
-                HasNpuUsage = hasNpuUsage,
-                HasMemoryTemperature = true,
-                HasDiskTemperature = true,
-                HasPchTemperature = true,
-                NpuName = npuName,
-                AcpiDevices = acpiDevices,
-                Model = model,
-                BoardName = boardName,
-                BoardVendor = boardVendor,
-                CpuName = cpuName,
-                GpuName = gpuName,
-                Notes = "Safe mode (hardware writes disabled)",
-            };
-        }
 
         bool hasDchu = DchuProtocol.TryGetBuffer(12, out var buf12);
         byte[] buf13 = new byte[256];
@@ -173,6 +197,7 @@ public sealed class HardwareService : IDisposable
 
         // Keyboard type / LED capabilities (CC 4.0 cmd 13 layout).
         int kbType = hasFanInfo ? buf13[15] : 0;
+        _legacyKbType = kbType;
         if (kbType is 3 or 19 or 35 or 51 or 243) kbType = 3;
         bool perKey = hasDchu && DchuProtocol.TryReadAppLinear(AppPerKeyStatus, 1, out var pk) && pk[0] == 0;
         bool multiZone = !perKey && kbType != 0 && hasDchu && DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out _);
@@ -180,6 +205,38 @@ public sealed class HardwareService : IDisposable
         KeyboardBackend backend = (kbType == 3 || perKey) ? KeyboardBackend.PerKey
             : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
         bool perKeyCustom = backend == KeyboardBackend.PerKey && PerKeyHidService.IsPresent();
+        int multiZoneCount = 0;
+        if (backend == KeyboardBackend.MultiZone)
+        {
+            multiZoneCount = kbType is 7 or 23 ? 4 : 3;
+            if (cap is not null && extendedCap)
+            {
+                if ((cap[23] & 0x08) != 0) multiZoneCount = Math.Max(multiZoneCount, 5);
+                if ((cap[23] & 0x20) != 0) multiZoneCount = 6;
+            }
+        }
+        // Legal/firmware fallback for older Clevo Insyde models (protocol references:
+        // DeviceIoControl/CppKeyboardColour, ClevoControlPanel, Monster Control): DCHU command
+        // 103 carries one RGB value per zone. KB types 1/6/22/38 are single-zone RGB/15-color
+        // (22 = 0x16), type 2 is a 3-zone RGB controller. Types 7/23 use the modern AppSettings
+        // multi-zone package 44 path above. Only used when the modern path is unavailable.
+        bool legacyRgb = false;
+        bool legacyEffects = false;
+        int legacyZones = 0;
+        if (hasDchu && backend == KeyboardBackend.None && kbType != 0)
+        {
+            if (kbType is 1 or 6 or 22 or 38)
+            {
+                backend = KeyboardBackend.LegacySingleZone; legacyRgb = true; legacyZones = 1;
+                legacyEffects = kbType is 6 or 22 or 38;
+            }
+            else if (kbType == 2)
+            {
+                backend = KeyboardBackend.LegacyMultiZone; legacyRgb = true; legacyZones = 3;
+                legacyEffects = true;
+            }
+        }
+        if (backend == KeyboardBackend.MultiZone && multiZoneCount == 0) multiZoneCount = 3;
 
         // Light bar: extended capability bit cap[23] & 0x80 (_000F_2004), CC hotkey flag
         // or the dedicated 048D:8911 / usage FF89:00CD HID collection.
@@ -247,11 +304,19 @@ public sealed class HardwareService : IDisposable
 
         // CPU temperature and package power are read through PawnIO IntelMSR first; the EC/thermal zone
         // readings are only a capability fallback.
+        bool hasClevoWmi = ClevoWmiService.IsAvailable();
+        bool hasFanOffset = hasDchu && DchuProtocol.TryReadApp(4, 7, 1, out _);
+        bool hasTurboSwitch = hasDchu && DchuProtocol.TryReadApp(4, 8, 1, out _);
         bool msrInit = Msr.TryInitialize();
         bool msrCpuTemp = msrInit && Msr.TryReadCpuTemperature(out _);
         bool msrCpuPower = msrInit && Msr.TryProbePackageEnergy();
         bool cpuTempAvailable = msrCpuTemp || thermalTemp.HasValue || ecCpuTemp.HasValue;
         bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
+
+        // Extended modules: CPU power policies via Windows (safe, no raw MSR writes), GPU
+        // board limit through read-only nvidia-smi probing, and CC's Power Saving EC mode.
+        WindowsProcessorPolicyService.Probe(out bool speedStep, out bool speedShift, out bool c1e);
+        bool gpuPowerLimit = Os.TryGetNvidiaPowerLimits(out _);
 
         return new HardwareCapabilities
         {
@@ -260,12 +325,19 @@ public sealed class HardwareService : IDisposable
             HasCcdchuService = ComponentHealth.HasCcdchuService(),
             HasPawnIo = PawnIoDevice.IsPresent(),
             HasPowerModes = hasDchu,
+            HasPowerSavingMode = hasDchu,
+            HasSpeedStepControl = speedStep,
+            HasSpeedShiftControl = speedShift,
+            HasC1EControl = c1e,
+            HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,
             FanCount = Math.Clamp(fanCount, 1, 4),
             HasCpuFan = hasCpuFan,
             HasGpuFan = hasGpuFan,
             HasSystemFan = hasSystemFan,
             HasFanTurbo = fanTurbo,
+            HasTurboFanSwitch = hasTurboSwitch,
+            HasFanOffsetControl = hasFanOffset,
             HasNoiselessMode = noiselessMode,
             HasPl1Pl2 = pl1Pl2,
             HasGpuSwitch = gpuSwitchCap,
@@ -277,6 +349,12 @@ public sealed class HardwareService : IDisposable
             HasMicrophone = microphone,
             HasFnHotkeys = fnHotkeys,
             KeyboardBackend = backend,
+            MultiZoneCount = multiZoneCount,
+            LegacyRgbKeyboard = legacyRgb,
+            HasLegacyRgbEffects = legacyEffects,
+            LegacyRgbZoneCount = legacyZones,
+            ClevoModelId = Os.GetClevoModelId(),
+            HasClevoWmi = hasClevoWmi,
             HasKeyboardLed = backend != KeyboardBackend.None,
             HasPerKeyCustomColors = perKeyCustom,
             HasLightBar = hasDchu && lightBar,
@@ -341,6 +419,7 @@ public sealed class HardwareService : IDisposable
         if (AppEnvironment.IsSafeMode) { _mockMode = mode; return true; }
         byte value = mode.ToHardware();
         bool ok = DchuProtocol.WriteAppByte(1, 1, value);
+        ok |= DchuProtocol.WriteAppByte(1, 16, value);
         uint payload = value;
         if (mode == PowerMode.Performance)
         {
@@ -354,6 +433,7 @@ public sealed class HardwareService : IDisposable
 
     private static int FanSlotAddress(PowerMode mode) => mode switch
     {
+        PowerMode.PowerSaving => AppFanModeSlotBase + 1,
         PowerMode.Performance => AppFanModeSlotBase + 2,
         PowerMode.Entertainment => AppFanModeSlotBase + 3,
         _ => AppFanModeSlotBase,
@@ -363,6 +443,7 @@ public sealed class HardwareService : IDisposable
     {
         PowerMode.Performance => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom or FanMode.MaxQ,
         PowerMode.Entertainment => fanMode is FanMode.Auto or FanMode.Silent or FanMode.Max or FanMode.Custom,
+        PowerMode.PowerSaving => fanMode is FanMode.Auto or FanMode.Silent or FanMode.Max or FanMode.Custom,
         _ => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom,
     };
 
@@ -428,15 +509,111 @@ public sealed class HardwareService : IDisposable
         return ok;
     }
 
-    /// <summary>Direct fan duty override used by the low-latency custom fan scheduler.</summary>
+    /// <summary>
+    /// Direct per-fan duty override used by the low-latency custom fan scheduler.
+    /// Uses the SetDCHU_Data(4) PK04(1) packet with EC command 0xC1, matching
+    /// ClevoFanControl: [1, fanIndex+1, rawDuty, 0, 0, 0, 0xC1, ...]. Falls back to
+    /// CC's fan offset command when the direct packet is rejected.
+    /// </summary>
     public bool ApplyManualFanDuty(int percent)
     {
         percent = Math.Clamp(percent, 0, 100);
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanControl) return false;
+        int count = Math.Clamp(Capabilities.FanCount, 1, 4);
+        bool ok = true;
+        for (int i = 0; i < count; i++)
+        {
+            var packet = new byte[256];
+            packet[0] = 1;
+            packet[1] = (byte)(i + 1);
+            packet[2] = (byte)Math.Round(255.0 * percent / 100.0);
+            packet[6] = 0xC1;
+            ok &= DchuProtocol.TrySetData(4, packet, 256);
+        }
+        if (ok) return true;
+        // Fallback: CC fan offset (121/14 + AppSettings 4/7).
         int normalized = (int)Math.Round(255.0 * percent / 100.0);
-        bool ok = DchuProtocol.SetSubCommand(121, 14, (uint)normalized);
+        return DchuProtocol.SetSubCommand(121, 14, (uint)normalized) &&
+               DchuProtocol.WriteAppByte(4, 7, (byte)percent);
+    }
+
+    /// <summary>Applies separate per-fan duties (0..100) using the PK04(1)/0xC1 direct protocol.</summary>
+    public bool ApplyManualFanDuties(IReadOnlyList<int> duties)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasFanControl || duties.Count == 0) return false;
+        int count = Math.Clamp(Capabilities.FanCount, 1, 4);
+        bool ok = true;
+        for (int i = 0; i < count; i++)
+        {
+            int percent = Math.Clamp(i < duties.Count ? duties[i] : duties[^1], 0, 100);
+            var packet = new byte[256];
+            packet[0] = 1;
+            packet[1] = (byte)(i + 1);
+            packet[2] = (byte)Math.Round(255.0 * percent / 100.0);
+            packet[6] = 0xC1;
+            ok &= DchuProtocol.TrySetData(4, packet, 256);
+        }
+        if (ok) return true;
+        int fallback = duties.Max();
+        return ApplyManualFanDuty(fallback);
+    }
+
+    /// <summary>Returns the fan channels to firmware-automatic control (SetDCHU_Data 0x69 mask).</summary>
+    public bool RestoreFirmwareFanAuto()
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasFanControl) return false;
+        int count = Math.Clamp(Capabilities.FanCount, 1, 4);
+        uint mask = (uint)((1 << count) - 1);
+        var payload = BitConverter.GetBytes(mask);
+        return DchuProtocol.TrySetData(0x69, payload, payload.Length);
+    }
+
+    public bool TryReadFanOffset(out int percent)
+    {
+        percent = 0;
+        if (AppEnvironment.IsSafeMode) { percent = 0; return true; }
+        if (!Capabilities.HasFanOffsetControl) return false;
+        if (!DchuProtocol.TryReadApp(4, 7, 1, out var data) || data[0] > 100) return false;
+        percent = data[0];
+        return true;
+    }
+
+    /// <summary>Sets the CC fan speed offset (0..100 %) and stores it in the active power-mode slot.</summary>
+    public bool SetFanOffset(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasFanOffsetControl) return false;
+        uint raw = (uint)Math.Round(255.0 * percent / 100.0);
+        bool ok = DchuProtocol.SetSubCommand(121, 14, raw);
         ok |= DchuProtocol.WriteAppByte(4, 7, (byte)percent);
+        var mode = GetPowerMode();
+        int slot = mode switch { PowerMode.PowerSaving => 1, PowerMode.Performance => 2, PowerMode.Entertainment => 3, _ => 0 };
+        DchuProtocol.WriteAppLinearByte(1098 + slot, (byte)percent);
+        return ok;
+    }
+
+    public bool TryReadTurboFan(out bool enabled)
+    {
+        enabled = false;
+        if (AppEnvironment.IsSafeMode) { enabled = false; return true; }
+        if (!Capabilities.HasTurboFanSwitch) return false;
+        if (!DchuProtocol.TryReadApp(4, 8, 1, out var data)) return false;
+        enabled = data[0] != 0;
+        return true;
+    }
+
+    /// <summary>CC Turbo Fan switch (AppSettings 4/8 + power-mode command bit 0x40).</summary>
+    public bool SetTurboFan(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasTurboFanSwitch) return false;
+        bool ok = DchuProtocol.WriteAppByte(4, 8, enabled ? (byte)1 : (byte)0);
+        // Re-apply the current power mode so FnKey-equivalent turbo bits are refreshed.
+        ok &= SetPowerMode(GetPowerMode());
         return ok;
     }
 
@@ -487,7 +664,11 @@ public sealed class HardwareService : IDisposable
                 CpuTemperatureC = 54, GpuTemperatureC = 46, SysTemperatureC = 45,
             };
         }
-        if (!DchuProtocol.TryGetBuffer(12, out var b)) return new FanStatus();
+        if (!DchuProtocol.TryGetBuffer(12, out var b))
+        {
+            if (Capabilities.HasClevoWmi && ClevoWmiService.TryReadFanTelemetry(out var wmi)) b = wmi;
+            else return new FanStatus();
+        }
         return new FanStatus
         {
             Fan1Rpm = RpmFromCounter((b[2] << 8) | b[3]),
@@ -558,6 +739,46 @@ public sealed class HardwareService : IDisposable
         public int MaxRpm => (Bytes[8] << 8) | Bytes[9];
         public int TurboMaxRpm => (Bytes[12] << 8) | Bytes[13];
     }
+
+    /// <summary>
+    /// Captures each fan's firmware default curve the first time the fan tables are read,
+    /// so Restore default always restores the selected fan's own default instead of fan 1's.
+    /// </summary>
+    public void EnsureFanDefaultsCaptured()
+    {
+        if (Capabilities.FanCount <= 0) return;
+        bool allCaptured = true;
+        for (int i = 0; i < Capabilities.FanCount; i++)
+            if (!_settings.Current.FanDefaults.ContainsKey(i)) { allCaptured = false; break; }
+        if (allCaptured) return;
+        if (AppEnvironment.IsSafeMode)
+        {
+            bool mockChanged = false;
+            for (int i = 0; i < Math.Max(1, Capabilities.FanCount); i++)
+            {
+                if (_settings.Current.FanDefaults.ContainsKey(i)) continue;
+                _settings.Current.FanDefaults[i] = new FanCurve();
+                mockChanged = true;
+            }
+            if (mockChanged) _settings.Save();
+            return;
+        }
+        var current = ReadFanCurves();
+        if (current is null) return;
+        bool changed = false;
+        foreach (var (index, curve) in current)
+        {
+            if (index < 0 || index >= Capabilities.FanCount) continue;
+            if (_settings.Current.FanDefaults.ContainsKey(index)) continue;
+            _settings.Current.FanDefaults[index] = curve.Clone();
+            changed = true;
+        }
+        if (changed) _settings.Save();
+    }
+
+    /// <summary>Returns the captured per-fan default curve, or the CC built-in default table.</summary>
+    public FanCurve GetFanDefault(int fanIndex) =>
+        _settings.Current.GetFanDefault(fanIndex)?.Clone() ?? new FanCurve();
 
     /// <summary>Reads fan tables on explicit user request (fan curve panel).</summary>
     public Dictionary<int, FanCurve>? ReadFanCurves()
@@ -665,8 +886,14 @@ public sealed class HardwareService : IDisposable
     }
 
     // ---------------------------------------------------------------------
-    // PL1 / PL2 (CC 4.0 AppSettings page 6 offsets 33/37, defaults at 110/112)
+    // PL1 / PL2 / PL time (CC 4.0 AppSettings page 6: 33/37/41 current, 110/112/114 defaults)
     // ---------------------------------------------------------------------
+    public const int PowerLimitMinWatts = 1;
+    public const int PowerLimitMaxWatts = 330;
+
+    /// <summary>PL time values offered by Control Center's CPU OC panel (seconds).</summary>
+    public static readonly int[] PlTimeOptions = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128];
+
     public bool TryReadPl1Pl2(out int pl1, out int pl2)
     {
         pl1 = 0; pl2 = 0;
@@ -675,7 +902,7 @@ public sealed class HardwareService : IDisposable
         {
             int a = BitConverter.ToInt32(cur1, 0);
             int b = BitConverter.ToInt32(cur2, 0);
-            if (a is >= 5 and <= 350 && b is >= 5 and <= 450)
+            if (a is >= PowerLimitMinWatts and <= PowerLimitMaxWatts && b is >= PowerLimitMinWatts and <= PowerLimitMaxWatts)
             {
                 pl1 = a; pl2 = b;
                 return true;
@@ -685,22 +912,120 @@ public sealed class HardwareService : IDisposable
         if (!DchuProtocol.TryReadApp(6, 112, 4, out var b2)) return false;
         int def1 = BitConverter.ToUInt16(b1, 0);
         int def2 = BitConverter.ToInt32(b2, 0);
-        if (def1 is < 5 or > 350 || def2 is < 5 or > 450) return false;
+        if (def1 is < PowerLimitMinWatts or > PowerLimitMaxWatts || def2 is < PowerLimitMinWatts or > PowerLimitMaxWatts) return false;
         pl1 = def1; pl2 = def2;
         return true;
     }
 
-    public bool SetPl1Pl2(int pl1, int pl2)
+    public bool TryReadPlTime(out float seconds)
     {
-        if (AppEnvironment.IsSafeMode) return true;
-        pl1 = Math.Clamp(pl1, 5, 250);
-        pl2 = Math.Clamp(pl2, 5, 350);
-        // CC 4.0 CpuocViewModel writes Int32 values to DCHU AppSettings 6/33 (PL1) and 6/37 (PL2),
-        // then flags the profile as saved at 6/32.
+        seconds = 0;
+        if (AppEnvironment.IsSafeMode) { seconds = 28; return true; }
+        if (DchuProtocol.TryReadApp(6, 41, 4, out var cur))
+        {
+            float value = BitConverter.ToSingle(cur, 0);
+            if (value is >= 1 and <= 128) { seconds = value; return true; }
+        }
+        if (!DchuProtocol.TryReadApp(6, 114, 4, out var def)) return false;
+        float fallback = BitConverter.ToSingle(def, 0);
+        if (fallback is < 1 or > 128) return false;
+        seconds = fallback;
+        return true;
+    }
+
+    /// <summary>
+    /// Live package PL1/PL2 read from MSR 0x610 via PawnIO. Reads values changed by external
+    /// tools such as ThrottleStop, not the cached DCHU values.
+    /// </summary>
+    public bool TryReadLivePl1Pl2(out double pl1, out double pl2)
+    {
+        pl1 = pl2 = 0;
+        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; return true; }
+        if (!Msr.TryReadRapPowerLimits(out pl1, out pl2)) return false;
+        if (pl1 is < PowerLimitMinWatts or > 1000 || pl2 is < PowerLimitMinWatts or > 1000) return false;
+        return true;
+    }
+
+    public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null)
+    {
+        pl1 = Math.Clamp(pl1, PowerLimitMinWatts, PowerLimitMaxWatts);
+        pl2 = Math.Clamp(pl2, PowerLimitMinWatts, PowerLimitMaxWatts);
+        if (plTime.HasValue) plTime = Math.Clamp(plTime.Value, 1f, 128f);
+        if (AppEnvironment.IsSafeMode)
+        {
+            _settings.Current.Pl1Watts = pl1;
+            _settings.Current.Pl2Watts = pl2;
+            return true;
+        }
+        // CC 4.0 CpuocViewModel writes Int32 PL1 at 6/33, Int32 PL2 at 6/37, float PL time at
+        // 6/41, then flags the profile as saved at 6/32.
         bool ok = DchuProtocol.TryWriteApp(6, 33, BitConverter.GetBytes(pl1));
         ok |= DchuProtocol.TryWriteApp(6, 37, BitConverter.GetBytes(pl2));
+        if (plTime.HasValue) ok |= DchuProtocol.TryWriteApp(6, 41, BitConverter.GetBytes(plTime.Value));
         ok |= DchuProtocol.WriteAppByte(6, 32, 1);
         return ok;
+    }
+
+    // ---------------------------------------------------------------------
+    // CPU power policy controls (SpeedStep / Speed Shift EPP / C1E)
+    // ---------------------------------------------------------------------
+    public bool TryReadSpeedStep(out bool enabled)
+    {
+        enabled = true;
+        if (!Capabilities.HasSpeedStepControl) return false;
+        return WindowsProcessorPolicyService.TryReadSpeedStep(out enabled);
+    }
+
+    public bool SetSpeedStep(bool enabled)
+    {
+        if (!Capabilities.HasSpeedStepControl) return false;
+        return WindowsProcessorPolicyService.SetSpeedStep(enabled);
+    }
+
+    public bool TryReadSpeedShiftEpp(out int ac, out int dc)
+    {
+        ac = dc = 0;
+        if (!Capabilities.HasSpeedShiftControl) return false;
+        return WindowsProcessorPolicyService.TryReadSpeedShiftEpp(out ac, out dc);
+    }
+
+    public bool SetSpeedShiftEpp(int value)
+    {
+        if (!Capabilities.HasSpeedShiftControl) return false;
+        return WindowsProcessorPolicyService.SetSpeedShiftEpp(value);
+    }
+
+    public bool TryReadC1E(out bool enabled)
+    {
+        enabled = true;
+        if (!Capabilities.HasC1EControl) return false;
+        return WindowsProcessorPolicyService.TryReadC1E(out enabled);
+    }
+
+    public bool SetC1E(bool enabled)
+    {
+        if (!Capabilities.HasC1EControl) return false;
+        return WindowsProcessorPolicyService.SetC1E(enabled);
+    }
+
+    // ---------------------------------------------------------------------
+    // GPU board power limit (NVIDIA nvidia-smi)
+    // ---------------------------------------------------------------------
+    public bool TryGetGpuPowerLimit(out GpuPowerLimitInfo info)
+    {
+        info = new GpuPowerLimitInfo { CurrentW = 150, MinW = 50, MaxW = 175, DefaultW = 150 };
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasGpuPowerLimit) return false;
+        return Os.TryGetNvidiaPowerLimits(out info);
+    }
+
+    public bool SetGpuPowerLimit(double watts)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.HasGpuPowerLimit) return false;
+        if (!Os.TryGetNvidiaPowerLimits(out var info)) return false;
+        if (watts < info.MinW || watts > info.MaxW) return false;
+        return Os.SetNvidiaPowerLimit(watts);
     }
 
     // ---------------------------------------------------------------------
@@ -914,13 +1239,15 @@ public sealed class HardwareService : IDisposable
         return Os.TryToggleMicrophoneMute(out muted);
     }
 
-    /// <summary>Cycles the EC power mode: Quiet → Performance → Entertainment → Quiet.</summary>
+    /// <summary>Cycles the EC power mode in Control Center order, including Power Saving when supported.</summary>
     public bool CyclePowerMode(out PowerMode mode)
     {
         var current = GetPowerMode();
+        bool hasSaving = Capabilities.HasPowerSavingMode;
         mode = current switch
         {
-            PowerMode.Quiet => PowerMode.Performance,
+            PowerMode.Quiet => hasSaving ? PowerMode.PowerSaving : PowerMode.Performance,
+            PowerMode.PowerSaving => PowerMode.Performance,
             PowerMode.Performance => PowerMode.Entertainment,
             _ => PowerMode.Quiet,
         };
@@ -1081,10 +1408,35 @@ public sealed class HardwareService : IDisposable
             if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] != 0;
             if (DchuProtocol.TryReadAppLinear(AppFadeColor, 3, out var fc)) state.FadeColor = Rgb(fc, 0);
             if (DchuProtocol.TryReadAppLinear(AppFnColor, 3, out var fnc)) state.FnColor = Rgb(fnc, 0);
-            int[] zoneRegs = [597, 601, 605, 522];
-            for (int i = 0; i < zoneRegs.Length; i++)
+            if (Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.LegacyMultiZone)
             {
-                if (DchuProtocol.TryReadAppLinear(zoneRegs[i], 3, out var z)) state.ZoneColors[i] = Rgb(z, 0);
+                // CC 4.0 stores six zone colors: 1-4 at 597/601/605/522, zone 5 at 539, zone 6 at 525.
+                int[] zoneRegs = [597, 601, 605, 522, 539, 525];
+                for (int i = 0; i < zoneRegs.Length; i++)
+                {
+                    if (DchuProtocol.TryReadAppLinear(zoneRegs[i], 3, out var z)) state.ZoneColors[i] = Rgb(z, 0);
+                }
+            }
+            if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
+            {
+                // Legacy 15-color page-2 layout (Monster Control / CC30): 32 effect, 35 brightness,
+                // 36-39 sleep timer, 80 power, 81..83 all-color, 84+4*i zone [flag,R,G,B].
+                if (DchuProtocol.TryReadApp(2, 80, 1, out var on)) state.Enabled = on[0] != 0;
+                if (DchuProtocol.TryReadApp(2, 32, 1, out var modeByte))
+                    state.Effect = MapLegacyEffectFromByte(modeByte[0]);
+                if (DchuProtocol.TryReadApp(2, 35, 1, out var lvl) && lvl[0] <= 4) state.Brightness = lvl[0];
+                if (DchuProtocol.TryReadApp(2, 36, 4, out var timer))
+                {
+                    int seconds = (timer[1] * 60 + timer[2]) * 60 + timer[3];
+                    state.SleepTimerEnabled = timer[0] != 0;
+                    if (seconds >= 5) state.SleepTimerSeconds = seconds;
+                }
+                if (DchuProtocol.TryReadApp(2, 81, 3, out var allRgb)) state.DefaultColor = Rgb(allRgb, 0);
+                for (int i = 0; i < 3; i++)
+                {
+                    if (DchuProtocol.TryReadApp(2, 84 + 4 * i, 4, out var z) && z[0] != 0)
+                        state.ZoneColors[i] = (z[1] << 16) | (z[2] << 8) | z[3];
+                }
             }
         }
 
@@ -1120,6 +1472,14 @@ public sealed class HardwareService : IDisposable
         _ => 0x0000FF,
     };
 
+    private bool LegacyKeyboardType6 => AppEnvironment.IsSafeMode
+        ? Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone
+        : Capabilities.LegacyRgbKeyboard && _legacyKbType == 6;
+    private bool LegacyKeyboardType38 => AppEnvironment.IsSafeMode
+        ? false
+        : Capabilities.LegacyRgbKeyboard && _legacyKbType == 38;
+    private int _legacyKbType;
+
     private static KeyboardState CloneState(KeyboardState s) => new()
     {
         Effect = s.Effect, Speed = s.Speed, Brightness = s.Brightness, Enabled = s.Enabled,
@@ -1133,6 +1493,66 @@ public sealed class HardwareService : IDisposable
         LightBarBrightness = s.LightBarBrightness, LightBarSpeed = s.LightBarSpeed, LightBarColor = s.LightBarColor,
     };
 
+    /// <summary>
+    /// Control Center defaults: Wave effect, speed 3, brightness 4, sleep timer 30 s enabled,
+    /// blue accent colors (Fn color red), light bar static blue at brightness 4.
+    /// </summary>
+    public static KeyboardState CreateCcDefaultState() => new()
+    {
+        Effect = KeyboardEffect.Wave,
+        Speed = 3,
+        Brightness = 4,
+        Enabled = true,
+        SleepTimerEnabled = true,
+        SleepTimerSeconds = 30,
+        PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray(),
+        BreatheColor = 0x0000FF,
+        BlinkColor = 0x0000FF,
+        RippleColor = 0x0000FF,
+        FadeColor = 0x0000FF,
+        FnColor = 0xFF0000,
+        DefaultColor = 0x0000FF,
+        ZoneColors = [0x0000FF, 0x0000FF, 0x0000FF, 0x0000FF, 0x000000, 0x000000],
+        LightBarEffect = LightBarEffect.Static,
+        LightBarBrightness = 4,
+        LightBarSpeed = 1,
+        LightBarColor = 0x0000FF,
+    };
+
+    /// <summary>Restores the keyboard to CC defaults, applies them, and persists the state.</summary>
+    public KeyboardState ResetKeyboardDefaults()
+    {
+        var defaults = CreateCcDefaultState();
+        if (Capabilities.LegacyRgbKeyboard) defaults.Effect = KeyboardEffect.Custom;
+        if (Capabilities.KeyboardBackend != KeyboardBackend.None)
+        {
+            if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey && Capabilities.HasPerKeyCustomColors &&
+                !AppEnvironment.IsSafeMode)
+            {
+                ApplyPerKeyCustom(defaults.PerKeyColors, defaults.Brightness, defaults.Speed, enabled: true);
+            }
+            ApplyKeyboardState(defaults);
+        }
+        _settings.Current.Keyboard = CloneState(defaults);
+        _settings.Save();
+        return defaults;
+    }
+
+    /// <summary>Restores the light bar to the CC default static blue state.</summary>
+    public bool ResetLightBarDefaults()
+    {
+        var defaults = CreateCcDefaultState();
+        if (Capabilities.HasLightBar)
+            ApplyLightBar(defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor);
+        var saved = _settings.Current.Keyboard;
+        saved.LightBarEffect = defaults.LightBarEffect;
+        saved.LightBarBrightness = defaults.LightBarBrightness;
+        saved.LightBarSpeed = defaults.LightBarSpeed;
+        saved.LightBarColor = defaults.LightBarColor;
+        _settings.Save();
+        return true;
+    }
+
     public bool SetKeyboardBrightness(int brightness)
     {
         brightness = Math.Clamp(brightness, 0, 4);
@@ -1145,6 +1565,13 @@ public sealed class HardwareService : IDisposable
             state.Brightness = brightness;
             state.Enabled = brightness > 0;
             ok |= WriteMultiZone(state);
+        }
+        else if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
+        {
+            var saved = _settings.Current.Keyboard;
+            int[] colors = [saved.ZoneColors.ElementAtOrDefault(0), saved.ZoneColors.ElementAtOrDefault(1), saved.ZoneColors.ElementAtOrDefault(2)];
+            var currentEffect = saved.Effect;
+            ok |= ApplyLegacyRgb(colors, brightness, brightness > 0, currentEffect, saved.Speed);
         }
         return ok;
     }
@@ -1292,27 +1719,168 @@ public sealed class HardwareService : IDisposable
         {
             ok |= WriteMultiZone(state);
         }
+        else if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
+        {
+            ok |= ApplyLegacyRgb(GetLegacyZoneColors(state), state.Brightness, state.Enabled, state.Effect, state.Speed);
+        }
         return ok;
+    }
+
+    private static KeyboardEffect MapLegacyEffectFromByte(byte value) => value switch
+    {
+        1 => KeyboardEffect.Random,
+        2 => KeyboardEffect.Breathe,
+        3 => KeyboardEffect.FadeInOut, // cycle
+        4 => KeyboardEffect.Wave,
+        5 => KeyboardEffect.Scan,      // dance
+        7 => KeyboardEffect.Blink,     // flash
+        _ => KeyboardEffect.Custom,
+    };
+
+    private static byte MapLegacyEffectToByte(KeyboardEffect effect) => effect switch
+    {
+        KeyboardEffect.Random => 1,
+        KeyboardEffect.Breathe => 2,
+        KeyboardEffect.FadeInOut => 3,
+        KeyboardEffect.Wave => 4,
+        KeyboardEffect.Scan => 5,
+        KeyboardEffect.Blink => 7,
+        _ => 0,
+    };
+
+    private int[] GetLegacyZoneColors(KeyboardState state) =>
+        Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone
+            ? [state.ZoneColors.ElementAtOrDefault(0)]
+            : [state.ZoneColors.ElementAtOrDefault(0), state.ZoneColors.ElementAtOrDefault(1), state.ZoneColors.ElementAtOrDefault(2)];
+
+    private bool SendLegacyKbPacket(uint rawPacket)
+    {
+        // Raw 4-byte little-endian SetDCHU_Data(103) packet. RawPacket low 3 bytes are the
+        // payload and the top byte is the subcommand selector (0xF0/0xF1/0xF2/0xF4/0xE0/...).
+        uint value = rawPacket & 0x00FFFFFF;
+        byte sub = (byte)((rawPacket >> 24) & 0xFF);
+        bool ok = DchuProtocol.SetSubCommand(103, sub, value);
+        if (!ok && Capabilities.HasClevoWmi) ok = ClevoWmiService.TrySendKbLed(rawPacket);
+        return ok;
+    }
+
+    /// <summary>
+    /// Applies legacy Clevo RGB/15-color values through DCHU command 103 (0x67):
+    /// 0xF0/0xF1/0xF2 zone colors, 0xF4 brightness, 0xE0 master power and effect packets.
+    /// Encoding follows CC 4.0: KB type 6 uses half-range channels; other types scale blue by
+    /// 200/255. Protocol cross-checked with CC 4.0, CppKeyboardColour, ClevoControlPanel and
+    /// Monster Control.
+    /// </summary>
+    public bool ApplyLegacyRgb(int[] colors, int brightness, bool enabled, KeyboardEffect effect = KeyboardEffect.Custom, int speed = 1)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        if (!Capabilities.LegacyRgbKeyboard) return false;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
+        brightness = Math.Clamp(brightness, 0, 4);
+        speed = Math.Clamp(speed, 1, 3);
+        bool ok = true;
+        if (!enabled || brightness == 0)
+        {
+            ok &= SendLegacyKbPacket(0xF4000000u); // brightness 0 first (CC order)
+            ok &= SendLegacyKbPacket(0xE0000007u); // master off
+            _settings.Current.Keyboard.Brightness = brightness;
+            _settings.Current.Keyboard.Enabled = false;
+            return ok;
+        }
+        byte level = LegacyKeyboardType38
+            ? (byte)(brightness switch { 1 => 47, 2 => 102, 3 => 155, _ => 212 })
+            : (byte)(brightness switch { 1 => 47, 2 => 95, 3 => 143, _ => 191 });
+        ok &= SendLegacyKbPacket(0xF4000000u | level);
+        bool effectMode = Capabilities.HasLegacyRgbEffects && effect != KeyboardEffect.Custom;
+        if (effectMode)
+        {
+            // Breathe uses the current zone colors plus the EC breathe packet.
+            if (effect == KeyboardEffect.Breathe) ok &= WriteLegacyZones(colors);
+            uint effectPacket = effect switch
+            {
+                KeyboardEffect.Random => 0x70000000u,
+                KeyboardEffect.Breathe => 0x1002A000u,
+                KeyboardEffect.FadeInOut => 0x33010000u | (uint)speed, // cycle
+                KeyboardEffect.Wave => 0xB0000000u | (uint)speed,
+                KeyboardEffect.Scan => 0x80000000u | (uint)speed,       // dance
+                KeyboardEffect.Blink => 0xA0000000u | (uint)speed,      // flash
+                _ => 0u,
+            };
+            ok &= SendLegacyKbPacket(effectPacket);
+        }
+        else
+        {
+            ok &= WriteLegacyZones(colors);
+        }
+        // Master power word: enable RGB controller + left/mid/right channels (0xE007B001).
+        ok &= SendLegacyKbPacket(0xE007B001u);
+        PersistLegacyKeyboard(colors, brightness, enabled, effect);
+        return ok;
+    }
+
+    private bool WriteLegacyZones(int[] colors)
+    {
+        bool ok = true;
+        int[] subs = Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone ? [0xF0] : [0xF0, 0xF1, 0xF2];
+        bool half = LegacyKeyboardType6;
+        for (int i = 0; i < subs.Length; i++)
+        {
+            int rgb = colors.ElementAtOrDefault(i) & 0xFFFFFF;
+            int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+            uint payload;
+            if (half)
+            {
+                payload = (uint)(((b >> 1) << 16) | ((r >> 1) << 8) | (g >> 1));
+            }
+            else
+            {
+                int scaledBlue = (int)Math.Round(200.0 / 255.0 * b);
+                payload = (uint)((scaledBlue << 16) | (r << 8) | g);
+            }
+            ok &= SendLegacyKbPacket(((uint)subs[i] << 24) | (payload & 0x00FFFFFF));
+        }
+        return ok;
+    }
+
+    private void PersistLegacyKeyboard(int[] colors, int brightness, bool enabled, KeyboardEffect effect)
+    {
+        DchuProtocol.WriteAppByte(2, 80, enabled ? (byte)1 : (byte)0);
+        DchuProtocol.WriteAppByte(2, 32, MapLegacyEffectToByte(effect));
+        DchuProtocol.WriteAppByte(2, 35, (byte)brightness);
+        int[] padded = [0, 0, 0, 0, 0, 0];
+        for (int i = 0; i < colors.Length && i < 6; i++) padded[i] = colors[i] & 0xFFFFFF;
+        DchuProtocol.TryWriteApp(2, 81, RgbBytes(padded[0]));
+        for (int i = 0; i < 3; i++)
+            DchuProtocol.TryWriteApp(2, 84 + 4 * i, [1, (byte)((padded[i] >> 16) & 0xFF), (byte)((padded[i] >> 8) & 0xFF), (byte)(padded[i] & 0xFF)]);
     }
 
     private bool WriteMultiZone(KeyboardState state)
     {
-        // CC 4.0 multizone command: package 44, 37 bytes.
+        // CC 4.0 multizone command: package 44, 37 bytes. Zones 1-4 are at 17..28, zone 5 at
+        // 29..31 with brightness 32, zone 6 at 33..35 with brightness 36.
+        int zoneCount = Math.Clamp(Capabilities.MultiZoneCount, 3, 6);
         var buf = new byte[37];
         buf[1] = (byte)MapMultiZoneEffect(state.Effect);
         buf[2] = (byte)Math.Clamp(state.Speed, 1, 3);
-        if (!state.Enabled || state.Brightness == 0)
-        {
-            buf[16] = 0; buf[32] = 0; buf[36] = 0;
-        }
-        else
-        {
-            buf[16] = (byte)Math.Clamp(state.Brightness, 1, 4);
-        }
+        int brightness = !state.Enabled || state.Brightness == 0 ? 0 : Math.Clamp(state.Brightness, 1, 4);
+        buf[16] = (byte)brightness;
         for (int i = 0; i < 4; i++)
         {
-            var c = RgbBytes(state.ZoneColors.ElementAtOrDefault(i));
+            // A 3-zone keyboard leaves the fourth field dark.
+            var c = i < zoneCount ? RgbBytes(state.ZoneColors.ElementAtOrDefault(i)) : new byte[3];
             buf[17 + i * 3] = c[0]; buf[18 + i * 3] = c[1]; buf[19 + i * 3] = c[2];
+        }
+        if (zoneCount >= 5)
+        {
+            var c5 = RgbBytes(state.ZoneColors.ElementAtOrDefault(4));
+            buf[29] = c5[0]; buf[30] = c5[1]; buf[31] = c5[2];
+            buf[32] = (byte)brightness;
+        }
+        if (zoneCount >= 6)
+        {
+            var c6 = RgbBytes(state.ZoneColors.ElementAtOrDefault(5));
+            buf[33] = c6[0]; buf[34] = c6[1]; buf[35] = c6[2];
+            buf[36] = (byte)brightness;
         }
         return DchuProtocol.TryPackage(44, buf, out _);
     }

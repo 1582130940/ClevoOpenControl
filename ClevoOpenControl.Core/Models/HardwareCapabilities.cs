@@ -20,6 +20,11 @@ public sealed class HardwareCapabilities
     public bool HasCcdchuService { get; set; }
     public bool HasPawnIo { get; set; }
     public bool HasPowerModes { get; set; }
+    public bool HasPowerSavingMode { get; set; }
+    public bool HasSpeedStepControl { get; set; }
+    public bool HasSpeedShiftControl { get; set; }
+    public bool HasC1EControl { get; set; }
+    public bool HasGpuPowerLimit { get; set; }
 
     public bool HasFanControl { get; set; }
     public int FanCount { get; set; } = 2;
@@ -27,6 +32,8 @@ public sealed class HardwareCapabilities
     public bool HasGpuFan { get; set; }
     public bool HasSystemFan { get; set; }
     public bool HasFanTurbo { get; set; }
+    public bool HasTurboFanSwitch { get; set; }
+    public bool HasFanOffsetControl { get; set; }
     public bool HasNoiselessMode { get; set; }
     public bool HasPl1Pl2 { get; set; }
 
@@ -43,6 +50,12 @@ public sealed class HardwareCapabilities
     public bool HasFnHotkeys { get; set; }
 
     public KeyboardBackend KeyboardBackend { get; set; }
+    public int MultiZoneCount { get; set; } = 3;
+    public bool LegacyRgbKeyboard { get; set; }
+    public bool HasLegacyRgbEffects { get; set; }
+    public int LegacyRgbZoneCount { get; set; }
+    public int ClevoModelId { get; set; }
+    public bool HasClevoWmi { get; set; }
     public bool HasKeyboardLed { get; set; }
     public bool HasPerKeyCustomColors { get; set; }
     public bool HasLightBar { get; set; }
@@ -78,6 +91,9 @@ public sealed class HardwareCapabilities
     public string GpuName { get; set; } = string.Empty;
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
+
+    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasC1EControl || HasGpuPowerLimit;
+    public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 }
 
 /// <summary>Safety-relevant live telemetry, each field may be null when unavailable.</summary>
@@ -177,6 +193,14 @@ public sealed class GpuSwitchInfo
     public bool SupportsHybrid { get; set; }
     public bool SupportsDiscrete { get; set; }
     public bool SupportsDynamic { get; set; }
+}
+
+public sealed class GpuPowerLimitInfo
+{
+    public double CurrentW { get; set; }
+    public double MinW { get; set; }
+    public double MaxW { get; set; }
+    public double DefaultW { get; set; }
 }
 
 public sealed class KeyboardState

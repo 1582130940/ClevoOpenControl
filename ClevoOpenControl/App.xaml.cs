@@ -95,7 +95,7 @@ public partial class App : Application
         }
 
         await AppServices.Hardware.InitializeAsync();
-        AppServices.Telemetry = new TelemetryService(AppServices.Hardware);
+        AppServices.Telemetry = new TelemetryService(AppServices.Hardware) { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl && settings.ActiveFanControl)
         {
@@ -113,7 +113,27 @@ public partial class App : Application
         MainWindow = window;
         window.Initialize();
 
-        AppServices.Tray = new TrayService(() => AppServices.Hardware.GetPowerMode());
+        void UpdateTelemetryActivity()
+        {
+            if (AppServices.Telemetry is null) return;
+            bool active = window.IsVisible && window.WindowState != WindowState.Minimized;
+            AppServices.Telemetry.Paused = !active;
+            if (active) _ = AppServices.Telemetry.PollOnceAsync();
+            else AppEnvironment.TrimWorkingSet();
+        }
+        window.IsVisibleChanged += (_, _) => UpdateTelemetryActivity();
+        window.StateChanged += (_, _) => UpdateTelemetryActivity();
+        UpdateTelemetryActivity();
+        // One trim after startup has settled (fonts/theme/tray initialized).
+        var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        trimTimer.Tick += (_, _) =>
+        {
+            trimTimer.Stop();
+            AppEnvironment.TrimWorkingSet();
+        };
+        trimTimer.Start();
+
+        AppServices.Tray = new TrayService();
         AppServices.Tray.ShowRequested += (_, _) => ShowMainWindow();
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();

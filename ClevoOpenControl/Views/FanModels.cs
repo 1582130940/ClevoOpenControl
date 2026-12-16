@@ -41,6 +41,7 @@ public static class FanOptionBuilder
                 if (hasTurbo) options.Add(new FanOption { Mode = FanMode.MaxQ, Label = loc["FanMode.Turbo"] });
                 break;
             case PowerMode.Entertainment:
+            case PowerMode.PowerSaving:
                 options.Add(new FanOption { Mode = FanMode.Silent, Label = loc["FanMode.Silent"] });
                 options.Add(new FanOption { Mode = FanMode.Max, Label = loc["FanMode.Max"] });
                 options.Add(new FanOption { Mode = FanMode.Custom, Label = loc["FanMode.Custom"] });

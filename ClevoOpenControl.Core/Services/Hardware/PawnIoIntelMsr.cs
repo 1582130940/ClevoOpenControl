@@ -13,6 +13,7 @@ public sealed class PawnIoIntelMsr : IDisposable
     private const uint MsrTempTarget = 0x1A2;
     private const uint MsrPackageThermStatus = 0x1B1;
     private const uint MsrRapPowerUnit = 0x606;
+    private const uint MsrPkgPowerLimit = 0x610;
     private const uint MsrPkgEnergyStatus = 0x611;
 
     private readonly object _gate = new();
@@ -115,6 +116,35 @@ public sealed class PawnIoIntelMsr : IDisposable
         if (counter == 0 && !_hasEnergySample) return false;
         joules = counter * unit;
         return true;
+    }
+
+    /// <summary>
+    /// Reads the live package RAPL PL1/PL2 MSRs (MSR 0x610). This reflects limits written by
+    /// other tools such as ThrottleStop, not just the DCHU cached values.
+    /// </summary>
+    public bool TryReadRapPowerLimits(out double pl1W, out double pl2W)
+    {
+        pl1W = pl2W = 0;
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+            if (!TryReadMsrLocked(MsrRapPowerUnit, out var unitMsr)) return false;
+            int powerExp = (int)(unitMsr & 0x0F);
+            if (powerExp > 15) return false;
+            double powerUnit = Math.Pow(2, -powerExp);
+            if (!TryReadMsrLocked(MsrPkgPowerLimit, out var limitMsr)) return false;
+            int pl1Raw = (int)(limitMsr & 0x7FFF);
+            int pl2Raw = (int)((limitMsr >> 32) & 0x7FFF);
+            if (pl1Raw <= 0 && pl2Raw <= 0) return false;
+            double p1 = pl1Raw * powerUnit;
+            double p2 = pl2Raw * powerUnit;
+            if (p1 is < 1 or > 1000 || p2 is < 1 or > 1000) return false;
+            pl1W = p1;
+            pl2W = p2;
+            return true;
+        }
     }
 
     /// <summary>Checks whether the RAPL power unit and package energy counter are readable.</summary>

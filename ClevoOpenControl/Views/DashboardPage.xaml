@@ -238,12 +238,22 @@
                     </Border>
                 </StackPanel>
 
-                <Border x:Name="SystemCard" Grid.Column="2" Style="{StaticResource CardStyle}" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <UniformGrid x:Name="SystemTogglePanel" Columns="2" />
-                    </StackPanel>
-                </Border>
+                <StackPanel x:Name="RightControlColumn" Grid.Column="2" VerticalAlignment="Top">
+                    <Border x:Name="SystemCard" Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <UniformGrid x:Name="SystemTogglePanel" Columns="2" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Lock keys: status-only indicators on their own row under System switches -->
+                    <Border x:Name="LockKeysCard" Style="{StaticResource CardStyle}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock x:Name="LockKeysTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <UniformGrid x:Name="LockKeyPanel" Columns="3" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
         </StackPanel>
     </ScrollViewer>
