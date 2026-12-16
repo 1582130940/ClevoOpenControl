@@ -133,7 +133,7 @@ For UI work only:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.12 <8-char commit id>`.
+Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.13 <8-char commit id>`.
 
 ## Third-party components
 
