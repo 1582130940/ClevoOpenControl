@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Windows;
@@ -163,7 +163,7 @@ public partial class BatteryPage : UserControl
                 RbMaximum.IsChecked = true;
                 CustomPanel.Visibility = Visibility.Collapsed;
             }
-            else if (info.StartPercent == 70 && info.StopPercent == 80 && stops.Contains(80))
+            else if (info.StartPercent == 70 && info.StopPercent == 80 && starts.Contains(70) && stops.Contains(80))
             {
                 RbRecommended.IsChecked = true;
                 CustomPanel.Visibility = Visibility.Collapsed;
@@ -252,7 +252,6 @@ public partial class BatteryPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Battery.NotSupported"];
-        OverviewTitle.Text = loc["Battery.Title"];
         LevelLabel.Text = loc["Battery.Level"];
         CurrentCapLabel.Text = loc["Battery.CurrentCapacity"];
         FullCapLabel.Text = loc["Battery.FullCapacity"];
@@ -264,8 +263,11 @@ public partial class BatteryPage : UserControl
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
+        RbMaximumDesc.Text = loc["Battery.Mode.Maximum.Desc"];
         RbRecommendedTitle.Text = loc["Battery.Mode.Recommended"];
+        RbRecommendedDesc.Text = loc["Battery.Mode.Recommended.Desc"];
         RbCustomTitle.Text = loc["Battery.Mode.Custom"];
+        RbCustomDesc.Text = loc["Battery.Mode.Custom.Desc"];
         CustomStartLabel.Text = loc["Battery.CustomStart"];
         CustomStopLabel.Text = loc["Battery.CustomStop"];
         ChargeApplyButton.Content = loc["Battery.Apply"];

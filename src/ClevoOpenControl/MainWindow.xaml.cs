@@ -1,8 +1,9 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Runtime.InteropServices;
@@ -21,6 +22,7 @@ public partial class MainWindow : FluentWindow
     private readonly LightingPage _lightingPage = new();
     private readonly BatteryPage _batteryPage = new();
     private readonly SettingsPage _settingsPage = new();
+    private readonly AboutPage _aboutPage = new();
     private string _currentTag = "dashboard";
     private bool _initialized;
     private bool _reallyClose;
@@ -30,6 +32,7 @@ public partial class MainWindow : FluentWindow
     {
         InitializeComponent();
         SourceInitialized += (_, _) => FitToWorkArea();
+        StateChanged += (_, _) => UpdateWindowStateVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
 
@@ -41,9 +44,9 @@ public partial class MainWindow : FluentWindow
         ApplyCapabilities();
         ApplyLanguage();
         ApplySidebarState();
-        AppTitleBar.Title = $"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}";
-        SidebarVersion.Text = $"{AppEnvironment.VersionOnly} {AppEnvironment.CommitShort}";
-        SidebarDevice.Text = AppServices.Hardware.Capabilities.Model;
+        UpdateWindowStateVisuals();
+        TitleVersion.Text = AppEnvironment.VersionDisplay;
+        Title = $"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}";
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
 
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
@@ -58,8 +61,6 @@ public partial class MainWindow : FluentWindow
         NavFan.Visibility = (caps.HasFanControl || caps.HasPl1Pl2) ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
-        StatusRightText.Text = caps.IsSafeMode ? string.Empty : $"{caps.Model} · {caps.BoardVendor}";
-        if (AppEnvironment.IsSafeMode) StatusText.Text = AppServices.Loc["Common.SafeMode"];
     }
 
     private void ApplyLanguage()
@@ -70,20 +71,73 @@ public partial class MainWindow : FluentWindow
         NavLightingText.Text = loc["Nav.Lighting"];
         NavBatteryText.Text = loc["Nav.Battery"];
         NavSettingsText.Text = loc["Nav.Settings"];
+        NavAboutText.Text = loc["Nav.About"];
         NavDashboard.ToolTip = loc["Nav.Dashboard"];
         NavFan.ToolTip = loc["Nav.Fan"];
         NavLighting.ToolTip = loc["Nav.Lighting"];
         NavBattery.ToolTip = loc["Nav.Battery"];
         NavSettings.ToolTip = loc["Nav.Settings"];
+        NavAbout.ToolTip = loc["Nav.About"];
         SidebarToggleButton.ToolTip = loc["Nav.CollapseSidebar"];
-        if (AppEnvironment.IsSafeMode) StatusText.Text = loc["Common.SafeMode"];
+        UpdateWindowStateVisuals();
         _dashboardPage.ApplyLanguage();
         _fanPage.ApplyLanguage();
         _lightingPage.ApplyLanguage();
         _batteryPage.ApplyLanguage();
         _settingsPage.ApplyLanguage();
+        _aboutPage.ApplyLanguage();
     }
 
+    // -----------------------------------------------------------------
+    // Custom WPF title bar
+    // -----------------------------------------------------------------
+    private void TitleBarHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            try { DragMove(); } catch { /* drag canceled */ }
+        }
+    }
+
+    private void TitleBarHost_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        try
+        {
+            var point = PointToScreen(e.GetPosition(this));
+            SystemCommands.ShowSystemMenu(this, point);
+        }
+        catch { }
+    }
+
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void UpdateWindowStateVisuals()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+        var loc = AppServices.Loc;
+        MinimizeButton.ToolTip = loc["Window.Minimize"];
+        MaximizeButton.ToolTip = maximized ? loc["Window.Restore"] : loc["Window.Maximize"];
+        CloseButton.ToolTip = loc["Window.Close"];
+    }
+
+    // -----------------------------------------------------------------
+    // Sidebar navigation
+    // -----------------------------------------------------------------
     private void SidebarToggleButton_Click(object sender, RoutedEventArgs e)
     {
         _sidebarCollapsed = !_sidebarCollapsed;
@@ -95,8 +149,6 @@ public partial class MainWindow : FluentWindow
     public void ApplySidebarState()
     {
         SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 60 : 200);
-        SidebarFooter.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
-        SidebarFooterColumn.Width = _sidebarCollapsed ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         SidebarToggleIcon.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
         SidebarToggleButton.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
 
@@ -106,17 +158,12 @@ public partial class MainWindow : FluentWindow
         NavLightingText.Visibility = labelVisibility;
         NavBatteryText.Visibility = labelVisibility;
         NavSettingsText.Visibility = labelVisibility;
-        foreach (var item in new[] { NavDashboard, NavFan, NavLighting, NavBattery, NavSettings })
+        NavAboutText.Visibility = labelVisibility;
+        foreach (var item in new[] { NavDashboard, NavFan, NavLighting, NavBattery, NavSettings, NavAbout })
         {
             if (item.Content is StackPanel panel)
-            {
                 panel.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                panel.Margin = _sidebarCollapsed ? new Thickness(0) : new Thickness(0);
-            }
-            item.Padding = _sidebarCollapsed ? new Thickness(0) : new Thickness(0);
-            item.ToolTip = _sidebarCollapsed ? item.ToolTip : null;
         }
-        NavList.Background = System.Windows.Media.Brushes.Transparent;
     }
 
     private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -133,6 +180,7 @@ public partial class MainWindow : FluentWindow
             "lighting" => _lightingPage,
             "battery" => _batteryPage,
             "settings" => _settingsPage,
+            "about" => _aboutPage,
             _ => _dashboardPage,
         };
         PageHost.Content = page;
@@ -143,6 +191,7 @@ public partial class MainWindow : FluentWindow
             case LightingPage p: p.OnNavigatedTo(); break;
             case BatteryPage p: p.OnNavigatedTo(); break;
             case SettingsPage p: p.OnNavigatedTo(); break;
+            case AboutPage p: p.OnNavigatedTo(); break;
         }
         var item = NavList.Items.OfType<ListBoxItem>().FirstOrDefault(i => (string?)i.Tag == tag);
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
@@ -166,11 +215,6 @@ public partial class MainWindow : FluentWindow
     public void OnPowerModeChangedExternally(PowerMode mode)
     {
         Dispatcher.BeginInvoke(() => _dashboardPage.RefreshPowerModeFromHardware(mode));
-    }
-
-    public void OnHardwareStateChangedExternally()
-    {
-        _dashboardPage.RefreshPowerModeFromHardware(AppServices.Hardware.GetPowerMode());
     }
 
     private void FitToWorkArea()

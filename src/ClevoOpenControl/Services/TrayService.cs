@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Drawing;
@@ -72,8 +72,6 @@ public sealed class TrayService : IDisposable
     {
         _notifyIcon.Text = $"{AppEnvironment.AppName} {AppEnvironment.VersionOnly}";
     }
-
-    public void RefreshModeChecks() => RefreshTexts();
 
     public void ShowBalloon(string title, string message)
     {

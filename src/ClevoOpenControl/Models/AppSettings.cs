@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace ClevoOpenControl.Models;
@@ -11,7 +11,6 @@ public sealed class AppSettings
 
     public bool OsdEnabled { get; set; } = true;
     public bool StartMinimized { get; set; } = true;
-    public bool ShowMainWindowOnStartup { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CcShieldEnabled { get; set; } = true;
     public bool SidebarCollapsed { get; set; }

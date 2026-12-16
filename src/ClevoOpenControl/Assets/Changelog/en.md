@@ -1,3 +1,10 @@
+## 0.0.0.6
+- Fixed unclickable drop-downs and settings switches; replaced title bar buttons with custom WPF controls.
+- Reworked dashboard layout to match upstream: merged memory/disk and mainboard/battery cards, GPU switch as a drop-down, and added PawnIO IntelOOBMSM PMT fallback for PCH temperature on non-zero PCI bus platforms such as Arrow Lake-HX.
+- Added value descriptions (100% / 70–80% / custom thresholds) to battery charging modes.
+- Merged conflicting startup options into a single startup behavior drop-down; moved Updates and About to their own page with a donation QR popup and README donation section.
+- Simplified the tray menu to a theme-aware Fluent menu with mode switching, show window and exit.
+
 ## 0.0.0.5
 - Unified Fluent typography, spacing and input controls across all pages.
 - Responsive window sizing and telemetry cards; compact dashboard and battery layouts.

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.IO;
@@ -124,8 +124,8 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
         }
 
-        bool shouldShow = _forceShow
-                          || (AppEnvironment.IsAutoStartLaunch ? settings.ShowMainWindowOnStartup : !settings.StartMinimized);
+        // A single startup behaviour avoids the previous conflicting pair of options.
+        bool shouldShow = _forceShow || !settings.StartMinimized;
 
         if (shouldShow)
         {
@@ -166,8 +166,6 @@ public partial class App : Application
         {
             var menu = new TrayMenuWindow();
             menu.PowerModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
-            menu.FanModeRequested += (_, fanMode) => ApplyFanModeFromTray(fanMode);
-            menu.ActiveFanControlRequested += (_, enabled) => ApplyActiveFanControlFromTray(enabled);
             menu.ShowRequested += (_, _) => ShowMainWindow();
             menu.ExitRequested += (_, _) => ExitApplication();
             menu.ShowAt(screenX, screenY);
@@ -193,33 +191,9 @@ public partial class App : Application
         settings.LastPowerMode = mode;
         AppServices.Settings.Save();
         AppServices.SyncFanController(appliedFan);
-        AppServices.Tray?.RefreshModeChecks();
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
         _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
         if (!ok) AppEnvironment.Log($"Tray power mode change failed: {mode}");
-    }
-
-    private void ApplyFanModeFromTray(FanMode fanMode)
-    {
-        var mode = AppServices.Hardware.GetPowerMode();
-        bool ok = AppServices.Hardware.SetFanModeForPowerMode(mode, fanMode);
-        AppServices.Settings.Save();
-        AppServices.SyncFanController(fanMode);
-        AppServices.Osd.Show(AppServices.Loc[$"FanMode.{fanMode}"], AppServices.Loc["Controls.FanMode"]);
-        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
-        if (!ok) AppEnvironment.Log($"Tray fan mode change failed: {fanMode}");
-    }
-
-    private void ApplyActiveFanControlFromTray(bool enabled)
-    {
-        var settings = AppServices.Settings.Current;
-        settings.ActiveFanControl = enabled;
-        AppServices.Settings.Save();
-        if (enabled && AppServices.Hardware.GetFanMode() == FanMode.Custom)
-            AppServices.SyncFanController(FanMode.Custom);
-        else
-            AppServices.FanController?.Deactivate();
-        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
     }
 
     public void RequestExit() => ExitApplication();
@@ -233,6 +207,7 @@ public partial class App : Application
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
+        try { AppServices.Hardware.Dispose(); } catch { }
         try { AppServices.Settings.Save(); } catch { }
         try { AppServices.MainWindow?.PrepareExit(); } catch { }
         Shutdown(0);
@@ -251,6 +226,7 @@ public partial class App : Application
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
+        try { AppServices.Hardware.Dispose(); } catch { }
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();
         base.OnExit(e);

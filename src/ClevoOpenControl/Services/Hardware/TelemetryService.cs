@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Diagnostics;
@@ -12,6 +12,7 @@ public sealed class TelemetryService : IDisposable
     private readonly HardwareService _hardware;
     private readonly System.Threading.Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private DateTime _lastBatteryPoll = DateTime.MinValue;
     private bool _disposed;
 
     public TelemetrySnapshot Current { get; private set; } = new();
@@ -117,11 +118,16 @@ public sealed class TelemetryService : IDisposable
                     snap.PchTemperatureSource = null;
                 }
 
-                var battery = os.GetBatteryDetails();
-                if (battery is not null)
+                // Detailed battery WMI queries are comparatively expensive; refresh every 10 s.
+                if ((DateTime.UtcNow - _lastBatteryPoll).TotalSeconds >= 10)
                 {
-                    snap.BatteryPercent = battery.Percent;
-                    snap.BatteryStatus = battery.StatusText;
+                    _lastBatteryPoll = DateTime.UtcNow;
+                    var battery = os.GetBatteryDetails();
+                    if (battery is not null)
+                    {
+                        snap.BatteryPercent = battery.Percent;
+                        snap.BatteryStatus = battery.StatusText;
+                    }
                 }
                 snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
                 if (os.TryGetMemoryCapacity(out var memUsed, out var memTotal))

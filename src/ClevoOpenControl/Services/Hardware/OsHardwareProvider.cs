@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 1582130940
+﻿// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Diagnostics;
@@ -589,7 +589,7 @@ public sealed class OsHardwareProvider
                     }
                 }
             }
-            catch (Exception ex) { AppEnvironment.Log("BatteryFullChargedCapacity read failed", ex); }
+            catch { /* optional WMI battery class may be absent */ }
 
             try
             {
@@ -602,7 +602,7 @@ public sealed class OsHardwareProvider
                     break;
                 }
             }
-            catch (Exception ex) { AppEnvironment.Log("BatteryStaticData read failed", ex); }
+            catch { /* optional WMI battery class may be absent */ }
 
             // Some ACPI batteries fail the static-data query; fall back to the design voltage
             // and capacity reported through the standard battery class when possible.
@@ -618,7 +618,13 @@ public sealed class OsHardwareProvider
                 designWh = fullWh;
             }
 
-            string statusText = charging ? "Charging" : discharging ? "Discharging" : online ? "FullyCharged" : (batteryStatus == 3 ? "FullyCharged" : "Unknown");
+            // On AC without charging (e.g. charge protection holding at 70–80%), report OnAc
+            // instead of claiming FullyCharged unless the battery is actually full.
+            string statusText = charging ? "Charging"
+                : discharging ? "Discharging"
+                : online ? (percent >= 99 ? "FullyCharged" : "OnAc")
+                : batteryStatus is 2 or 3 ? (percent >= 99 ? "FullyCharged" : "OnAc")
+                : "Unknown";
             return new BatteryDetailedInfo
             {
                 Percent = percent,
