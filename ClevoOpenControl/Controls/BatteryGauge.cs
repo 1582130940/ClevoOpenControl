@@ -43,11 +43,17 @@ public sealed class BatteryGauge : FrameworkElement
 
         Brush outline = TryFindResource("TextFillColorSecondaryBrush") as Brush
             ?? new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80));
-        Brush fill = TryFindResource("AccentFillColorDefaultBrush") as Brush
-            ?? new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD));
-        if (Level <= 15 && !Charging)
+        // Semantic battery fill: green while charging, red when low, neutral otherwise.
+        Brush fill;
+        if (Charging)
+            fill = TryFindResource("SystemFillColorSuccessBrush") as Brush
+                ?? new SolidColorBrush(Color.FromRgb(0x0F, 0x7B, 0x0F));
+        else if (Level <= 15)
             fill = TryFindResource("SystemFillColorCriticalBrush") as Brush
                 ?? new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C));
+        else
+            fill = TryFindResource("TextFillColorPrimaryBrush") as Brush
+                ?? new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A));
 
         double capW = Math.Max(5, w * 0.055);
         double capH = h * 0.38;

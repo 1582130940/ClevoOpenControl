@@ -36,20 +36,21 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.11"
+$version = "0.0.0.12"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
 
-$appPublish = Join-Path $root "publish\app"
-if (Test-Path $appPublish) {
-    try { Remove-Item $appPublish -Recurse -Force -ErrorAction Stop }
-    catch {
-        # A previous instance may still be locking the default output folder.
-        $appPublish = Join-Path $root ("publish\app-" + $version)
-        if (Test-Path $appPublish) { Remove-Item $appPublish -Recurse -Force }
+# Always remove old publish outputs (including versioned app-* folders from previous builds).
+$publishRoot = Join-Path $root "publish"
+if (Test-Path $publishRoot) {
+    Get-ChildItem $publishRoot -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop }
+        catch { Write-Warning "Could not remove stale publish item $($_.FullName): $($_.Exception.Message)" }
     }
 }
+$appPublish = Join-Path $publishRoot "app"
+New-Item -ItemType Directory -Force -Path $appPublish | Out-Null
 
 & $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
     -c $Configuration -r win-x64 --self-contained false -o $appPublish `
@@ -92,6 +93,14 @@ Get-ChildItem $appPublish -Recurse -Include *.pdb, *.xml -File -ErrorAction Sile
 Write-Host "Publish output: $appPublish"
 
 if ($Installer) {
+    # Keep only the current installer in installer\dist so old versions do not pile up.
+    $distDir = Join-Path $root "installer\dist"
+    if (Test-Path $distDir) {
+        Get-ChildItem $distDir -Filter "ClevoOpenControl-*-Setup.exe" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            try { Remove-Item $_.FullName -Force -ErrorAction Stop }
+            catch { Write-Warning "Could not remove old installer $($_.FullName): $($_.Exception.Message)" }
+        }
+    }
     $fsDll = Join-Path $toolsRoot "fluentsetup\pkg\tools\net10.0\any\fsetup.dll"
     if (-not (Test-Path $fsDll)) {
         Write-Host "FluentSetup CLI not found in .tools\fluentsetup; running scripts\setup-env.ps1 ..."
