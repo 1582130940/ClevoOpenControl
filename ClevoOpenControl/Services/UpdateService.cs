@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 1582130940
+// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Net;
@@ -217,7 +217,7 @@ public sealed class UpdateService
         int index = url.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
         if (index < 0)
         {
-            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.0.7".
+            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.0.9".
             int slash = url.LastIndexOf('/');
             if (url.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && slash >= 0 && slash + 1 < url.Length)
                 return Uri.UnescapeDataString(url[(slash + 1)..]);
