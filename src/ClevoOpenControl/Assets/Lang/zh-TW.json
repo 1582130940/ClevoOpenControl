@@ -233,5 +233,15 @@
   "Settings.AcpiNone": "未偵測到（ACPI\\CLV0001 / ACPI\\CLV0002）",
   "Controls.Fan.Active": "低延遲主動排程",
   "Controls.Fan.ActiveNote": "每 0.5 秒讀取溫度，依平滑曲線與加減速限幅調節風扇（快速升速、平滑降速）；無可用溫度感測器時回退至 EC 風扇表。",
-  "Controls.Fan.Smooth": "平滑曲線"
+  "Controls.Fan.Smooth": "平滑曲線",
+  "Nav.Dashboard": "控制中心",
+  "Dashboard.Subtitle": "即時狀態與常用控制集中於同一頁面",
+  "PowerModeWindows.Title": "Windows 電源模式",
+  "PowerModeWindows.Desc": "與 Windows 設定 → 系統 → 電源與電池 → 電源模式同步，已接通電源與使用電池可分別設定。",
+  "PowerModeWindows.Ac": "已接通電源",
+  "PowerModeWindows.Dc": "使用電池",
+  "PowerModeWindows.Efficiency": "最佳能源效率",
+  "PowerModeWindows.Balanced": "平衡",
+  "PowerModeWindows.Performance": "最佳效能",
+  "FanMode.MaxQ": "Turbo"
 }

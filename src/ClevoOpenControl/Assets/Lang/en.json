@@ -233,5 +233,15 @@
   "Settings.AcpiNone": "None detected (ACPI\\CLV0001 / ACPI\\CLV0002)",
   "Controls.Fan.Active": "Low-latency active control",
   "Controls.Fan.ActiveNote": "Reads temperatures every 0.5 s, follows the smooth curve and rate-limits fan changes (fast rise, gentle fall). Falls back to the EC fan table when no sensor is available.",
-  "Controls.Fan.Smooth": "Smooth curve"
+  "Controls.Fan.Smooth": "Smooth curve",
+  "Nav.Dashboard": "Control Center",
+  "Dashboard.Subtitle": "Live telemetry and quick controls in one place",
+  "PowerModeWindows.Title": "Windows power mode",
+  "PowerModeWindows.Desc": "Synced with Windows Settings → Power & battery → Power mode. AC and battery can differ.",
+  "PowerModeWindows.Ac": "Plugged in",
+  "PowerModeWindows.Dc": "On battery",
+  "PowerModeWindows.Efficiency": "Best power efficiency",
+  "PowerModeWindows.Balanced": "Balanced",
+  "PowerModeWindows.Performance": "Best performance",
+  "FanMode.MaxQ": "Turbo"
 }
