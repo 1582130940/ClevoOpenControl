@@ -1,3 +1,11 @@
+# Changelog
+
+## 0.0.1.3
+- Split Cooling and Power into their own sidebar pages instead of side-by-side columns.
+- Aligned the PL1/PL2/PL time input boxes to the width of their labels.
+- Removed the duplicated memory row from System Information.
+- Unified the dashboard memory slot format to "installed/total" (for example 2/4).
+
 ## 0.0.1.2
 - Made all numeric inputs compact, centered and consistent; aligned PL inputs with their labels and moved the PL time unit into its label.
 - Fan offset is now opt-in (off by default, 0%), has no step ticks, and can only be adjusted when enabled.
