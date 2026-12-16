@@ -1,9 +1,9 @@
 ## 0.0.0.4
 - Fixed DCHU loading and package checks; restored GPU switching and battery charge control.
 - Added PCH temperature via PawnIO and restored light bar control.
-- Linked power modes with per-mode fan settings; fixed fan telemetry.
-- Compacted dashboard and lighting layouts; unified Fluent styling.
-- Added collapsible sidebar, same-row volume/mute, tray menu and changelog dialog.
+- Linked power modes with per-mode fan settings; moved fan control and power limits to Cooling & Power.
+- Showed memory/disk capacity, merged system and lock-key switches, and made telemetry cards responsive.
+- Unified Fluent inputs and spacing, optimized OSD animation and localization, added tray menu and changelog dialog.
 
 ## 0.0.0.3
 - Merged overview and controls into one page.
