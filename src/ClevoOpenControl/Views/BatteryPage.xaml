@@ -2,11 +2,11 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18,24,24">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,14,20,20">
         <StackPanel>
-            <Grid Margin="0,0,0,14">
+            <Grid Margin="0,0,0,12">
                 <StackPanel>
-                    <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" FontSize="24" />
                     <TextBlock x:Name="SubtitleText" Style="{StaticResource SubtleTextStyle}" />
                 </StackPanel>
                 <ui:Button x:Name="RefreshButton" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RefreshButton_Click" />
@@ -14,19 +14,23 @@
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,14">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" FontSize="14" />
             </Border>
 
-            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
                         <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right">
                             <TextBlock x:Name="PercentText" Style="{StaticResource MetricValueLargeStyle}" HorizontalAlignment="Right" />
                             <TextBlock x:Name="StatusText" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" />
                         </StackPanel>
-                        <TextBlock x:Name="OverviewTitle" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="OverviewTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="BatteryDeviceText" Style="{StaticResource SubtleTextStyle}" FontSize="12" />
+                        </StackPanel>
                     </DockPanel>
+                    <ProgressBar x:Name="LevelBar" Height="6" Minimum="0" Maximum="100" Margin="0,0,0,12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
@@ -57,32 +61,37 @@
                 <StackPanel>
                     <TextBlock x:Name="ChargeTitle" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock x:Name="ChargeDesc" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
-                    <RadioButton x:Name="RbMaximum" GroupName="ChargeMode" Margin="0,4" Checked="ChargeMode_Checked">
-                        <StackPanel>
-                            <TextBlock x:Name="RbMaximumTitle" FontWeight="SemiBold" />
-                            <TextBlock x:Name="RbMaximumDesc" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="RbRecommended" GroupName="ChargeMode" Margin="0,4" Checked="ChargeMode_Checked">
-                        <StackPanel>
-                            <TextBlock x:Name="RbRecommendedTitle" FontWeight="SemiBold" />
-                            <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="RbCustom" GroupName="ChargeMode" Margin="0,4" Checked="ChargeMode_Checked">
-                        <StackPanel>
-                            <TextBlock x:Name="RbCustomTitle" FontWeight="SemiBold" />
-                            <TextBlock x:Name="RbCustomDesc" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
-                    </RadioButton>
+                    <TextBlock x:Name="ChargeUnavailableText" Style="{StaticResource SubtleTextStyle}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed" Margin="0,0,0,8" />
+                    <StackPanel x:Name="ChargeOptionsPanel">
+                        <UniformGrid Columns="3" Margin="0,0,0,10">
+                            <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked">
+                                <StackPanel>
+                                    <TextBlock x:Name="RbMaximumTitle" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="RbMaximumDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked">
+                                <StackPanel>
+                                    <TextBlock x:Name="RbRecommendedTitle" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0">
+                                <StackPanel>
+                                    <TextBlock x:Name="RbCustomTitle" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="RbCustomDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                        </UniformGrid>
 
-                    <StackPanel x:Name="CustomPanel" Orientation="Horizontal" Margin="0,10,0,10" Visibility="Collapsed">
-                        <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="CustomStartCombo" Width="90" Margin="0,0,16,0" />
-                        <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="CustomStopCombo" Width="90" />
+                        <StackPanel x:Name="CustomPanel" Orientation="Horizontal" Margin="0,4,0,10" Visibility="Collapsed">
+                            <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox x:Name="CustomStartCombo" Width="96" Margin="0,0,18,0" FontSize="13" VerticalContentAlignment="Center" SelectionChanged="CustomThreshold_SelectionChanged" />
+                            <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox x:Name="CustomStopCombo" Width="96" FontSize="13" VerticalContentAlignment="Center" SelectionChanged="CustomThreshold_SelectionChanged" />
+                        </StackPanel>
+                        <ui:Button x:Name="ChargeApplyButton" Appearance="Primary" HorizontalAlignment="Left" Click="ChargeApplyButton_Click" />
                     </StackPanel>
-                    <ui:Button x:Name="ChargeApplyButton" Appearance="Primary" HorizontalAlignment="Left" Click="ChargeApplyButton_Click" />
                 </StackPanel>
             </Border>
         </StackPanel>

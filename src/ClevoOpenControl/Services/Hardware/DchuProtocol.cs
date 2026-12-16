@@ -1,113 +1,195 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
-/// Safe wrapper around InsydeDCHU.dll. The DLL is resolved from the app folder first and
-/// then from the locally installed Clevo AcpiBridge package. Every call is serialized and
-/// guarded so a missing bridge or unsupported command never crashes the application.
+/// Safe wrapper around InsydeDCHU.dll. Resolution follows Colorful Control Center's
+/// verified contract: prefer the DLL that ships beside CCDCHUService (the installed
+/// AcpiBridge driver package) and validate the required exports before use.
+/// Package calls use the 1025-byte output container required by SetDCHU_DataEx
+/// because the DLL appends a copy of the first payload byte after the 256-byte packet.
 /// </summary>
 public static class DchuProtocol
 {
-    private static readonly object Gate = new();
-    private static readonly string[] FallbackPaths =
-    [
-        @"C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll",
-        @"C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
-        @"C:\Program Files\Clevo\InsydeDCHU.dll",
-    ];
+    private const int AppSettingsCapacity = 4096;
+    private const int PacketSize = 256;
+    private const int ExOutputCapacity = 1025; // 0x40C: 256B payload + trailing copy + container padding
 
-    private static bool _resolverInstalled;
+    private static readonly byte[] CapabilityRequestPrefix = [8];
 
-    static DchuProtocol()
+    private delegate int GetIntegerFn(int cmd, ref int value);
+    private delegate int GetBufferFn(int cmd, IntPtr buffer);
+    private delegate int ReadSettingsFn(int page, int offset, int length, IntPtr buffer);
+    private delegate int WriteSettingsFn(int page, int offset, int length, byte[] buffer);
+    private delegate int SetDataFn(int cmd, byte[] buffer, int length);
+    private delegate int SetDataExFn(int cmd, byte[] buffer, int length, IntPtr output);
+
+    private static readonly object LoadGate = new();
+    private static bool _loaded;
+    private static IntPtr _module;
+    private static string? _loadedPath;
+    private static GetIntegerFn? _getInteger;
+    private static GetBufferFn? _getBuffer;
+    private static ReadSettingsFn? _readSettings;
+    private static WriteSettingsFn? _writeSettings;
+    private static SetDataFn? _setData;
+    private static SetDataExFn? _setDataEx;
+
+    public static string? LoadedPath => _loadedPath;
+    public static bool HasPackageChannel => _setDataEx is not null;
+
+    private static bool EnsureLoaded()
     {
-        InstallResolver();
-    }
-
-    private static void InstallResolver()
-    {
-        if (_resolverInstalled) return;
-        _resolverInstalled = true;
-        try
+        if (_loaded) return _module != IntPtr.Zero;
+        lock (LoadGate)
         {
-            NativeLibrary.SetDllImportResolver(typeof(DchuProtocol).Assembly, Resolve);
-        }
-        catch
-        {
-            // Resolver can only be set once per assembly; ignore duplicate attempts.
-        }
-    }
-
-    private static IntPtr Resolve(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (!libraryName.Equals("InsydeDCHU.dll", StringComparison.OrdinalIgnoreCase))
-            return IntPtr.Zero;
-
-        foreach (var candidate in EnumerateCandidates())
-        {
-            if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var handle))
+            if (_loaded) return _module != IntPtr.Zero;
+            _loaded = true;
+            foreach (var candidate in EnumerateCandidates())
             {
-                AppEnvironment.Log($"Loaded InsydeDCHU from {candidate}");
-                return handle;
+                if (!File.Exists(candidate)) continue;
+                if (!NativeLibrary.TryLoad(candidate, out var handle)) continue;
+                try
+                {
+                    var getInt = GetExport<GetIntegerFn>(handle, "GetDCHU_Data_Integer");
+                    var getBuf = GetExport<GetBufferFn>(handle, "GetDCHU_Data_Buffer");
+                    var readApp = GetExport<ReadSettingsFn>(handle, "ReadAppSettings");
+                    var writeApp = GetExport<WriteSettingsFn>(handle, "WriteAppSettings");
+                    var setData = GetExport<SetDataFn>(handle, "SetDCHU_Data");
+                    if (getInt is null || getBuf is null || readApp is null || writeApp is null || setData is null)
+                    {
+                        NativeLibrary.Free(handle);
+                        continue;
+                    }
+                    var setDataEx = GetExport<SetDataExFn>(handle, "SetDCHU_DataEx");
+                    _module = handle;
+                    _loadedPath = candidate;
+                    _getInteger = getInt;
+                    _getBuffer = getBuf;
+                    _readSettings = readApp;
+                    _writeSettings = writeApp;
+                    _setData = setData;
+                    _setDataEx = setDataEx;
+                    AppEnvironment.Log($"Loaded InsydeDCHU from {candidate} (packageEx={setDataEx is not null})");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppEnvironment.Log($"InsydeDCHU candidate rejected: {candidate}", ex);
+                    try { NativeLibrary.Free(handle); } catch { }
+                }
             }
+            AppEnvironment.Log("InsydeDCHU.dll not found or missing required exports");
+            return false;
         }
-        return IntPtr.Zero;
     }
 
+    private static T? GetExport<T>(IntPtr module, string name) where T : Delegate
+    {
+        if (!NativeLibrary.TryGetExport(module, name, out var address)) return null;
+        return Marshal.GetDelegateForFunctionPointer<T>(address);
+    }
+
+    /// <summary>
+    /// Candidate order: CCDCHUService package (ships the full 6-export DLL), app folder,
+    /// ControlCenter DCHU folder, then other installed locations. Two passes prefer a DLL
+    /// that provides SetDCHU_DataEx; a 5-export DLL is only used as a last resort.
+    /// </summary>
     private static IEnumerable<string> EnumerateCandidates()
     {
-        var list = new List<string>
+        var ordered = new List<string>();
+        void Add(string? path)
         {
-            Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"),
-            Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"),
-            Path.Combine(Environment.SystemDirectory, "DCHU", "InsydeDCHU.dll"),
-        };
-        list.AddRange(FallbackPaths);
+            if (string.IsNullOrWhiteSpace(path)) return;
+            if (!ordered.Contains(path, StringComparer.OrdinalIgnoreCase)) ordered.Add(path);
+        }
+
+        // 1. Installed CCDCHUService package (DCHUService.exe directory).
+        var serviceDir = ServiceDirectory();
+        if (serviceDir is not null) Add(Path.Combine(serviceDir, "InsydeDCHU.dll"));
+        // 2. App-local copy (bundled only when validated during build).
+        Add(Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"));
+        Add(Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"));
+        // 3. Control Center 4 DCHU folder (full package capability).
+        Add(@"C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll");
+        // 4. Any acpibridge1 / acpibridge package under DriverStore.
         try
         {
-            var driverStore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "DriverStore", "FileRepository");
-            if (Directory.Exists(driverStore))
+            var repository = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                "System32", "DriverStore", "FileRepository");
+            if (Directory.Exists(repository))
             {
-                foreach (var dir in Directory.EnumerateDirectories(driverStore, "acpibridge*.inf_*"))
+                foreach (var dir in Directory.EnumerateDirectories(repository, "acpi*.*")
+                             .OrderByDescending(File.GetLastWriteTimeUtc))
                 {
                     var path = Path.Combine(dir, "InsydeDCHU.dll");
-                    if (File.Exists(path)) list.Add(path);
+                    if (File.Exists(path)) Add(path);
                 }
             }
         }
         catch { }
-        return list;
+        // 5. Legacy Control Center folder (may only provide 5 exports).
+        Add(@"C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll");
+        Add(@"C:\Program Files\Clevo\InsydeDCHU.dll");
+
+        // Prefer candidates that actually export SetDCHU_DataEx.
+        var withEx = new List<string>();
+        var withoutEx = new List<string>();
+        foreach (var path in ordered)
+        {
+            if (!File.Exists(path)) continue;
+            if (HasExport(path, "SetDCHU_DataEx")) withEx.Add(path);
+            else withoutEx.Add(path);
+        }
+        return withEx.Concat(withoutEx);
     }
 
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "GetDCHU_Data_Integer")]
-    private static extern int NativeGetInteger(int cmd, ref int value);
-
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "SetDCHU_Data")]
-    private static extern int NativeSetData(int cmd, byte[] buffer, int length);
-
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "GetDCHU_Data_Buffer")]
-    private static extern int NativeGetBuffer(int cmd, ref byte buffer);
-
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "ReadAppSettings")]
-    private static extern int NativeReadApp(int package, int subCommand, int length, ref byte buffer);
-
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "WriteAppSettings")]
-    private static extern int NativeWriteApp(int package, int subCommand, int length, ref byte buffer);
-
-    [DllImport("InsydeDCHU.dll", CallingConvention = CallingConvention.Winapi, EntryPoint = "SetDCHU_DataEx")]
-    private static extern int NativeSetDataEx(int cmd, byte[] input, int length, ref byte output);
-
-    public static bool TryGetBuffer(int cmd, out byte[] buffer)
+    private static string? ServiceDirectory()
     {
-        buffer = new byte[256];
-        if (AppEnvironment.IsSafeMode) return false;
         try
         {
-            lock (Gate)
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\CCDCHUService");
+            var image = key?.GetValue("ImagePath")?.ToString();
+            if (!string.IsNullOrWhiteSpace(image))
             {
-                int status = NativeGetBuffer(cmd, ref buffer[0]);
-                return status >= 0;
+                image = Environment.ExpandEnvironmentVariables(image.Trim().Trim('"'));
+                var dir = Path.GetDirectoryName(image);
+                if (!string.IsNullOrEmpty(dir)) return dir;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static bool HasExport(string path, string export)
+    {
+        if (!NativeLibrary.TryLoad(path, out var handle)) return false;
+        try { return NativeLibrary.TryGetExport(handle, export, out _); }
+        finally { try { NativeLibrary.Free(handle); } catch { } }
+    }
+
+    // ---------------------------------------------------------------------
+    // Compatibility read helpers
+    // ---------------------------------------------------------------------
+    public static bool TryGetBuffer(int cmd, out byte[] buffer)
+    {
+        buffer = new byte[PacketSize];
+        if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _getBuffer is null) return false;
+        var native = IntPtr.Zero;
+        try
+        {
+            native = AllocateOutput();
+            lock (LoadGate)
+            {
+                int status = _getBuffer(cmd, native);
+                if (status != cmd) return false;
+                var raw = ReadOutput(native);
+                // DLL copies the first byte after the 256-byte payload.
+                if (raw[PacketSize] != raw[0]) return false;
+                Array.Copy(raw, buffer, PacketSize);
+                return true;
             }
         }
         catch (Exception ex)
@@ -115,18 +197,23 @@ public static class DchuProtocol
             AppEnvironment.Log($"GetDCHU_Data_Buffer({cmd}) unavailable", ex);
             return false;
         }
+        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     public static bool TryGetInteger(int cmd, out int value)
     {
         value = 0;
-        if (AppEnvironment.IsSafeMode) return false;
+        if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _getInteger is null) return false;
         try
         {
-            lock (Gate)
+            lock (LoadGate)
             {
-                int status = NativeGetInteger(cmd, ref value);
-                return status >= 0;
+                int result = value;
+                int status = _getInteger(cmd, ref result);
+                // Verified contract: GetDCHU_Data_Integer echoes the payload; 0 means failure.
+                if (status == 0 || status == cmd || status != result) return false;
+                value = result;
+                return true;
             }
         }
         catch (Exception ex)
@@ -139,17 +226,21 @@ public static class DchuProtocol
     public static bool TryReadApp(int package, int subCommand, int length, out byte[] data)
     {
         data = new byte[Math.Max(1, length)];
-        if (AppEnvironment.IsSafeMode) return false;
+        if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _readSettings is null) return false;
+        var native = IntPtr.Zero;
         try
         {
-            lock (Gate)
+            native = AllocateOutput();
+            lock (LoadGate)
             {
-                int status = NativeReadApp(package, subCommand, length, ref data[0]);
-                if (status < 0)
+                int status = _readSettings(package, subCommand, length, native);
+                if (status != AppSettingsCapacity)
                 {
                     data = new byte[Math.Max(1, length)];
                     return false;
                 }
+                var raw = ReadOutput(native);
+                Array.Copy(raw, data, Math.Min(length, raw.Length));
                 return true;
             }
         }
@@ -158,17 +249,18 @@ public static class DchuProtocol
             AppEnvironment.Log($"ReadAppSettings({package},{subCommand}) unavailable", ex);
             return false;
         }
+        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     public static bool TryWriteApp(int package, int subCommand, byte[] payload)
     {
-        if (AppEnvironment.IsSafeMode || payload.Length == 0) return false;
+        if (AppEnvironment.IsSafeMode || payload.Length == 0 || !EnsureLoaded() || _writeSettings is null) return false;
         try
         {
-            lock (Gate)
+            lock (LoadGate)
             {
-                int status = NativeWriteApp(package, subCommand, payload.Length, ref payload[0]);
-                return status >= 0;
+                int status = _writeSettings(package, subCommand, payload.Length, payload);
+                return status == 1;
             }
         }
         catch (Exception ex)
@@ -180,13 +272,14 @@ public static class DchuProtocol
 
     public static bool TrySetData(int cmd, byte[] payload)
     {
-        if (AppEnvironment.IsSafeMode || payload.Length == 0) return false;
+        if (AppEnvironment.IsSafeMode || payload.Length == 0 || !EnsureLoaded() || _setData is null) return false;
         try
         {
-            lock (Gate)
+            lock (LoadGate)
             {
-                int status = NativeSetData(cmd, payload, payload.Length);
-                return status >= 0;
+                int status = _setData(cmd, payload, payload.Length);
+                // 0 = transport failure; negative/Ones rejected (EC unavailable can return 0xFFFFFFFF).
+                return status > 0;
             }
         }
         catch (Exception ex)
@@ -197,25 +290,29 @@ public static class DchuProtocol
     }
 
     /// <summary>
-    /// Clevo package command channel (SetDCHU_DataEx command 4). Used by CC for Fan tables,
-    /// GPU switch, lightbar and battery charge presets. Only invoked from explicit user actions.
+    /// Clevo package command channel (SetDCHU_DataEx command 4). <paramref name="subCommand"/>
+    /// is written into payload byte 0, matching CC's SetWMIPackageEx layout. Output is
+    /// validated against the 1025-byte container copy so an unfilled output is rejected.
     /// </summary>
     public static bool TryPackage(int subCommand, byte[]? input, out byte[] output)
     {
-        var outputBuffer = new byte[256];
-        output = outputBuffer;
-        if (AppEnvironment.IsSafeMode) return false;
+        output = new byte[PacketSize];
+        if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _setDataEx is null) return false;
+        var native = IntPtr.Zero;
         try
         {
-            var inBuf = new byte[256];
+            var inBuf = new byte[PacketSize];
             if (input is not null)
                 Array.Copy(input, inBuf, Math.Min(input.Length, inBuf.Length));
             inBuf[0] = (byte)subCommand;
-            lock (Gate)
+            native = AllocateOutput();
+            lock (LoadGate)
             {
-                int status = NativeSetDataEx(4, inBuf, 256, ref outputBuffer[0]);
-                if (status < 0) return false;
-                output = outputBuffer;
+                int status = _setDataEx(4, inBuf, PacketSize, native);
+                if (status != 4) return false;
+                var raw = ReadOutput(native);
+                if (raw[PacketSize] != raw[0]) return false;
+                Array.Copy(raw, output, PacketSize);
                 return true;
             }
         }
@@ -224,6 +321,40 @@ public static class DchuProtocol
             AppEnvironment.Log($"SetDCHU_DataEx(4,{subCommand}) failed", ex);
             return false;
         }
+        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
+    }
+
+    /// <summary>
+    /// Live BIOS capability packet via SetDCHU_DataEx(4) with request byte 0 = 8.
+    /// Matches upstream behavior: never trust the stale page-7 AppSettings cache.
+    /// </summary>
+    public static bool TryGetCapabilities(out byte[] capabilityPacket)
+    {
+        capabilityPacket = new byte[PacketSize];
+        if (!TryPackage(8, CapabilityRequestPrefix, out var packet)) return false;
+        if (packet.All(b => b == 0)) return false;
+        // Known versions: 0.0 (legacy) or 1.0 (extended); other headers are rejected.
+        if (!(packet[0] == 0 && packet[1] == 0) && !(packet[0] == 1 && packet[1] == 0)) return false;
+        capabilityPacket = packet;
+        return true;
+    }
+
+    private static IntPtr AllocateOutput()
+    {
+        var ptr = Marshal.AllocHGlobal(ExOutputCapacity);
+        // Sentinel layout lets us detect an untouched output buffer reliably.
+        var seed = new byte[ExOutputCapacity];
+        Array.Fill(seed, (byte)0xA5);
+        seed[PacketSize] = 0x5A;
+        Marshal.Copy(seed, 0, ptr, seed.Length);
+        return ptr;
+    }
+
+    private static byte[] ReadOutput(IntPtr ptr)
+    {
+        var raw = new byte[ExOutputCapacity];
+        Marshal.Copy(ptr, raw, 0, raw.Length);
+        return raw;
     }
 
     // Helpers for fixed-size writes.

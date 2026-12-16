@@ -113,7 +113,10 @@ public sealed class FanController : IDisposable
             }
         }
 
-        double? cpuTemp = _hardware.Os.GetThermalZoneTemperatureC();
+        double? cpuTemp = _hardware.Capabilities.HasFanControl
+            ? _hardware.GetFanStatus().CpuTemperatureC
+            : null;
+        cpuTemp ??= _hardware.Os.GetThermalZoneTemperatureC();
         if (cpuTemp is null || cpuTemp < 15 || cpuTemp > 115) cpuTemp = null;
 
         if ((now - _lastGpuPollUtc).TotalMilliseconds >= 1000)

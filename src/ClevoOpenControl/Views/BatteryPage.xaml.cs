@@ -11,31 +11,29 @@ public partial class BatteryPage : UserControl
     private BatteryDetailedInfo? _batteryInfo;
     private bool _loading = true;
     private bool _initialized;
+    private bool _chargeReadFailed;
 
     public BatteryPage()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (!_initialized) { _initialized = true; RefreshPage(); }
+            if (!_initialized) { _initialized = true; _ = RefreshPageAsync(); }
         };
     }
 
     public void OnNavigatedTo()
     {
         if (!_initialized) _initialized = true;
-        RefreshPage();
+        _ = RefreshPageAsync();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await Task.Run(RefreshCoreAsync).ContinueWith(_ => Dispatcher.BeginInvoke(RefreshPage));
-
-    private Task RefreshCoreAsync() => Task.Run(() =>
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        _batteryInfo = AppServices.Hardware.Os.GetBatteryDetails();
-        _chargeInfo = AppServices.Hardware.Capabilities.HasBatteryChargeMode ? AppServices.Hardware.GetChargeModeInfo() : null;
-    });
+        await RefreshPageAsync();
+    }
 
-    private async void RefreshPage()
+    private async Task RefreshPageAsync()
     {
         try
         {
@@ -49,7 +47,33 @@ public partial class BatteryPage : UserControl
             }
             UnsupportedCard.Visibility = Visibility.Collapsed;
             OverviewCard.Visibility = Visibility.Visible;
-            if (_batteryInfo is null) await RefreshCoreAsync();
+
+            var (battery, charge, chargeFailed) = await Task.Run(() =>
+            {
+                ChargeModeInfo? c = null;
+                bool failed = false;
+                if (AppServices.Hardware.Capabilities.HasBatteryChargeMode)
+                {
+                    c = AppServices.Hardware.GetChargeModeInfo();
+                    failed = c is null;
+                }
+                if (AppEnvironment.IsSafeMode)
+                {
+                    var mock = new BatteryDetailedInfo
+                    {
+                        Percent = 69, StatusText = "OnAc", IsOnAc = true,
+                        CurrentCapacityWh = 68.0, FullChargeCapacityWh = 98.6, DesignCapacityWh = 99.5,
+                        ChargeRateW = 0, DischargeRateW = 0, VoltageV = 15.18,
+                        Manufacturer = "Example", Model = "Li-ion Battery",
+                    };
+                    return (mock, c, failed);
+                }
+                var b = AppServices.Hardware.Os.GetBatteryDetails();
+                return (b, c, failed);
+            });
+            _batteryInfo = battery;
+            _chargeInfo = charge;
+            _chargeReadFailed = chargeFailed;
             RenderBattery(_batteryInfo);
             RenderChargeInfo(_chargeInfo);
         }
@@ -59,12 +83,19 @@ public partial class BatteryPage : UserControl
     private void RenderBattery(BatteryDetailedInfo? info)
     {
         var loc = AppServices.Loc;
-        var cap = AppServices.Hardware.Capabilities;
         if (info is null)
         {
             PercentText.Text = "—";
             StatusText.Text = loc["Battery.Unknown"];
             LevelValue.Text = "—";
+            LevelBar.Value = 0;
+            CurrentCapValue.Text = loc["Common.Dash"];
+            FullCapValue.Text = loc["Common.Dash"];
+            DesignCapValue.Text = loc["Common.Dash"];
+            ChargeRateValue.Text = loc["Common.Dash"];
+            DischargeRateValue.Text = loc["Common.Dash"];
+            MaxChargeValue.Text = loc["Common.Dash"];
+            MinChargeValue.Text = loc["Common.Dash"];
             return;
         }
         PercentText.Text = $"{info.Percent}%";
@@ -76,18 +107,27 @@ public partial class BatteryPage : UserControl
             "OnAc" => loc["Battery.OnAc"],
             _ => loc["Battery.Unknown"],
         };
+        BatteryDeviceText.Text = string.Join(" · ", new[] { info.Manufacturer, info.Model }.Where(v => !string.IsNullOrWhiteSpace(v)));
         LevelValue.Text = $"{info.Percent}%";
-        CurrentCapValue.Text = info.CurrentCapacityMah.HasValue ? $"{info.CurrentCapacityMah.Value} mAh" : loc["Common.Dash"];
-        FullCapValue.Text = info.FullChargeCapacityMah.HasValue ? $"{info.FullChargeCapacityMah.Value} mAh" : loc["Common.Dash"];
-        DesignCapValue.Text = info.DesignCapacityMah.HasValue ? $"{info.DesignCapacityMah.Value} mAh" : loc["Common.Dash"];
+        LevelBar.Value = info.Percent;
+        CurrentCapValue.Text = FormatCapacity(info.CurrentCapacityWh, info.CurrentCapacityMah, loc);
+        FullCapValue.Text = FormatCapacity(info.FullChargeCapacityWh, info.FullChargeCapacityMah, loc);
+        DesignCapValue.Text = FormatCapacity(info.DesignCapacityWh, info.DesignCapacityMah, loc);
         ChargeRateValue.Text = info.ChargeRateW.HasValue ? $"{info.ChargeRateW.Value:0.##} W" : loc["Common.Dash"];
         DischargeRateValue.Text = info.DischargeRateW.HasValue ? $"{info.DischargeRateW.Value:0.##} W" : loc["Common.Dash"];
-        MaxChargeValue.Text = loc["Common.Dash"];
-        MinChargeValue.Text = loc["Common.Dash"];
-        SetRowVisible(ChargeRateLabel, info.ChargeRateW.HasValue);
-        SetRowVisible(DischargeRateLabel, info.DischargeRateW.HasValue);
-        SetRowVisible(MaxChargeLabel, false);
-        SetRowVisible(MinChargeLabel, false);
+        MaxChargeValue.Text = info.MaxChargeW.HasValue ? $"{info.MaxChargeW.Value:0.##} W" : loc["Common.Dash"];
+        MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
+        SetRowVisible(ChargeRateLabel, true);
+        SetRowVisible(DischargeRateLabel, true);
+        SetRowVisible(MaxChargeLabel, info.MaxChargeW.HasValue);
+        SetRowVisible(MinChargeLabel, info.MinChargeW.HasValue);
+    }
+
+    private static string FormatCapacity(double? wh, long? mah, LocalizationService loc)
+    {
+        if (wh.HasValue && wh.Value > 0) return $"{wh.Value:0.0} Wh";
+        if (mah.HasValue && mah.Value > 0) return $"{mah.Value} mAh";
+        return loc["Common.Dash"];
     }
 
     private void RenderChargeInfo(ChargeModeInfo? info)
@@ -95,26 +135,37 @@ public partial class BatteryPage : UserControl
         _loading = true;
         try
         {
-            if (info is null || !AppServices.Hardware.Capabilities.HasBatteryChargeMode)
+            if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode)
             {
                 ChargeCard.Visibility = Visibility.Collapsed;
                 return;
             }
             ChargeCard.Visibility = Visibility.Visible;
+            if (info is null)
+            {
+                ChargeOptionsPanel.Visibility = Visibility.Collapsed;
+                ChargeUnavailableText.Visibility = Visibility.Visible;
+                ChargeUnavailableText.Text = _chargeReadFailed ? AppServices.Loc["Battery.ReadFailed"] : AppServices.Loc["Battery.NotSupported"];
+                return;
+            }
+            ChargeOptionsPanel.Visibility = Visibility.Visible;
+            ChargeUnavailableText.Visibility = Visibility.Collapsed;
 
-            var starts = info.AllowedStarts.Count > 0 ? info.AllowedStarts : Enumerable.Range(40, 12).Select(v => v * 5).ToList();
-            var stops = info.AllowedStops.Count > 0 ? info.AllowedStops : Enumerable.Range(45, 12).Select(v => v * 5).ToList();
+            var starts = info.AllowedStarts.ToList();
+            var stops = info.AllowedStops.ToList();
             CustomStartCombo.ItemsSource = starts;
             CustomStopCombo.ItemsSource = stops;
-            CustomStartCombo.SelectedItem = starts.OrderBy(v => Math.Abs(v - info.StartPercent)).First();
-            CustomStopCombo.SelectedItem = stops.OrderBy(v => Math.Abs(v - info.StopPercent)).First();
+            if (starts.Count > 0)
+                CustomStartCombo.SelectedItem = starts.OrderBy(v => Math.Abs(v - info.StartPercent)).First();
+            if (stops.Count > 0)
+                CustomStopCombo.SelectedItem = stops.OrderBy(v => Math.Abs(v - info.StopPercent)).First();
 
             if (!info.Enabled)
             {
                 RbMaximum.IsChecked = true;
                 CustomPanel.Visibility = Visibility.Collapsed;
             }
-            else if (info.StartPercent == 70 && info.StopPercent == 80)
+            else if (info.StartPercent == 70 && info.StopPercent == 80 && stops.Contains(80))
             {
                 RbRecommended.IsChecked = true;
                 CustomPanel.Visibility = Visibility.Collapsed;
@@ -124,6 +175,9 @@ public partial class BatteryPage : UserControl
                 RbCustom.IsChecked = true;
                 CustomPanel.Visibility = Visibility.Visible;
             }
+            RbCustom.IsEnabled = starts.Count > 0 && stops.Count > 0;
+            var hasRecommended = starts.Contains(70) && stops.Contains(80);
+            RbRecommended.IsEnabled = hasRecommended;
         }
         finally { _loading = false; }
     }
@@ -134,30 +188,55 @@ public partial class BatteryPage : UserControl
         CustomPanel.Visibility = RbCustom.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void CustomThreshold_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (CustomStartCombo.SelectedItem is int start && CustomStopCombo.SelectedItem is int stop && start >= stop)
+        {
+            // Keep stop above start if the user picks an invalid pair.
+            var stops = (CustomStopCombo.ItemsSource as IEnumerable<int>)?.ToList() ?? [];
+            var next = stops.FirstOrDefault(v => v > start);
+            if (next != 0) CustomStopCombo.SelectedItem = next;
+        }
+    }
+
     private void ChargeApplyButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
+        if (_chargeInfo is null)
+        {
+            ShowResult(false, loc["Common.Failed"], loc["Battery.ReadFailed"]);
+            return;
+        }
         var mode = RbMaximum.IsChecked == true ? BatteryChargeMode.Maximum
             : RbRecommended.IsChecked == true ? BatteryChargeMode.Recommended
             : BatteryChargeMode.Custom;
         int start = CustomStartCombo.SelectedItem is int s ? s : 70;
         int stop = CustomStopCombo.SelectedItem is int t ? t : 80;
-        if (mode == BatteryChargeMode.Custom && start >= stop)
+        if (mode == BatteryChargeMode.Custom)
         {
-            MessageBox.Show(loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            if (!_chargeInfo.AllowedStarts.Contains(start) || !_chargeInfo.AllowedStops.Contains(stop) || start >= stop)
+            {
+                ShowResult(false, loc["Common.Failed"], loc["Battery.InvalidRange"]);
+                return;
+            }
         }
         bool ok = AppServices.Hardware.SetChargeMode(mode, start, stop, _chargeInfo);
         var settings = AppServices.Settings.Current;
         settings.BatteryChargeMode = mode;
         if (mode == BatteryChargeMode.Custom) { settings.BatteryCustomStart = start; settings.BatteryCustomStop = stop; }
         AppServices.Settings.Save();
-        ResultBar.Severity = ok ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
-        ResultBar.Title = ok ? loc["Battery.Saved"] : loc["Common.Failed"];
-        ResultBar.Message = loc["Battery.Mode.Desc"];
-        ResultBar.IsOpen = true;
         if (ok) _chargeInfo = AppServices.Hardware.GetChargeModeInfo();
+        ShowResult(ok, ok ? loc["Battery.Saved"] : loc["Common.Failed"], ok ? loc["Battery.Mode.Desc"] : loc["Battery.ReadFailed"]);
         RenderChargeInfo(_chargeInfo);
+    }
+
+    private void ShowResult(bool success, string title, string message)
+    {
+        ResultBar.Severity = success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Title = title;
+        ResultBar.Message = message;
+        ResultBar.IsOpen = true;
     }
 
     private static void SetRowVisible(FrameworkElement element, bool visible)
@@ -194,6 +273,7 @@ public partial class BatteryPage : UserControl
         MinChargeLabel.Text = loc["Battery.MinChargePower"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeDesc.Text = loc["Battery.Mode.Desc"];
+        ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
         RbMaximumDesc.Text = loc["Battery.Mode.Maximum.Desc"];
         RbRecommendedTitle.Text = loc["Battery.Mode.Recommended"];

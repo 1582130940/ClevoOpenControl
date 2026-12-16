@@ -17,20 +17,22 @@ public partial class MainWindow : FluentWindow
     private string _currentTag = "dashboard";
     private bool _initialized;
     private bool _reallyClose;
+    private bool _sidebarCollapsed;
 
     public MainWindow()
     {
         InitializeComponent();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
-        StateChanged += (_, _) => { };
     }
 
     public void Initialize()
     {
         if (_initialized) return;
         _initialized = true;
+        _sidebarCollapsed = AppServices.Settings.Current.SidebarCollapsed;
         ApplyCapabilities();
         ApplyLanguage();
+        ApplySidebarState();
         AppTitleBar.Title = $"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}";
         SidebarVersion.Text = $"{AppEnvironment.VersionOnly} {AppEnvironment.CommitShort}";
         SidebarDevice.Text = AppServices.Hardware.Capabilities.Model;
@@ -46,6 +48,7 @@ public partial class MainWindow : FluentWindow
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        StatusRightText.Text = caps.IsSafeMode ? string.Empty : $"{caps.Model} · {caps.BoardVendor}";
         if (AppEnvironment.IsSafeMode) StatusText.Text = AppServices.Loc["Common.SafeMode"];
     }
 
@@ -56,11 +59,51 @@ public partial class MainWindow : FluentWindow
         NavLightingText.Text = loc["Nav.Lighting"];
         NavBatteryText.Text = loc["Nav.Battery"];
         NavSettingsText.Text = loc["Nav.Settings"];
+        NavDashboard.ToolTip = loc["Nav.Dashboard"];
+        NavLighting.ToolTip = loc["Nav.Lighting"];
+        NavBattery.ToolTip = loc["Nav.Battery"];
+        NavSettings.ToolTip = loc["Nav.Settings"];
+        SidebarToggleButton.ToolTip = loc["Nav.CollapseSidebar"];
         if (AppEnvironment.IsSafeMode) StatusText.Text = loc["Common.SafeMode"];
         _dashboardPage.ApplyLanguage();
         _lightingPage.ApplyLanguage();
         _batteryPage.ApplyLanguage();
         _settingsPage.ApplyLanguage();
+    }
+
+    private void SidebarToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        AppServices.Settings.Current.SidebarCollapsed = _sidebarCollapsed;
+        AppServices.Settings.Save();
+        ApplySidebarState();
+    }
+
+    public void ApplySidebarState()
+    {
+        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 60 : 220);
+        SidebarFooter.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        SidebarToggleIcon.Text = _sidebarCollapsed ? "\uE76C" : "\uE76B";
+        SidebarToggleButton.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        // Header grid holds the title and toggle; when collapsed, let the toggle occupy the row.
+        SidebarToggleButton.Margin = _sidebarCollapsed ? new Thickness(0) : new Thickness(0);
+
+        var labelVisibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        NavDashboardText.Visibility = labelVisibility;
+        NavLightingText.Visibility = labelVisibility;
+        NavBatteryText.Visibility = labelVisibility;
+        NavSettingsText.Visibility = labelVisibility;
+        foreach (var item in new[] { NavDashboard, NavLighting, NavBattery, NavSettings })
+        {
+            if (item.Content is StackPanel panel)
+            {
+                panel.HorizontalAlignment = _sidebarCollapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+                panel.Margin = _sidebarCollapsed ? new Thickness(0) : new Thickness(0);
+            }
+            item.Padding = _sidebarCollapsed ? new Thickness(0) : new Thickness(0);
+            item.ToolTip = _sidebarCollapsed ? item.ToolTip : null;
+        }
+        NavList.Background = System.Windows.Media.Brushes.Transparent;
     }
 
     private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -86,7 +129,6 @@ public partial class MainWindow : FluentWindow
             case BatteryPage p: p.OnNavigatedTo(); break;
             case SettingsPage p: p.OnNavigatedTo(); break;
         }
-        // Keep sidebar selection in sync when navigating programmatically.
         var item = NavList.Items.OfType<ListBoxItem>().FirstOrDefault(i => (string?)i.Tag == tag);
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
     }
@@ -109,6 +151,11 @@ public partial class MainWindow : FluentWindow
     public void OnPowerModeChangedExternally(PowerMode mode)
     {
         Dispatcher.BeginInvoke(() => _dashboardPage.RefreshPowerModeFromHardware(mode));
+    }
+
+    public void OnHardwareStateChangedExternally()
+    {
+        _dashboardPage.RefreshPowerModeFromHardware(AppServices.Hardware.GetPowerMode());
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
