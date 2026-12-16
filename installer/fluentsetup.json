@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.1.0",
+    "Version": "0.0.1.1",
     "PawnIOVersion": "2.2.0.0"
   },
   "app": {
@@ -10,7 +10,7 @@
     "name": "Clevo Open Control",
     "publisher": "Clevo Open Control",
     "version": "$(Version)",
-    "description": "Independent open-source control panel for Clevo Insyde laptops.",
+    "description": "Independent open-source control panel for Clevo laptops with AcpiBridge.",
     "website": "https://github.com/1582130940/ClevoOpenControl",
     "supportUrl": "https://github.com/1582130940/ClevoOpenControl/issues",
     "releaseNotesUrl": "https://github.com/1582130940/ClevoOpenControl/releases",
