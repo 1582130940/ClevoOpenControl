@@ -45,6 +45,14 @@ public enum GpuMode
     Dynamic = 4,
 }
 
+/// <summary>Windows 11 Settings power mode overlay values.</summary>
+public enum WindowsPowerMode
+{
+    BestPowerEfficiency = 0,
+    Balanced = 1,
+    BestPerformance = 2,
+}
+
 public enum BatteryChargeMode
 {
     Maximum = 0,

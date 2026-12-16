@@ -11,10 +11,14 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 
 ## Features
 
-- **Overview** — live CPU/GPU/NPU telemetry, fan RPM, temperatures (when readable), power,
-  VRAM, PCH/battery status, memory usage and C: drive usage/temperature.
+- **Unified Dashboard** — live CPU/GPU/NPU telemetry, fan RPM, temperatures (when readable),
+  power, VRAM, PCH/battery status, memory usage and C: drive usage/temperature are combined
+  with the basic controls on one page, inspired by Lenovo Legion Toolkit's dashboard layout.
 - **Performance modes** — Quiet, Entertainment and Performance written through the EC/DCHU
   interface and controllable from the tray menu.
+- **Windows power mode** — AC and battery Windows 11 power modes (Best power efficiency /
+  Balanced / Best performance) synced with Windows Settings using the same overlay API and
+  registry values as Lenovo Legion Toolkit.
 - **Fan control** — per-power-mode fan modes (Automatic / Maximum / Silent / Turbo / Custom),
   plus a 10-point custom fan curve editor per fan using the Clevo fan-table layout. The curve
   view uses monotone cubic (PCHIP) interpolation, and an optional low-latency scheduler polls
@@ -96,7 +100,7 @@ Everything needed to compile is kept inside the working directory and is ignored
 # 3. Publish app + setup helper into publish\app
 .\scripts\build.ps1
 # 4. Build the FluentSetup installer (requires FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.2 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.3 -D PawnIOVersion=2.2.0.0
 ```
 
 Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
@@ -105,7 +109,7 @@ Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Version format: `0.0.0.2 <8-char commit id>` (for example `0.0.0.2 1234abcd`).
+Version format: `0.0.0.3 <8-char commit id>` (for example `0.0.0.3 1234abcd`).
 
 ## Warnings
 

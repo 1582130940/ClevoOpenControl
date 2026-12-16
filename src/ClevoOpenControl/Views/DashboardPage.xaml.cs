@@ -36,7 +36,14 @@ public sealed class FanOption
     public override string ToString() => Label;
 }
 
-public partial class ControlsPage : UserControl
+public sealed class WindowsPowerModeOption
+{
+    public WindowsPowerMode Mode { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
+public partial class DashboardPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
@@ -51,8 +58,16 @@ public partial class ControlsPage : UserControl
     private readonly DispatcherTimer _volumeTimer;
     private bool _suppressSliderWrites = true;
     private bool _drawingPreview;
+    private TelemetrySnapshot _snapshot = new();
 
-    public ControlsPage()
+    private readonly List<WindowsPowerModeOption> _winPowerOptions =
+    [
+        new() { Mode = WindowsPowerMode.BestPowerEfficiency },
+        new() { Mode = WindowsPowerMode.Balanced },
+        new() { Mode = WindowsPowerMode.BestPerformance },
+    ];
+
+    public DashboardPage()
     {
         InitializeComponent();
         FanPointsItems.ItemsSource = _fanRows;
@@ -80,8 +95,18 @@ public partial class ControlsPage : UserControl
     {
         if (!_initialized) _initialized = true;
         ReloadAll();
+        if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
     }
 
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { await AppServices.Telemetry.PollOnceAsync(); }
+        catch (Exception ex) { AppEnvironment.Log("Manual telemetry refresh failed", ex); }
+    }
+
+    // -----------------------------------------------------------------
+    // Load / reload
+    // -----------------------------------------------------------------
     private void ReloadAll()
     {
         var cap = AppServices.Hardware.Capabilities;
@@ -99,6 +124,7 @@ public partial class ControlsPage : UserControl
             RbPerformance.IsChecked = _powerMode == PowerMode.Performance;
             UpdatePowerModeHint();
 
+            ReloadWindowsPowerModes();
             if (cap.HasFanControl) ReloadFanOptions();
             if (cap.HasPl1Pl2 && AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
             {
@@ -107,6 +133,8 @@ public partial class ControlsPage : UserControl
             }
             ReloadGpuSwitch();
             BuildSystemToggles();
+            ControlRow.Visibility = (GpuCard.Visibility == Visibility.Visible || SystemCard.Visibility == Visibility.Visible)
+                ? Visibility.Visible : Visibility.Collapsed;
 
             _suppressSliderWrites = true;
             if (cap.HasBlueLightFilter && AppServices.Hardware.Os.TryGetBlueLightLevel(out var blue))
@@ -133,13 +161,87 @@ public partial class ControlsPage : UserControl
                 VolumePanel.Visibility = Visibility.Visible;
             }
             else VolumePanel.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _loading = false;
             _suppressSliderWrites = false;
         }
-        finally { _loading = false; }
         RefreshLockKeys();
-        _suppressSliderWrites = false;
+        if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
     }
 
+    private void ReloadWindowsPowerModes()
+    {
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            var ac = WindowsPowerModeService.ReadAc();
+            var dc = WindowsPowerModeService.ReadDc();
+            WinPowerAcCombo.ItemsSource = _winPowerOptions;
+            WinPowerDcCombo.ItemsSource = _winPowerOptions;
+            WinPowerAcCombo.SelectedItem = _winPowerOptions.FirstOrDefault(o => o.Mode == ac) ?? _winPowerOptions[1];
+            WinPowerDcCombo.SelectedItem = _winPowerOptions.FirstOrDefault(o => o.Mode == dc) ?? _winPowerOptions[1];
+        }
+        finally { _loading = previous; }
+    }
+
+    private void WinPowerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (WinPowerAcCombo.SelectedItem is not WindowsPowerModeOption ac ||
+            WinPowerDcCombo.SelectedItem is not WindowsPowerModeOption dc) return;
+        bool ok = WindowsPowerModeService.Set(ac.Mode, dc.Mode);
+        if (!ok)
+            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    // -----------------------------------------------------------------
+    // Power mode
+    // -----------------------------------------------------------------
+    private void PowerMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var mode = ReferenceEquals(sender, RbPerformance) ? PowerMode.Performance
+            : ReferenceEquals(sender, RbQuiet) ? PowerMode.Quiet
+            : PowerMode.Entertainment;
+        _powerMode = mode;
+        bool ok = AppServices.Hardware.SetPowerMode(mode);
+        AppServices.Settings.Current.LastPowerMode = mode;
+        AppServices.Settings.Save();
+        UpdatePowerModeHint();
+        AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
+        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
+    }
+
+    private void UpdatePowerModeHint()
+    {
+        var loc = AppServices.Loc;
+        PowerModeHint.Text = _powerMode switch
+        {
+            PowerMode.Performance => loc["Mode.Performance.Desc"],
+            PowerMode.Quiet => loc["Mode.Quiet.Desc"],
+            _ => loc["Mode.Entertainment.Desc"],
+        };
+    }
+
+    public void RefreshPowerModeFromHardware(PowerMode mode)
+    {
+        _powerMode = mode;
+        _loading = true;
+        RbQuiet.IsChecked = mode == PowerMode.Quiet;
+        RbEntertainment.IsChecked = mode == PowerMode.Entertainment;
+        RbPerformance.IsChecked = mode == PowerMode.Performance;
+        _loading = false;
+        UpdatePowerModeHint();
+        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
+    }
+
+    // -----------------------------------------------------------------
+    // Fan control + smooth curve editor
+    // -----------------------------------------------------------------
     private void ReloadFanOptions()
     {
         var loc = AppServices.Loc;
@@ -164,17 +266,13 @@ public partial class ControlsPage : UserControl
         }
         var current = AppServices.Hardware.GetFanMode();
         if (options.All(o => o.Mode != current))
-        {
-            // Keep the actual mode visible even if the current power-mode list does not offer it.
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
-        }
         FanModeCombo.ItemsSource = options;
         FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
         UpdateFanCurveVisibility(current);
         ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
         if (current == FanMode.Custom)
         {
-            // Show saved curves without reading the EC until the user explicitly selects Custom.
             _fanCurves.Clear();
             int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
             for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
@@ -377,45 +475,6 @@ public partial class ControlsPage : UserControl
         else controller.Deactivate();
     }
 
-    private void PowerMode_Checked(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        var mode = ReferenceEquals(sender, RbPerformance) ? PowerMode.Performance
-            : ReferenceEquals(sender, RbQuiet) ? PowerMode.Quiet
-            : PowerMode.Entertainment;
-        _powerMode = mode;
-        bool ok = AppServices.Hardware.SetPowerMode(mode);
-        AppServices.Settings.Current.LastPowerMode = mode;
-        AppServices.Settings.Save();
-        UpdatePowerModeHint();
-        AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
-    }
-
-    private void UpdatePowerModeHint()
-    {
-        var loc = AppServices.Loc;
-        PowerModeHint.Text = _powerMode switch
-        {
-            PowerMode.Performance => loc["Mode.Performance.Desc"],
-            PowerMode.Quiet => loc["Mode.Quiet.Desc"],
-            _ => loc["Mode.Entertainment.Desc"],
-        };
-    }
-
-    public void RefreshPowerModeFromHardware(PowerMode mode)
-    {
-        _powerMode = mode;
-        _loading = true;
-        RbQuiet.IsChecked = mode == PowerMode.Quiet;
-        RbEntertainment.IsChecked = mode == PowerMode.Entertainment;
-        RbPerformance.IsChecked = mode == PowerMode.Performance;
-        _loading = false;
-        UpdatePowerModeHint();
-        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
-    }
-
     private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
@@ -511,6 +570,9 @@ public partial class ControlsPage : UserControl
         else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    // -----------------------------------------------------------------
+    // GPU switch
+    // -----------------------------------------------------------------
     private void ReloadGpuSwitch()
     {
         var cap = AppServices.Hardware.Capabilities;
@@ -551,6 +613,9 @@ public partial class ControlsPage : UserControl
         else MessageBox.Show(loc["Controls.Gpu.Saved"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
+    // -----------------------------------------------------------------
+    // System toggles + lock keys
+    // -----------------------------------------------------------------
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
@@ -611,13 +676,8 @@ public partial class ControlsPage : UserControl
         ScrollDot.Fill = scroll ? onBrush : offBrush;
     }
 
-    public void UpdateLiveState(TelemetrySnapshot snapshot)
-    {
-        if (IsVisible) RefreshLockKeys();
-    }
-
     // -----------------------------------------------------------------
-    // Display & audio sliders
+    // Display & audio
     // -----------------------------------------------------------------
     private void BlueLightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -681,20 +741,165 @@ public partial class ControlsPage : UserControl
         AppServices.Osd.Show(AppServices.Loc["Controls.Mute"], muted ? AppServices.Loc["Controls.On"] : AppServices.Loc["Controls.Off"]);
     }
 
+    // -----------------------------------------------------------------
+    // Telemetry
+    // -----------------------------------------------------------------
+    public void UpdateTelemetry(TelemetrySnapshot s)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => UpdateTelemetry(s)); return; }
+        _snapshot = s;
+        var loc = AppServices.Loc;
+        var caps = AppServices.Hardware.Capabilities;
+
+        CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
+        GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        CpuUsageValue.Text = Percent(s.CpuUsagePercent);
+        CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
+        CpuFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
+        CpuTempValue.Text = Temp(s.CpuTemperatureC);
+        CpuPowerValue.Text = Watt(s.CpuPowerW);
+
+        GpuUsageValue.Text = Percent(s.GpuUsagePercent);
+        GpuClockValue.Text = s.GpuClockMhz.HasValue ? $"{s.GpuClockMhz.Value:0} MHz" : loc["Common.Dash"];
+        GpuFanValue.Text = s.GpuFanRpm.HasValue ? $"{s.GpuFanRpm.Value} RPM" : loc["Common.Dash"];
+        GpuTempValue.Text = Temp(s.GpuTemperatureC);
+        GpuPowerValue.Text = Watt(s.GpuPowerW);
+        GpuVramValue.Text = s.GpuMemoryUsedMb.HasValue
+            ? $"{(s.GpuMemoryTotalMb.HasValue ? $"{s.GpuMemoryUsedMb.Value:0} / {s.GpuMemoryTotalMb.Value:0} MB" : $"{s.GpuMemoryUsedMb.Value:0} MB")}"
+            : loc["Common.Dash"];
+
+        NpuCard.Visibility = caps.HasNpu ? Visibility.Visible : Visibility.Collapsed;
+        NpuNameText.Text = caps.NpuName ?? string.Empty;
+        NpuUsageValue.Text = s.NpuUsagePercent.HasValue ? Percent(s.NpuUsagePercent) : loc["Common.Dash"];
+        NpuUsageLabel.Visibility = caps.HasNpuUsage ? Visibility.Visible : Visibility.Collapsed;
+        NpuUsageValue.Visibility = caps.HasNpuUsage ? Visibility.Visible : Visibility.Collapsed;
+
+        PchTempValue.Text = Temp(s.PchTemperatureC);
+        SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
+        BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
+        BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
+        SetRowVisible(BatteryStatusLabel, caps.HasBattery);
+        SetRowVisible(BatteryLevelLabel, caps.HasBattery);
+
+        MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
+        MemoryTempValue.Text = Temp(s.MemoryTemperatureC);
+        SetRowVisible(MemoryTempLabel, s.MemoryTemperatureC.HasValue);
+
+        DiskUsageValue.Text = Percent(s.DiskUsagePercent);
+        DiskTempValue.Text = Temp(s.DiskTemperatureC);
+        SetRowVisible(DiskTempLabel, s.DiskTemperatureC.HasValue);
+
+        SetRowVisible(CpuTempLabel, s.CpuTemperatureC.HasValue);
+        SetRowVisible(CpuPowerLabel, s.CpuPowerW.HasValue);
+        SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
+        SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
+    }
+
+    private string LocalizedBatteryStatus(string status)
+    {
+        var loc = AppServices.Loc;
+        return status switch
+        {
+            "Charging" => loc["Battery.Charging"],
+            "Discharging" => loc["Battery.Discharging"],
+            "FullyCharged" => loc["Battery.Full"],
+            "OnAc" => loc["Battery.OnAc"],
+            _ => loc["Battery.Unknown"],
+        };
+    }
+
+    private static string Percent(double? v) => v.HasValue ? $"{v.Value:0.#}%" : "—";
+    private static string Temp(double? v) => v.HasValue ? $"{v.Value:0.#} °C" : "—";
+    private static string Watt(double? v) => v.HasValue ? $"{v.Value:0.#} W" : "—";
+
+    private static void SetRowVisible(FrameworkElement element, bool visible)
+    {
+        if (element.Parent is not Grid grid) return;
+        int row = Grid.GetRow(element);
+        if (row >= 0 && row < grid.RowDefinitions.Count)
+            grid.RowDefinitions[row].Height = new GridLength(visible ? 26 : 0);
+        foreach (var child in grid.Children.OfType<FrameworkElement>())
+        {
+            if (Grid.GetRow(child) == row)
+                child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Localization
+    // -----------------------------------------------------------------
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Controls.Title"];
-        SubtitleText.Text = loc["Controls.Subtitle"];
+        TitleText.Text = loc["Nav.Dashboard"];
+        SubtitleText.Text = loc["Dashboard.Subtitle"];
+        RefreshButton.Content = loc["Overview.Refresh"];
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+
         PowerModeTitle.Text = loc["Controls.PowerMode"];
         PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
-        RbQuiet.Content = loc["Mode.Quiet"];
-        RbEntertainment.Content = loc["Mode.Entertainment"];
-        RbPerformance.Content = loc["Mode.Performance"];
+        RbQuietTitle.Text = loc["Mode.Quiet"];
+        RbQuietDesc.Text = loc["Mode.Quiet.Desc"];
+        RbEntertainmentTitle.Text = loc["Mode.Entertainment"];
+        RbEntertainmentDesc.Text = loc["Mode.Entertainment.Desc"];
+        RbPerformanceTitle.Text = loc["Mode.Performance"];
+        RbPerformanceDesc.Text = loc["Mode.Performance.Desc"];
         UpdatePowerModeHint();
+
+        WinPowerTitle.Text = loc["PowerModeWindows.Title"];
+        WinPowerDesc.Text = loc["PowerModeWindows.Desc"];
+        WinPowerAcLabel.Text = loc["PowerModeWindows.Ac"];
+        WinPowerDcLabel.Text = loc["PowerModeWindows.Dc"];
+        _winPowerOptions[0].Display = loc["PowerModeWindows.Efficiency"];
+        _winPowerOptions[1].Display = loc["PowerModeWindows.Balanced"];
+        _winPowerOptions[2].Display = loc["PowerModeWindows.Performance"];
+        bool wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            var acIndex = WinPowerAcCombo.SelectedIndex;
+            var dcIndex = WinPowerDcCombo.SelectedIndex;
+            WinPowerAcCombo.ItemsSource = null; WinPowerAcCombo.ItemsSource = _winPowerOptions; WinPowerAcCombo.SelectedIndex = acIndex;
+            WinPowerDcCombo.ItemsSource = null; WinPowerDcCombo.ItemsSource = _winPowerOptions; WinPowerDcCombo.SelectedIndex = dcIndex;
+        }
+        finally { _loading = wasLoading; }
+
+        CpuTitle.Text = loc["Overview.CPU"];
+        GpuTitle.Text = loc["Overview.GPU"];
+        NpuTitle.Text = loc["Overview.NPU"];
+        BoardBatteryTitle.Text = loc["Overview.BoardBattery"];
+        MemoryTitle.Text = loc["Overview.Memory"];
+        DiskTitle.Text = loc["Overview.Disk"];
+        CpuUsageLabel.Text = loc["Overview.Usage"];
+        CpuFreqLabel.Text = loc["Overview.Frequency"];
+        CpuFanLabel.Text = loc["Overview.FanSpeed"];
+        CpuTempLabel.Text = loc["Overview.Temperature"];
+        CpuPowerLabel.Text = loc["Overview.Power"];
+        GpuUsageLabel.Text = loc["Overview.Usage"];
+        GpuClockLabel.Text = loc["Overview.Clock"];
+        GpuFanLabel.Text = loc["Overview.FanSpeed"];
+        GpuTempLabel.Text = loc["Overview.Temperature"];
+        GpuPowerLabel.Text = loc["Overview.Power"];
+        GpuVramLabel.Text = loc["Overview.Vram"];
+        NpuUsageLabel.Text = loc["Overview.Usage"];
+        PchTempLabel.Text = loc["Overview.PchTemp"];
+        BatteryStatusLabel.Text = loc["Overview.BatteryStatus"];
+        BatteryLevelLabel.Text = loc["Overview.BatteryLevel"];
+        MemoryUsageLabel.Text = loc["Overview.MemoryUsage"];
+        MemoryTempLabel.Text = loc["Overview.Temperature"];
+        DiskUsageLabel.Text = loc["Overview.DiskUsage"];
+        DiskTempLabel.Text = loc["Overview.Temperature"];
+
+        GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
+        GpuDesc.Text = loc["Controls.GpuSwitch.Desc"];
+        RbGpuIntegrated.Content = loc["Controls.Gpu.Integrated"];
+        RbGpuHybrid.Content = loc["Controls.Gpu.Hybrid"];
+        RbGpuDiscrete.Content = loc["Controls.Gpu.Discrete"];
+        GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
+        SystemTitle.Text = loc["Controls.SystemToggles"];
+
         FanTitle.Text = loc["Controls.Fan"];
         FanDesc.Text = loc["Controls.Fan.Desc"];
         FanModeLabel.Text = loc["Controls.FanMode"];
@@ -714,13 +919,7 @@ public partial class ControlsPage : UserControl
         Pl2Label.Text = loc["Controls.Pl2"];
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
         PlNoteText.Text = loc["Controls.Pl.Note"];
-        GpuTitle.Text = loc["Controls.GpuSwitch"];
-        GpuDesc.Text = loc["Controls.GpuSwitch.Desc"];
-        RbGpuIntegrated.Content = loc["Controls.Gpu.Integrated"];
-        RbGpuHybrid.Content = loc["Controls.Gpu.Hybrid"];
-        RbGpuDiscrete.Content = loc["Controls.Gpu.Discrete"];
-        GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
-        SystemTitle.Text = loc["Controls.SystemToggles"];
+
         LockKeysTitle.Text = loc["Controls.LockKeys"];
         DisplayTitle.Text = loc["Controls.DisplayAudio"];
         BlueLightLabel.Text = loc["Controls.BlueLight"];
@@ -729,7 +928,13 @@ public partial class ControlsPage : UserControl
         MuteToggle.OnContent = loc["Controls.Mute"];
         MuteToggle.OffContent = loc["Controls.Mute"];
         RefreshLockKeys();
-        if (FanModeCombo.ItemsSource is not null && AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
+        if (FanModeCombo.ItemsSource is not null && AppServices.Hardware.Capabilities.HasFanControl)
+        {
+            _loading = true;
+            try { ReloadFanOptions(); }
+            finally { _loading = wasLoading; }
+        }
         if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();
+        UpdateTelemetry(_snapshot);
     }
 }
