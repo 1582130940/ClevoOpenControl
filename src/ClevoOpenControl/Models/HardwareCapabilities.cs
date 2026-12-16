@@ -4,6 +4,15 @@ namespace ClevoOpenControl.Models;
 /// Result of runtime capability probing. Anything not confirmed is left false so the UI
 /// never exposes a control that this machine cannot drive.
 /// </summary>
+public sealed class AcpiBridgeDevice
+{
+    public string Name { get; set; } = string.Empty;
+    public string DeviceId { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string DriverVersion { get; set; } = string.Empty;
+    public string InfName { get; set; } = string.Empty;
+}
+
 public sealed class HardwareCapabilities
 {
     public bool IsSafeMode { get; set; }
@@ -54,6 +63,7 @@ public sealed class HardwareCapabilities
     public string BoardVendor { get; set; } = string.Empty;
     public string CpuName { get; set; } = string.Empty;
     public string GpuName { get; set; } = string.Empty;
+    public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 }
 

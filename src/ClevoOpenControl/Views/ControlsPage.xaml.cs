@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -14,9 +15,18 @@ public sealed class FanPointRow : ObservableObject
 {
     private int _temperature;
     private int _duty;
+    public event EventHandler? Changed;
     public int Index { get; init; }
-    public int Temperature { get => _temperature; set => SetProperty(ref _temperature, Math.Clamp(value, 0, 120)); }
-    public int Duty { get => _duty; set => SetProperty(ref _duty, Math.Clamp(value, 0, 100)); }
+    public int Temperature
+    {
+        get => _temperature;
+        set { if (SetProperty(ref _temperature, Math.Clamp(value, 0, 120))) Changed?.Invoke(this, EventArgs.Empty); }
+    }
+    public int Duty
+    {
+        get => _duty;
+        set { if (SetProperty(ref _duty, Math.Clamp(value, 0, 100))) Changed?.Invoke(this, EventArgs.Empty); }
+    }
 }
 
 public sealed class FanOption
@@ -40,6 +50,7 @@ public partial class ControlsPage : UserControl
     private readonly DispatcherTimer _brightnessTimer;
     private readonly DispatcherTimer _volumeTimer;
     private bool _suppressSliderWrites = true;
+    private bool _drawingPreview;
 
     public ControlsPage()
     {
@@ -160,6 +171,7 @@ public partial class ControlsPage : UserControl
         FanModeCombo.ItemsSource = options;
         FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
         UpdateFanCurveVisibility(current);
+        ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
         if (current == FanMode.Custom)
         {
             // Show saved curves without reading the EC until the user explicitly selects Custom.
@@ -167,6 +179,11 @@ public partial class ControlsPage : UserControl
             int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
             for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
             InitializeFanSelector(count);
+            AppServices.FanController?.SetCurves(_fanCurves);
+        }
+        else
+        {
+            AppServices.FanController?.Deactivate();
         }
     }
 
@@ -216,8 +233,148 @@ public partial class ControlsPage : UserControl
         for (int i = 0; i < FanCurve.PointCount; i++)
         {
             var p = curve.Points.ElementAtOrDefault(i) ?? new FanCurvePoint();
-            _fanRows.Add(new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty });
+            var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty };
+            row.Changed += (_, _) => UpdateFanCurvePreview();
+            _fanRows.Add(row);
         }
+        UpdateFanCurvePreview();
+    }
+
+    private FanCurve BuildCurveFromRows()
+    {
+        var curve = new FanCurve();
+        for (int i = 0; i < curve.Points.Count; i++)
+        {
+            var row = i < _fanRows.Count ? _fanRows[i] : null;
+            curve.Points[i] = row is null
+                ? new FanCurvePoint { Temperature = 50, Duty = 50 }
+                : new FanCurvePoint { Temperature = row.Temperature, Duty = row.Duty };
+        }
+        return curve.Normalized();
+    }
+
+    private void FanCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFanCurvePreview();
+
+    private void UpdateFanCurvePreview()
+    {
+        if (_drawingPreview || FanCurveCanvas is null) return;
+        double width = FanCurveCanvas.ActualWidth;
+        double height = FanCurveCanvas.ActualHeight;
+        if (width < 80 || height < 80) return;
+        _drawingPreview = true;
+        try
+        {
+            FanCurveCanvas.Children.Clear();
+            var curve = BuildCurveFromRows();
+            var points = curve.Normalized().Points;
+            double minTemp = Math.Min(30, points.Min(p => p.Temperature));
+            double maxTemp = Math.Max(100, points.Max(p => p.Temperature));
+            if (maxTemp - minTemp < 10) maxTemp = minTemp + 10;
+
+            const double left = 42, top = 14, right = 12, bottom = 26;
+            double plotW = width - left - right;
+            double plotH = height - top - bottom;
+            if (plotW <= 10 || plotH <= 10) return;
+
+            var accentBrush = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0, 120, 212));
+            var accent = accentBrush.Color;
+            var labelBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
+            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.22 };
+            var accentLine = new SolidColorBrush(accent);
+            var fillBrush = new LinearGradientBrush(
+                Color.FromArgb(70, accent.R, accent.G, accent.B),
+                Color.FromArgb(4, accent.R, accent.G, accent.B), 90);
+
+            double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
+            double Y(double d) => top + (1.0 - Math.Clamp(d, 0, 100) / 100.0) * plotH;
+
+            foreach (int pct in new[] { 0, 25, 50, 75, 100 })
+            {
+                double y = Y(pct);
+                FanCurveCanvas.Children.Add(new Line
+                {
+                    X1 = left, Y1 = y, X2 = left + plotW, Y2 = y,
+                    Stroke = gridBrush, StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 3, 4 },
+                });
+                AddCanvasText($"{pct}%", 4, y - 7, labelBrush, 10);
+            }
+            AddCanvasText($"{minTemp:0}°C", left, top + plotH + 4, labelBrush, 10);
+            double midTemp = (minTemp + maxTemp) / 2.0;
+            AddCanvasText($"{midTemp:0}°C", X(midTemp) - 14, top + plotH + 4, labelBrush, 10);
+            AddCanvasText($"{maxTemp:0}°C", left + plotW - 34, top + plotH + 4, labelBrush, 10);
+
+            const int samples = 140;
+            var area = new StreamGeometry();
+            using (var ctx = area.Open())
+            {
+                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: true, isFilled: true);
+                for (int i = 1; i <= samples; i++)
+                {
+                    double t = minTemp + (maxTemp - minTemp) * i / samples;
+                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, false);
+                }
+                ctx.LineTo(new Point(X(maxTemp), top + plotH), true, false);
+                ctx.LineTo(new Point(X(minTemp), top + plotH), true, false);
+            }
+            area.Freeze();
+            FanCurveCanvas.Children.Add(new Path { Data = area, Fill = fillBrush });
+
+            var line = new StreamGeometry();
+            using (var ctx = line.Open())
+            {
+                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: false, isFilled: false);
+                for (int i = 1; i <= samples; i++)
+                {
+                    double t = minTemp + (maxTemp - minTemp) * i / samples;
+                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, true);
+                }
+            }
+            line.Freeze();
+            FanCurveCanvas.Children.Add(new Path
+            {
+                Data = line, Stroke = accentLine, StrokeThickness = 2.5,
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            });
+
+            foreach (var p in points)
+            {
+                var dot = new Ellipse
+                {
+                    Width = 8, Height = 8, Fill = Brushes.White,
+                    Stroke = accentLine, StrokeThickness = 2,
+                    ToolTip = $"{p.Temperature}°C · {p.Duty}%",
+                };
+                Canvas.SetLeft(dot, X(p.Temperature) - 4);
+                Canvas.SetTop(dot, Y(p.Duty) - 4);
+                FanCurveCanvas.Children.Add(dot);
+            }
+        }
+        finally { _drawingPreview = false; }
+    }
+
+    private void AddCanvasText(string text, double x, double y, Brush brush, double fontSize)
+    {
+        var block = new TextBlock { Text = text, Foreground = brush, FontSize = fontSize };
+        Canvas.SetLeft(block, x);
+        Canvas.SetTop(block, y);
+        FanCurveCanvas.Children.Add(block);
+    }
+
+    private void SyncFanController(bool activate)
+    {
+        var controller = AppServices.FanController;
+        if (controller is null) return;
+        if (activate && AppServices.Settings.Current.ActiveFanControl && AppServices.Hardware.GetFanMode() == FanMode.Custom)
+        {
+            if (_fanCurves.Count == 0)
+            {
+                int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+                for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
+            }
+            controller.Activate(_fanCurves);
+        }
+        else controller.Deactivate();
     }
 
     private void PowerMode_Checked(object sender, RoutedEventArgs e)
@@ -266,7 +423,15 @@ public partial class ControlsPage : UserControl
         AppServices.Settings.Current.FanModeByPowerMode.Set(_powerMode, option.Mode);
         AppServices.Settings.Save();
         UpdateFanCurveVisibility(option.Mode);
-        if (option.Mode == FanMode.Custom) LoadFanCurvesFromHardware();
+        if (option.Mode == FanMode.Custom)
+        {
+            LoadFanCurvesFromHardware();
+            SyncFanController(true);
+        }
+        else
+        {
+            AppServices.FanController?.Deactivate();
+        }
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
@@ -278,14 +443,16 @@ public partial class ControlsPage : UserControl
 
     private void FanApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var existing) ? existing : new FanCurve();
-        curve.Points = _fanRows.Select(r => new FanCurvePoint { Temperature = r.Temperature, Duty = r.Duty }).ToList();
+        var curve = BuildCurveFromRows();
         _fanCurves[_selectedFanIndex] = curve;
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
         if (ok)
         {
             foreach (var (idx, c) in _fanCurves) AppServices.Settings.Current.CustomFanCurves[idx] = c.Clone();
             AppServices.Settings.Save();
+            ShowFanCurve(_selectedFanIndex);
+            if (AppServices.Settings.Current.ActiveFanControl) SyncFanController(true);
+            else AppServices.FanController?.Deactivate();
         }
         else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -297,6 +464,33 @@ public partial class ControlsPage : UserControl
         {
             _fanRows[i].Temperature = defaults[i].Temperature;
             _fanRows[i].Duty = defaults[i].Duty;
+        }
+        UpdateFanCurvePreview();
+    }
+
+    private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
+    {
+        var curve = BuildCurveFromRows();
+        curve.SmoothDuties();
+        for (int i = 0; i < _fanRows.Count && i < curve.Points.Count; i++)
+            _fanRows[i].Duty = curve.Points[i].Duty;
+        UpdateFanCurvePreview();
+    }
+
+    private void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = ActiveFanToggle.IsChecked == true;
+        AppServices.Settings.Current.ActiveFanControl = enabled;
+        AppServices.Settings.Save();
+        if (enabled && FanModeCombo.SelectedItem is FanOption { Mode: FanMode.Custom })
+        {
+            if (_fanCurves.Count > 0) AppServices.FanController?.SetCurves(_fanCurves);
+            SyncFanController(true);
+        }
+        else
+        {
+            AppServices.FanController?.Deactivate();
         }
     }
 
@@ -508,8 +702,13 @@ public partial class ControlsPage : UserControl
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
+        ActiveFanLabel.Text = loc["Controls.Fan.Active"];
+        ActiveFanNoteText.Text = loc["Controls.Fan.ActiveNote"];
+        ActiveFanToggle.OnContent = loc["Controls.On"];
+        ActiveFanToggle.OffContent = loc["Controls.Off"];
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
+        FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
         FanNoteText.Text = loc["Controls.Fan.Note"];
         Pl1Label.Text = loc["Controls.Pl1"];
         Pl2Label.Text = loc["Controls.Pl2"];

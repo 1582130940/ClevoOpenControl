@@ -90,7 +90,13 @@
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
                 <StackPanel>
                     <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
-                    <TextBlock x:Name="DriversDesc" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
+                    <TextBlock x:Name="DriversDesc" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,6" />
+                    <Border Style="{StaticResource PillStyle}" Margin="0,0,0,10" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,2" />
+                            <TextBlock x:Name="AcpiStatusText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                     <StackPanel Orientation="Horizontal">
                         <ui:Button x:Name="SetupHelperButton" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
                         <ui:Button x:Name="OpenInstallButton" Click="OpenInstallButton_Click" />

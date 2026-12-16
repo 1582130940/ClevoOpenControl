@@ -10,9 +10,11 @@ public static class AppServices
     public static SettingsService Settings { get; } = new();
     public static HardwareService Hardware { get; } = new();
     public static TelemetryService Telemetry { get; set; } = null!;
+    public static FanController FanController { get; set; } = null!;
     public static OsdService Osd { get; set; } = null!;
     public static CcCompatibilityService CcCompatibility { get; } = new();
     public static CcCleanupService CcCleanup { get; } = new();
+    public static CcShieldGuard CcGuard { get; } = new();
     public static UpdateService Updates { get; } = new();
     public static TrayService? Tray { get; set; }
     public static MainWindow? MainWindow { get; set; }
