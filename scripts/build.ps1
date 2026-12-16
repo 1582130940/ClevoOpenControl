@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 1582130940
+﻿# SPDX-FileCopyrightText: 1582130940
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 param(
@@ -30,7 +30,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.5"
+$version = "0.0.0.6"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
