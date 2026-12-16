@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Microsoft.Win32;
@@ -15,10 +15,19 @@ public sealed class CcCleanupService
 {
     private static readonly string[] CcProcessNames =
     [
-        "CC40", "ControlCenter30", "FanSpeedSetting", "LedKeyboardSetting", "KB_Perkey",
-        "BatteryPackUtility", "EnergySave", "FnKey", "LaunchFnkey", "COUWP", "Flexikey",
-        "CPUOC_BG", "GPUOverclocking", "perkeyhook", "CClnk", "ControlCenter",
+        "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
+        "KB_Perkey", "BatteryPackUtility", "BatteryUtility", "EnergySave", "FnKey", "LaunchFnkey",
+        "COUWP", "Flexikey", "CPUOC_BG", "CPU_OC", "GPUOverclocking", "GPUOC", "perkeyhook", "CClnk",
+        "WakePanelUp_Hook",
     ];
+
+    // Processes that are intentionally kept alive: CCDCHUService/DCHUService provide the
+    // InsydeDCHU channel and HKClipSvc is a Clevo driver service, not a Control Center app.
+    private static readonly HashSet<string> KeepProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ClevoOpenControl", "ClevoOpenControl.SetupHelper", "DCHUService", "CCDCHUService", "HKClipSvc",
+        "explorer", "dwm", "csrss", "winlogon",
+    };
 
     private static readonly string[] UnsafeProfileFiles =
     [
@@ -36,25 +45,9 @@ public sealed class CcCleanupService
     public int StopProcessesOnly()
     {
         if (AppEnvironment.IsSafeMode) return 0;
-        int stopped = 0;
-        foreach (var name in CcProcessNames)
-        {
-            try
-            {
-                foreach (var proc in Process.GetProcessesByName(name))
-                {
-                    try
-                    {
-                        proc.Kill(entireProcessTree: true);
-                        proc.WaitForExit(1500);
-                        stopped++;
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-        }
-        return stopped;
+        var result = new CleanupResult();
+        StopCcProcesses(result, fast: true);
+        return result.Actions.Count(a => a.StartsWith("Stopped ", StringComparison.Ordinal));
     }
 
     public CleanupResult ApplyShield()
@@ -161,33 +154,105 @@ public sealed class CcCleanupService
         }
     }
 
-    private static void StopCcProcesses(CleanupResult result)
+    private static void StopCcProcesses(CleanupResult result, bool fast = false)
     {
+        int selfPid = Environment.ProcessId;
+        var seen = new HashSet<int>();
+        var targets = new List<(int Pid, string Name)>();
+
         foreach (var name in CcProcessNames)
         {
             try
             {
                 foreach (var proc in Process.GetProcessesByName(name))
                 {
-                    try
-                    {
-                        proc.Kill(entireProcessTree: true);
-                        proc.WaitForExit(2000);
-                        result.Actions.Add("Stopped " + name);
-                    }
-                    catch (Exception ex) { result.Errors.Add($"Stop {name}: {ex.Message}"); }
+                    if (proc.Id != selfPid && seen.Add(proc.Id)) targets.Add((proc.Id, name));
                 }
             }
             catch { }
         }
+
+        // Catch renamed helpers or launchers that live inside the Control Center/AppX
+        // directories even when their process name is not in the legacy list.
+        try
+        {
+            foreach (var proc in Process.GetProcesses())
+            {
+                if (proc.Id == selfPid || seen.Contains(proc.Id)) continue;
+                if (KeepProcessNames.Contains(proc.ProcessName)) continue;
+                if (!TryGetProcessPath(proc, out var path) || string.IsNullOrWhiteSpace(path)) continue;
+                bool inCcTree =
+                    path.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("\\WindowsApps\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
+                if (!inCcTree) continue;
+                // Never terminate driver services or our own binaries.
+                if (KeepProcessNames.Contains(Path.GetFileNameWithoutExtension(path))) continue;
+                if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase)) continue;
+                seen.Add(proc.Id);
+                targets.Add((proc.Id, proc.ProcessName));
+            }
+        }
+        catch { }
+
+        foreach (var (pid, name) in targets)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                proc.Kill(entireProcessTree: true);
+                if (!fast) proc.WaitForExit(2000);
+                result.Actions.Add("Stopped " + name);
+            }
+            catch (Exception ex)
+            {
+                if (!fast) result.Errors.Add($"Stop {name}: {ex.Message}");
+            }
+        }
     }
+
+    private static bool TryGetProcessPath(Process process, out string? path)
+    {
+        path = null;
+        try
+        {
+            var fileName = process.MainModule?.FileName;
+            if (!string.IsNullOrWhiteSpace(fileName))
+            {
+                path = fileName;
+                return true;
+            }
+        }
+        catch { }
+        try
+        {
+            var query = new StringBuilder(1024);
+            int size = query.Capacity;
+            if (QueryFullProcessImageName(process.Handle, 0, query, ref size) && size > 0)
+            {
+                path = query.ToString(0, size);
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref int lpdwSize);
 
     private static void RemoveAutoStartEntries(CleanupResult result)
     {
         string[] needles = ["ControlCenter", "Clevo", "CC30", "CC40", "FnKey", "LaunchFnkey", "FanSpeedSetting", "LedKeyboardSetting", "EnergySave", "BatteryPackUtility", "Flexikey"];
         foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
         {
-            foreach (var path in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" })
+            foreach (var path in new[]
+                     {
+                         @"Software\Microsoft\Windows\CurrentVersion\Run",
+                         @"Software\Microsoft\Windows\CurrentVersion\RunOnce",
+                         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+                         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
+                     })
             {
                 try
                 {
@@ -208,6 +273,70 @@ public sealed class CcCleanupService
                 catch { }
             }
         }
+
+        RemoveClevoStartupShortcuts(result, needles);
+    }
+
+    private static void RemoveClevoStartupShortcuts(CleanupResult result, string[] needles)
+    {
+        var startupDirs = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+        };
+        foreach (var dir in startupDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(dir))
+                {
+                    var ext = Path.GetExtension(file);
+                    if (!ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".url", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".bat", StringComparison.OrdinalIgnoreCase)) continue;
+                    bool matches = false;
+                    try
+                    {
+                        // Resolve shortcuts through WScript.Shell when available, otherwise scan the raw file.
+                        var shellType = Type.GetTypeFromProgID("WScript.Shell");
+                        if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && shellType is not null)
+                        {
+                            dynamic shell = Activator.CreateInstance(shellType)!;
+                            dynamic shortcut = shell.CreateShortcut(file);
+                            string target = (string)shortcut.TargetPath;
+                            string args = (string)shortcut.Arguments;
+                            matches = needles.Any(n => target.Contains(n, StringComparison.OrdinalIgnoreCase) || args.Contains(n, StringComparison.OrdinalIgnoreCase));
+                        }
+                        else
+                        {
+                            var content = File.ReadAllText(file);
+                            matches = needles.Any(n => content.Contains(n, StringComparison.OrdinalIgnoreCase));
+                        }
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            var bytes = File.ReadAllBytes(file);
+                            var ascii = Encoding.ASCII.GetString(bytes);
+                            var unicode = Encoding.Unicode.GetString(bytes);
+                            matches = needles.Any(n => ascii.Contains(n, StringComparison.OrdinalIgnoreCase) || unicode.Contains(n, StringComparison.OrdinalIgnoreCase));
+                        }
+                        catch { }
+                    }
+                    if (!matches) continue;
+                    try
+                    {
+                        File.Delete(file);
+                        result.Actions.Add("Removed startup shortcut " + Path.GetFileName(file));
+                    }
+                    catch (Exception ex) { result.Errors.Add($"Startup shortcut {Path.GetFileName(file)}: {ex.Message}"); }
+                }
+            }
+            catch { }
+        }
     }
 
     private static void DisableScheduledTasks(CleanupResult result)
@@ -220,7 +349,13 @@ public sealed class CcCleanupService
                 t.Name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
                 t.Name.Contains("FnKey", StringComparison.OrdinalIgnoreCase) ||
                 t.Name.Contains("CC30", StringComparison.OrdinalIgnoreCase) ||
-                t.Name.Contains("CC40", StringComparison.OrdinalIgnoreCase)).ToList();
+                t.Name.Contains("CC40", StringComparison.OrdinalIgnoreCase) ||
+                (t.Definition?.Actions?.OfType<Microsoft.Win32.TaskScheduler.ExecAction>()
+                    .Select(a => $"{a.Path} {a.Arguments}").Any(text =>
+                    text.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("FnKey.exe", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("LaunchFnkey", StringComparison.OrdinalIgnoreCase)) ?? false)).ToList();
             foreach (var task in candidates)
             {
                 if (task.Name.Equals("ClevoOpenControl", StringComparison.OrdinalIgnoreCase)) continue;

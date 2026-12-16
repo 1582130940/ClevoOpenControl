@@ -297,5 +297,16 @@
   "About.DonationText": "If Clevo Open Control has been helpful to you, feel free to scan the QR code to support the author.",
   "About.DonationNote": "Donation QR code · Albert Xu. Thank you for your support!",
   "About.DonationShort": "Scan the QR code to support the author.",
-  "About.DonationButton": "View donation QR…"
+  "About.DonationButton": "View donation QR…",
+  "Controls.Gpu.CurrentMode": "Current mode",
+  "Controls.Gpu.IntegratedGpu": "Integrated GPU",
+  "Controls.Gpu.DiscreteGpu": "Discrete GPU",
+  "Controls.Gpu.StatusActive": "Enabled",
+  "Controls.Gpu.StatusDisabled": "Disabled",
+  "Controls.Gpu.StatusAvailable": "Available",
+  "Controls.Gpu.StatusAbsent": "Not detected",
+  "Controls.StateOn": "On",
+  "Controls.StateOff": "Off",
+  "Settings.NoReleaseYet": "No releases published yet",
+  "Settings.NoReleaseHint": "This repository has no GitHub Releases to compare with yet."
 }

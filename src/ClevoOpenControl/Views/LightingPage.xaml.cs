@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ClevoOpenControl.Models;
@@ -25,8 +25,8 @@ public partial class LightingPage : UserControl
     public LightingPage()
     {
         InitializeComponent();
-        BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); });
-        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); },
+        BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); UpdateKeyboardPreview(); });
+        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); UpdateLightBarPreview(); },
             [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF]);
         Loaded += (_, _) =>
         {
@@ -107,7 +107,36 @@ public partial class LightingPage : UserControl
             _selectedLightBarColor = _state.LightBarColor;
             SetHex(LightBarColorHexBox, LightBarColorPreview, _selectedLightBarColor);
         }
-        finally { _loading = false; }
+        finally
+        {
+            _loading = false;
+            UpdateKeyboardPreview();
+            UpdateLightBarPreview();
+        }
+    }
+
+    private void UpdateKeyboardPreview()
+    {
+        if (KeyboardPreview is null) return;
+        var caps = AppServices.Hardware.Capabilities;
+        bool randomVariant = EffectHasVariant(_selectedEffect) && RbVariantRandom.IsChecked == true;
+        KeyboardPreview.UpdatePreview(
+            _selectedEffect,
+            _selectedColor,
+            (int)Math.Round(BrightnessSlider.Value),
+            (int)Math.Round(SpeedSlider.Value),
+            caps.KeyboardBackend == KeyboardBackend.PerKey,
+            randomVariant);
+    }
+
+    private void UpdateLightBarPreview()
+    {
+        if (LightBarPreviewControl is null) return;
+        LightBarPreviewControl.UpdatePreview(
+            _selectedLightBarEffect,
+            _selectedLightBarColor,
+            (int)Math.Round(LightBarBrightnessSlider.Value),
+            (int)Math.Round(LightBarSpeedSlider.Value));
     }
 
     private void SelectEffectRadio(KeyboardEffect effect)
@@ -147,6 +176,7 @@ public partial class LightingPage : UserControl
                     if (_loading) return;
                     _selectedEffect = (KeyboardEffect)((RadioButton)s).Tag;
                     LoadEffectSpecificUi(_selectedEffect);
+                    UpdateKeyboardPreview();
                 };
                 EffectPanel.Children.Add(rb);
             }
@@ -172,6 +202,7 @@ public partial class LightingPage : UserControl
                 {
                     if (_loading) return;
                     _selectedLightBarEffect = (LightBarEffect)((RadioButton)s).Tag;
+                    UpdateLightBarPreview();
                 };
                 LightBarEffectPanel.Children.Add(rb);
             }
@@ -218,6 +249,7 @@ public partial class LightingPage : UserControl
             _ => AppServices.Loc["Lighting.Color"],
         };
         SetHex(ColorHexBox, ColorPreview, _selectedColor);
+        UpdateKeyboardPreview();
     }
 
     private void Variant_Changed(object sender, RoutedEventArgs e)
@@ -231,6 +263,7 @@ public partial class LightingPage : UserControl
             case KeyboardEffect.Ripple: _state.RippleCustom = custom; break;
             case KeyboardEffect.FadeInOut: _state.FadeCustom = custom; break;
         }
+        UpdateKeyboardPreview();
     }
 
     private void SetHex(TextBox box, Border preview, int color)
@@ -246,6 +279,7 @@ public partial class LightingPage : UserControl
         {
             _selectedColor = rgb;
             ColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+            UpdateKeyboardPreview();
         }
     }
 
@@ -256,6 +290,7 @@ public partial class LightingPage : UserControl
         {
             _selectedLightBarColor = rgb;
             LightBarColorPreview.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+            UpdateLightBarPreview();
         }
     }
 
@@ -269,6 +304,7 @@ public partial class LightingPage : UserControl
         _state.Brightness = b;
         AppServices.Settings.Current.Keyboard.Brightness = b;
         AppServices.Settings.Save();
+        UpdateKeyboardPreview();
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
@@ -282,6 +318,7 @@ public partial class LightingPage : UserControl
         _state.Speed = s;
         AppServices.Settings.Current.Keyboard.Speed = s;
         AppServices.Settings.Save();
+        UpdateKeyboardPreview();
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
@@ -333,12 +370,14 @@ public partial class LightingPage : UserControl
     {
         if (LightBarBrightnessValue is null) return;
         LightBarBrightnessValue.Text = e.NewValue.ToString("0");
+        if (!_loading) UpdateLightBarPreview();
     }
 
     private void LightBarSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (LightBarSpeedValue is null) return;
         LightBarSpeedValue.Text = e.NewValue.ToString("0");
+        if (!_loading) UpdateLightBarPreview();
     }
 
     private void LightBarApplyButton_Click(object sender, RoutedEventArgs e)
@@ -356,6 +395,8 @@ public partial class LightingPage : UserControl
         _state.LightBarSpeed = speed;
         _state.LightBarColor = _selectedLightBarColor;
         AppServices.Settings.Save();
+        UpdateKeyboardPreview();
+        UpdateLightBarPreview();
         if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"]);
         else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
@@ -415,6 +456,8 @@ public partial class LightingPage : UserControl
         {
             SelectEffectRadio(_selectedEffect);
             SelectLightBarRadio(_selectedLightBarEffect);
+            UpdateKeyboardPreview();
+            UpdateLightBarPreview();
         }
     }
 }

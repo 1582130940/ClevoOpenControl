@@ -80,9 +80,10 @@ public partial class App : Application
                     AppEnvironment.Log("Startup CC shield: " + string.Join("; ", shieldResult.Actions));
                     if (shieldResult.Errors.Count > 0)
                         AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", shieldResult.Errors));
-                    AppServices.CcGuard.Start();
                 }
                 catch (Exception ex) { AppEnvironment.Log("Startup CC shield failed", ex); }
+                // Always start the recurring guard even if the initial one-shot cleanup partially failed.
+                AppServices.CcGuard.Start();
             }
             else
             {

@@ -47,11 +47,15 @@ public sealed class TelemetryService : IDisposable
             snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
 
             FanStatus fans = new();
+            snap.CpuFanRpm = null;
+            snap.GpuFanRpm = null;
+            snap.SystemFanRpm = null;
             if (_hardware.Capabilities.HasFanControl)
             {
                 fans = _hardware.GetFanStatus();
-                snap.CpuFanRpm = fans.Fan1Rpm;
-                snap.GpuFanRpm = _hardware.Capabilities.FanCount >= 3 && fans.Fan3Rpm > 0 ? fans.Fan3Rpm : fans.Fan2Rpm;
+                if (_hardware.Capabilities.HasCpuFan) snap.CpuFanRpm = fans.Fan1Rpm;
+                if (_hardware.Capabilities.HasGpuFan) snap.GpuFanRpm = fans.Fan2Rpm;
+                if (_hardware.Capabilities.HasSystemFan) snap.SystemFanRpm = fans.Fan4Rpm;
             }
 
             if (_hardware.Capabilities.IsSafeMode)
@@ -102,6 +106,14 @@ public sealed class TelemetryService : IDisposable
                     snap.CpuTemperatureC = fans.CpuTemperatureC ?? os.GetThermalZoneTemperatureC();
                 if (_hardware.Capabilities.HasGpuTemperature && snap.GpuTemperatureC is null && fans.GpuTemperatureC.HasValue)
                     snap.GpuTemperatureC = fans.GpuTemperatureC;
+                if (!_hardware.Capabilities.HasDiscreteGpu)
+                {
+                    // Integrated-only systems share system memory and do not expose dGPU telemetry.
+                    snap.GpuClockMhz = null;
+                    snap.GpuPowerW = null;
+                    snap.GpuMemoryUsedMb = null;
+                    snap.GpuMemoryTotalMb = null;
+                }
                 if (_hardware.Capabilities.HasNpu) snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
                 if (_hardware.Capabilities.HasPchTemperature &&
                     _hardware.TryReadPchTemperature(out var pch, out var pchSource))
@@ -164,6 +176,7 @@ public sealed class TelemetryService : IDisposable
         snap.GpuMemoryTotalMb = 24576;
         snap.NpuUsagePercent = snap.NpuName is null ? null : 4.5;
         snap.PchTemperatureC = 45;
+        snap.SystemFanRpm = null;
         snap.BatteryPercent = 69;
         snap.BatteryStatus = "OnAc";
         snap.MemoryUsagePercent = 38.4;
