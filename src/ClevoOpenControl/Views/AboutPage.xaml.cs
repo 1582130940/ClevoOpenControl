@@ -83,6 +83,8 @@ public partial class AboutPage : UserControl
             OpenReleaseButton.IsEnabled = true;
             if (!result.Success)
                 ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
+            else if (!result.HasRelease)
+                ShowResult(true, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
             else if (result.UpdateAvailable)
                 ShowResult(true, string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty), result.ReleaseTitle ?? string.Empty);
             else

@@ -70,7 +70,10 @@ public sealed class HardwareService : IDisposable
         string model = Os.GetSystemModel();
         var (boardName, boardVendor) = Os.GetBoardInfo();
         string cpuName = Os.GetCpuName();
-        string gpuName = Os.GetGpuName();
+        var gpuNames = Os.GetGpuNames();
+        string? discreteGpuName = gpuNames.FirstOrDefault(OsHardwareProvider.IsDiscreteGpuName);
+        string? integratedGpuName = gpuNames.FirstOrDefault(n => !OsHardwareProvider.IsDiscreteGpuName(n));
+        string gpuName = discreteGpuName ?? gpuNames.FirstOrDefault() ?? Os.GetGpuName();
         string? npuName = Os.FindNpuName();
         bool hasBattery = Os.HasBattery();
         bool hasBrightness = Os.TryGetBrightness(out _);
@@ -91,6 +94,9 @@ public sealed class HardwareService : IDisposable
                 HasPowerModes = true,
                 HasFanControl = true,
                 FanCount = 2,
+                HasCpuFan = true,
+                HasGpuFan = true,
+                HasSystemFan = false,
                 HasFanTurbo = true,
                 HasPl1Pl2 = true,
                 HasGpuSwitch = true,
@@ -115,6 +121,10 @@ public sealed class HardwareService : IDisposable
                 HasCpuPower = true,
                 HasGpuTemperature = true,
                 HasGpuPower = true,
+                HasDiscreteGpu = true,
+                HasIntegratedGpu = true,
+                IntegratedGpuName = integratedGpuName ?? "Intel(R) Arc(TM) Graphics",
+                DiscreteGpuName = discreteGpuName ?? gpuName,
                 HasNpu = npuName is not null,
                 HasNpuUsage = hasNpuUsage,
                 HasMemoryTemperature = true,
@@ -161,11 +171,25 @@ public sealed class HardwareService : IDisposable
         bool lightBar = cap is not null && extendedCap && (cap[23] & 0x80) != 0;
         lightBar |= ReadCcHotkeyFlag("SupportLightbar") || LightBarService.IsHardwarePresent();
 
-        // Fan channels: cmd13[12] = FANQ count (1..4), cmd13[50] = presence bitmask.
+        // Fan channels: cmd13[12] = FANQ count (1..4), cmd13[50] = presence bitmask
+        // (bit0 CPU, bit1 GPU1, bit2 GPU2, bit3 SYS fan).
         int fanCount = hasFanInfo && buf13[12] is >= 1 and <= 4 ? buf13[12] : 2;
         int fanMask = hasFanInfo ? buf13[50] : 0;
         int presentFans = fanMask != 0 ? Enumerable.Range(0, 4).Count(i => (fanMask & (1 << i)) != 0) : fanCount;
         if (presentFans > 0) fanCount = presentFans;
+        bool hasCpuFan, hasGpuFan, hasSystemFan;
+        if (fanMask != 0)
+        {
+            hasCpuFan = (fanMask & 1) != 0;
+            hasGpuFan = (fanMask & 2) != 0;
+            hasSystemFan = (fanMask & 8) != 0;
+        }
+        else
+        {
+            hasCpuFan = fanCount >= 1;
+            hasGpuFan = fanCount >= 2;
+            hasSystemFan = fanCount >= 4;
+        }
         bool fanControl = hasDchu && (hasFanInfo ? (fanMask != 0 || buf13[12] is >= 1 and <= 4) : buf12[2] != 0 || buf12[3] != 0 || buf12[16] != 0);
 
         // Turbo fan capability: page 4 offset 4 = 5 (MaxQ), offset 8 = Turbo enabled, or
@@ -213,6 +237,9 @@ public sealed class HardwareService : IDisposable
             HasPowerModes = hasDchu,
             HasFanControl = fanControl,
             FanCount = Math.Clamp(fanCount, 1, 4),
+            HasCpuFan = hasCpuFan,
+            HasGpuFan = hasGpuFan,
+            HasSystemFan = hasSystemFan,
             HasFanTurbo = fanTurbo,
             HasPl1Pl2 = pl1Pl2,
             HasGpuSwitch = gpuSwitchCap,
@@ -235,6 +262,10 @@ public sealed class HardwareService : IDisposable
             HasCpuPower = false,
             HasGpuTemperature = gpuTempAvailable,
             HasGpuPower = nvidia && gpuPower.HasValue,
+            HasDiscreteGpu = discreteGpuName is not null,
+            HasIntegratedGpu = integratedGpuName is not null,
+            IntegratedGpuName = integratedGpuName ?? string.Empty,
+            DiscreteGpuName = discreteGpuName ?? string.Empty,
             HasNpu = npuName is not null,
             HasNpuUsage = hasNpuUsage,
             HasMemoryTemperature = false,
@@ -1036,6 +1067,7 @@ public sealed class HardwareService : IDisposable
     /// <summary>Sends a synthetic tap for Caps/Num/Scroll Lock so the switch toggles the OS lock state.</summary>
     public static void ToggleLockKey(byte virtualKey)
     {
+        if (AppEnvironment.IsSafeMode) return;
         try
         {
             keybd_event(virtualKey, 0, 0, UIntPtr.Zero);

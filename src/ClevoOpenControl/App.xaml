@@ -465,8 +465,8 @@
                                     <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                             MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                             Margin="0,0,6,6" Padding="4"
-                                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                                             BorderThickness="1" CornerRadius="6">
                                         <Border.Effect>
                                             <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" />

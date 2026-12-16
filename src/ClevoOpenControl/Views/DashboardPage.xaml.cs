@@ -38,6 +38,7 @@ public partial class DashboardPage : UserControl
     private Wpf.Ui.Controls.ToggleSwitch? _capsToggle;
     private Wpf.Ui.Controls.ToggleSwitch? _numToggle;
     private Wpf.Ui.Controls.ToggleSwitch? _scrollToggle;
+    private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private int _telemetryColumns;
 
     private readonly List<WindowsPowerModeOption> _winPowerOptions =
@@ -126,6 +127,7 @@ public partial class DashboardPage : UserControl
             ReloadWindowsPowerModes();
             if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
+            RefreshGpuStatus();
             BuildSystemToggles();
             UpdateControlLayout();
 
@@ -149,7 +151,7 @@ public partial class DashboardPage : UserControl
             if (cap.HasVolume && AppServices.Hardware.Os.TryGetVolume(out var vol, out var muted))
             {
                 VolumeSlider.Value = Math.Clamp(vol, 0, 100);
-                VolumeValue.Text = $"{VolumeSlider.Value:0}%";
+                VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{VolumeSlider.Value:0}%";
                 MuteToggle.IsChecked = muted;
                 VolumePanel.Visibility = Visibility.Visible;
             }
@@ -277,6 +279,51 @@ public partial class DashboardPage : UserControl
         if (show) BuildGpuOptions();
     }
 
+    private static string GpuModeName(GpuMode mode, LocalizationService loc) => mode switch
+    {
+        GpuMode.Integrated => loc["Controls.Gpu.Integrated"],
+        GpuMode.Discrete => loc["Controls.Gpu.Discrete"],
+        GpuMode.Dynamic => loc["Controls.Gpu.Dynamic"],
+        _ => loc["Controls.Gpu.Hybrid"],
+    };
+
+    /// <summary>Shows the active graphics mode plus integrated/discrete adapter state.</summary>
+    private void RefreshGpuStatus()
+    {
+        if (GpuStatusGrid is null) return;
+        if (_gpuInfo is null || GpuSwitchCard.Visibility != Visibility.Visible)
+        {
+            GpuStatusGrid.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var cap = AppServices.Hardware.Capabilities;
+        var loc = AppServices.Loc;
+        GpuStatusGrid.Visibility = Visibility.Visible;
+        GpuCurrentModeLabel.Text = loc["Controls.Gpu.CurrentMode"];
+        GpuCurrentModeValue.Text = GpuModeName(_gpuInfo.CurrentMode, loc);
+
+        bool hasIntegrated = cap.HasIntegratedGpu && !string.IsNullOrWhiteSpace(cap.IntegratedGpuName);
+        GpuIntegratedLabel.Text = loc["Controls.Gpu.IntegratedGpu"];
+        GpuIntegratedValue.Text = hasIntegrated ? cap.IntegratedGpuName : loc["Controls.Gpu.StatusAbsent"];
+        GpuIntegratedValue.ToolTip = GpuIntegratedValue.Text;
+        SetRowVisible(GpuIntegratedLabel, hasIntegrated);
+
+        bool hasDiscrete = cap.HasDiscreteGpu && !string.IsNullOrWhiteSpace(cap.DiscreteGpuName);
+        GpuDiscreteLabel.Text = loc["Controls.Gpu.DiscreteGpu"];
+        string discreteState = _gpuInfo.CurrentMode == GpuMode.Integrated
+            ? loc["Controls.Gpu.StatusDisabled"]
+            : _gpuInfo.CurrentMode == GpuMode.Discrete
+                ? loc["Controls.Gpu.StatusActive"]
+                : loc["Controls.Gpu.StatusAvailable"];
+        GpuDiscreteValue.Text = hasDiscrete ? $"{cap.DiscreteGpuName} · {discreteState}" : loc["Controls.Gpu.StatusAbsent"];
+        GpuDiscreteValue.ToolTip = GpuDiscreteValue.Text;
+        SetRowVisible(GpuDiscreteLabel, hasDiscrete);
+
+        // Keep the status block from leaving an empty row box when adapters are absent.
+        if (!hasIntegrated && !hasDiscrete)
+            GpuStatusGrid.Visibility = Visibility.Collapsed;
+    }
+
     private void BuildGpuOptions()
     {
         bool previous = _loading;
@@ -312,6 +359,8 @@ public partial class DashboardPage : UserControl
             MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+        _gpuInfo.CurrentMode = option.Mode;
+        RefreshGpuStatus();
         var loc = AppServices.Loc;
         var answer = MessageBox.Show(loc["Controls.Gpu.RestartText"], loc["Controls.Gpu.RestartTitle"], MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer == MessageBoxResult.Yes)
@@ -328,6 +377,7 @@ public partial class DashboardPage : UserControl
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
+        _toggleStatus.Clear();
         var cap = AppServices.Hardware.Capabilities;
         var loc = AppServices.Loc;
         if (cap.HasTouchpadControl) AddToggleRow(SystemTogglePanel, loc["Controls.Touchpad"], AppServices.Hardware.ReadTouchpad(), v => AppServices.Hardware.SetTouchpad(v));
@@ -368,8 +418,9 @@ public partial class DashboardPage : UserControl
 
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter)
     {
-        var row = new Grid { Margin = new Thickness(0, 3, 20, 3) };
+        var row = new Grid { Margin = new Thickness(0, 3, 12, 3) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new TextBlock
         {
@@ -377,6 +428,14 @@ public partial class DashboardPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 12.5,
             Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
+        };
+        var status = new TextBlock
+        {
+            Text = initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
+            Margin = new Thickness(0, 0, 8, 0),
         };
         var toggle = new Wpf.Ui.Controls.ToggleSwitch
         {
@@ -389,21 +448,36 @@ public partial class DashboardPage : UserControl
         {
             bool value = toggle.IsChecked == true;
             bool ok = setter(value);
-            if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok)
+            {
+                toggle.IsChecked = !value;
+                value = !value;
+                MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            UpdateToggleStatus(toggle, value);
         };
-        Grid.SetColumn(toggle, 1);
+        Grid.SetColumn(status, 1);
+        Grid.SetColumn(toggle, 2);
         row.Children.Add(text);
+        row.Children.Add(status);
         row.Children.Add(toggle);
         host.Children.Add(row);
+        _toggleStatus[toggle] = status;
         return toggle;
+    }
+
+    private void UpdateToggleStatus(Wpf.Ui.Controls.ToggleSwitch toggle, bool value)
+    {
+        if (_toggleStatus.TryGetValue(toggle, out var status))
+            status.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
     }
 
     private void RefreshLockKeys()
     {
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        if (_capsToggle is not null && _capsToggle.IsChecked != caps) _capsToggle.IsChecked = caps;
-        if (_numToggle is not null && _numToggle.IsChecked != num) _numToggle.IsChecked = num;
-        if (_scrollToggle is not null && _scrollToggle.IsChecked != scroll) _scrollToggle.IsChecked = scroll;
+        if (_capsToggle is not null) { if (_capsToggle.IsChecked != caps) _capsToggle.IsChecked = caps; UpdateToggleStatus(_capsToggle, caps); }
+        if (_numToggle is not null) { if (_numToggle.IsChecked != num) _numToggle.IsChecked = num; UpdateToggleStatus(_numToggle, num); }
+        if (_scrollToggle is not null) { if (_scrollToggle.IsChecked != scroll) _scrollToggle.IsChecked = scroll; UpdateToggleStatus(_scrollToggle, scroll); }
     }
 
     // -----------------------------------------------------------------
@@ -428,15 +502,22 @@ public partial class DashboardPage : UserControl
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (VolumeValue is null) return;
-        VolumeValue.Text = $"{e.NewValue:0}%";
-        if (_suppressSliderWrites || _loading) return;
+        if (_suppressSliderWrites || _loading)
+        {
+            VolumeValue.Text = MuteToggle.IsChecked == true ? AppServices.Loc["Osd.Muted"] : $"{e.NewValue:0}%";
+            return;
+        }
+        // Match Windows: moving the volume slider while muted unmutes the endpoint.
+        if (e.NewValue > 0 && MuteToggle.IsChecked == true)
+            MuteToggle.IsChecked = false;
+        VolumeValue.Text = MuteToggle.IsChecked == true ? AppServices.Loc["Osd.Muted"] : $"{e.NewValue:0}%";
         _volumeTimer.Stop(); _volumeTimer.Start();
     }
 
     private void ApplyBlueLight()
     {
         int level = (int)Math.Round(BlueLightSlider.Value);
-        AppServices.Hardware.Os.TrySetBlueLightLevel(level);
+        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBlueLightLevel(level);
         AppServices.Settings.Current.BlueLightLevel = level;
         AppServices.Settings.Save();
     }
@@ -444,7 +525,7 @@ public partial class DashboardPage : UserControl
     private void ApplyBrightness()
     {
         int value = (int)Math.Round(BrightnessSlider.Value);
-        AppServices.Hardware.Os.TrySetBrightness(value);
+        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBrightness(value);
         AppServices.Settings.Current.Brightness = value;
         AppServices.Settings.Save();
         AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%", "\uE706");
@@ -454,10 +535,12 @@ public partial class DashboardPage : UserControl
     {
         int value = (int)Math.Round(VolumeSlider.Value);
         bool muted = MuteToggle.IsChecked == true;
-        AppServices.Hardware.Os.TrySetVolume(value, muted);
+        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
         AppServices.Settings.Current.Volume = value;
+        AppServices.Settings.Current.Muted = muted;
         AppServices.Settings.Save();
-        AppServices.Osd.Show(AppServices.Loc["Controls.Volume"], $"{value}%", muted ? "\uE74F" : "\uE767");
+        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
+        AppServices.Osd.Show(AppServices.Loc["Controls.Volume"], muted ? AppServices.Loc["Osd.Muted"] : $"{value}%", muted ? "\uE74F" : "\uE767");
     }
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
@@ -465,10 +548,11 @@ public partial class DashboardPage : UserControl
         if (_suppressSliderWrites || _loading) return;
         bool muted = MuteToggle.IsChecked == true;
         int value = (int)Math.Round(VolumeSlider.Value);
-        AppServices.Hardware.Os.TrySetVolume(value, muted);
+        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
         AppServices.Settings.Current.Muted = muted;
         AppServices.Settings.Save();
-        AppServices.Osd.Show(AppServices.Loc["Controls.Mute"], muted ? AppServices.Loc["Controls.On"] : AppServices.Loc["Controls.Off"], muted ? "\uE74F" : "\uE767");
+        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
+        AppServices.Osd.Show(AppServices.Loc["Controls.Volume"], muted ? AppServices.Loc["Osd.Muted"] : $"{value}%", muted ? "\uE74F" : "\uE767");
     }
 
     // -----------------------------------------------------------------
@@ -499,12 +583,21 @@ public partial class DashboardPage : UserControl
             : loc["Common.Dash"];
         GpuVramValue.ToolTip = GpuVramValue.Text;
 
+        // Only show rows backed by telemetry/capability: single-fan machines have no GPU fan,
+        // integrated-only GPUs expose no clock/power/VRAM/fan values, and so on.
+        SetRowVisible(GpuUsageLabel, s.GpuUsagePercent.HasValue);
+        SetRowVisible(GpuClockLabel, s.GpuClockMhz.HasValue);
+        SetRowVisible(GpuFanLabel, s.GpuFanRpm.HasValue);
+        SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
+        SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
+        SetRowVisible(GpuVramLabel, s.GpuMemoryUsedMb.HasValue || s.GpuMemoryTotalMb.HasValue);
+
         // Mainboard / battery
         PchTempValue.Text = Temp(s.PchTemperatureC);
         PchTempValue.ToolTip = string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource;
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
-        BoardFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
-        SetRowVisible(BoardFanLabel, s.CpuFanRpm.HasValue);
+        BoardFanValue.Text = s.SystemFanRpm.HasValue ? $"{s.SystemFanRpm.Value} RPM" : loc["Common.Dash"];
+        SetRowVisible(BoardFanLabel, s.SystemFanRpm.HasValue);
         BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
@@ -527,10 +620,9 @@ public partial class DashboardPage : UserControl
         SetRowVisible(DiskTempLabel, s.DiskTemperatureC.HasValue);
         SetRowVisible(DiskCapacityLabel, s.DiskUsedGb.HasValue && s.DiskTotalGb.HasValue);
 
+        SetRowVisible(CpuFanLabel, s.CpuFanRpm.HasValue);
         SetRowVisible(CpuTempLabel, s.CpuTemperatureC.HasValue);
         SetRowVisible(CpuPowerLabel, s.CpuPowerW.HasValue);
-        SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
-        SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
     }
 
     private string LocalizedBatteryStatus(string status)
@@ -644,6 +736,7 @@ public partial class DashboardPage : UserControl
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
         BuildGpuOptions();
+        RefreshGpuStatus();
         SystemTitle.Text = loc["Controls.SystemToggles"];
 
         DisplayTitle.Text = loc["Controls.DisplayAudio"];

@@ -177,7 +177,7 @@ public partial class SettingsPage : UserControl
         bool value = AutoStartToggle.IsChecked == true;
         AppServices.Settings.Current.AutoStart = value;
         AppServices.Settings.Save();
-        bool ok = AutoStartService.SetEnabled(value);
+        bool ok = AppEnvironment.IsSafeMode || AutoStartService.SetEnabled(value);
         ShowResult(ok, AppServices.Loc["Settings.Saved"], string.Empty);
     }
 

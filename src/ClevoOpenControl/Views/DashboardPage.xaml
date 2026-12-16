@@ -194,6 +194,19 @@
                                 <ui:Button x:Name="GpuApplyButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                            Appearance="Primary" Click="GpuApplyButton_Click" />
                             </Grid>
+                            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,9,0,7" />
+                            <Grid x:Name="GpuStatusGrid">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="20"/><RowDefinition Height="20"/><RowDefinition Height="20"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" x:Name="GpuCurrentModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="1" x:Name="GpuIntegratedLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="GpuIntegratedValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -217,7 +230,7 @@
                                 </Grid>
                             </StackPanel>
                             <Grid x:Name="VolumePanel">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
                                 <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
                                 <TextBlock x:Name="VolumeValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
