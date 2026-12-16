@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,6 +13,16 @@ using System.Windows.Threading;
 using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Services;
+
+/// <summary>Segoe Fluent icon glyphs shared by every OSD notification.</summary>
+public static class OsdGlyphs
+{
+    public const string PowerMode = "\uE7E8";
+    public const string FanMode = "\uE9D9";
+    public const string Lighting = "\uE790";
+    public const string Tuning = "\uE9D9";
+    public const string Info = "\uE946";
+}
 
 /// <summary>Topmost, non-activating on-screen display overlay used for hotkey and lock-key feedback.</summary>
 public sealed class OsdService : IDisposable
@@ -293,7 +304,7 @@ public sealed class OsdWindow : Window
         _icon = new TextBlock
         {
             FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
-            FontSize = 16,
+            FontSize = 19,
             Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -301,15 +312,16 @@ public sealed class OsdWindow : Window
         };
         _iconBadge = new Border
         {
-            Width = 34,
-            Height = 34,
+            Width = 38,
+            Height = 38,
             CornerRadius = GetRadius("ControlCornerRadius", 4),
             Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
             Child = _icon,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 9, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
         };
 
         _title = new TextBlock
@@ -384,13 +396,7 @@ public sealed class OsdWindow : Window
         _title.Text = title;
         _subtitle.Text = subtitle;
         _subtitle.Visibility = string.IsNullOrEmpty(subtitle) ? Visibility.Collapsed : Visibility.Visible;
-        _icon.Text = glyph;
-        bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
-        _icon.FontFamily = iconFontGlyph
-            ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
-            : new FontFamily("Segoe UI Variable Display,Segoe UI");
-        _icon.FontSize = iconFontGlyph ? 16 : 19;
-        _icon.FontWeight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
+        ApplyIcon(glyph);
         _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
 
         if (!IsVisible) Show();
@@ -418,6 +424,43 @@ public sealed class OsdWindow : Window
         {
             EasingFunction = ease,
         });
+    }
+
+    /// <summary>
+    /// Sets the badge glyph and centres its ink bounds inside the badge. Fluent icon fonts and
+    /// Segoe UI have different ascender/descender metrics, so centring the layout box alone
+    /// leaves glyphs visually off-centre; measuring the rendered geometry fixes that for every icon.
+    /// </summary>
+    private void ApplyIcon(string glyph)
+    {
+        bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
+        var family = iconFontGlyph
+            ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
+            : new FontFamily("Segoe UI Variable Display,Segoe UI");
+        double fontSize = iconFontGlyph ? 19 : 21;
+        var weight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
+        _icon.FontFamily = family;
+        _icon.FontSize = fontSize;
+        _icon.FontWeight = weight;
+        _icon.Margin = new Thickness(0);
+        _icon.Text = glyph;
+        double dx = 0, dy = 0;
+        try
+        {
+            double pixelsPerDip = 1.0;
+            try { pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; } catch { }
+            var text = new FormattedText(glyph ?? string.Empty, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), fontSize, Brushes.White, pixelsPerDip);
+            var geometry = text.BuildGeometry(new Point(0, 0));
+            if (!geometry.IsEmpty())
+            {
+                var ink = geometry.Bounds;
+                dx = text.Width / 2.0 - (ink.Left + ink.Width / 2.0);
+                dy = text.Height / 2.0 - (ink.Top + ink.Height / 2.0);
+            }
+        }
+        catch { }
+        _icon.RenderTransform = new TranslateTransform(dx, dy);
     }
 
     /// <summary>Plays the close animation and hides the window unless a newer show occurred.</summary>

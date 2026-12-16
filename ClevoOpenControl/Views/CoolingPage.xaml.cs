@@ -258,7 +258,7 @@ public partial class CoolingPage : UserControl
         finally { TurboFanToggle.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.FanMode);
         }
         else
         {
@@ -459,8 +459,9 @@ public partial class CoolingPage : UserControl
         bool ok;
         try
         {
+            if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
             ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
-            AppServices.Settings.Save();
+            if (ok) AppServices.Settings.Save();
             if (option.Mode == FanMode.Custom)
             {
                 LoadFanCurvesFromHardware();
@@ -477,7 +478,7 @@ public partial class CoolingPage : UserControl
         }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
+            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
             UpdateNoiselessEnabled(option.Mode);
             UpdateFanCurveEditingState(option.Mode);
         }
@@ -512,7 +513,7 @@ public partial class CoolingPage : UserControl
         }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"]);
+            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.FanMode);
         }
         else
         {

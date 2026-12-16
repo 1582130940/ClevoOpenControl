@@ -14,7 +14,7 @@ public partial class ChangelogWindow : FluentWindow
     public ChangelogWindow()
     {
         InitializeComponent();
-        DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
+        Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
         ChangelogViewer.Document = MarkdownRenderer.Render(ChangelogService.LoadBuiltIn());
     }

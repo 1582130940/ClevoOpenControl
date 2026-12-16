@@ -285,6 +285,7 @@ public partial class DashboardPage : UserControl
         try
         {
             _powerMode = option.Mode;
+            AppServices.FanController?.Deactivate();
             ok = AppServices.Hardware.SetPowerModeWithLinkedFan(_powerMode, out var linkedFan);
             if (ok)
             {
@@ -299,7 +300,7 @@ public partial class DashboardPage : UserControl
         }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc[$"Mode.{_powerMode}"], AppServices.Loc["Controls.PowerMode"]);
+            AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{_powerMode}"], OsdGlyphs.PowerMode);
         }
         else
         {
@@ -347,6 +348,9 @@ public partial class DashboardPage : UserControl
         bool ok;
         try
         {
+            // Leave the manual C1 scheduler before changing EC mode so a late duty write cannot
+            // override Auto/Max/Silent after the fan mode command is sent.
+            if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
             ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
             if (ok)
             {
@@ -360,7 +364,7 @@ public partial class DashboardPage : UserControl
         }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
+            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
         }
         else
         {
