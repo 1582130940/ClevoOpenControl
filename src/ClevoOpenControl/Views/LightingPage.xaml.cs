@@ -26,17 +26,18 @@ public partial class LightingPage : UserControl
     {
         InitializeComponent();
         BuildPalette(PalettePanel, color => { _selectedColor = color; SetHex(ColorHexBox, ColorPreview, color); });
-        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); });
+        BuildPalette(LightBarPalettePanel, color => { _selectedLightBarColor = color; SetHex(LightBarColorHexBox, LightBarColorPreview, color); },
+            [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF]);
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; ReloadFromHardware(); }
         };
     }
 
-    private void BuildPalette(WrapPanel panel, Action<int> onPick)
+    private void BuildPalette(WrapPanel panel, Action<int> onPick, int[]? colors = null)
     {
         panel.Children.Clear();
-        foreach (var color in PaletteColors)
+        foreach (var color in colors ?? PaletteColors)
         {
             var button = new Button
             {
@@ -66,7 +67,7 @@ public partial class LightingPage : UserControl
         try
         {
             _state = AppServices.Hardware.ReadKeyboardState();
-            // Settings retain light bar preferences and act as defaults if DCHU reads return zero.
+            // Settings retain keyboard colors and light bar preferences as fallback when firmware reads return zero.
             var saved = AppServices.Settings.Current.Keyboard;
             if (_state.BreatheColor == 0) _state.BreatheColor = saved.BreatheColor;
             if (_state.BlinkColor == 0) _state.BlinkColor = saved.BlinkColor;
@@ -75,10 +76,14 @@ public partial class LightingPage : UserControl
             if (_state.FnColor == 0) _state.FnColor = saved.FnColor;
             if (_state.DefaultColor == 0) _state.DefaultColor = saved.DefaultColor;
             if (_state.SleepTimerMinutes < 5) _state.SleepTimerMinutes = saved.SleepTimerMinutes >= 5 ? saved.SleepTimerMinutes : 30;
-            _state.LightBarEffect = saved.LightBarEffect;
-            _state.LightBarBrightness = saved.LightBarBrightness;
-            _state.LightBarSpeed = saved.LightBarSpeed;
-            _state.LightBarColor = saved.LightBarColor;
+            bool persistedLightBar = caps.HasLightBar && AppServices.Hardware.LightBar.TryReadPersistedState(out _);
+            if (!persistedLightBar)
+            {
+                _state.LightBarEffect = saved.LightBarEffect;
+                _state.LightBarBrightness = saved.LightBarBrightness;
+                _state.LightBarSpeed = saved.LightBarSpeed;
+                _state.LightBarColor = saved.LightBarColor;
+            }
 
             BackendText.Text = caps.KeyboardBackend == KeyboardBackend.PerKey ? AppServices.Loc["Lighting.Backend.PerKey"] : AppServices.Loc["Lighting.Backend.MultiZone"];
             BrightnessSlider.Value = Math.Clamp(_state.Brightness, 0, 4);
@@ -135,7 +140,7 @@ public partial class LightingPage : UserControl
                     Tag = effect,
                     GroupName = "KeyboardEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
-                    Margin = new Thickness(0, 0, 8, 8),
+                    Margin = new Thickness(0, 0, 6, 6),
                 };
                 rb.Checked += (s, _) =>
                 {
@@ -161,7 +166,7 @@ public partial class LightingPage : UserControl
                     Tag = effect,
                     GroupName = "LightBarEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
-                    Margin = new Thickness(0, 0, 8, 8),
+                    Margin = new Thickness(0, 0, 6, 6),
                 };
                 rb.Checked += (s, _) =>
                 {
@@ -346,6 +351,10 @@ public partial class LightingPage : UserControl
         saved.LightBarBrightness = brightness;
         saved.LightBarSpeed = speed;
         saved.LightBarColor = _selectedLightBarColor;
+        _state.LightBarEffect = _selectedLightBarEffect;
+        _state.LightBarBrightness = brightness;
+        _state.LightBarSpeed = speed;
+        _state.LightBarColor = _selectedLightBarColor;
         AppServices.Settings.Save();
         if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"]);
         else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);

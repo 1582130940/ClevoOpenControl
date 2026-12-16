@@ -28,7 +28,13 @@ public sealed class HardwareService
     private const int AppFadeColor = 554;
     private const int AppPerKeyStatus = 307;
 
+    // Power-mode fan memory slots: AppSettings page 4 offsets 70..77 (linear 1094..1101).
+    // Index 0 = quiet/quiet+, 1 = power-saving, 2 = performance, 3 = entertainment.
+    private const int AppFanModeSlotBase = 1094;
+
     public OsHardwareProvider Os { get; } = new();
+    public PawnIoPchTemperature Pch { get; } = new();
+    public LightBarService LightBar { get; } = new();
     public HardwareCapabilities Capabilities { get; private set; } = new();
     public bool IsInitialized { get; private set; }
 
@@ -44,7 +50,7 @@ public sealed class HardwareService
     };
     private readonly ChargeModeInfo _mockCharge = new()
     {
-        Enabled = false, StartPercent = 70, StopPercent = 80,
+        Enabled = false, StartPercent = 0, StopPercent = 0,
         AllowedStarts = [40, 50, 60, 70, 80, 90], AllowedStops = [50, 60, 70, 80, 90, 100],
     };
 
@@ -55,6 +61,9 @@ public sealed class HardwareService
         IsInitialized = true;
     }
 
+    // ---------------------------------------------------------------------
+    // Capability probing (read-only)
+    // ---------------------------------------------------------------------
     private HardwareCapabilities ProbeCapabilities()
     {
         string model = Os.GetSystemModel();
@@ -106,7 +115,7 @@ public sealed class HardwareService
                 HasGpuTemperature = true,
                 HasGpuPower = true,
                 HasNpu = npuName is not null,
-                HasNpuUsage = nvidia,
+                HasNpuUsage = hasNpuUsage,
                 HasMemoryTemperature = true,
                 HasDiskTemperature = true,
                 HasPchTemperature = true,
@@ -121,36 +130,78 @@ public sealed class HardwareService
             };
         }
 
-        bool hasDchu = DchuProtocol.TryGetBuffer(12, out var buf12) || DchuProtocol.TryGetBuffer(13, out _);
-        if (hasDchu && !DchuProtocol.TryGetBuffer(12, out buf12)) buf12 = new byte[256];
+        bool hasDchu = DchuProtocol.TryGetBuffer(12, out var buf12);
+        byte[] buf13 = new byte[256];
+        bool hasFanInfo = DchuProtocol.TryGetBuffer(13, out buf13);
+        if (!hasDchu && hasFanInfo) hasDchu = true;
+        if (!hasDchu && !hasFanInfo) buf12 = new byte[256];
 
-        byte[]? cap = null;
-        if (hasDchu && DchuProtocol.TryReadApp(7, 0, 256, out var capBuffer)) cap = capBuffer;
+        // Live BIOS capability packet: SetDCHU_DataEx(4) with request byte 0 = 8.
+        // Never rely on the cached page 7 AppSettings copy.
+        byte[]? cap = DchuProtocol.TryGetCapabilities(out var liveCap) ? liveCap : null;
+        bool extendedCap = cap is not null && cap[0] == 1;
 
-        // Keyboard type / LED capabilities (CC 4.0 init path).
-        int kbType = 0;
-        if (hasDchu && DchuProtocol.TryGetBuffer(13, out var buf13)) kbType = buf13[15];
+        // Fan telemetry package 12: CPU temp at [18], GPU1 at [21], GPU2 at [24], SYS at [40].
+        double? ecCpuTemp = PlausibleTemp(buf12[18]);
+        double? ecGpuTemp = PlausibleTemp(buf12[21]);
+        double? ecSysTemp = PlausibleTemp(buf12[40]);
+
+        // Keyboard type / LED capabilities (CC 4.0 cmd 13 layout).
+        int kbType = hasFanInfo ? buf13[15] : 0;
         if (kbType is 3 or 19 or 35 or 51 or 243) kbType = 3;
-
         bool perKey = hasDchu && DchuProtocol.TryReadAppLinear(AppPerKeyStatus, 1, out var pk) && pk[0] == 0;
         bool multiZone = !perKey && kbType != 0 && hasDchu && DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out _);
-        KeyboardBackend backend = perKey ? KeyboardBackend.PerKey : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
+        if (kbType == 3 && !perKey && hasDchu) perKey = true;
+        KeyboardBackend backend = (kbType == 3 || perKey) ? KeyboardBackend.PerKey
+            : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
 
-        bool lightBar = hasDchu && cap is not null && ((cap[23] & 0x08) != 0 || (cap[23] & 0x20) != 0);
-        lightBar |= ReadCcHotkeyFlag("SupportLightbar") || ReadCcHotkeyFlag("Support3LedKB");
+        // Light bar: extended capability bit cap[23] & 0x80 (_000F_2004), CC hotkey flag
+        // or the dedicated 048D:8911 / usage FF89:00CD HID collection.
+        bool lightBar = cap is not null && extendedCap && (cap[23] & 0x80) != 0;
+        lightBar |= ReadCcHotkeyFlag("SupportLightbar") || LightBarService.IsHardwarePresent();
 
-        bool fanControl = hasDchu && (buf12[2] != 0 || buf12[3] != 0 || buf12[4] != 0 || buf12[5] != 0 || buf12[16] != 0 || buf12[19] != 0);
-        int fanCount = (buf12[36] != 0 || buf12[37] != 0) ? 4 : 2;
-        bool fanTurbo = fanControl && hasDchu && DchuProtocol.TryReadApp(4, 9, 1, out var boost) && boost[0] != 0xFF;
-        if (fanControl && ReadCcRegistry(@"Software\ControlCenter2.0\EC", "SupportMaxQ_FAN") == "1") fanTurbo = true;
+        // Fan channels: cmd13[12] = FANQ count (1..4), cmd13[50] = presence bitmask.
+        int fanCount = hasFanInfo && buf13[12] is >= 1 and <= 4 ? buf13[12] : 2;
+        int fanMask = hasFanInfo ? buf13[50] : 0;
+        int presentFans = fanMask != 0 ? Enumerable.Range(0, 4).Count(i => (fanMask & (1 << i)) != 0) : fanCount;
+        if (presentFans > 0) fanCount = presentFans;
+        bool fanControl = hasDchu && (hasFanInfo ? (fanMask != 0 || buf13[12] is >= 1 and <= 4) : buf12[2] != 0 || buf12[3] != 0 || buf12[16] != 0);
+
+        // Turbo fan capability: page 4 offset 4 = 5 (MaxQ), offset 8 = Turbo enabled, or
+        // package cmd4/sub1 [1,11,...] turbo duty readback.
+        bool fanTurbo = false;
+        if (fanControl && hasDchu)
+        {
+            if (DchuProtocol.TryReadApp(4, 4, 1, out var p4) && p4[0] == 5) fanTurbo = true;
+            if (DchuProtocol.TryReadApp(4, 8, 1, out var p8) && p8[0] == 1) fanTurbo = true;
+            if (!fanTurbo && DchuProtocol.HasPackageChannel)
+            {
+                var req = new byte[256];
+                req[1] = 11;
+                req[6] = 192;
+                if (DchuProtocol.TryPackage(1, req, out var turbo) && turbo[2] != 0 && turbo[2] != 255) fanTurbo = true;
+            }
+        }
 
         bool pl1Pl2 = hasDchu && TryReadPl1Pl2(out _, out _);
 
-        bool gpuSwitch = hasDchu && cap is not null && (cap[18] & 0x01) != 0;
+        bool gpuSwitchCap = cap is not null && (cap[18] & 0x01) != 0;
         bool touchpad = hasDchu && ((cap is not null && (cap[21] & 0x20) != 0) || Os.HasPrecisionTouchpad());
         bool camera = hasDchu && DchuProtocol.TryReadAppLinear(300, 1, out var cam) && cam[0] != 0;
-        bool winFn = hasDchu && DchuProtocol.TryReadAppLinear(292, 3, out _);
+        bool winFn = hasDchu && DchuProtocol.TryReadAppLinear(292, 3, out var wf) && wf[0] != 0;
         bool airplane = hasDchu && hasWireless;
+
+        // Battery charge protection: firmware package sub 30 with valid candidate lists.
+        ChargeModeInfo? chargeInfo = null;
+        if (hasDchu && hasBattery) chargeInfo = GetChargeModeInfo();
+
+        // PCH temperature: PawnIO signed IntelPCHThermal module, with EC SYS sensor fallback.
+        bool pchPawnIo = Pch.TryInitialize();
+        bool pchFallback = ecSysTemp.HasValue;
+        bool hasPch = pchPawnIo || pchFallback;
+
+        bool cpuTempAvailable = ecCpuTemp.HasValue || thermalTemp.HasValue;
+        bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
 
         return new HardwareCapabilities
         {
@@ -158,33 +209,34 @@ public sealed class HardwareService
             HasDchu = hasDchu,
             HasPowerModes = hasDchu,
             HasFanControl = fanControl,
-            FanCount = fanCount,
+            FanCount = Math.Clamp(fanCount, 1, 4),
             HasFanTurbo = fanTurbo,
             HasPl1Pl2 = pl1Pl2,
-            HasGpuSwitch = gpuSwitch,
+            HasGpuSwitch = gpuSwitchCap,
+            GpuIntegratedSupported = cap is not null && (cap[18] & 0x01) != 0,
             HasTouchpadControl = touchpad,
             HasCameraControl = camera,
             HasAirplaneControl = airplane,
             HasKeyboardSettings = winFn,
             KeyboardBackend = backend,
             HasKeyboardLed = backend != KeyboardBackend.None,
-            HasLightBar = lightBar,
+            HasLightBar = hasDchu && lightBar,
             HasKeyboardSleepTimer = backend != KeyboardBackend.None,
             HasBattery = hasBattery,
-            HasBatteryChargeMode = hasDchu && hasBattery,
-            HasBatteryChargePower = hasBattery && nvidia || hasBattery,
+            HasBatteryChargeMode = chargeInfo is not null,
+            HasBatteryChargePower = hasBattery,
             HasBrightness = hasBrightness,
             HasBlueLightFilter = true,
             HasVolume = hasVolume,
-            HasCpuTemperature = thermalTemp.HasValue,
+            HasCpuTemperature = cpuTempAvailable,
             HasCpuPower = false,
-            HasGpuTemperature = nvidia && gpuTemp.HasValue,
+            HasGpuTemperature = gpuTempAvailable,
             HasGpuPower = nvidia && gpuPower.HasValue,
             HasNpu = npuName is not null,
             HasNpuUsage = hasNpuUsage,
             HasMemoryTemperature = false,
             HasDiskTemperature = diskTemp.HasValue,
-            HasPchTemperature = false,
+            HasPchTemperature = hasPch,
             NpuName = npuName,
             AcpiDevices = acpiDevices,
             Model = model,
@@ -195,6 +247,8 @@ public sealed class HardwareService
             Notes = hasDchu ? string.Empty : "Insyde ACPI bridge not detected",
         };
     }
+
+    private static double? PlausibleTemp(byte value) => value is > 5 and < 115 ? value : null;
 
     private static bool ReadCcHotkeyFlag(string name)
     {
@@ -209,7 +263,7 @@ public sealed class HardwareService
     }
 
     // ---------------------------------------------------------------------
-    // Power modes
+    // Power modes + linked fan mode
     // ---------------------------------------------------------------------
     public PowerMode GetPowerMode()
     {
@@ -235,21 +289,80 @@ public sealed class HardwareService
         return ok || ok2;
     }
 
+    private static int FanSlotAddress(PowerMode mode) => mode switch
+    {
+        PowerMode.Performance => AppFanModeSlotBase + 2,
+        PowerMode.Entertainment => AppFanModeSlotBase + 3,
+        _ => AppFanModeSlotBase,
+    };
+
+    public static bool IsFanModeAllowed(PowerMode powerMode, FanMode fanMode) => powerMode switch
+    {
+        PowerMode.Performance => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom or FanMode.MaxQ,
+        PowerMode.Entertainment => fanMode is FanMode.Auto or FanMode.Silent or FanMode.Max or FanMode.Custom,
+        _ => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom,
+    };
+
+    /// <summary>
+    /// Returns the fan mode linked to a power mode. Prefers the firmware per-mode slot
+    /// (AppSettings page 4 offsets 70..73 as written by FnKey) and falls back to local
+    /// settings; unsupported combinations resolve to Automatic.
+    /// </summary>
+    public FanMode GetLinkedFanMode(PowerMode powerMode)
+    {
+        FanMode saved = AppServices.Settings.Current.FanModeByPowerMode.Get(powerMode);
+        if (!AppEnvironment.IsSafeMode && DchuProtocol.TryReadAppLinear(FanSlotAddress(powerMode), 1, out var slot))
+        {
+            byte value = slot[0];
+            // FnKey stores full speed as 0 (automatic); 0xFF means uninitialised.
+            if (value != 0xFF && value != 1 && Enum.IsDefined(typeof(FanMode), (int)value))
+                saved = (FanMode)value;
+        }
+        if (!IsFanModeAllowed(powerMode, saved)) saved = FanMode.Auto;
+        return saved;
+    }
+
+    public bool SetFanModeForPowerMode(PowerMode powerMode, FanMode fanMode)
+    {
+        if (!IsFanModeAllowed(powerMode, fanMode)) fanMode = FanMode.Auto;
+        bool ok = SetFanMode(fanMode);
+        var settings = AppServices.Settings.Current;
+        settings.FanModeByPowerMode.Set(powerMode, fanMode);
+        if (AppEnvironment.IsSafeMode) return ok;
+        byte stored = fanMode == FanMode.Max ? (byte)FanMode.Auto : (byte)fanMode;
+        DchuProtocol.WriteAppLinearByte(FanSlotAddress(powerMode), stored);
+        return ok;
+    }
+
+    /// <summary>Switches power mode and applies the fan mode linked to that power mode.</summary>
+    public bool SetPowerModeWithLinkedFan(PowerMode mode, out FanMode appliedFan)
+    {
+        appliedFan = GetLinkedFanMode(mode);
+        bool ok = SetPowerMode(mode);
+        if (ok || AppEnvironment.IsSafeMode)
+            ok &= SetFanMode(appliedFan);
+        return ok;
+    }
+
     // ---------------------------------------------------------------------
     // Fan
     // ---------------------------------------------------------------------
     public FanMode GetFanMode()
     {
         if (AppEnvironment.IsSafeMode) return _mockFanMode;
-        if (DchuProtocol.TryReadApp(4, 5, 1, out var data) && Enum.IsDefined(typeof(FanMode), (int)data[0]))
+        if (DchuProtocol.TryReadApp(4, 5, 1, out var data) && Enum.IsDefined(typeof(FanMode), (int)data[0]) && data[0] != 1)
             return (FanMode)data[0];
+        if (DchuProtocol.TryReadApp(4, 5, 1, out data) && data[0] == 1)
+            return FanMode.Max;
         return FanMode.Auto;
     }
 
     public bool SetFanMode(FanMode mode)
     {
         if (AppEnvironment.IsSafeMode) { _mockFanMode = mode; return true; }
-        return DchuProtocol.WriteAppByte(4, 5, (byte)mode);
+        bool ok = DchuProtocol.WriteAppByte(4, 5, (byte)mode);
+        ok |= DchuProtocol.SetSubCommand(121, 1, (uint)mode);
+        return ok;
     }
 
     /// <summary>Direct fan duty override used by the low-latency custom fan scheduler.</summary>
@@ -268,29 +381,67 @@ public sealed class HardwareService
     {
         if (AppEnvironment.IsSafeMode) return true;
         bool ok = DchuProtocol.WriteAppByte(4, 9, enabled ? (byte)1 : (byte)0);
-        var zero = new byte[1];
         ok |= DchuProtocol.SetSubCommand(1029, 1, 0);
         return ok;
+    }
+
+    private static int RpmFromCounter(int counter)
+    {
+        if (counter <= 0) return 0;
+        double rpm = 60.0 / (5.565217391304348E-05 * counter) * 2.0;
+        if (double.IsNaN(rpm) || double.IsInfinity(rpm) || rpm < 0 || rpm > 20000) return 0;
+        return (int)Math.Round(rpm, MidpointRounding.ToEven);
     }
 
     public FanStatus GetFanStatus()
     {
         if (AppEnvironment.IsSafeMode)
         {
-            return new FanStatus { Fan1Rpm = 1850, Fan2Rpm = 1720, Fan3Rpm = 0, Fan4Rpm = 0, Fan1Duty = 48, Fan2Duty = 45 };
+            return new FanStatus
+            {
+                Fan1Rpm = 1850, Fan2Rpm = 1720, Fan3Rpm = 0, Fan4Rpm = 0,
+                Fan1Duty = 48, Fan2Duty = 45,
+                CpuTemperatureC = 54, GpuTemperatureC = 46, SysTemperatureC = 45,
+            };
         }
         if (!DchuProtocol.TryGetBuffer(12, out var b)) return new FanStatus();
         return new FanStatus
         {
-            Fan1Rpm = (b[2] << 8) | b[3],
-            Fan2Rpm = (b[4] << 8) | b[5],
-            Fan3Rpm = (b[6] << 8) | b[7],
-            Fan4Rpm = (b[36] << 8) | b[37],
+            Fan1Rpm = RpmFromCounter((b[2] << 8) | b[3]),
+            Fan2Rpm = RpmFromCounter((b[4] << 8) | b[5]),
+            Fan3Rpm = RpmFromCounter((b[6] << 8) | b[7]),
+            Fan4Rpm = RpmFromCounter((b[36] << 8) | b[37]),
             Fan1Duty = b[16],
             Fan2Duty = b[19],
             Fan3Duty = b[22],
             Fan4Duty = b[38],
+            CpuTemperatureC = PlausibleTemp(b[18]),
+            GpuTemperatureC = PlausibleTemp(b[21]),
+            Gpu2TemperatureC = PlausibleTemp(b[24]),
+            SysTemperatureC = PlausibleTemp(b[40]),
         };
+    }
+
+    /// <summary>Returns PCH temperature from PawnIO, or EC SYS sensor as documented fallback.</summary>
+    public bool TryReadPchTemperature(out double temperatureC, out string source)
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            temperatureC = 45;
+            source = "Safe mode";
+            return true;
+        }
+        if (Pch.TryRead(out temperatureC, out source))
+            return true;
+        var ec = PlausibleTemp(DchuProtocol.TryGetBuffer(12, out var b) ? b[40] : (byte)0);
+        if (ec.HasValue)
+        {
+            temperatureC = ec.Value;
+            source = "EC SYS sensor";
+            return true;
+        }
+        source = string.Empty;
+        return false;
     }
 
     private sealed class RawFanTable
@@ -435,15 +586,16 @@ public sealed class HardwareService
     }
 
     // ---------------------------------------------------------------------
-    // GPU switch
+    // GPU switch (package 21 read / 22 write)
     // ---------------------------------------------------------------------
     public GpuSwitchInfo? GetGpuSwitchInfo()
     {
         if (AppEnvironment.IsSafeMode) return _mockGpu;
+        if (!Capabilities.HasGpuSwitch) return null;
         if (!DchuProtocol.TryPackage(21, null, out var o)) return null;
         byte current = o[0];
         byte mask = o[1];
-        if (current == 0 && mask == 0) return null;
+        if (current == 0 || mask == 0) return null;
         GpuMode mode = current switch
         {
             1 => GpuMode.Integrated,
@@ -457,19 +609,20 @@ public sealed class HardwareService
             CurrentMode = mode,
             SupportsIntegrated = (mask & 0x01) != 0,
             SupportsDiscrete = (mask & 0x02) != 0,
-            SupportsHybrid = (mask & 0x0C) != 0,
+            SupportsHybrid = (mask & 0x04) != 0,
             SupportsDynamic = (mask & 0x08) != 0,
         };
     }
 
-    public bool SetGpuMode(GpuMode mode, bool dynamicSupported)
+    public bool SetGpuMode(GpuMode mode)
     {
         if (AppEnvironment.IsSafeMode) return true;
         byte hardware = mode switch
         {
             GpuMode.Integrated => 1,
             GpuMode.Discrete => 2,
-            GpuMode.Hybrid => dynamicSupported ? (byte)4 : (byte)3,
+            GpuMode.Hybrid => 3,
+            GpuMode.Dynamic => 4,
             _ => 3,
         };
         var payload = new byte[2];
@@ -563,27 +716,23 @@ public sealed class HardwareService
     }
 
     // ---------------------------------------------------------------------
-    // Battery charge mode (package 30 read / 31 write)
+    // Battery charge protection (package 30 read / 31 write)
     // ---------------------------------------------------------------------
     public ChargeModeInfo? GetChargeModeInfo()
     {
         if (AppEnvironment.IsSafeMode) return _mockCharge;
         if (!DchuProtocol.TryPackage(30, null, out var o)) return null;
-        if (o[0] > 1 && o[1] == 0 && o[2] == 0) return null;
+        // An all-zero packet means the firmware does not provide charging protection.
+        if (o.Take(48).All(b => b == 0)) return null;
         var starts = new List<int>();
         var stops = new List<int>();
         for (int i = 16; i < 32; i++) if (o[i] > 0) starts.Add(o[i]);
         for (int i = 32; i < 48; i++) if (o[i] > 0) stops.Add(o[i]);
-        if (starts.Count == 0 || stops.Count == 0)
-        {
-            for (int p = 40; p <= 95; p += 5) starts.Add(p);
-            for (int p = 45; p <= 100; p += 5) stops.Add(p);
-        }
         return new ChargeModeInfo
         {
             Enabled = o[0] == 1,
-            StartPercent = o[1] == 0 ? starts[^1] : o[1],
-            StopPercent = o[2] == 0 ? 100 : o[2],
+            StartPercent = o[1],
+            StopPercent = o[2],
             AllowedStarts = starts,
             AllowedStops = stops,
         };
@@ -592,32 +741,36 @@ public sealed class HardwareService
     public bool SetChargeMode(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        byte status;
+        byte enabled;
         byte s, e;
         switch (mode)
         {
             case BatteryChargeMode.Maximum:
-                status = 0;
-                s = (byte)(current?.AllowedStarts.LastOrDefault() ?? 100);
+                enabled = 0;
+                s = (byte)(current is { AllowedStarts.Count: > 0 } ? current.AllowedStarts[^1] : 100);
                 if (s == 0) s = 100;
                 e = 100;
                 break;
             case BatteryChargeMode.Recommended:
-                status = 1;
+                enabled = 1;
                 s = NearestAllowed(current?.AllowedStarts, 70);
                 e = NearestAllowed(current?.AllowedStops, 80);
                 break;
             default:
-                status = 1;
-                s = (byte)Math.Clamp(start, 40, 99);
+                enabled = 1;
+                s = (byte)Math.Clamp(start, 1, 99);
                 e = (byte)Math.Clamp(stop, s + 1, 100);
                 break;
         }
         var payload = new byte[4];
-        payload[1] = status; // payload[0] is replaced by the package sub-command (31)
+        payload[1] = enabled; // payload[0] is replaced by package sub-command 31
         payload[2] = s;
         payload[3] = e;
-        return DchuProtocol.TryPackage(31, payload, out _);
+        if (!DchuProtocol.TryPackage(31, payload, out _)) return false;
+        // Verify the firmware accepted the policy (empty/unchanged packet is failure).
+        var verify = GetChargeModeInfo();
+        if (verify is null) return false;
+        return verify.Enabled == (enabled == 1) && verify.StartPercent == s && verify.StopPercent == e;
     }
 
     private static byte NearestAllowed(IReadOnlyList<int>? allowed, int target)
@@ -627,44 +780,73 @@ public sealed class HardwareService
     }
 
     // ---------------------------------------------------------------------
-    // Keyboard / light bar (CC 4.0 AppSettings protocol)
+    // Keyboard / light bar (CC 4.0 protocol)
     // ---------------------------------------------------------------------
     public KeyboardState ReadKeyboardState()
     {
         var state = new KeyboardState();
         if (AppEnvironment.IsSafeMode) return CloneState(_mockKeyboard);
-        if (Capabilities.KeyboardBackend == KeyboardBackend.None) return state;
-
-        if (DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out var mode))
-            state.Effect = (KeyboardEffect)mode[0];
-        if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var speed) && speed[0] is >= 1 and <= 3) state.Speed = speed[0];
-        if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var bright) && bright[0] <= 4) state.Brightness = bright[0];
-        if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) state.Enabled = en[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 1, out var st)) state.SleepTimerEnabled = st[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppKeySleepTime, 3, out var tm))
+        if (Capabilities.KeyboardBackend != KeyboardBackend.None)
         {
-            int minutes = tm[0] * 60 + tm[1] + tm[2] / 60;
-            state.SleepTimerMinutes = minutes >= 5 ? minutes : 30;
+            if (DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out var mode))
+                state.Effect = (KeyboardEffect)mode[0];
+            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var speed) && speed[0] is >= 1 and <= 3) state.Speed = speed[0];
+            if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var bright) && bright[0] <= 4) state.Brightness = bright[0];
+            if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) state.Enabled = en[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 1, out var st)) state.SleepTimerEnabled = st[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppKeySleepTime, 3, out var tm))
+            {
+                int minutes = tm[0] * 60 + tm[1] + tm[2] / 60;
+                state.SleepTimerMinutes = minutes >= 5 ? minutes : 30;
+            }
+
+            if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppBreatheColor, 3, out var bc)) state.BreatheColor = Rgb(bc, 0);
+            if (DchuProtocol.TryReadAppLinear(AppBlinkStatus, 1, out var bls)) state.BlinkCustom = bls[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppBlinkColor, 3, out var blc)) state.BlinkColor = Rgb(blc, 0);
+            if (DchuProtocol.TryReadAppLinear(AppRippleStatus, 1, out var rs)) state.RippleCustom = rs[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppRippleColor, 3, out var rc)) state.RippleColor = Rgb(rc, 0);
+            if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] != 0;
+            if (DchuProtocol.TryReadAppLinear(AppFadeColor, 3, out var fc)) state.FadeColor = Rgb(fc, 0);
+            if (DchuProtocol.TryReadAppLinear(AppFnColor, 3, out var fnc)) state.FnColor = Rgb(fnc, 0);
+            int[] zoneRegs = [597, 601, 605, 522];
+            for (int i = 0; i < zoneRegs.Length; i++)
+            {
+                if (DchuProtocol.TryReadAppLinear(zoneRegs[i], 3, out var z)) state.ZoneColors[i] = Rgb(z, 0);
+            }
         }
 
-        if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppBreatheColor, 3, out var bc)) state.BreatheColor = Rgb(bc, 0);
-        if (DchuProtocol.TryReadAppLinear(AppBlinkStatus, 1, out var bls)) state.BlinkCustom = bls[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppBlinkColor, 3, out var blc)) state.BlinkColor = Rgb(blc, 0);
-        if (DchuProtocol.TryReadAppLinear(AppRippleStatus, 1, out var rs)) state.RippleCustom = rs[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppRippleColor, 3, out var rc)) state.RippleColor = Rgb(rc, 0);
-        if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] != 0;
-        if (DchuProtocol.TryReadAppLinear(AppFadeColor, 3, out var fc)) state.FadeColor = Rgb(fc, 0);
-        if (DchuProtocol.TryReadAppLinear(AppFnColor, 3, out var fnc)) state.FnColor = Rgb(fnc, 0);
-
-        // Multi-zone zone colors (also used for the light bar zones).
-        int[] zoneRegs = [597, 601, 605, 522, 539, 525];
-        for (int i = 0; i < zoneRegs.Length; i++)
+        // Light bar persisted state: 19-byte block at AppSettings linear 620.
+        if (LightBar.TryReadPersistedState(out var lb))
         {
-            if (DchuProtocol.TryReadAppLinear(zoneRegs[i], 3, out var z)) state.ZoneColors[i] = Rgb(z, 0);
+            state.LightBarEffect = lb[0] switch
+            {
+                0 => LightBarEffect.Static,
+                1 => LightBarEffect.Breathe,
+                2 => LightBarEffect.Wave,
+                3 => LightBarEffect.Random,
+                4 => LightBarEffect.Scan,
+                5 => LightBarEffect.Color,
+                _ => LightBarEffect.Static,
+            };
+            state.LightBarBrightness = lb[3];
+            state.LightBarSpeed = Math.Clamp(lb[2] + 1, 1, 3);
+            state.LightBarColor = PaletteIdToRgb(lb[1]);
         }
         return state;
     }
+
+    private static int PaletteIdToRgb(byte id) => id switch
+    {
+        1 => 0xFF0000,
+        2 => 0xFFFF00,
+        3 => 0x80FF00,
+        4 => 0x00FF00,
+        5 => 0x00FFFF,
+        6 => 0x0000FF,
+        7 => 0x8000FF,
+        _ => 0x0000FF,
+    };
 
     private static KeyboardState CloneState(KeyboardState s) => new()
     {
@@ -731,7 +913,6 @@ public sealed class HardwareService
                     if (state.BlinkCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppBlinkColor, RgbBytes(state.BlinkColor));
                     break;
                 case KeyboardEffect.Ripple:
-                    // CC 4.0 writes ripple status to address 561 (read uses 560) and the RGB value to 561.
                     ok |= DchuProtocol.WriteAppLinearByte(AppRippleColor, state.RippleCustom ? (byte)1 : (byte)0);
                     if (state.RippleCustom) ok |= DchuProtocol.WriteAppLinearBytes(AppRippleColor, RgbBytes(state.RippleColor));
                     break;
@@ -767,23 +948,11 @@ public sealed class HardwareService
         else
         {
             buf[16] = (byte)Math.Clamp(state.Brightness, 1, 4);
-            if (Capabilities.HasLightBar)
-            {
-                buf[32] = (byte)Math.Clamp(state.LightBarBrightness, 1, 4);
-                buf[36] = (byte)Math.Clamp(state.LightBarBrightness, 1, 4);
-            }
         }
         for (int i = 0; i < 4; i++)
         {
             var c = RgbBytes(state.ZoneColors.ElementAtOrDefault(i));
             buf[17 + i * 3] = c[0]; buf[18 + i * 3] = c[1]; buf[19 + i * 3] = c[2];
-        }
-        // Zone 5 / 6 = light bar (if supported).
-        if (Capabilities.HasLightBar)
-        {
-            var lb = RgbBytes(state.LightBarColor);
-            buf[29] = lb[0]; buf[30] = lb[1]; buf[31] = lb[2];
-            buf[33] = lb[0]; buf[34] = lb[1]; buf[35] = lb[2];
         }
         return DchuProtocol.TryPackage(44, buf, out _);
     }
@@ -800,50 +969,35 @@ public sealed class HardwareService
         _ => 0,
     };
 
+    /// <summary>Applies light bar settings through the OEM HID light bar device.</summary>
     public bool ApplyLightBar(LightBarEffect effect, int brightness, int speed, int color)
     {
         brightness = Math.Clamp(brightness, 0, 4);
         speed = Math.Clamp(speed, 1, 3);
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasLightBar) return false;
-        if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
+        int firmwareMode = effect switch
         {
-            var state = ReadKeyboardState();
-            state.LightBarEffect = effect;
-            state.LightBarBrightness = brightness;
-            state.LightBarSpeed = speed;
-            state.LightBarColor = color;
-            var buf = new byte[37];
-            buf[1] = (byte)MapLightBarEffect(effect);
-            buf[2] = (byte)speed;
-            buf[16] = (byte)Math.Clamp(state.Brightness, 0, 4);
-            for (int i = 0; i < 4; i++)
-            {
-                var z = RgbBytes(state.ZoneColors.ElementAtOrDefault(i));
-                buf[17 + i * 3] = z[0]; buf[18 + i * 3] = z[1]; buf[19 + i * 3] = z[2];
-            }
-            var lb = RgbBytes(color);
-            buf[29] = lb[0]; buf[30] = lb[1]; buf[31] = lb[2];
-            buf[32] = (byte)brightness;
-            buf[33] = lb[0]; buf[34] = lb[1]; buf[35] = lb[2];
-            buf[36] = (byte)brightness;
-            return DchuProtocol.TryPackage(44, buf, out _);
-        }
-
-        // Per-key models with light bar: zone 5/6 registers plus shared mode/speed.
-        bool ok = DchuProtocol.WriteAppLinearBytes(539, RgbBytes(color));
-        ok |= DchuProtocol.WriteAppLinearBytes(525, RgbBytes(color));
-        ok |= DchuProtocol.WriteAppLinearByte(AppKeySpeed, (byte)speed);
-        return ok;
+            LightBarEffect.Static => 0,
+            LightBarEffect.Breathe => 1,
+            LightBarEffect.Wave => 2,
+            LightBarEffect.Random => 3,
+            LightBarEffect.Scan => 4,
+            LightBarEffect.Color => 5,
+            _ => 0,
+        };
+        int colorId = LightBarService.ColorToPaletteId(color);
+        return LightBar.Apply(firmwareMode, brightness, speed, colorId);
     }
 
-    private static int MapLightBarEffect(LightBarEffect effect) => effect switch
+    public static int MapLightBarEffect(LightBarEffect effect) => effect switch
     {
-        LightBarEffect.Wave => 1,
-        LightBarEffect.Breathe => 2,
+        LightBarEffect.Static => 0,
+        LightBarEffect.Breathe => 1,
+        LightBarEffect.Wave => 2,
         LightBarEffect.Random => 3,
         LightBarEffect.Scan => 4,
-        LightBarEffect.Color => 7,
+        LightBarEffect.Color => 5,
         _ => 0,
     };
 
@@ -867,4 +1021,3 @@ public sealed class HardwareService
         return (caps, num, scroll);
     }
 }
-

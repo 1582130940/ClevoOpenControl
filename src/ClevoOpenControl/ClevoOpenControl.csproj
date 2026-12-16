@@ -22,6 +22,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Assets\Lang\*.json" CopyToOutputDirectory="PreserveNewest" />
-    <Resource Include="Assets\**\*" Exclude="Assets\Lang\*.json" />
+    <None Update="Assets\Changelog\*.md" CopyToOutputDirectory="PreserveNewest" Link="Changelog\%(Filename)%(Extension)" />
+    <None Update="Assets\PawnIO\IntelPCHThermal.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelPCHThermal.bin" />
+    <None Update="Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\COPYING.txt" />
+    <Resource Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\COPYING.txt" />
   </ItemGroup>
 </Project>

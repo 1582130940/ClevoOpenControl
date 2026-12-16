@@ -11,6 +11,7 @@ public sealed class AppSettings
     public bool ShowMainWindowOnStartup { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CcShieldEnabled { get; set; } = true;
+    public bool SidebarCollapsed { get; set; }
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.GitHubRelease;
 
     public PowerMode LastPowerMode { get; set; } = PowerMode.Entertainment;
@@ -31,6 +32,7 @@ public sealed class AppSettings
     public int Volume { get; set; } = 50;
     public bool Muted { get; set; }
 
+    public string LastNotifiedVersion { get; set; } = string.Empty;
     public bool CcConfigImported { get; set; }
     public bool UnsupportedConfigsCleaned { get; set; }
     public string UpdateChannelName => UpdateChannel.ToString();

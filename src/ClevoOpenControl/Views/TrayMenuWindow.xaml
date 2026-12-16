@@ -1,0 +1,107 @@
+<Window x:Class="ClevoOpenControl.Views.TrayMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        Focusable="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border Width="324" Margin="12" CornerRadius="10" Background="#F51C1C1C" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.55" />
+        </Border.Effect>
+        <StackPanel>
+            <!-- Header -->
+            <Grid Margin="6,4,6,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="36" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Width="28" Height="28" CornerRadius="7" Background="#FF0F6CBD" VerticalAlignment="Center">
+                    <TextBlock Text="C" Foreground="White" FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeaderTitle" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold" />
+                    <TextBlock x:Name="HeaderModel" Foreground="#A6FFFFFF" FontSize="11" />
+                </StackPanel>
+                <TextBlock x:Name="HeaderVersion" Grid.Column="2" Foreground="#A6FFFFFF" FontSize="11" VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- Telemetry -->
+            <Border Background="#14FFFFFF" CornerRadius="8" Padding="10,7" Margin="2,0,2,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="22" />
+                        <RowDefinition Height="22" />
+                        <RowDefinition Height="22" />
+                        <RowDefinition Height="22" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="TrayCpuLabel" Grid.Row="0" Foreground="#A6FFFFFF" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayCpuText" Grid.Row="0" Grid.Column="1" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayGpuLabel" Grid.Row="1" Foreground="#A6FFFFFF" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayGpuText" Grid.Row="1" Grid.Column="1" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayPchLabel" Grid.Row="2" Foreground="#A6FFFFFF" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayPchText" Grid.Row="2" Grid.Column="1" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayBatteryLabel" Grid.Row="3" Foreground="#A6FFFFFF" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TrayBatteryText" Grid.Row="3" Grid.Column="1" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- Power modes -->
+            <TextBlock x:Name="ModeHeader" Foreground="#80FFFFFF" FontSize="11" Margin="8,0,0,4" />
+            <StackPanel x:Name="ModePanel" Margin="0,0,0,6" />
+
+            <Border Height="1" Background="#1FFFFFFF" Margin="4,4,4,6" />
+
+            <!-- Fan curve -->
+            <Border x:Name="FanHeaderRow" CornerRadius="6" Padding="8,7" Background="Transparent" Cursor="Hand"
+                    MouseLeftButtonUp="FanHeaderRow_Click" Style="{StaticResource TrayRowStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FanHeaderText" Foreground="#FFFFFFFF" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FanCurrentText" Grid.Column="1" Foreground="#A6FFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock x:Name="FanChevron" Grid.Column="2" Text="&#xE70D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Foreground="#A6FFFFFF" FontSize="10" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+            <StackPanel x:Name="FanOptionsPanel" Margin="12,0,0,4" Visibility="Collapsed" />
+
+            <Border x:Name="ActiveFanRow" CornerRadius="6" Padding="8,7" Background="Transparent" Cursor="Hand"
+                    MouseLeftButtonUp="ActiveFanRow_Click" Style="{StaticResource TrayRowStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ActiveFanText" Foreground="#FFFFFFFF" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ActiveFanCheck" Grid.Column="1" Text="&#xE73E;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets"
+                               Foreground="#FF60CDFF" FontSize="12" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <Border Height="1" Background="#1FFFFFFF" Margin="4,6,4,6" />
+
+            <!-- Show / Exit -->
+            <Border x:Name="ShowRow" CornerRadius="6" Padding="8,7" Background="Transparent" Cursor="Hand"
+                    MouseLeftButtonUp="ShowRow_Click" Style="{StaticResource TrayRowStyle}">
+                <TextBlock x:Name="ShowText" Foreground="#FFFFFFFF" FontSize="12.5" />
+            </Border>
+            <Border x:Name="ExitRow" CornerRadius="6" Padding="8,7" Background="Transparent" Cursor="Hand"
+                    MouseLeftButtonUp="ExitRow_Click" Style="{StaticResource TrayRowStyle}">
+                <TextBlock x:Name="ExitText" Foreground="#FFFF99A4" FontSize="12.5" />
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

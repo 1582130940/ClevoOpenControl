@@ -45,9 +45,10 @@ public sealed class TelemetryService : IDisposable
             snap.CpuUsagePercent = os.GetCpuUsagePercent();
             snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
 
+            FanStatus fans = new();
             if (_hardware.Capabilities.HasFanControl)
             {
-                var fans = _hardware.GetFanStatus();
+                fans = _hardware.GetFanStatus();
                 snap.CpuFanRpm = fans.Fan1Rpm;
                 snap.GpuFanRpm = _hardware.Capabilities.FanCount >= 3 && fans.Fan3Rpm > 0 ? fans.Fan3Rpm : fans.Fan2Rpm;
             }
@@ -96,8 +97,22 @@ public sealed class TelemetryService : IDisposable
                     snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
                 }
 
-                if (_hardware.Capabilities.HasCpuTemperature) snap.CpuTemperatureC = os.GetThermalZoneTemperatureC();
+                if (_hardware.Capabilities.HasCpuTemperature)
+                    snap.CpuTemperatureC = fans.CpuTemperatureC ?? os.GetThermalZoneTemperatureC();
+                if (_hardware.Capabilities.HasGpuTemperature && snap.GpuTemperatureC is null && fans.GpuTemperatureC.HasValue)
+                    snap.GpuTemperatureC = fans.GpuTemperatureC;
                 if (_hardware.Capabilities.HasNpu) snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
+                if (_hardware.Capabilities.HasPchTemperature &&
+                    _hardware.TryReadPchTemperature(out var pch, out var pchSource))
+                {
+                    snap.PchTemperatureC = pch;
+                    snap.PchTemperatureSource = pchSource;
+                }
+                else
+                {
+                    snap.PchTemperatureC = null;
+                    snap.PchTemperatureSource = null;
+                }
 
                 var battery = os.GetBatteryDetails();
                 if (battery is not null)
@@ -109,7 +124,6 @@ public sealed class TelemetryService : IDisposable
                 snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
                 if (_hardware.Capabilities.HasDiskTemperature) snap.DiskTemperatureC = os.GetDiskTemperatureC();
                 if (_hardware.Capabilities.HasMemoryTemperature) snap.MemoryTemperatureC = null;
-                if (_hardware.Capabilities.HasPchTemperature) snap.PchTemperatureC = null;
             }
 
             Updated?.Invoke(this, snap);
