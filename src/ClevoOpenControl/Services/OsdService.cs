@@ -1,11 +1,12 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Services;
 
@@ -15,6 +16,7 @@ public sealed class OsdService : IDisposable
     private OsdWindow? _window;
     private readonly DispatcherTimer _hideTimer;
     private readonly LowLevelKeyboardHook _hook;
+    private readonly OsHardwareProvider _os = new();
     private bool _enabled;
 
     public event EventHandler? CapsLockPressed;
@@ -22,7 +24,7 @@ public sealed class OsdService : IDisposable
     public OsdService()
     {
         _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
-        _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); _window?.Hide(); };
+        _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); _window?.HideAnimated(); };
         _hook = new LowLevelKeyboardHook();
         _hook.KeyUp += OnGlobalKeyUp;
     }
@@ -34,8 +36,16 @@ public sealed class OsdService : IDisposable
         {
             if (_enabled == value) return;
             _enabled = value;
-            if (value) _hook.Install();
-            else _hook.Uninstall();
+            if (value)
+            {
+                _hook.Install();
+            }
+            else
+            {
+                _hook.Uninstall();
+                _hideTimer.Stop();
+                _window?.HideImmediate();
+            }
         }
     }
 
@@ -45,12 +55,7 @@ public sealed class OsdService : IDisposable
         if (app is null) return;
         app.Dispatcher.Invoke(() =>
         {
-            if (_window is null)
-            {
-                _window = new OsdWindow();
-                _window.Show();
-                _window.Hide();
-            }
+            _window ??= new OsdWindow();
         });
     }
 
@@ -61,13 +66,9 @@ public sealed class OsdService : IDisposable
         if (app is null) return;
         app.Dispatcher.BeginInvoke(() =>
         {
-            if (_window is null)
-            {
-                _window = new OsdWindow();
-                _window.Show();
-            }
-            _window.SetContent(title, subtitle, glyph);
-            _window.Show();
+            if (!_enabled) return;
+            _window ??= new OsdWindow();
+            _window.ShowContent(title, subtitle, glyph);
             _hideTimer.Stop();
             _hideTimer.Start();
         });
@@ -76,29 +77,40 @@ public sealed class OsdService : IDisposable
     private void OnGlobalKeyUp(int vk)
     {
         if (!_enabled) return;
+        var loc = LocalizationService.Instance;
         switch (vk)
         {
             case 0x14: // Caps Lock
+            {
                 bool caps = (GetKeyState(0x14) & 1) != 0;
-                Show(caps ? "CAPS LOCK" : "CAPS LOCK", caps ? "ON" : "OFF", "A");
+                Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
                 CapsLockPressed?.Invoke(this, EventArgs.Empty);
                 break;
+            }
             case 0x90: // Num Lock
+            {
                 bool num = (GetKeyState(0x90) & 1) != 0;
-                Show("NUM LOCK", num ? "ON" : "OFF", "1");
+                Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
                 break;
+            }
             case 0x91: // Scroll Lock
+            {
                 bool scroll = (GetKeyState(0x91) & 1) != 0;
-                Show("SCROLL LOCK", scroll ? "ON" : "OFF", "↕");
+                Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
                 break;
+            }
             case 0xAD: // Volume mute
-                Show("VOLUME", "Mute", "🔇");
+                if (_os.TryGetVolume(out var mutedVolume, out var muted))
+                    Show(loc["Osd.Volume"], muted ? loc["Osd.Muted"] : $"{mutedVolume}%", muted ? "\uE74F" : "\uE767");
+                else
+                    Show(loc["Osd.Volume"], loc["Osd.Mute"], "\uE74F");
                 break;
             case 0xAE:
-                Show("VOLUME", "Down", "🔉");
-                break;
             case 0xAF:
-                Show("VOLUME", "Up", "🔊");
+                if (_os.TryGetVolume(out var volume, out var isMuted) && !isMuted)
+                    Show(loc["Osd.Volume"], $"{volume}%", "\uE767");
+                else
+                    Show(loc["Osd.Volume"], loc["Osd.Muted"], "\uE74F");
                 break;
             case 0xB0: // Media next / prev / play
             case 0xB1:
@@ -194,12 +206,16 @@ public sealed class LowLevelKeyboardHook : IDisposable
     public void Dispose() => Uninstall();
 }
 
-/// <summary>Borderless bottom-center OSD window.</summary>
+/// <summary>Borderless, non-activating bottom-center Fluent OSD with fade/slide animation.</summary>
 public sealed class OsdWindow : Window
 {
+    private readonly Border _card;
+    private readonly Border _iconBadge;
     private readonly TextBlock _title;
     private readonly TextBlock _subtitle;
-    private readonly TextBlock _glyph;
+    private readonly TextBlock _icon;
+    private readonly TranslateTransform _slide = new();
+    private int _animationVersion;
 
     public OsdWindow()
     {
@@ -209,61 +225,144 @@ public sealed class OsdWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
+        Focusable = false;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.Manual;
         IsHitTestVisible = false;
+        Opacity = 0;
 
-        var border = new Border
+        _icon = new TextBlock
         {
-            Background = new SolidColorBrush(Color.FromArgb(230, 24, 28, 36)),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(22, 12, 22, 12),
-            Margin = new Thickness(8),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.45 },
+            FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
+            FontSize = 17,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _glyph = new TextBlock
+        _iconBadge = new Border
         {
-            FontSize = 26, Foreground = new SolidColorBrush(Color.FromRgb(90, 200, 255)),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), MinWidth = 26,
-            TextAlignment = TextAlignment.Center,
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(9),
+            Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
+            Child = _icon,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+
+        _title = new TextBlock
+        {
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _subtitle = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0xBD, 0xCA)),
+            Margin = new Thickness(0, 1, 0, 0),
         };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _title = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White };
-        _subtitle = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 205)) };
         texts.Children.Add(_title);
         texts.Children.Add(_subtitle);
-        panel.Children.Add(_glyph);
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(_iconBadge);
         panel.Children.Add(texts);
-        border.Child = panel;
-        Content = border;
+
+        _card = new Border
+        {
+            MinWidth = 196,
+            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x1A, 0x1E, 0x27)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(14, 10, 20, 10),
+            Margin = new Thickness(18),
+            Child = panel,
+            RenderTransform = _slide,
+            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
+        };
+        Content = _card;
 
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             int style = GetWindowLong(hwnd, GwlExStyle);
-            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000); // WS_EX_NOACTIVATE
+            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000 | 0x00000080); // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             PositionBottomCenter();
         };
-        IsVisibleChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };
+        SizeChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };
     }
 
-    public void SetContent(string title, string subtitle, string glyph)
+    /// <summary>Updates content and plays the open animation. Repeated calls smoothly refresh content.</summary>
+    public void ShowContent(string title, string subtitle, string glyph)
     {
+        _animationVersion++;
         _title.Text = title;
         _subtitle.Text = subtitle;
         _subtitle.Visibility = string.IsNullOrEmpty(subtitle) ? Visibility.Collapsed : Visibility.Visible;
-        _glyph.Text = glyph;
-        _glyph.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
+        _icon.Text = glyph;
+        _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (!IsVisible) Show();
+        UpdateLayout();
+        PositionBottomCenter();
+
+        BeginAnimation(OpacityProperty, null);
+        _slide.BeginAnimation(TranslateTransform.YProperty, null);
+        Opacity = 0;
+        _slide.Y = 14;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = ease,
+        });
+        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(190))
+        {
+            EasingFunction = ease,
+        });
+    }
+
+    /// <summary>Plays the close animation and hides the window unless a newer show occurred.</summary>
+    public void HideAnimated()
+    {
+        if (!IsVisible) return;
+        int version = _animationVersion;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            if (version != _animationVersion) return;
+            BeginAnimation(OpacityProperty, null);
+            _slide.BeginAnimation(TranslateTransform.YProperty, null);
+            Opacity = 0;
+            Hide();
+        };
+        BeginAnimation(OpacityProperty, fade);
+        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_slide.Y, 10, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = ease,
+        });
+    }
+
+    public void HideImmediate()
+    {
+        _animationVersion++;
+        BeginAnimation(OpacityProperty, null);
+        _slide.BeginAnimation(TranslateTransform.YProperty, null);
+        Opacity = 0;
+        if (IsVisible) Hide();
     }
 
     private void PositionBottomCenter()
     {
-        UpdateLayout();
         var area = SystemParameters.WorkArea;
         Left = area.Left + (area.Width - ActualWidth) / 2.0;
-        Top = area.Bottom - ActualHeight - 80;
+        Top = area.Bottom - ActualHeight - 68;
     }
 
     private const int GwlExStyle = -20;

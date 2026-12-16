@@ -3,8 +3,8 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Clevo Open Control"
-                 Width="1240" Height="820"
-                 MinWidth="1080" MinHeight="680"
+                 Width="1320" Height="860"
+                 MinWidth="980" MinHeight="640"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
@@ -33,18 +33,21 @@
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
-                <DockPanel Margin="8,6,8,10">
-                    <Grid DockPanel.Dock="Top" Height="32" Margin="0,0,0,2">
-                        <Button x:Name="SidebarToggleButton" Style="{StaticResource SidebarToggleStyle}" HorizontalAlignment="Right"
-                                FocusVisualStyle="{x:Null}" Click="SidebarToggleButton_Click" ToolTip="Collapse sidebar">
+                <DockPanel Margin="8,8,8,8">
+                    <Grid DockPanel.Dock="Bottom" Margin="6,8,4,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="SidebarFooterColumn" Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="SidebarFooter" VerticalAlignment="Center">
+                            <TextBlock x:Name="SidebarVersion" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="SidebarDevice" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="SidebarToggleButton" Grid.Column="1" Style="{StaticResource SidebarToggleStyle}" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" FocusVisualStyle="{x:Null}" Click="SidebarToggleButton_Click">
                             <TextBlock x:Name="SidebarToggleIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE76B;" FontSize="12" />
                         </Button>
                     </Grid>
-
-                    <StackPanel DockPanel.Dock="Bottom" Margin="8,8,8,2" x:Name="SidebarFooter">
-                        <TextBlock x:Name="SidebarVersion" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="SidebarDevice" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                    </StackPanel>
 
                     <ListBox x:Name="NavList" Background="Transparent" BorderThickness="0" FocusVisualStyle="{x:Null}" SelectionChanged="NavList_SelectionChanged"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -53,6 +56,12 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="NavDashboardIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE80F;" FontSize="16" Width="24" VerticalAlignment="Center" />
                                 <TextBlock x:Name="NavDashboardText" FontSize="14" VerticalAlignment="Center" Margin="2,0,0,0" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem x:Name="NavFan" Tag="fan">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="NavFanIcon" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE9D9;" FontSize="16" Width="24" VerticalAlignment="Center" />
+                                <TextBlock x:Name="NavFanText" FontSize="14" VerticalAlignment="Center" Margin="2,0,0,0" />
                             </StackPanel>
                         </ListBoxItem>
                         <ListBoxItem x:Name="NavLighting" Tag="lighting">

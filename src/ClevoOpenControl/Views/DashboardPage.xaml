@@ -2,12 +2,13 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,14,20,20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  SizeChanged="DashboardPage_SizeChanged" Padding="20,14,20,20">
         <StackPanel>
             <!-- Header -->
             <Grid Margin="0,0,0,12">
                 <StackPanel>
-                    <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" FontSize="24" />
+                    <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock x:Name="SubtitleText" Style="{StaticResource SubtleTextStyle}" />
                 </StackPanel>
                 <ui:Button x:Name="RefreshButton" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RefreshButton_Click" />
@@ -15,22 +16,10 @@
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <!-- Live telemetry strip: all sensors in one row at the top -->
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.15*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="1.35*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="1.1*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="0.9*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="0.85*" />
-                </Grid.ColumnDefinitions>
-
+            <!-- Live telemetry strip: columns adapt to window width -->
+            <Grid x:Name="TelemetryGrid" Margin="0,0,0,2">
                 <!-- CPU -->
-                <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="CpuCard" Style="{StaticResource CardStyle}" Margin="0,0,10,10">
                     <StackPanel>
                         <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" FontSize="14" Margin="0" />
                         <TextBlock x:Name="CpuNameText" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,8" />
@@ -54,7 +43,7 @@
                 </Border>
 
                 <!-- GPU -->
-                <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="GpuCard" Style="{StaticResource CardStyle}" Margin="0,0,10,10">
                     <StackPanel>
                         <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" FontSize="14" Margin="0" />
                         <TextBlock x:Name="GpuNameText" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,8" />
@@ -80,7 +69,7 @@
                 </Border>
 
                 <!-- Mainboard + battery -->
-                <Border Grid.Column="4" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}" Margin="0,0,10,10">
                     <StackPanel>
                         <TextBlock x:Name="BoardBatteryTitle" Style="{StaticResource SectionTitleStyle}" FontSize="14" Margin="0,0,0,10" />
                         <Grid>
@@ -99,29 +88,35 @@
                 </Border>
 
                 <!-- Memory -->
-                <Border Grid.Column="6" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="MemoryCard" Style="{StaticResource CardStyle}" Margin="0,0,10,10">
                     <StackPanel>
                         <TextBlock x:Name="MemoryTitle" Style="{StaticResource SectionTitleStyle}" FontSize="14" Margin="0,0,0,10" />
                         <TextBlock x:Name="MemoryUsageValue" Style="{StaticResource MetricValueLargeStyle}" FontSize="24" HorizontalAlignment="Left" />
                         <TextBlock x:Name="MemoryUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="MemoryTempLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Column="1" x:Name="MemoryTempValue" Style="{StaticResource MetricValueStyle}" />
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <TextBlock x:Name="MemoryCapacityLabel" Grid.Row="0" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="MemoryCapacityValue" Style="{StaticResource MetricValueStyle}" FontSize="11.5" />
+                            <TextBlock x:Name="MemoryTempLabel" Grid.Row="1" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="MemoryTempValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <!-- Disk -->
-                <Border Grid.Column="8" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="DiskCard" Style="{StaticResource CardStyle}" Margin="0,0,10,10">
                     <StackPanel>
                         <TextBlock x:Name="DiskTitle" Style="{StaticResource SectionTitleStyle}" FontSize="14" Margin="0,0,0,10" />
                         <TextBlock x:Name="DiskUsageValue" Style="{StaticResource MetricValueLargeStyle}" FontSize="24" HorizontalAlignment="Left" />
                         <TextBlock x:Name="DiskUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="DiskTempLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Column="1" x:Name="DiskTempValue" Style="{StaticResource MetricValueStyle}" />
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <TextBlock x:Name="DiskCapacityLabel" Grid.Row="0" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DiskCapacityValue" Style="{StaticResource MetricValueStyle}" FontSize="11.5" />
+                            <TextBlock x:Name="DiskTempLabel" Grid.Row="1" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DiskTempValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -135,7 +130,7 @@
                     <ColumnDefinition Width="2*" />
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="16,14">
+                <Border Grid.Column="0" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" />
                         <TextBlock x:Name="PowerModeDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,0,0,10" />
@@ -160,34 +155,46 @@
                             </RadioButton>
                         </UniformGrid>
                         <TextBlock x:Name="PowerModeHint" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,8,0,0" />
+                        <Border x:Name="FanRuleRow" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,10,0,8" />
+                        <Grid x:Name="FanRulePanel">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="FanRuleTitle" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="FanRuleDesc" Style="{StaticResource SubtleTextStyle}" FontSize="11.5" />
+                            </StackPanel>
+                            <ComboBox x:Name="FanModeCombo" Grid.Column="1" Width="190" Margin="12,0,0,0" VerticalAlignment="Center" SelectionChanged="FanModeCombo_SelectionChanged" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="16,14">
+                <Border Grid.Column="2" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" />
                         <TextBlock x:Name="WinPowerDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,0,0,10" />
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="160" />
+                                <ColumnDefinition Width="150" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                            <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" FontSize="12.5" VerticalContentAlignment="Center" />
+                            <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="160" />
+                                <ColumnDefinition Width="150" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" FontSize="12.5" VerticalContentAlignment="Center" />
+                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <!-- GPU switch + System switches -->
+            <!-- GPU switch + System switches & lock keys -->
             <Grid x:Name="ControlRow" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -195,7 +202,7 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border x:Name="GpuCard" Grid.Column="0" Style="{StaticResource CardStyle}" Padding="16,14" Visibility="Collapsed">
+                <Border x:Name="GpuSwitchCard" Grid.Column="0" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock x:Name="GpuSwitchTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" />
                         <TextBlock x:Name="GpuDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,0,0,10" />
@@ -209,172 +216,56 @@
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="SystemCard" Grid.Column="2" Style="{StaticResource CardStyle}" Padding="16,14" Visibility="Collapsed">
+                <Border x:Name="SystemCard" Grid.Column="2" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" Margin="0,0,0,8" />
+                        <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" />
                         <UniformGrid x:Name="SystemTogglePanel" Columns="2" />
+                        <Border x:Name="LockSectionDivider" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
+                        <TextBlock x:Name="LockSectionTitle" Style="{StaticResource SubtleTextStyle}" FontSize="12" Margin="0,0,0,2" />
+                        <UniformGrid x:Name="LockTogglePanel" Columns="2" />
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <!-- Fan -->
-            <Border x:Name="FanCard" Style="{StaticResource CardStyle}" Padding="16,14" Margin="0,0,0,12">
+            <!-- Display & audio -->
+            <Border x:Name="DisplayCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                 <StackPanel>
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Left">
-                            <TextBlock x:Name="FanTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" />
-                            <TextBlock x:Name="FanDesc" Style="{StaticResource SubtleTextStyle}" FontSize="12" />
-                        </StackPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="FanModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <ComboBox x:Name="FanModeCombo" Width="210" SelectionChanged="FanModeCombo_SelectionChanged" FontSize="12.5" VerticalContentAlignment="Center" />
-                        </StackPanel>
-                    </DockPanel>
-
-                    <StackPanel x:Name="FanCurvePanel" Visibility="Collapsed" Margin="0,12,0,0">
-                        <DockPanel Margin="0,0,0,8">
-                            <ui:ToggleSwitch x:Name="ActiveFanToggle" DockPanel.Dock="Right" VerticalAlignment="Center" Click="ActiveFanToggle_Click" />
-                            <StackPanel>
-                                <TextBlock x:Name="ActiveFanLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="ActiveFanNoteText" Style="{StaticResource SubtleTextStyle}" MaxWidth="680" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </DockPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock x:Name="FanSelectLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <ComboBox x:Name="FanSelectorCombo" Width="190" SelectionChanged="FanSelectorCombo_SelectionChanged" FontSize="12.5" VerticalContentAlignment="Center" />
-                        </StackPanel>
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="260" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Height="210" CornerRadius="6" Background="{DynamicResource ControlFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                                <Canvas x:Name="FanCurveCanvas" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
-                            </Border>
-                            <ScrollViewer Grid.Column="2" MaxHeight="210" VerticalScrollBarVisibility="Auto">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="26" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="FanTempHeader" Grid.Column="1" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="FanDutyHeader" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" />
-                                    </Grid>
-                                    <ItemsControl x:Name="FanPointsItems">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Grid Margin="0,2">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="26" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetricLabelStyle}" />
-                                                    <TextBox Grid.Column="1" Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" Width="96" HorizontalAlignment="Left" Padding="6,4" FontSize="12" />
-                                                    <TextBox Grid.Column="2" Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" Width="96" HorizontalAlignment="Left" Padding="6,4" FontSize="12" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Grid>
-                        <TextBlock x:Name="FanNoteText" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,8" />
-                        <StackPanel Orientation="Horizontal">
-                            <ui:Button x:Name="FanApplyButton" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,0" />
-                            <ui:Button x:Name="FanResetButton" Click="FanResetButton_Click" Margin="0,0,8,0" />
-                            <ui:Button x:Name="FanSmoothButton" Click="FanSmoothButton_Click" />
-                        </StackPanel>
-                    </StackPanel>
-
-                    <StackPanel x:Name="PlPanel" Visibility="Collapsed" Margin="0,12,0,0">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Width="80" />
-                            <TextBox x:Name="Pl1Box" Width="70" Margin="0,0,12,0" Padding="6,4" FontSize="12" />
-                            <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Width="80" />
-                            <TextBox x:Name="Pl2Box" Width="70" Padding="6,4" FontSize="12" />
-                            <ui:Button x:Name="PlApplyButton" Appearance="Primary" Margin="12,0,0,0" Click="PlApplyButton_Click" />
-                        </StackPanel>
-                        <TextBlock x:Name="PlNoteText" Style="{StaticResource SubtleTextStyle}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Display & audio + Lock keys -->
-            <Grid Margin="0,0,0,4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="2*" />
-                </Grid.ColumnDefinitions>
-
-                <Border x:Name="DisplayCard" Grid.Column="0" Style="{StaticResource CardStyle}" Padding="16,14" Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock x:Name="DisplayTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" Margin="0,0,0,8" />
-
-                        <StackPanel x:Name="BlueLightPanel" Margin="0,0,0,8">
+                    <TextBlock x:Name="DisplayTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="BlueLightPanel" Grid.Column="0">
                             <DockPanel>
                                 <TextBlock x:Name="BlueLightValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                 <TextBlock x:Name="BlueLightLabel" Style="{StaticResource MetricLabelStyle}" />
                             </DockPanel>
                             <Slider x:Name="BlueLightSlider" Minimum="0" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BlueLightSlider_ValueChanged" />
                         </StackPanel>
-
-                        <StackPanel x:Name="BrightnessPanel" Margin="0,0,0,8">
+                        <StackPanel x:Name="BrightnessPanel" Grid.Column="2">
                             <DockPanel>
                                 <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                 <TextBlock x:Name="BrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
                             </DockPanel>
                             <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" TickFrequency="1" ValueChanged="BrightnessSlider_ValueChanged" />
                         </StackPanel>
-
-                        <Grid x:Name="VolumePanel">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="44" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                            <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
-                            <TextBlock x:Name="VolumeValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" Margin="8,0,0,0" />
-                            <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center" Click="MuteToggle_Click" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="16,14" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock x:Name="LockKeysTitle" Style="{StaticResource SectionTitleStyle}" FontSize="15" Margin="0,0,0,10" />
-                        <WrapPanel>
-                            <Border Style="{StaticResource PillStyle}" Margin="0,0,8,8">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse x:Name="CapsDot" Width="9" Height="9" Fill="{DynamicResource ControlStrongFillColorDefaultBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="CapsLabel" FontSize="12" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="CapsState" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource PillStyle}" Margin="0,0,8,8">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse x:Name="NumDot" Width="9" Height="9" Fill="{DynamicResource ControlStrongFillColorDefaultBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="NumLabel" FontSize="12" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="NumState" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource PillStyle}" Margin="0,0,0,8">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse x:Name="ScrollDot" Width="9" Height="9" Fill="{DynamicResource ControlStrongFillColorDefaultBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="ScrollLabel" FontSize="12" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="ScrollState" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-            </Grid>
+                    </Grid>
+                    <Grid x:Name="VolumePanel">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
+                        <TextBlock x:Name="VolumeValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" Margin="8,0,0,0" />
+                        <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center" Click="MuteToggle_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

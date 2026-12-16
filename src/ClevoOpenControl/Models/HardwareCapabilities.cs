@@ -95,8 +95,12 @@ public sealed class TelemetrySnapshot
     public double? BatteryPercent { get; set; }
 
     public double? MemoryUsagePercent { get; set; }
+    public double? MemoryUsedGb { get; set; }
+    public double? MemoryTotalGb { get; set; }
     public double? MemoryTemperatureC { get; set; }
     public double? DiskUsagePercent { get; set; }
+    public double? DiskUsedGb { get; set; }
+    public double? DiskTotalGb { get; set; }
     public double? DiskTemperatureC { get; set; }
     public DateTime Timestamp { get; set; } = DateTime.Now;
 }

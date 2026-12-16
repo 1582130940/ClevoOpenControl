@@ -151,6 +151,21 @@ public partial class SettingsPage : UserControl
         AppServices.Osd.Enabled = value;
     }
 
+    private void OsdPreviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        if (!AppServices.Settings.Current.OsdEnabled)
+        {
+            AppServices.Settings.Current.OsdEnabled = true;
+            AppServices.Settings.Save();
+            AppServices.Osd.Enabled = true;
+            _loading = true;
+            OsdToggle.IsChecked = true;
+            _loading = false;
+        }
+        AppServices.Osd.Show(loc["Osd.Volume"], "65%", "");
+    }
+
     private void StartMinimizedToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -334,6 +349,9 @@ public partial class SettingsPage : UserControl
         ThemeLabel.Text = loc["Settings.Theme"];
         OsdLabel.Text = loc["Settings.Osd"];
         OsdDesc.Text = loc["Settings.Osd.Desc"];
+        OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
+        OsdToggle.OnContent = loc["Controls.On"];
+        OsdToggle.OffContent = loc["Controls.Off"];
         WindowTitle.Text = loc["Settings.Window"];
         StartMinimizedLabel.Text = loc["Settings.StartMinimized"];
         ShowOnStartupLabel.Text = loc["Settings.ShowOnStartup"];
