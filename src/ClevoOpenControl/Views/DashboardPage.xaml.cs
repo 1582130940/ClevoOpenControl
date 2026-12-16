@@ -1,40 +1,13 @@
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
-
-public sealed class FanPointRow : ObservableObject
-{
-    private int _temperature;
-    private int _duty;
-    public event EventHandler? Changed;
-    public int Index { get; init; }
-    public int Temperature
-    {
-        get => _temperature;
-        set { if (SetProperty(ref _temperature, Math.Clamp(value, 0, 120))) Changed?.Invoke(this, EventArgs.Empty); }
-    }
-    public int Duty
-    {
-        get => _duty;
-        set { if (SetProperty(ref _duty, Math.Clamp(value, 0, 100))) Changed?.Invoke(this, EventArgs.Empty); }
-    }
-}
-
-public sealed class FanOption
-{
-    public FanMode Mode { get; init; }
-    public string Label { get; init; } = string.Empty;
-    public override string ToString() => Label;
-}
 
 public sealed class WindowsPowerModeOption
 {
@@ -48,17 +21,17 @@ public partial class DashboardPage : UserControl
     private bool _loading = true;
     private bool _initialized;
     private PowerMode _powerMode = PowerMode.Entertainment;
-    private readonly Dictionary<int, FanCurve> _fanCurves = new();
-    private int _selectedFanIndex;
     private GpuSwitchInfo? _gpuInfo;
-    private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private readonly DispatcherTimer _lockTimer;
     private readonly DispatcherTimer _blueTimer;
     private readonly DispatcherTimer _brightnessTimer;
     private readonly DispatcherTimer _volumeTimer;
     private bool _suppressSliderWrites = true;
-    private bool _drawingPreview;
     private TelemetrySnapshot _snapshot = new();
+    private Wpf.Ui.Controls.ToggleSwitch? _capsToggle;
+    private Wpf.Ui.Controls.ToggleSwitch? _numToggle;
+    private Wpf.Ui.Controls.ToggleSwitch? _scrollToggle;
+    private int _telemetryColumns;
 
     private readonly List<WindowsPowerModeOption> _winPowerOptions =
     [
@@ -70,7 +43,6 @@ public partial class DashboardPage : UserControl
     public DashboardPage()
     {
         InitializeComponent();
-        FanPointsItems.ItemsSource = _fanRows;
         _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _lockTimer.Tick += (_, _) => RefreshLockKeys();
         _blueTimer = Debounce(() => ApplyBlueLight());
@@ -79,6 +51,7 @@ public partial class DashboardPage : UserControl
         Loaded += (_, _) =>
         {
             _lockTimer.Start();
+            UpdateTelemetryLayout(ActualWidth > 0 ? ActualWidth : 1040);
             if (!_initialized) { _initialized = true; ReloadAll(); }
         };
         Unloaded += (_, _) => _lockTimer.Stop();
@@ -95,7 +68,34 @@ public partial class DashboardPage : UserControl
     {
         if (!_initialized) _initialized = true;
         ReloadAll();
+        UpdateTelemetryLayout(ActualWidth);
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
+    }
+
+    private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTelemetryLayout(e.NewSize.Width);
+
+    /// <summary>Reflows the 5 telemetry cards into 5, 3, 2 or 1 columns based on available width.</summary>
+    private void UpdateTelemetryLayout(double viewportWidth)
+    {
+        if (TelemetryGrid is null || viewportWidth <= 0) return;
+        double contentWidth = Math.Max(0, viewportWidth - 40);
+        int columns = contentWidth >= 1020 ? 5 : contentWidth >= 760 ? 3 : contentWidth >= 480 ? 2 : 1;
+        if (columns == _telemetryColumns && TelemetryGrid.ColumnDefinitions.Count == columns) return;
+        _telemetryColumns = columns;
+
+        TelemetryGrid.ColumnDefinitions.Clear();
+        TelemetryGrid.RowDefinitions.Clear();
+        for (int c = 0; c < columns; c++)
+            TelemetryGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Border[] cards = [CpuCard, GpuCard, MainboardCard, MemoryCard, DiskCard];
+        int rows = (cards.Length + columns - 1) / columns;
+        for (int r = 0; r < rows; r++)
+            TelemetryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < cards.Length; i++)
+        {
+            Grid.SetColumn(cards[i], i % columns);
+            Grid.SetRow(cards[i], i / columns);
+        }
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -113,10 +113,9 @@ public partial class DashboardPage : UserControl
         _loading = true;
         try
         {
-            FanCard.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
-            PlPanel.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
-            SystemCard.Visibility = (cap.HasTouchpadControl || cap.HasCameraControl || cap.HasAirplaneControl || cap.HasKeyboardSettings)
-                ? Visibility.Visible : Visibility.Collapsed;
+            FanRuleRow.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
+            FanRulePanel.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
+            SystemCard.Visibility = Visibility.Visible;
             DisplayCard.Visibility = (cap.HasBrightness || cap.HasBlueLightFilter || cap.HasVolume) ? Visibility.Visible : Visibility.Collapsed;
 
             _powerMode = AppServices.Hardware.GetPowerMode();
@@ -126,15 +125,10 @@ public partial class DashboardPage : UserControl
             UpdatePowerModeHint();
 
             ReloadWindowsPowerModes();
-            if (cap.HasFanControl) ReloadFanOptions();
-            if (cap.HasPl1Pl2 && AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
-            {
-                Pl1Box.Text = pl1.ToString();
-                Pl2Box.Text = pl2.ToString();
-            }
+            if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
             BuildSystemToggles();
-            ControlRow.Visibility = (GpuCard.Visibility == Visibility.Visible || SystemCard.Visibility == Visibility.Visible)
+            ControlRow.Visibility = (GpuSwitchCard.Visibility == Visibility.Visible || SystemCard.Visibility == Visibility.Visible)
                 ? Visibility.Visible : Visibility.Collapsed;
 
             _suppressSliderWrites = true;
@@ -199,7 +193,7 @@ public partial class DashboardPage : UserControl
     }
 
     // -----------------------------------------------------------------
-    // Power mode (linked with fan mode)
+    // Power mode + default fan rule
     // -----------------------------------------------------------------
     private void PowerMode_Checked(object sender, RoutedEventArgs e)
     {
@@ -211,10 +205,11 @@ public partial class DashboardPage : UserControl
         bool ok = AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var linkedFan);
         AppServices.Settings.Current.LastPowerMode = mode;
         AppServices.Settings.Save();
+        AppServices.SyncFanController(linkedFan);
         UpdatePowerModeHint();
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
+        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
         AppServices.Tray?.RefreshModeChecks();
     }
 
@@ -238,257 +233,25 @@ public partial class DashboardPage : UserControl
         RbPerformance.IsChecked = mode == PowerMode.Performance;
         _loading = false;
         UpdatePowerModeHint();
-        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
+        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
+        else AppServices.FanController?.Deactivate();
     }
 
-    // -----------------------------------------------------------------
-    // Fan control + smooth curve editor
-    // -----------------------------------------------------------------
-    private void ReloadFanOptions()
+    private void ReloadFanRuleOptions()
     {
         var loc = AppServices.Loc;
-        var options = BuildFanOptionsForMode(_powerMode, loc);
+        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
         var current = AppServices.Hardware.GetFanMode();
         if (options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
+        bool previous = _loading;
         _loading = true;
         try
         {
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
-            UpdateFanCurveVisibility(current);
-            ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
         }
-        finally { _loading = false; }
-        if (current == FanMode.Custom)
-        {
-            if (_fanCurves.Count == 0)
-            {
-                int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
-                for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
-                InitializeFanSelector(count);
-            }
-            AppServices.FanController?.SetCurves(_fanCurves);
-            if (AppServices.Settings.Current.ActiveFanControl) SyncFanController(true);
-            else AppServices.FanController?.Deactivate();
-        }
-        else
-        {
-            AppServices.FanController?.Deactivate();
-        }
-    }
-
-    private List<FanOption> BuildFanOptionsForMode(PowerMode powerMode, LocalizationService loc)
-    {
-        var options = new List<FanOption> { new() { Mode = FanMode.Auto, Label = loc["FanMode.Auto"] } };
-        switch (powerMode)
-        {
-            case PowerMode.Performance:
-                options.Add(new FanOption { Mode = FanMode.Max, Label = loc["FanMode.Max"] });
-                options.Add(new FanOption { Mode = FanMode.Custom, Label = loc["FanMode.Custom"] });
-                if (AppServices.Hardware.Capabilities.HasFanTurbo)
-                    options.Add(new FanOption { Mode = FanMode.MaxQ, Label = loc["FanMode.Turbo"] });
-                break;
-            case PowerMode.Entertainment:
-                options.Add(new FanOption { Mode = FanMode.Silent, Label = loc["FanMode.Silent"] });
-                options.Add(new FanOption { Mode = FanMode.Max, Label = loc["FanMode.Max"] });
-                options.Add(new FanOption { Mode = FanMode.Custom, Label = loc["FanMode.Custom"] });
-                break;
-            default:
-                options.Add(new FanOption { Mode = FanMode.Max, Label = loc["FanMode.Max"] });
-                options.Add(new FanOption { Mode = FanMode.Custom, Label = loc["FanMode.Custom"] });
-                break;
-        }
-        return options;
-    }
-
-    private void InitializeFanSelector(int count)
-    {
-        var loc = AppServices.Loc;
-        var items = new List<string>();
-        for (int i = 0; i < count; i++) items.Add(i switch
-        {
-            0 => loc["Controls.Fan.Fan1"],
-            1 => loc["Controls.Fan.Fan2"],
-            2 => loc["Controls.Fan.Fan3"],
-            _ => loc["Controls.Fan.Fan4"],
-        });
-        FanSelectorCombo.ItemsSource = items;
-        FanSelectorCombo.SelectedIndex = Math.Clamp(_selectedFanIndex, 0, items.Count - 1);
-        ShowFanCurve(FanSelectorCombo.SelectedIndex);
-    }
-
-    private void UpdateFanCurveVisibility(FanMode mode)
-    {
-        FanCurvePanel.Visibility = mode == FanMode.Custom ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void LoadFanCurvesFromHardware()
-    {
-        var curves = AppServices.Hardware.ReadFanCurves();
-        _fanCurves.Clear();
-        int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
-        if (curves is not null)
-        {
-            foreach (var (index, curve) in curves) _fanCurves[index] = curve;
-        }
-        if (_fanCurves.Count == 0)
-        {
-            for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
-        }
-        InitializeFanSelector(count);
-    }
-
-    private void ShowFanCurve(int index)
-    {
-        _selectedFanIndex = Math.Max(0, index);
-        var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var c) ? c : new FanCurve();
-        _fanRows.Clear();
-        for (int i = 0; i < FanCurve.PointCount; i++)
-        {
-            var p = curve.Points.ElementAtOrDefault(i) ?? new FanCurvePoint();
-            var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty };
-            row.Changed += (_, _) => UpdateFanCurvePreview();
-            _fanRows.Add(row);
-        }
-        UpdateFanCurvePreview();
-    }
-
-    private FanCurve BuildCurveFromRows()
-    {
-        var curve = new FanCurve();
-        for (int i = 0; i < curve.Points.Count; i++)
-        {
-            var row = i < _fanRows.Count ? _fanRows[i] : null;
-            curve.Points[i] = row is null
-                ? new FanCurvePoint { Temperature = 50, Duty = 50 }
-                : new FanCurvePoint { Temperature = row.Temperature, Duty = row.Duty };
-        }
-        return curve.Normalized();
-    }
-
-    private void FanCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFanCurvePreview();
-
-    private void UpdateFanCurvePreview()
-    {
-        if (_drawingPreview || FanCurveCanvas is null) return;
-        double width = FanCurveCanvas.ActualWidth;
-        double height = FanCurveCanvas.ActualHeight;
-        if (width < 80 || height < 80) return;
-        _drawingPreview = true;
-        try
-        {
-            FanCurveCanvas.Children.Clear();
-            var curve = BuildCurveFromRows();
-            var points = curve.Normalized().Points;
-            double minTemp = Math.Min(30, points.Min(p => p.Temperature));
-            double maxTemp = Math.Max(100, points.Max(p => p.Temperature));
-            if (maxTemp - minTemp < 10) maxTemp = minTemp + 10;
-
-            const double left = 42, top = 14, right = 12, bottom = 26;
-            double plotW = width - left - right;
-            double plotH = height - top - bottom;
-            if (plotW <= 10 || plotH <= 10) return;
-
-            var accentBrush = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0, 120, 212));
-            var accent = accentBrush.Color;
-            var labelBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
-            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.22 };
-            var accentLine = new SolidColorBrush(accent);
-            var fillBrush = new LinearGradientBrush(
-                Color.FromArgb(70, accent.R, accent.G, accent.B),
-                Color.FromArgb(4, accent.R, accent.G, accent.B), 90);
-
-            double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
-            double Y(double d) => top + (1.0 - Math.Clamp(d, 0, 100) / 100.0) * plotH;
-
-            foreach (int pct in new[] { 0, 25, 50, 75, 100 })
-            {
-                double y = Y(pct);
-                FanCurveCanvas.Children.Add(new Line
-                {
-                    X1 = left, Y1 = y, X2 = left + plotW, Y2 = y,
-                    Stroke = gridBrush, StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 3, 4 },
-                });
-                AddCanvasText($"{pct}%", 4, y - 7, labelBrush, 10);
-            }
-            AddCanvasText($"{minTemp:0}°C", left, top + plotH + 4, labelBrush, 10);
-            double midTemp = (minTemp + maxTemp) / 2.0;
-            AddCanvasText($"{midTemp:0}°C", X(midTemp) - 14, top + plotH + 4, labelBrush, 10);
-            AddCanvasText($"{maxTemp:0}°C", left + plotW - 34, top + plotH + 4, labelBrush, 10);
-
-            const int samples = 140;
-            var area = new StreamGeometry();
-            using (var ctx = area.Open())
-            {
-                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: true, isFilled: true);
-                for (int i = 1; i <= samples; i++)
-                {
-                    double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, false);
-                }
-                ctx.LineTo(new Point(X(maxTemp), top + plotH), true, false);
-                ctx.LineTo(new Point(X(minTemp), top + plotH), true, false);
-            }
-            area.Freeze();
-            FanCurveCanvas.Children.Add(new Path { Data = area, Fill = fillBrush });
-
-            var line = new StreamGeometry();
-            using (var ctx = line.Open())
-            {
-                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: false, isFilled: false);
-                for (int i = 1; i <= samples; i++)
-                {
-                    double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, true);
-                }
-            }
-            line.Freeze();
-            FanCurveCanvas.Children.Add(new Path
-            {
-                Data = line, Stroke = accentLine, StrokeThickness = 2.5,
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            });
-
-            foreach (var p in points)
-            {
-                var dot = new Ellipse
-                {
-                    Width = 8, Height = 8, Fill = Brushes.White,
-                    Stroke = accentLine, StrokeThickness = 2,
-                    ToolTip = $"{p.Temperature}°C · {p.Duty}%",
-                };
-                Canvas.SetLeft(dot, X(p.Temperature) - 4);
-                Canvas.SetTop(dot, Y(p.Duty) - 4);
-                FanCurveCanvas.Children.Add(dot);
-            }
-        }
-        finally { _drawingPreview = false; }
-    }
-
-    private void AddCanvasText(string text, double x, double y, Brush brush, double fontSize)
-    {
-        var block = new TextBlock { Text = text, Foreground = brush, FontSize = fontSize };
-        Canvas.SetLeft(block, x);
-        Canvas.SetTop(block, y);
-        FanCurveCanvas.Children.Add(block);
-    }
-
-    private void SyncFanController(bool activate)
-    {
-        var controller = AppServices.FanController;
-        if (controller is null) return;
-        if (activate && AppServices.Settings.Current.ActiveFanControl && AppServices.Hardware.GetFanMode() == FanMode.Custom)
-        {
-            if (_fanCurves.Count == 0)
-            {
-                int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
-                for (int i = 0; i < count; i++) _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(i).Clone();
-            }
-            controller.Activate(_fanCurves);
-        }
-        else controller.Deactivate();
+        finally { _loading = previous; }
     }
 
     private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -496,93 +259,9 @@ public partial class DashboardPage : UserControl
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
         bool ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
         AppServices.Settings.Save();
-        UpdateFanCurveVisibility(option.Mode);
-        if (option.Mode == FanMode.Custom)
-        {
-            LoadFanCurvesFromHardware();
-            SyncFanController(true);
-        }
-        else
-        {
-            AppServices.FanController?.Deactivate();
-        }
+        AppServices.SyncFanController(option.Mode);
+        AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
         if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
-
-    private void FanSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-        ShowFanCurve(FanSelectorCombo.SelectedIndex);
-    }
-
-    private void FanApplyButton_Click(object sender, RoutedEventArgs e)
-    {
-        var curve = BuildCurveFromRows();
-        _fanCurves[_selectedFanIndex] = curve;
-        bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
-        if (ok)
-        {
-            foreach (var (idx, c) in _fanCurves) AppServices.Settings.Current.CustomFanCurves[idx] = c.Clone();
-            AppServices.Settings.Save();
-            ShowFanCurve(_selectedFanIndex);
-            if (AppServices.Settings.Current.ActiveFanControl) SyncFanController(true);
-            else AppServices.FanController?.Deactivate();
-        }
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
-
-    private void FanResetButton_Click(object sender, RoutedEventArgs e)
-    {
-        var defaults = FanCurve.CreateDefaultPoints();
-        for (int i = 0; i < _fanRows.Count && i < defaults.Count; i++)
-        {
-            _fanRows[i].Temperature = defaults[i].Temperature;
-            _fanRows[i].Duty = defaults[i].Duty;
-        }
-        UpdateFanCurvePreview();
-    }
-
-    private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
-    {
-        var curve = BuildCurveFromRows();
-        curve.SmoothDuties();
-        for (int i = 0; i < _fanRows.Count && i < curve.Points.Count; i++)
-            _fanRows[i].Duty = curve.Points[i].Duty;
-        UpdateFanCurvePreview();
-    }
-
-    private void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        bool enabled = ActiveFanToggle.IsChecked == true;
-        AppServices.Settings.Current.ActiveFanControl = enabled;
-        AppServices.Settings.Save();
-        if (enabled && FanModeCombo.SelectedItem is FanOption { Mode: FanMode.Custom })
-        {
-            if (_fanCurves.Count > 0) AppServices.FanController?.SetCurves(_fanCurves);
-            SyncFanController(true);
-        }
-        else
-        {
-            AppServices.FanController?.Deactivate();
-        }
-    }
-
-    private void PlApplyButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!int.TryParse(Pl1Box.Text, out var pl1) || !int.TryParse(Pl2Box.Text, out var pl2))
-        {
-            MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        bool ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2);
-        if (ok)
-        {
-            AppServices.Settings.Current.Pl1Watts = pl1;
-            AppServices.Settings.Current.Pl2Watts = pl2;
-            AppServices.Settings.Save();
-        }
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     // -----------------------------------------------------------------
@@ -592,13 +271,18 @@ public partial class DashboardPage : UserControl
     {
         var cap = AppServices.Hardware.Capabilities;
         _gpuInfo = cap.HasGpuSwitch ? AppServices.Hardware.GetGpuSwitchInfo() : null;
-        if (_gpuInfo is null)
+        bool show = _gpuInfo is not null;
+        if (!show)
         {
-            GpuCard.Visibility = Visibility.Collapsed;
+            GpuSwitchCard.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(SystemCard, 0);
+            Grid.SetColumnSpan(SystemCard, 3);
             return;
         }
-        GpuCard.Visibility = Visibility.Visible;
-        RbGpuIntegrated.Visibility = _gpuInfo.SupportsIntegrated ? Visibility.Visible : Visibility.Collapsed;
+        GpuSwitchCard.Visibility = Visibility.Visible;
+        Grid.SetColumn(SystemCard, 2);
+        Grid.SetColumnSpan(SystemCard, 1);
+        RbGpuIntegrated.Visibility = _gpuInfo!.SupportsIntegrated ? Visibility.Visible : Visibility.Collapsed;
         RbGpuHybrid.Visibility = _gpuInfo.SupportsHybrid ? Visibility.Visible : Visibility.Collapsed;
         RbGpuDynamic.Visibility = _gpuInfo.SupportsDynamic ? Visibility.Visible : Visibility.Collapsed;
         RbGpuDiscrete.Visibility = _gpuInfo.SupportsDiscrete ? Visibility.Visible : Visibility.Collapsed;
@@ -632,53 +316,69 @@ public partial class DashboardPage : UserControl
     }
 
     // -----------------------------------------------------------------
-    // System toggles + lock keys
+    // System toggles + lock keys (all clickable switches)
     // -----------------------------------------------------------------
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
+        LockTogglePanel.Children.Clear();
         var cap = AppServices.Hardware.Capabilities;
         var loc = AppServices.Loc;
-        if (cap.HasTouchpadControl) AddToggle(loc["Controls.Touchpad"], AppServices.Hardware.ReadTouchpad(), v => AppServices.Hardware.SetTouchpad(v));
-        if (cap.HasCameraControl) AddToggle(loc["Controls.Camera"], AppServices.Hardware.ReadCamera(), v => AppServices.Hardware.SetCamera(v));
-        if (cap.HasAirplaneControl) AddToggle(loc["Controls.Airplane"], AppServices.Hardware.ReadAirplaneMode(), v => AppServices.Hardware.SetAirplaneMode(v));
+        if (cap.HasTouchpadControl) AddToggleRow(SystemTogglePanel, loc["Controls.Touchpad"], AppServices.Hardware.ReadTouchpad(), v => AppServices.Hardware.SetTouchpad(v));
+        if (cap.HasCameraControl) AddToggleRow(SystemTogglePanel, loc["Controls.Camera"], AppServices.Hardware.ReadCamera(), v => AppServices.Hardware.SetCamera(v));
+        if (cap.HasAirplaneControl) AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], AppServices.Hardware.ReadAirplaneMode(), v => AppServices.Hardware.SetAirplaneMode(v));
         if (cap.HasKeyboardSettings)
         {
             var (winLock, _, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
-            AddToggle(loc["Controls.WinKeyLock"], winLock, v =>
+            AddToggleRow(SystemTogglePanel, loc["Controls.WinKeyLock"], winLock, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
                 return AppServices.Hardware.WriteKeyboardSettings(v, s, f);
             });
-            AddToggle(loc["Controls.FnKeyLock"], fnLock, v =>
+            AddToggleRow(SystemTogglePanel, loc["Controls.FnKeyLock"], fnLock, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
                 return AppServices.Hardware.WriteKeyboardSettings(w, s, v);
             });
         }
+
+        var (caps, num, scroll) = HardwareService.GetLockKeyStates();
+        _capsToggle = AddToggleRow(LockTogglePanel, loc["Controls.CapsLock"], caps, v =>
+        {
+            HardwareService.ToggleLockKey(0x14);
+            return true;
+        });
+        _numToggle = AddToggleRow(LockTogglePanel, loc["Controls.NumLock"], num, v =>
+        {
+            HardwareService.ToggleLockKey(0x90);
+            return true;
+        });
+        _scrollToggle = AddToggleRow(LockTogglePanel, loc["Controls.ScrollLock"], scroll, v =>
+        {
+            HardwareService.ToggleLockKey(0x91);
+            return true;
+        });
     }
 
-    private void AddToggle(string label, bool initial, Func<bool, bool> setter)
+    private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter)
     {
-        var row = new Grid { Margin = new Thickness(0, 3, 26, 3) };
+        var row = new Grid { Margin = new Thickness(0, 4, 22, 4) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new TextBlock
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 14,
+            FontSize = 13,
             Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
         };
         var toggle = new Wpf.Ui.Controls.ToggleSwitch
         {
             IsChecked = initial,
             VerticalAlignment = VerticalAlignment.Center,
-            OnContent = AppServices.Loc["Controls.On"],
-            OffContent = AppServices.Loc["Controls.Off"],
+            OnContent = string.Empty,
+            OffContent = string.Empty,
         };
-        toggle.OnContent = string.Empty;
-        toggle.OffContent = string.Empty;
         toggle.Click += (_, _) =>
         {
             bool value = toggle.IsChecked == true;
@@ -688,24 +388,16 @@ public partial class DashboardPage : UserControl
         Grid.SetColumn(toggle, 1);
         row.Children.Add(text);
         row.Children.Add(toggle);
-        SystemTogglePanel.Children.Add(row);
+        host.Children.Add(row);
+        return toggle;
     }
 
     private void RefreshLockKeys()
     {
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        var loc = AppServices.Loc;
-        CapsLabel.Text = loc["Controls.CapsLock"];
-        NumLabel.Text = loc["Controls.NumLock"];
-        ScrollLabel.Text = loc["Controls.ScrollLock"];
-        CapsState.Text = caps ? loc["Controls.On"] : loc["Controls.Off"];
-        NumState.Text = num ? loc["Controls.On"] : loc["Controls.Off"];
-        ScrollState.Text = scroll ? loc["Controls.On"] : loc["Controls.Off"];
-        var onBrush = TryFindResource("AccentFillColorDefaultBrush") as Brush ?? Brushes.DodgerBlue;
-        var offBrush = TryFindResource("ControlStrongFillColorDefaultBrush") as Brush ?? Brushes.Gray;
-        CapsDot.Fill = caps ? onBrush : offBrush;
-        NumDot.Fill = num ? onBrush : offBrush;
-        ScrollDot.Fill = scroll ? onBrush : offBrush;
+        if (_capsToggle is not null && _capsToggle.IsChecked != caps) _capsToggle.IsChecked = caps;
+        if (_numToggle is not null && _numToggle.IsChecked != num) _numToggle.IsChecked = num;
+        if (_scrollToggle is not null && _scrollToggle.IsChecked != scroll) _scrollToggle.IsChecked = scroll;
     }
 
     // -----------------------------------------------------------------
@@ -749,7 +441,7 @@ public partial class DashboardPage : UserControl
         AppServices.Hardware.Os.TrySetBrightness(value);
         AppServices.Settings.Current.Brightness = value;
         AppServices.Settings.Save();
-        AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%");
+        AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%", "\uE706");
     }
 
     private void ApplyVolume()
@@ -759,7 +451,7 @@ public partial class DashboardPage : UserControl
         AppServices.Hardware.Os.TrySetVolume(value, muted);
         AppServices.Settings.Current.Volume = value;
         AppServices.Settings.Save();
-        AppServices.Osd.Show(AppServices.Loc["Controls.Volume"], $"{value}%");
+        AppServices.Osd.Show(AppServices.Loc["Controls.Volume"], $"{value}%", muted ? "\uE74F" : "\uE767");
     }
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
@@ -770,7 +462,7 @@ public partial class DashboardPage : UserControl
         AppServices.Hardware.Os.TrySetVolume(value, muted);
         AppServices.Settings.Current.Muted = muted;
         AppServices.Settings.Save();
-        AppServices.Osd.Show(AppServices.Loc["Controls.Mute"], muted ? AppServices.Loc["Controls.On"] : AppServices.Loc["Controls.Off"]);
+        AppServices.Osd.Show(AppServices.Loc["Controls.Mute"], muted ? AppServices.Loc["Controls.On"] : AppServices.Loc["Controls.Off"], muted ? "\uE74F" : "\uE767");
     }
 
     // -----------------------------------------------------------------
@@ -801,7 +493,6 @@ public partial class DashboardPage : UserControl
             : loc["Common.Dash"];
         GpuVramValue.ToolTip = GpuVramValue.Text;
 
-
         PchTempValue.Text = Temp(s.PchTemperatureC);
         PchTempValue.ToolTip = string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource;
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
@@ -811,12 +502,18 @@ public partial class DashboardPage : UserControl
         SetRowVisible(BatteryLevelLabel, caps.HasBattery);
 
         MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
+        MemoryCapacityValue.Text = FormatCapacity(s.MemoryUsedGb, s.MemoryTotalGb, loc);
+        MemoryCapacityValue.ToolTip = MemoryCapacityValue.Text;
         MemoryTempValue.Text = Temp(s.MemoryTemperatureC);
         SetRowVisible(MemoryTempLabel, s.MemoryTemperatureC.HasValue);
+        SetRowVisible(MemoryCapacityLabel, s.MemoryUsedGb.HasValue && s.MemoryTotalGb.HasValue);
 
         DiskUsageValue.Text = Percent(s.DiskUsagePercent);
+        DiskCapacityValue.Text = FormatCapacity(s.DiskUsedGb, s.DiskTotalGb, loc);
+        DiskCapacityValue.ToolTip = DiskCapacityValue.Text;
         DiskTempValue.Text = Temp(s.DiskTemperatureC);
         SetRowVisible(DiskTempLabel, s.DiskTemperatureC.HasValue);
+        SetRowVisible(DiskCapacityLabel, s.DiskUsedGb.HasValue && s.DiskTotalGb.HasValue);
 
         SetRowVisible(CpuTempLabel, s.CpuTemperatureC.HasValue);
         SetRowVisible(CpuPowerLabel, s.CpuPowerW.HasValue);
@@ -837,6 +534,15 @@ public partial class DashboardPage : UserControl
         };
     }
 
+    private static string FormatCapacity(double? usedGb, double? totalGb, LocalizationService loc)
+    {
+        if (!usedGb.HasValue || !totalGb.HasValue) return loc["Common.Dash"];
+        static string Format(double value) => value >= 100 || Math.Abs(value - Math.Round(value)) < 0.05
+            ? $"{value:0}"
+            : $"{value:0.0}";
+        return $"{Format(usedGb.Value)} / {Format(totalGb.Value)} GB";
+    }
+
     private static string FormatVram(double usedMb, double? totalMb)
     {
         if (totalMb.HasValue && totalMb.Value >= 1024)
@@ -853,7 +559,7 @@ public partial class DashboardPage : UserControl
         if (element.Parent is not Grid grid) return;
         int row = Grid.GetRow(element);
         if (row >= 0 && row < grid.RowDefinitions.Count)
-            grid.RowDefinitions[row].Height = new GridLength(visible ? 20 : 0);
+            grid.RowDefinitions[row].Height = new GridLength(visible ? 22 : 0);
         foreach (var child in grid.Children.OfType<FrameworkElement>())
         {
             if (Grid.GetRow(child) == row)
@@ -883,6 +589,8 @@ public partial class DashboardPage : UserControl
         RbPerformanceTitle.Text = loc["Mode.Performance"];
         RbPerformanceDesc.Text = loc["Mode.Performance.Desc"];
         UpdatePowerModeHint();
+        FanRuleTitle.Text = loc["Controls.FanRule"];
+        FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
 
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];
         WinPowerDesc.Text = loc["PowerModeWindows.Desc"];
@@ -922,8 +630,10 @@ public partial class DashboardPage : UserControl
         BatteryStatusLabel.Text = loc["Overview.ShortBatteryStatus"];
         BatteryLevelLabel.Text = loc["Overview.ShortBatteryLevel"];
         MemoryUsageLabel.Text = loc["Overview.ShortUsage"];
+        MemoryCapacityLabel.Text = loc["Overview.ShortCapacity"];
         MemoryTempLabel.Text = loc["Overview.ShortTemp"];
         DiskUsageLabel.Text = loc["Overview.ShortUsage"];
+        DiskCapacityLabel.Text = loc["Overview.ShortCapacity"];
         DiskTempLabel.Text = loc["Overview.ShortTemp"];
 
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
@@ -934,27 +644,8 @@ public partial class DashboardPage : UserControl
         RbGpuDiscrete.Content = loc["Controls.Gpu.Discrete"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
         SystemTitle.Text = loc["Controls.SystemToggles"];
+        LockSectionTitle.Text = loc["Controls.LockKeys"];
 
-        FanTitle.Text = loc["Controls.Fan"];
-        FanDesc.Text = loc["Controls.Fan.Desc"];
-        FanModeLabel.Text = loc["Controls.FanMode"];
-        FanSelectLabel.Text = loc["Controls.Fan.Fan"];
-        FanTempHeader.Text = loc["Controls.Fan.Temp"];
-        FanDutyHeader.Text = loc["Controls.Fan.Duty"];
-        ActiveFanLabel.Text = loc["Controls.Fan.Active"];
-        ActiveFanNoteText.Text = loc["Controls.Fan.ActiveNote"];
-        ActiveFanToggle.OnContent = loc["Controls.On"];
-        ActiveFanToggle.OffContent = loc["Controls.Off"];
-        FanApplyButton.Content = loc["Controls.Fan.Apply"];
-        FanResetButton.Content = loc["Controls.Fan.Reset"];
-        FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
-        FanNoteText.Text = loc["Controls.Fan.Note"];
-        Pl1Label.Text = loc["Controls.Pl1"];
-        Pl2Label.Text = loc["Controls.Pl2"];
-        PlApplyButton.Content = loc["Controls.Pl.Apply"];
-        PlNoteText.Text = loc["Controls.Pl.Note"];
-
-        LockKeysTitle.Text = loc["Controls.LockKeys"];
         DisplayTitle.Text = loc["Controls.DisplayAudio"];
         BlueLightLabel.Text = loc["Controls.BlueLight"];
         BrightnessLabel.Text = loc["Controls.Brightness"];
@@ -962,13 +653,9 @@ public partial class DashboardPage : UserControl
         MuteToggle.OnContent = loc["Controls.Unmute"];
         MuteToggle.OffContent = loc["Controls.Mute"];
         RefreshLockKeys();
-        if (FanModeCombo.ItemsSource is not null && AppServices.Hardware.Capabilities.HasFanControl)
-        {
-            _loading = true;
-            try { ReloadFanOptions(); }
-            finally { _loading = wasLoading; }
-        }
-        if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();
+        if (AppServices.Hardware.Capabilities.HasFanControl && _initialized)
+            ReloadFanRuleOptions();
+        if (SystemTogglePanel.Children.Count > 0 || LockTogglePanel.Children.Count > 0) BuildSystemToggles();
         UpdateTelemetry(_snapshot);
     }
 }

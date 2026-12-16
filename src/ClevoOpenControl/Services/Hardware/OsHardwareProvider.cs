@@ -258,6 +258,20 @@ public sealed class OsHardwareProvider
         catch { return null; }
     }
 
+    public bool TryGetMemoryCapacity(out double usedGb, out double totalGb)
+    {
+        usedGb = 0; totalGb = 0;
+        try
+        {
+            var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (!GlobalMemoryStatusEx(ref status) || status.ullTotalPhys == 0) return false;
+            totalGb = status.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+            usedGb = (status.ullTotalPhys - status.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
+            return true;
+        }
+        catch { return false; }
+    }
+
     public double? GetDiskUsagePercent(string driveRoot = "C:\\")
     {
         try
@@ -267,6 +281,20 @@ public sealed class OsHardwareProvider
             return (1.0 - (double)di.AvailableFreeSpace / di.TotalSize) * 100.0;
         }
         catch { return null; }
+    }
+
+    public bool TryGetDiskCapacity(string driveRoot, out double usedGb, out double totalGb)
+    {
+        usedGb = 0; totalGb = 0;
+        try
+        {
+            var di = new DriveInfo(driveRoot);
+            if (!di.IsReady || di.TotalSize <= 0) return false;
+            totalGb = di.TotalSize / (1024.0 * 1024.0 * 1024.0);
+            usedGb = (di.TotalSize - di.AvailableFreeSpace) / (1024.0 * 1024.0 * 1024.0);
+            return true;
+        }
+        catch { return false; }
     }
 
     public double? GetDiskTemperatureC()

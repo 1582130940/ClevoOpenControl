@@ -35,7 +35,7 @@ public partial class App : Application
         }
         _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
         AppEnvironment.EnsureDirectories();
-        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, autostart={AppEnvironment.IsAutoStartLaunch})");
+        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
         // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
         var mutexName = AppEnvironment.IsSafeMode ? "Local\\ClevoOpenControl.SingleInstance.Safe" : "Local\\ClevoOpenControl.SingleInstance";
@@ -189,7 +189,7 @@ public partial class App : Application
         var settings = AppServices.Settings.Current;
         settings.LastPowerMode = mode;
         AppServices.Settings.Save();
-        SyncFanController(appliedFan);
+        AppServices.SyncFanController(appliedFan);
         AppServices.Tray?.RefreshModeChecks();
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
         _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
@@ -201,7 +201,7 @@ public partial class App : Application
         var mode = AppServices.Hardware.GetPowerMode();
         bool ok = AppServices.Hardware.SetFanModeForPowerMode(mode, fanMode);
         AppServices.Settings.Save();
-        SyncFanController(fanMode);
+        AppServices.SyncFanController(fanMode);
         AppServices.Osd.Show(AppServices.Loc[$"FanMode.{fanMode}"], AppServices.Loc["Controls.FanMode"]);
         _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
         if (!ok) AppEnvironment.Log($"Tray fan mode change failed: {fanMode}");
@@ -213,26 +213,10 @@ public partial class App : Application
         settings.ActiveFanControl = enabled;
         AppServices.Settings.Save();
         if (enabled && AppServices.Hardware.GetFanMode() == FanMode.Custom)
-            SyncFanController(FanMode.Custom);
+            AppServices.SyncFanController(FanMode.Custom);
         else
             AppServices.FanController?.Deactivate();
         _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
-    }
-
-    private static void SyncFanController(FanMode fanMode)
-    {
-        var controller = AppServices.FanController;
-        if (controller is null) return;
-        var settings = AppServices.Settings.Current;
-        if (fanMode == FanMode.Custom && settings.ActiveFanControl && AppServices.Hardware.Capabilities.HasFanControl)
-        {
-            controller.SetCurves(settings.CustomFanCurves);
-            controller.Activate(settings.CustomFanCurves);
-        }
-        else
-        {
-            controller.Deactivate();
-        }
     }
 
     public void RequestExit() => ExitApplication();
