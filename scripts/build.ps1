@@ -1,28 +1,32 @@
 param(
     [switch]$FetchDeps,
     [switch]$SkipHelper,
+    [switch]$Installer,
     [string]$Configuration = "Release"
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$localDotnetRoot = Join-Path $root ".tools\dotnet"
+$toolsRoot = Join-Path $root ".tools"
+$localDotnetRoot = Join-Path $toolsRoot "dotnet"
 $localDotnet = Join-Path $localDotnetRoot "dotnet.exe"
-if (Test-Path $localDotnet) {
-    $dotnet = $localDotnet
-    $env:DOTNET_ROOT = $localDotnetRoot
-    $env:PATH = "$localDotnetRoot;$env:PATH"
-} else {
-    $dotnet = "dotnet"
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-        throw "No .NET SDK found. Install the .NET 11 SDK, or extract dotnet-sdk-11.0.101-win-x64.zip into .tools\dotnet."
-    }
+
+if ($FetchDeps) { & (Join-Path $PSScriptRoot "fetch-deps.ps1") }
+
+# One-click bootstrap: download the portable .NET SDK into .tools\dotnet when missing.
+if (-not (Test-Path $localDotnet)) {
+    Write-Host "Portable .NET SDK not found in .tools\dotnet; running scripts\setup-env.ps1 ..."
+    & (Join-Path $PSScriptRoot "setup-env.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "Environment setup failed" }
 }
+$dotnet = $localDotnet
+$env:DOTNET_ROOT = $localDotnetRoot
+$env:PATH = "$localDotnetRoot;$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 $env:DOTNET_NOLOGO = "1"
-$env:DOTNET_CLI_HOME = Join-Path $root ".tools\dotnet-home"
+$env:DOTNET_CLI_HOME = Join-Path $toolsRoot "dotnet-home"
 New-Item -ItemType Directory -Force -Path $env:DOTNET_CLI_HOME | Out-Null
-$env:NUGET_PACKAGES = Join-Path $root ".tools\nuget"
+$env:NUGET_PACKAGES = Join-Path $toolsRoot "nuget"
 
 function Get-ShortHash {
     try {
@@ -32,12 +36,10 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.10"
+$version = "0.0.0.11"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
-
-if ($FetchDeps) { & (Join-Path $PSScriptRoot "fetch-deps.ps1") }
 
 $appPublish = Join-Path $root "publish\app"
 if (Test-Path $appPublish) {
@@ -63,13 +65,9 @@ if (-not $SkipHelper) {
     if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
 }
 
-# InsydeDCHU.dll is resolved at runtime from the installed CCDCHUService package
-# (DriverStore AcpiBridge package) or the ControlCenter DCHU folder, matching upstream.
-# Do not bundle a stale 5-export copy from the model driver package.
-Write-Host "InsydeDCHU.dll is copied into the app's own DCHU folder; CCDCHUService remains in the driver store."
-
-# Copy installer payload (drivers) into the publish tree so FluentSetup can bundle it.
-$payloadDrivers = Join-Path $root "installer\payload\drivers"
+# Bundle the app-private InsydeDCHU.dll and the driver package payloads from drivers\.
+Write-Host "Copying app-private DCHU\InsydeDCHU.dll and driver payloads into the publish output."
+$payloadDrivers = Join-Path $root "drivers"
 $publishDrivers = Join-Path $appPublish "drivers"
 New-Item -ItemType Directory -Force -Path $publishDrivers | Out-Null
 if (Test-Path $payloadDrivers) {
@@ -82,24 +80,36 @@ if (Test-Path $payloadDrivers) {
         New-Item -ItemType Directory -Force -Path $dchuOut | Out-Null
         Copy-Item $dchuSource (Join-Path $dchuOut "InsydeDCHU.dll") -Force
     } else {
-        Write-Warning "Private DCHU payload missing; the app will use the CCDCHUService driver directory."
+        throw "Drivers payload missing: $dchuSource"
     }
-}
-if (-not (Test-Path (Join-Path $publishDrivers "README.txt"))) {
-    Set-Content -Path (Join-Path $publishDrivers "README.txt") -Encoding UTF8 -Value @"
-Optional driver payload:
-  PawnIO_setup.exe   - PawnIO installer (detected/updated/skipped by ClevoOpenControl.SetupHelper.exe)
-  PawnIO.version     - expected PawnIO version, e.g. 2.2.0.0
-  AcpiBridge1\       - ACPI\CLV0002 Insyde DCHU bridge INF/SYS/CAT/DLL package
-  AcpiBridge\        - ACPI\CLV0001 legacy Insyde AcpiBridge INF/SYS/CAT package
-  DCHU\InsydeDCHU.dll - package-capable InsydeDCHU.dll copied into the app's own DCHU folder
-Run scripts\fetch-deps.ps1 before building to populate these files.
-"@
+} else {
+    throw "Drivers payload folder not found: $payloadDrivers"
 }
 
 # Remove debug symbols and anything not required at runtime.
 Get-ChildItem $appPublish -Recurse -Include *.pdb, *.xml -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 Write-Host "Publish output: $appPublish"
-Write-Host "To build the FluentSetup installer, run from a machine with the FluentSetup CLI:"
-Write-Host "  fsetup build installer\fluentsetup.json -D Version=$version -D PawnIOVersion=2.2.0.0"
+
+if ($Installer) {
+    $fsDll = Join-Path $toolsRoot "fluentsetup\pkg\tools\net10.0\any\fsetup.dll"
+    if (-not (Test-Path $fsDll)) {
+        Write-Host "FluentSetup CLI not found in .tools\fluentsetup; running scripts\setup-env.ps1 ..."
+        & (Join-Path $PSScriptRoot "setup-env.ps1")
+    }
+    if (-not (Test-Path $fsDll)) { throw "FluentSetup CLI is missing: $fsDll" }
+    $env:DOTNET_ROLL_FORWARD = "Major"
+    $project = Join-Path $root "installer\fluentsetup.json"
+    & $dotnet $fsDll validate $project
+    if ($LASTEXITCODE -ne 0) { throw "Installer project validation failed" }
+    & $dotnet $fsDll build $project -D "Version=$version" -D "PawnIOVersion=2.2.0.0"
+    if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+    $setupExe = Join-Path $root "installer\dist\ClevoOpenControl-$version-Setup.exe"
+    if (-not (Test-Path $setupExe)) { throw "Installer output not found: $setupExe" }
+    & $dotnet $fsDll inspect $setupExe --verify
+    if ($LASTEXITCODE -ne 0) { throw "Installer verification failed" }
+    Write-Host "Installer: $setupExe"
+} else {
+    Write-Host "To build the FluentSetup installer automatically, run:"
+    Write-Host "  .\scripts\build.ps1 -Installer"
+}

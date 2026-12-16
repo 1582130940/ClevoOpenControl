@@ -92,6 +92,8 @@ public sealed class HardwareService : IDisposable
             {
                 IsSafeMode = true,
                 HasDchu = true,
+                HasCcdchuService = true,
+                HasPawnIo = true,
                 HasPowerModes = true,
                 HasFanControl = true,
                 FanCount = 2,
@@ -246,6 +248,8 @@ public sealed class HardwareService : IDisposable
         {
             IsSafeMode = false,
             HasDchu = hasDchu,
+            HasCcdchuService = ComponentHealth.HasCcdchuService(),
+            HasPawnIo = PawnIoDevice.IsPresent(),
             HasPowerModes = hasDchu,
             HasFanControl = fanControl,
             FanCount = Math.Clamp(fanCount, 1, 4),

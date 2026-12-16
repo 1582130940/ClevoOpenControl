@@ -1,18 +1,22 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
 
 /// <summary>
 /// Control Center shielding/cleanup. Shield stops CC processes and removes its auto-start hooks;
-/// deep clean also uninstalls CC AppX packages, removes the installation folder and old configs.
-/// The CCDCHUService driver package lives in the Windows driver store; the app carries its own
-/// DCHU\InsydeDCHU.dll, so no file inside the Control Center folder is needed after cleanup.
+/// deep clean uninstalls CC UWP/AppX packages and its classic installer package first, then
+/// cleans remaining services, files and old configs. The CCDCHUService driver package lives in
+/// the Windows driver store; the app carries its own DCHU\InsydeDCHU.dll, so no file inside the
+/// Control Center folder is needed after cleanup.
 /// </summary>
 public sealed class CcCleanupService
 {
+    private const string DefaultInstallDir = @"C:\Program Files (x86)\ControlCenter";
+
     private static readonly string[] CcProcessNames =
     [
         "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
@@ -21,8 +25,9 @@ public sealed class CcCleanupService
         "WakePanelUp_Hook",
     ];
 
-    // Processes that are intentionally kept alive: CCDCHUService/DCHUService provide the
-    // InsydeDCHU channel and HKClipSvc is a Clevo driver service, not a Control Center app.
+    // Processes that are intentionally kept alive during shielding: CCDCHUService/DCHUService
+    // provide the InsydeDCHU channel and HKClipSvc is a Windows service (stopped and removed
+    // through sc.exe during deep clean instead of being killed as a user process).
     private static readonly HashSet<string> KeepProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "ClevoOpenControl", "ClevoOpenControl.SetupHelper", "DCHUService", "CCDCHUService", "HKClipSvc",
@@ -73,28 +78,25 @@ public sealed class CcCleanupService
             result.Actions.Add("Safe mode: deep clean skipped");
             return result;
         }
+        var installDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DefaultInstallDir };
+        bool restartRecommended = false;
         StopCcProcesses(result);
 
-        // Uninstall CC AppX packages (user + provisioned for current user).
-        RunPowerShell(
-            "Get-AppxPackage -Name 'CLEVOCO.*' | ForEach-Object { try { Remove-AppxPackage -Package $_.PackageFullName -ErrorAction Stop; \"Removed $($_.Name)\" } catch { \"Failed $($_.Name): $($_.Exception.Message)\" } }",
-            result, 120);
+        // Control Center ships as UWP/AppX packages plus a classic installer package. Remove
+        // those through their own uninstall paths first so files and services are released cleanly.
+        UninstallAppxPackages(result);
+        UninstallClassicPackages(result, installDirs, ref restartRecommended);
 
         // Remove scheduled tasks and Run entries.
         DisableScheduledTasks(result);
         RemoveAutoStartEntries(result);
 
-        // Remove installation folder.
-        string installDir = @"C:\Program Files (x86)\ControlCenter";
-        try
-        {
-            if (Directory.Exists(installDir))
-            {
-                Directory.Delete(installDir, recursive: true);
-                result.Actions.Add($"Removed {installDir}");
-            }
-        }
-        catch (Exception ex) { result.Errors.Add($"Remove ControlCenter folder: {ex.Message}"); }
+        // Stop/delete services still pointing inside the Control Center folder (e.g. HKClipSvc)
+        // so the folder is no longer locked. CCDCHUService lives in the driver store and is kept.
+        RemoveCcServices(result);
+        StopCcProcesses(result);
+        foreach (var dir in installDirs.OrderByDescending(d => d.Length))
+            RemoveInstallFolder(dir, result);
 
         // Remove unsupported configs (Flexikey / CPU OC / GPU OC) and optionally all CC registry data.
         CleanupUnsupportedConfigs(result);
@@ -110,13 +112,296 @@ public sealed class CcCleanupService
                 catch (Exception ex) { result.Errors.Add($"Registry {sub}: {ex.Message}"); }
             }
             try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\WOW6432Node\Clevo", throwOnMissingSubKey: false); } catch { }
-            result.RestartRecommended = true;
         }
-        else
-        {
-            result.RestartRecommended = true;
-        }
+        result.RestartRecommended = true;
         return result;
+    }
+
+    // ------------------------------------------------------------------
+    // UWP / AppX uninstall
+    // ------------------------------------------------------------------
+    private static void UninstallAppxPackages(CleanupResult result)
+    {
+        const string script =
+            "$ErrorActionPreference='SilentlyContinue';" +
+            "$pkgs=@(Get-AppxPackage -AllUsers | Where-Object { $_.Name -like 'CLEVOCO.*' -or $_.Name -like 'Clevo.ControlCenter*' -or $_.Name -eq 'ControlCenter' });" +
+            "foreach($p in $pkgs){ $ok=$false; try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop; $ok=$true } catch { try { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop; $ok=$true } catch {} }; if($ok){ Write-Output ('APPX_OK|' + $p.Name) } else { Write-Output ('APPX_FAIL|' + $p.Name) } };" +
+            "$prov=@(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like 'CLEVOCO.*' -or $_.DisplayName -like 'Clevo.ControlCenter*' -or $_.DisplayName -eq 'ControlCenter' });" +
+            "foreach($p in $prov){ try { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -ErrorAction Stop | Out-Null; Write-Output ('PROV_OK|' + $p.DisplayName) } catch { Write-Output ('PROV_FAIL|' + $p.DisplayName) } }";
+        var lines = RunPowerShell(script, 180, out var error);
+        foreach (var line in lines)
+        {
+            int sep = line.IndexOf('|');
+            if (sep <= 0) continue;
+            string marker = line[..sep];
+            string name = line[(sep + 1)..].Trim();
+            switch (marker)
+            {
+                case "APPX_OK": result.Actions.Add("Removed UWP package " + name); break;
+                case "APPX_FAIL": result.Errors.Add("UWP package " + name + " could not be removed"); break;
+                case "PROV_OK": result.Actions.Add("Removed provisioned package " + name); break;
+                case "PROV_FAIL": result.Errors.Add("Provisioned package " + name + " could not be removed"); break;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX uninstall: " + error);
+    }
+
+    // ------------------------------------------------------------------
+    // Classic installer / MSI uninstall
+    // ------------------------------------------------------------------
+    private sealed record UninstallEntry(
+        string DisplayName,
+        string Publisher,
+        string? UninstallString,
+        string? QuietUninstallString,
+        string? InstallLocation,
+        string? ProductCode,
+        bool IsMsi);
+
+    private static List<UninstallEntry> EnumerateCcUninstallEntries()
+    {
+        var entries = new List<UninstallEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+        {
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                    using var uninstall = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+                    if (uninstall is null) continue;
+                    foreach (var subName in uninstall.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using var key = uninstall.OpenSubKey(subName);
+                            if (key is null) continue;
+                            string display = key.GetValue("DisplayName")?.ToString()?.Trim() ?? string.Empty;
+                            string publisher = key.GetValue("Publisher")?.ToString()?.Trim() ?? string.Empty;
+                            if (display.Length == 0 || !IsControlCenterEntry(display, publisher)) continue;
+                            string? productCode = subName.StartsWith('{') && subName.EndsWith('}') ? subName : null;
+                            int windowsInstaller = 0;
+                            try { windowsInstaller = Convert.ToInt32(key.GetValue("WindowsInstaller") ?? 0); } catch { }
+                            bool isMsi = windowsInstaller == 1 || productCode is not null;
+                            string dedupe = (productCode ?? display) + "|" + publisher;
+                            if (!seen.Add(dedupe)) continue;
+                            entries.Add(new UninstallEntry(
+                                display, publisher,
+                                key.GetValue("UninstallString")?.ToString(),
+                                key.GetValue("QuietUninstallString")?.ToString(),
+                                key.GetValue("InstallLocation")?.ToString(),
+                                productCode, isMsi));
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+        return entries;
+    }
+
+    private static bool IsControlCenterEntry(string display, string publisher)
+    {
+        if (display.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
+        if (display.Contains("Killer", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Rivet", StringComparison.OrdinalIgnoreCase)) return false;
+        if (display.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase)) return true;
+        return display.Contains("Control Center", StringComparison.OrdinalIgnoreCase) &&
+               (publisher.Contains("Control Center", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Clevo", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool LooksLikeCcInstallDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            string full = Path.GetFullPath(path.Trim().Trim('"')).TrimEnd('\\');
+            if (full.Length < 4) return false;
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            bool underProgramFiles = full.StartsWith(programFiles + "\\", StringComparison.OrdinalIgnoreCase) ||
+                                     full.StartsWith(programFilesX86 + "\\", StringComparison.OrdinalIgnoreCase);
+            return underProgramFiles && Path.GetFileName(full).Contains("ControlCenter", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private static void UninstallClassicPackages(CleanupResult result, HashSet<string> installDirs, ref bool restartRecommended)
+    {
+        foreach (var entry in EnumerateCcUninstallEntries())
+        {
+            if (LooksLikeCcInstallDir(entry.InstallLocation))
+                installDirs.Add(Path.GetFullPath(entry.InstallLocation!.Trim().Trim('"')).TrimEnd('\\'));
+
+            var (exe, args) = BuildUninstallCommand(entry);
+            if (string.IsNullOrEmpty(exe)) continue;
+            bool isMsiExec = Path.GetFileNameWithoutExtension(exe).Equals("msiexec", StringComparison.OrdinalIgnoreCase);
+            if (!isMsiExec && !File.Exists(exe))
+            {
+                result.Actions.Add("Uninstaller not found for " + entry.DisplayName);
+                continue;
+            }
+            int code = RunProcess(exe, args, 180_000, out _);
+            if (code is 0 or 3010 or 1641)
+            {
+                result.Actions.Add("Uninstalled " + entry.DisplayName);
+                if (code != 0) restartRecommended = true;
+            }
+            else if (code == 1605)
+            {
+                result.Actions.Add("Installer entry already removed: " + entry.DisplayName);
+            }
+            else
+            {
+                result.Errors.Add($"Uninstall {entry.DisplayName} failed (exit code {code})");
+            }
+        }
+    }
+
+    private static (string Exe, string Args) BuildUninstallCommand(UninstallEntry entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry.QuietUninstallString))
+        {
+            var (exe, args) = SplitCommandLine(entry.QuietUninstallString.Trim());
+            if (!string.IsNullOrEmpty(exe)) return (exe, NormalizeMsiArgs(exe, args, entry.ProductCode));
+        }
+        if (!string.IsNullOrWhiteSpace(entry.UninstallString))
+        {
+            var (exe, args) = SplitCommandLine(entry.UninstallString.Trim());
+            if (!string.IsNullOrEmpty(exe))
+            {
+                string name = Path.GetFileNameWithoutExtension(exe);
+                if (name.Equals("msiexec", StringComparison.OrdinalIgnoreCase))
+                    return (exe, NormalizeMsiArgs(exe, args, entry.ProductCode));
+                if (name.StartsWith("unins", StringComparison.OrdinalIgnoreCase))
+                    return (exe, (args + " /VERYSILENT /NORESTART /SUPPRESSMSGBOXES").Trim());
+                if (name.Contains("uninst", StringComparison.OrdinalIgnoreCase))
+                    return (exe, (args + " /S").Trim());
+                if (!entry.IsMsi)
+                    return (exe, args);
+            }
+        }
+        if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode))
+            return ("msiexec.exe", $"/x {entry.ProductCode} /qn /norestart");
+        return (string.Empty, string.Empty);
+    }
+
+    private static string NormalizeMsiArgs(string exe, string args, string? productCode)
+    {
+        if (!Path.GetFileNameWithoutExtension(exe).Equals("msiexec", StringComparison.OrdinalIgnoreCase)) return args;
+        string a = args;
+        if (string.IsNullOrWhiteSpace(a) && !string.IsNullOrEmpty(productCode))
+            a = $"/x {productCode}";
+        a = Regex.Replace(a, @"(^|\s)/I(?=\s|$|\{)", "$1/X", RegexOptions.IgnoreCase);
+        if (!Regex.IsMatch(a, @"/q(n|b|r|f)?\b", RegexOptions.IgnoreCase))
+            a += " /qn";
+        if (!a.Contains("/norestart", StringComparison.OrdinalIgnoreCase)) a += " /norestart";
+        return a.Trim();
+    }
+
+    private static (string Exe, string Args) SplitCommandLine(string commandLine)
+    {
+        string line = commandLine.Trim();
+        if (line.Length == 0) return (string.Empty, string.Empty);
+        if (line[0] == '"')
+        {
+            int endQuote = line.IndexOf('"', 1);
+            if (endQuote < 0) return (line.Trim('"'), string.Empty);
+            return (line[1..endQuote], line[(endQuote + 1)..].Trim());
+        }
+        int space = line.IndexOf(' ');
+        return space < 0 ? (line, string.Empty) : (line[..space], line[(space + 1)..].Trim());
+    }
+
+    // ------------------------------------------------------------------
+    // Leftover service and folder cleanup
+    // ------------------------------------------------------------------
+    private static void RemoveCcServices(CleanupResult result)
+    {
+        try
+        {
+            using var services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
+            if (services is null) return;
+            foreach (var name in services.GetSubKeyNames())
+            {
+                if (name.Contains("DCHU", StringComparison.OrdinalIgnoreCase)) continue;
+                string image;
+                try
+                {
+                    using var key = services.OpenSubKey(name);
+                    image = key?.GetValue("ImagePath")?.ToString() ?? string.Empty;
+                }
+                catch { continue; }
+                if (image.Length == 0) continue;
+                bool inCcFolder =
+                    image.Contains(@"\ControlCenter\", StringComparison.OrdinalIgnoreCase) ||
+                    image.Contains(@"\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
+                if (!inCcFolder) continue;
+                RunProcess("sc.exe", $"stop \"{name}\"", 20_000, out _);
+                Thread.Sleep(600);
+                int deleteCode = RunProcess("sc.exe", $"delete \"{name}\"", 20_000, out _);
+                if (deleteCode is 0 or 1060)
+                    result.Actions.Add("Removed service " + name);
+                else
+                    AppEnvironment.Log($"CC service cleanup: sc delete {name} returned {deleteCode}");
+            }
+        }
+        catch (Exception ex) { AppEnvironment.Log("CC service cleanup failed", ex); }
+    }
+
+    private static void RemoveInstallFolder(string dir, CleanupResult result)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                try
+                {
+                    ClearReadOnly(new DirectoryInfo(dir));
+                    Directory.Delete(dir, recursive: true);
+                    result.Actions.Add("Removed " + dir);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (attempt == 3)
+                    {
+                        AppEnvironment.Log("Remove CC folder failed: " + dir, ex);
+                        result.Errors.Add("Install folder still in use: " + dir);
+                        return;
+                    }
+                    Thread.Sleep(500);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Remove CC folder failed: " + dir, ex);
+            result.Errors.Add("Install folder could not be removed: " + dir);
+        }
+    }
+
+    private static void ClearReadOnly(DirectoryInfo directory)
+    {
+        try
+        {
+            if (directory.Attributes.HasFlag(FileAttributes.ReadOnly))
+                directory.Attributes &= ~FileAttributes.ReadOnly;
+        }
+        catch { }
+        foreach (var child in directory.EnumerateFileSystemInfos())
+        {
+            try
+            {
+                if (child is DirectoryInfo sub)
+                    ClearReadOnly(sub);
+                else if (child.Attributes.HasFlag(FileAttributes.ReadOnly))
+                    child.Attributes &= ~FileAttributes.ReadOnly;
+            }
+            catch { }
+        }
     }
 
     /// <summary>Removes Flexikey/CPU OC/GPU OC configuration that this project intentionally does not support.</summary>
@@ -370,8 +655,10 @@ public sealed class CcCleanupService
         catch (Exception ex) { result.Errors.Add("Scheduled tasks: " + ex.Message); }
     }
 
-    private static void RunPowerShell(string script, CleanupResult result, int timeoutSeconds)
+    private static List<string> RunPowerShell(string script, int timeoutSeconds, out string error)
     {
+        var lines = new List<string>();
+        error = string.Empty;
         try
         {
             // Avoid -EncodedCommand (commonly flagged by endpoint security); pass the script as a plain argument.
@@ -384,14 +671,38 @@ public sealed class CcCleanupService
                 CreateNoWindow = true,
             };
             using var proc = Process.Start(psi);
-            if (proc is null) return;
-            var output = proc.StandardOutput.ReadToEnd();
-            var error = proc.StandardError.ReadToEnd();
+            if (proc is null) { error = "Failed to start PowerShell"; return lines; }
+            var stdout = proc.StandardOutput.ReadToEnd();
+            var stderr = proc.StandardError.ReadToEnd();
             if (!proc.WaitForExit(timeoutSeconds * 1000)) { try { proc.Kill(true); } catch { } }
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                result.Actions.Add(line);
-            if (!string.IsNullOrWhiteSpace(error)) result.Errors.Add(error.Trim());
+            foreach (var line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                lines.Add(line);
+            if (!string.IsNullOrWhiteSpace(stderr)) error = stderr.Trim();
         }
-        catch (Exception ex) { result.Errors.Add("PowerShell: " + ex.Message); }
+        catch (Exception ex) { error = ex.Message; }
+        return lines;
+    }
+
+    private static int RunProcess(string fileName, string arguments, int timeoutMs, out string output)
+    {
+        output = string.Empty;
+        try
+        {
+            var psi = new ProcessStartInfo(fileName, arguments)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            using var proc = Process.Start(psi);
+            if (proc is null) { output = "Failed to start process"; return -1; }
+            string stdout = proc.StandardOutput.ReadToEnd();
+            string stderr = proc.StandardError.ReadToEnd();
+            if (!proc.WaitForExit(timeoutMs)) { try { proc.Kill(true); } catch { } output = "Timeout"; return -2; }
+            output = (stdout + " " + stderr).Trim();
+            return proc.ExitCode;
+        }
+        catch (Exception ex) { output = ex.Message; return -1; }
     }
 }

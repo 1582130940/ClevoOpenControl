@@ -55,6 +55,14 @@ public sealed class SettingsService
                         loaded.OsdDurationMs = Math.Clamp(seconds, 1, 5) * 1000;
                         loaded.SettingsSchema = 3;
                     }
+                    // Schema 4 (0.0.0.11): repair OSD values written with the wrong slider unit.
+                    if (loaded.SettingsSchema < 4)
+                    {
+                        if (loaded.OsdOpacity < 20 || loaded.OsdOpacity > 100) loaded.OsdOpacity = 50;
+                        if (loaded.OsdDurationMs < 1000 || loaded.OsdDurationMs > 5000 || loaded.OsdDurationMs % 1000 != 0)
+                            loaded.OsdDurationMs = 2000;
+                        loaded.SettingsSchema = 4;
+                    }
                     return loaded;
                 }
             }

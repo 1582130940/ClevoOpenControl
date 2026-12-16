@@ -85,12 +85,17 @@
                 <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="{DynamicResource PopupCornerRadius}" />
                 <Setter Property="Padding" Value="14,12" />
             </Style>
 
+            <!-- Shared surface for dialog windows (System information, changelog, donation, color picker). -->
+            <Style x:Key="DialogCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+                <Setter Property="Padding" Value="18,14" />
+            </Style>
+
             <Style x:Key="PillStyle" TargetType="Border">
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="{DynamicResource ControlCornerRadius}" />
                 <Setter Property="Padding" Value="8,3" />
                 <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
@@ -121,7 +126,7 @@
                                     Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="5" />
+                                    CornerRadius="{DynamicResource ControlCornerRadius}" />
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Swatch" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -147,7 +152,7 @@
                                     Background="Transparent"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="{DynamicResource ControlCornerRadius}"
                                     Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Stretch"
                                                   VerticalAlignment="Center" />
@@ -184,7 +189,7 @@
                                     Background="Transparent"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="5"
+                                    CornerRadius="{DynamicResource ControlCornerRadius}"
                                     Padding="{TemplateBinding Padding}">
                                 <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
                             </Border>
@@ -230,7 +235,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="4,7" MinHeight="64">
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="4,7" MinHeight="64">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="4" />
@@ -296,7 +301,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
                                                   TextElement.Foreground="{TemplateBinding Foreground}" />
                             </Border>
@@ -317,7 +322,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
                                                   TextElement.Foreground="{TemplateBinding Foreground}" />
                             </Border>
@@ -348,7 +353,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
@@ -383,7 +388,7 @@
                                 <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="4" />
+                                        CornerRadius="{DynamicResource ControlCornerRadius}" />
                                 <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
                                               VerticalAlignment="Center" Focusable="False"
                                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
@@ -416,7 +421,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ComboBoxItem">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
@@ -457,7 +462,7 @@
                                 <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="4" />
+                                        CornerRadius="{DynamicResource ControlCornerRadius}" />
                                 <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press"
                                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                               Background="Transparent" BorderThickness="0"
@@ -486,7 +491,7 @@
                                             Margin="0,0,6,6" Padding="4"
                                             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                            BorderThickness="1" CornerRadius="6">
+                                            BorderThickness="1" CornerRadius="{DynamicResource PopupCornerRadius}">
                                         <Border.Effect>
                                             <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" />
                                         </Border.Effect>
@@ -577,7 +582,7 @@
                                     <Track.IncreaseRepeatButton>
                                         <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
                                                       Style="{StaticResource SliderTrackSegmentStyle}"
-                                                      Background="{DynamicResource ControlFillColorDefaultBrush}" />
+                                                      Background="{DynamicResource SliderTrackFill}" />
                                     </Track.IncreaseRepeatButton>
                                 </Track>
                                 <TickBar x:Name="TopTick" Grid.Row="0" Height="4" VerticalAlignment="Top" Placement="Top"

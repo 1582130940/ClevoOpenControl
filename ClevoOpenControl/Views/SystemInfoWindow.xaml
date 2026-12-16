@@ -18,8 +18,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowHelp="False" ShowMinimize="False" ShowMaximize="False" ShowClose="True" />
-        <Border Grid.Row="1" Margin="20,4,20,10" CornerRadius="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="18,10">
+        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="600"
                           Focusable="False" FocusVisualStyle="{x:Null}">
                 <StackPanel x:Name="RowsPanel" />

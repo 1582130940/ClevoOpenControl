@@ -313,15 +313,18 @@ public partial class LightingPage : UserControl
 
     private void ColorPreview_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        using var dialog = new System.Windows.Forms.ColorDialog
+        var picker = new ColorPickerWindow(_selectedColor);
+        if (Window.GetWindow(this) is { IsVisible: true } owner)
         {
-            FullOpen = true,
-            Color = System.Drawing.Color.FromArgb((_selectedColor >> 16) & 0xFF, (_selectedColor >> 8) & 0xFF, _selectedColor & 0xFF),
-        };
-        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-        _selectedColor = (dialog.Color.R << 16) | (dialog.Color.G << 8) | dialog.Color.B;
-        SetHex(ColorHexBox, ColorPreview, _selectedColor);
-        UpdateKeyboardPreview();
+            picker.Owner = owner;
+            picker.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+        if (picker.ShowDialog() == true)
+        {
+            _selectedColor = picker.SelectedRgb;
+            SetHex(ColorHexBox, ColorPreview, _selectedColor);
+            UpdateKeyboardPreview();
+        }
         e.Handled = true;
     }
 
@@ -361,7 +364,7 @@ public partial class LightingPage : UserControl
         AppServices.Settings.Current.Keyboard.Brightness = b;
         AppServices.Settings.Save();
         UpdateKeyboardPreview();
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void SpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -375,7 +378,7 @@ public partial class LightingPage : UserControl
         AppServices.Settings.Current.Keyboard.Speed = s;
         AppServices.Settings.Save();
         UpdateKeyboardPreview();
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void ApplyEffectButton_Click(object sender, RoutedEventArgs e)
@@ -393,7 +396,7 @@ public partial class LightingPage : UserControl
             _state.PerKeyColors = _perKeyColors.ToArray();
             SaveKeyboardState();
             if (perKeyOk) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc["Lighting.Effect.PerKey"]);
-            else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
 
@@ -417,7 +420,7 @@ public partial class LightingPage : UserControl
         bool ok = AppServices.Hardware.ApplyKeyboardState(_state);
         SaveKeyboardState();
         if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"], AppServices.Loc[$"Lighting.Effect.{_selectedEffect}"]);
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void SleepApplyButton_Click(object sender, RoutedEventArgs e)
@@ -431,7 +434,7 @@ public partial class LightingPage : UserControl
         int total = valid ? (hours * 60 + minutes) * 60 + seconds : 0;
         if (!valid || total < 5)
         {
-            MessageBox.Show(AppServices.Loc["Lighting.SleepTimer.Invalid"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            FluentDialog.Warn(AppServices.Loc["Lighting.SleepTimer.Invalid"]);
             return;
         }
         bool enabled = SleepToggle.IsChecked == true;
@@ -441,7 +444,7 @@ public partial class LightingPage : UserControl
         AppServices.Settings.Current.Keyboard.SleepTimerEnabled = enabled;
         AppServices.Settings.Current.Keyboard.SleepTimerSeconds = total;
         AppServices.Settings.Save();
-        if (!ok) MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void LightBarBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -476,7 +479,7 @@ public partial class LightingPage : UserControl
         UpdateKeyboardPreview();
         UpdateLightBarPreview();
         if (ok) AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc[$"Lighting.LightBarEffect.{_selectedLightBarEffect}"]);
-        else MessageBox.Show(AppServices.Loc["Common.Failed"], AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
     private void SaveKeyboardState()

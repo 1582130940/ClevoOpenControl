@@ -27,8 +27,8 @@
                             <TextBlock x:Name="KeyboardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </DockPanel>
 
-                        <Border CornerRadius="8" Background="#FF101217" ClipToBounds="True" Margin="0,0,0,12">
-                            <controls:KeyboardLightingPreview x:Name="KeyboardPreview" Height="250" Margin="4,6,4,4" />
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
+                            <controls:KeyboardLightingPreview x:Name="KeyboardPreview" Height="250" Margin="0,0,0,4" />
                         </Border>
 
                         <Grid Margin="0,0,0,10">
@@ -61,7 +61,7 @@
                             <RadioButton x:Name="RbVariantCustom" GroupName="EffectVariant" Checked="Variant_Changed" />
                         </StackPanel>
                         <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
-                                CornerRadius="6" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock x:Name="PerKeyHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
@@ -73,7 +73,7 @@
                         </Border>
                         <StackPanel x:Name="ColorPanel" Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock x:Name="ColorLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Border x:Name="ColorPreview" Width="26" Height="26" CornerRadius="5" Cursor="Hand"
+                            <Border x:Name="ColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}" Cursor="Hand"
                                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0"
                                     Background="#0000FF" MouseLeftButtonDown="ColorPreview_MouseLeftButtonDown" />
                             <TextBox x:Name="ColorHexBox" Width="88" VerticalAlignment="Center" TextChanged="ColorHexBox_TextChanged" />
@@ -110,8 +110,8 @@
                     <StackPanel>
                         <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" />
-                        <Border CornerRadius="8" Background="#FF111317" ClipToBounds="True" Margin="0,0,0,10">
-                            <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" Margin="6,6,6,6" />
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,6">
+                            <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" Margin="0,2,0,2" />
                         </Border>
                         <WrapPanel x:Name="LightBarEffectPanel" />
 
@@ -139,7 +139,7 @@
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock x:Name="LightBarColorLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="5"
+                            <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}"
                                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                             <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>

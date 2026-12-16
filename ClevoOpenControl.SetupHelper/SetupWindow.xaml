@@ -42,7 +42,20 @@
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
                         <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="0,0,0,12" />
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="24" />
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ComponentGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ComponentTitle" Grid.Column="1" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
                                 <ColumnDefinition Width="130" />
@@ -80,7 +93,7 @@
                         </DockPanel>
                         <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                 MinHeight="180" MaxHeight="260" FontFamily="Consolas, Microsoft YaHei UI"
+                                 MinHeight="150" MaxHeight="230" FontFamily="Consolas, Microsoft YaHei UI"
                                  FontSize="12" />
                     </StackPanel>
                 </Border>

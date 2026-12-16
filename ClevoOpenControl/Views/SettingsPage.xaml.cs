@@ -95,7 +95,13 @@ public partial class SettingsPage : UserControl
     private void RefreshAcpiStatus()
     {
         var loc = AppServices.Loc;
-        var devices = AppServices.Hardware.Capabilities.AcpiDevices;
+        var caps = AppServices.Hardware.Capabilities;
+        var devices = caps.AcpiDevices;
+        ComponentsStatusLabel.Text = loc["Settings.ComponentsStatus"];
+        var missing = ComponentHealth.GetMissing(caps);
+        ComponentsStatusText.Text = missing.Count == 0
+            ? loc["Components.StatusOk"]
+            : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
         AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
         if (devices.Count == 0)
         {
@@ -158,7 +164,7 @@ public partial class SettingsPage : UserControl
         if (OsdOpacityValue is null) return;
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
         if (_loading) return;
-        int value = (int)Math.Round(e.NewValue) * 1000;
+        int value = (int)Math.Round(e.NewValue);
         AppServices.Settings.Current.OsdOpacity = value;
         AppServices.Settings.Save();
         AppServices.Osd.OpacityPercent = value;
@@ -217,7 +223,10 @@ public partial class SettingsPage : UserControl
         {
             var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
             AppServices.CcGuard.Start();
-            ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"], FormatResult(result));
+            AppEnvironment.Log("CC shield actions: " + string.Join("; ", result.Actions));
+            if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
+            ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"],
+                result.Errors.Count == 0 ? AppServices.Loc["Settings.Saved"] : AppServices.Loc["Settings.ActionPartial"]);
         }
         else
         {
@@ -229,9 +238,8 @@ public partial class SettingsPage : UserControl
     private async void ImportCleanButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
-        var confirm = MessageBox.Show(loc["Settings.ImportClean.Confirm"], loc["Settings.ImportClean.ConfirmTitle"],
-            MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.Yes) return;
+        if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportClean.ConfirmTitle"], loc["Settings.ImportClean.Confirm"]))
+            return;
         try
         {
             // Read existing Control Center settings first, then apply them to our configuration.
@@ -244,9 +252,12 @@ public partial class SettingsPage : UserControl
             AppServices.Settings.Current.UnsupportedConfigsCleaned = true;
             AppServices.Settings.Current.CcConfigImported = true;
             AppServices.Settings.Save();
-            ShowResult(result.Errors.Count == 0, loc["Settings.ImportClean"], FormatResult(result));
+            AppEnvironment.Log("CC cleanup actions: " + string.Join("; ", result.Actions));
+            if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
+            bool clean = result.Errors.Count == 0;
+            ShowResult(clean, loc["Settings.ImportClean"], clean ? loc["Settings.CleanupDone"] : loc["Settings.CleanupPartial"]);
             if (result.RestartRecommended)
-                AskRestart(result.Errors.Count == 0 ? loc["Settings.ImportClean.Done"] : loc["Common.Failed"]);
+                await AskRestart(clean ? loc["Settings.ImportClean.Done"] : loc["Settings.CleanupPartial"]);
         }
         catch (Exception ex)
         {
@@ -255,17 +266,11 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private string FormatResult(CcCleanupService.CleanupResult result)
-    {
-        if (result.Errors.Count > 0) return string.Join("; ", result.Errors.Take(4));
-        return result.Actions.Count > 0 ? string.Join("; ", result.Actions.Take(4)) : AppServices.Loc["Common.Ready"];
-    }
-
-    private void AskRestart(string message)
+    private async Task AskRestart(string message)
     {
         var loc = AppServices.Loc;
-        var answer = MessageBox.Show(loc["Settings.RestartText"], loc["Settings.RestartTitle"], MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes) RequestRestart();
+        if (await FluentDialog.ConfirmAsync(loc["Settings.RestartTitle"], message))
+            RequestRestart();
     }
 
     public static void RequestRestart()

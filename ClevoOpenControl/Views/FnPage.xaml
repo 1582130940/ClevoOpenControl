@@ -47,7 +47,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <TextBlock x:Name="EventsTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,6" />
-                        <Border Grid.Row="1" CornerRadius="6" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                        <Border Grid.Row="1" CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="10,8"
                                 MinHeight="360">
                             <ScrollViewer x:Name="EventScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
