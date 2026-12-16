@@ -121,6 +121,22 @@ scripts\                      一键环境与构建脚本
 
 安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.11 <8 位提交哈希>`。
 
+## 第三方组件
+
+以下组件均使用当前最新稳定版（核对日期 2026-12-16），许可证详情见 [NOTICE.md](NOTICE.md)。
+
+| 组件 | 版本 | 许可证 | 用途 |
+|---|---|---|---|
+| .NET SDK / .NET 11 Desktop Runtime | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
+| WPF UI | 4.3.0 | MIT | Fluent 控件、主题与弹窗 |
+| Octokit | 14.0.0 | MIT | GitHub Releases 更新检查 |
+| NAudio.Wasapi | 22.0.0 | MIT | Windows 音量与静音控制 |
+| TaskScheduler | 2.12.2 | MIT | 管理员登录自启动任务 |
+| System.Management | 11.0.1 | MIT | WMI 硬件与驱动查询 |
+| FluentSetup | 1.6.1 | MIT | 安装包构建与引导程序 |
+| PawnIO + PawnIO.Modules | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH 遥测与 CPU 功耗 |
+| OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
+
 ## 警告
 
 - EC/ACPI 写入可能导致笔记本不稳定。请仅在自己拥有的硬件上使用应用显示的功能；风扇曲线、显卡切换、
