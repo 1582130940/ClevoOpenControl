@@ -21,6 +21,8 @@ public partial class CoolingPage : UserControl
     private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private bool _drawingPreview;
     private bool _fanOffsetUpdating;
+    private bool _curveSmoothed;
+    private bool _applyingCurveChange;
 
     public CoolingPage()
     {
@@ -101,8 +103,13 @@ public partial class CoolingPage : UserControl
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
         if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable;
         if (FanResetButton is not null) FanResetButton.IsEnabled = editable;
-        if (FanSmoothButton is not null) FanSmoothButton.IsEnabled = editable;
+        if (FanSmoothButton is not null) FanSmoothButton.IsEnabled = editable && !_curveSmoothed;
         if (FanCurveHint is not null) FanCurveHint.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
+        if (FanCurveSmoothHint is not null)
+        {
+            bool showSmoothHint = editable && _curveSmoothed;
+            FanCurveSmoothHint.Visibility = showSmoothHint ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void ReloadFanExtras()
@@ -299,13 +306,24 @@ public partial class CoolingPage : UserControl
         _selectedFanIndex = Math.Max(0, index);
         var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var c) ? c : new FanCurve();
         _fanRows.Clear();
+        _curveSmoothed = false;
         for (int i = 0; i < FanCurve.PointCount; i++)
         {
             var p = curve.Points.ElementAtOrDefault(i) ?? new FanCurvePoint();
             var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty };
-            row.Changed += (_, _) => UpdateFanCurvePreview();
+            row.Changed += (_, _) =>
+            {
+                if (!_applyingCurveChange)
+                {
+                    _curveSmoothed = false;
+                    UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
+                }
+                UpdateFanCurvePreview();
+            };
             _fanRows.Add(row);
         }
+        FanCurveSmoothHint.Visibility = Visibility.Collapsed;
+        UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
         UpdateFanCurvePreview();
     }
 
@@ -544,11 +562,18 @@ public partial class CoolingPage : UserControl
 
     private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
     {
-        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
+        if (AppServices.Hardware.GetFanMode() != FanMode.Custom || _curveSmoothed) return;
         var curve = BuildCurveFromRows();
         curve.SmoothDuties();
-        for (int i = 0; i < _fanRows.Count && i < curve.Points.Count; i++)
-            _fanRows[i].Duty = curve.Points[i].Duty;
+        _applyingCurveChange = true;
+        try
+        {
+            for (int i = 0; i < _fanRows.Count && i < curve.Points.Count; i++)
+                _fanRows[i].Duty = curve.Points[i].Duty;
+        }
+        finally { _applyingCurveChange = false; }
+        _curveSmoothed = true;
+        UpdateFanCurveEditingState(FanMode.Custom);
         UpdateFanCurvePreview();
     }
 
@@ -576,7 +601,6 @@ public partial class CoolingPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.CoolingUnsupported"];
-        CoolingTitle.Text = loc["Fan.CoolingSection"];
         FanOffsetHeader.Title = loc["Fan.Offset"];
         FanOffsetHeader.Subtitle = loc["Fan.Offset.Desc"];
         FanOffsetApplyButton.Content = loc["Common.Apply"];
@@ -591,6 +615,7 @@ public partial class CoolingPage : UserControl
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
         FanCurveNote.Text = loc["Fan.Curve.CCNote"];
         FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
+        FanCurveSmoothHint.Text = loc["Fan.Curve.Smoothed"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];

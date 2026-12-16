@@ -20,9 +20,10 @@ public static class MarkdownRenderer
     {
         var doc = new FlowDocument
         {
-            PagePadding = new Thickness(0),
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
-            FontSize = 13,
+            PagePadding = new Thickness(0, 0, 14, 0),
+            FontFamily = ResolveFont(),
+            FontSize = 12.5,
+            LineHeight = 20,
             Foreground = ResolveBrush("TextFillColorPrimaryBrush", Brushes.Gainsboro),
         };
         if (string.IsNullOrWhiteSpace(markdown)) return doc;
@@ -64,7 +65,7 @@ public static class MarkdownRenderer
                 string text = trimmed[Math.Min(level, trimmed.Length)..].Trim();
                 var p = new Paragraph
                 {
-                    FontSize = level <= 1 ? 19 : level == 2 ? 16 : 14,
+                    FontSize = level <= 1 ? 16 : level == 2 ? 14 : 13,
                     FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(0, level <= 1 ? 2 : 10, 0, 4),
                 };
@@ -229,4 +230,8 @@ public static class MarkdownRenderer
 
     private static Brush ResolveBrush(string key, Brush fallback) =>
         Application.Current?.TryFindResource(key) as Brush ?? fallback;
+
+    private static FontFamily ResolveFont() =>
+        Application.Current?.TryFindResource("AppFontFamily") as FontFamily
+        ?? new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
 }

@@ -65,8 +65,8 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
 - **散热控制** — 独立侧栏页面：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线。风扇转速补偿默认关闭（0%），需手动开启后才能调整。风扇曲线表仅在
   “自定义”风扇模式下可编辑，**恢复默认会载入 Control Center 内置默认风扇曲线**（所有风扇共用同一组默认点）。
-- **功耗控制** — 独立侧栏页面：PL1/PL2/PL 时间并写明有效范围（1–330 W）；同时显示 Control Center 保存值（DCHU）、
-  MSR 0x610/RAPL 当前生效的功耗限制与时间窗口、实时 CPU 封装功耗，并支持直接输入数值；CPU SpeedStep、Speed Shift EPP（0–100），以及
+- **功耗控制** — 独立侧栏页面：优先显示 MSR 0x610/RAPL 当前生效的功耗限制与时间窗口、实时 CPU 封装功耗，
+  再显示 Control Center 保存值（DCHU）；PL1/PL2/PL 时间可编辑并写明有效范围（1–330 W）；CPU SpeedStep、Speed Shift EPP（0–100），以及
   NVIDIA 显卡整卡功耗上限（显示范围与默认值）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；仅在固件要求时读取 EC。
@@ -74,7 +74,7 @@ Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力�
   （单区 KB 类型 1/6/22/38、三区类型 2），支持 `CLEVO_GET` WMI `SetKBLED` 回退。灯效按钮带图标且大小一致；键盘
   和光条均有 **恢复默认**；分区颜色可单独选择。光条带 12 段预览并支持 7 种固件预设色。预览与 OSD 动画遵循
   Windows“显示动画”系统设置。
-- **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态，以及可选的 Fn 快捷键（OutLog）监听。
+- **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态，以及列出固件固定默认快捷键的 Fn 页面（Fn 按键无法重映射）。
 - **显示与音频** — 蓝光滤镜（默认关闭）、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，
   默认 2 秒）的 OSD。
 - **电池** — 大尺寸电池图标、容量详情、充放电功率与充电模式（写入后回读校验）。
@@ -188,7 +188,9 @@ scripts\                      一键环境与构建脚本
 导入并清理会优先走 Control Center 自身的卸载路径：UWP/AppX 包（`CLEVOCO.*`）、经典 MSI/InstallShield 包、
 残留服务（如 `HKClipSvc`，保留驱动库中的 `CCDCHUService`）、安装目录、快捷方式、`%ProgramFiles(x86)%\Hotkey`、
 `clevomof.dll`、启动项以及不支持的 Flexikey/CPU 超频/GPU 超频配置；msiexec 返回 1605/1612 时会清理孤立的
-Windows Installer 注册信息。
+Windows Installer 注册信息；当不再有任何已注册的 CLEVOCO UWP 包时，还会清理 `ProgramData\Packages` 与各用户
+`AppData\Local\Packages` 中的残留数据目录。`WindowsApps` 包目录与 AppRepository 数据库由 Windows 管理系统，
+不会手动删除。
 
 ## 警告
 

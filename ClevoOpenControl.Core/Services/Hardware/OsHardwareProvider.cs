@@ -270,12 +270,6 @@ public sealed class OsHardwareProvider
         }
     }
 
-    public bool HasOutLog()
-    {
-        try { return Registry.LocalMachine.OpenSubKey(@"SYSTEM\\CurrentControlSet\\Services\\EventLog\\OutLog") is not null; }
-        catch { return false; }
-    }
-
     public SystemInfoSnapshot GetSystemInfo()
     {
         var info = new SystemInfoSnapshot

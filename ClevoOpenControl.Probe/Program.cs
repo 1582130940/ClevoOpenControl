@@ -64,7 +64,6 @@ internal static class Program
             ("airplane mode", caps.HasAirplaneControl),
             ("keyboard locks", caps.HasKeyboardSettings),
             ("microphone", caps.HasMicrophone),
-            ("Fn hotkeys", caps.HasFnHotkeys),
             ("keyboard LED", caps.HasKeyboardLed),
             ("per-key colors", caps.HasPerKeyCustomColors),
             ("light bar", caps.HasLightBar),

@@ -13,8 +13,6 @@ public static class AppServices
     public static TelemetryService Telemetry { get; set; } = null!;
     public static FanController FanController { get; set; } = null!;
     public static OsdService Osd { get; set; } = null!;
-    public static FnHotkeyService FnHotkeys { get; } = new();
-    public static PanelWakeService PanelWake { get; } = new();
     public static CcCompatibilityService CcCompatibility { get; } = new();
     public static CcCleanupService CcCleanup { get; } = new();
     public static CcShieldGuard CcGuard { get; } = new(CcCleanup, Settings);

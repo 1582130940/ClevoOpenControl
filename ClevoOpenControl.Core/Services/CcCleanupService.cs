@@ -85,6 +85,7 @@ public sealed class CcCleanupService
         // Control Center ships as UWP/AppX packages plus a classic installer package. Remove
         // those through their own uninstall paths first so files and services are released cleanly.
         UninstallAppxPackages(result);
+        RemoveAppxLeftoverData(result);
         var failedMsiProducts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         UninstallClassicPackages(result, installDirs, ref restartRecommended, failedMsiProducts);
         CleanupOrphanedMsiRegistrations(result, failedMsiProducts);
@@ -148,6 +149,47 @@ public sealed class CcCleanupService
             }
         }
         if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX uninstall: " + error);
+    }
+
+    /// <summary>
+    /// Removes package data folders left behind after the CLEVOCO UWP packages are gone:
+    /// shared data under ProgramData\Packages and per-profile data under each user's
+    /// AppData\Local\Packages. WindowsApps and the AppRepository database are system-managed
+    /// and intentionally left untouched.
+    /// </summary>
+    private static void RemoveAppxLeftoverData(CleanupResult result)
+    {
+        const string script =
+            "$ErrorActionPreference='Stop';" +
+            "try { $pkgs=@(Get-AppxPackage -AllUsers | Where-Object { $_.Name -like 'CLEVOCO.*' -or $_.Name -like 'Clevo.ControlCenter*' -or $_.Name -eq 'ControlCenter' }) } catch { Write-Output 'LEFTOVER_SKIP|package-check-failed'; exit };" +
+            "if($pkgs.Count -gt 0){ Write-Output ('LEFTOVER_SKIP|still-installed:' + $pkgs.Count); exit };" +
+            "$dirs=New-Object System.Collections.ArrayList;" +
+            "$common=Join-Path $env:ProgramData 'Packages';" +
+            "if(Test-Path -LiteralPath $common){ $found=@(Get-ChildItem -LiteralPath $common -Directory -Filter 'CLEVOCO.*' -ErrorAction SilentlyContinue); foreach($d in $found){ [void]$dirs.Add($d.FullName) } };" +
+            "$users=Join-Path $env:SystemDrive 'Users';" +
+            "if(Test-Path -LiteralPath $users){ $profiles=@(Get-ChildItem -LiteralPath $users -Directory -ErrorAction SilentlyContinue); foreach($u in $profiles){ $pkgDir=Join-Path $u.FullName 'AppData\\Local\\Packages'; if(Test-Path -LiteralPath $pkgDir){ $found=@(Get-ChildItem -LiteralPath $pkgDir -Directory -Filter 'CLEVOCO.*' -ErrorAction SilentlyContinue); foreach($d in $found){ [void]$dirs.Add($d.FullName) } } } };" +
+            "foreach($dir in $dirs){ try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop; Write-Output ('LEFTOVER_OK|' + $dir) } catch { Write-Output ('LEFTOVER_FAIL|' + $dir) } }";
+        var lines = RunPowerShell(script, 120, out var error);
+        foreach (var line in lines)
+        {
+            int sep = line.IndexOf('|');
+            if (sep <= 0) continue;
+            string marker = line[..sep];
+            string payload = line[(sep + 1)..].Trim();
+            switch (marker)
+            {
+                case "LEFTOVER_OK":
+                    result.Actions.Add("Removed UWP leftover data " + payload);
+                    break;
+                case "LEFTOVER_FAIL":
+                    result.Errors.Add("UWP leftover data could not be removed: " + payload);
+                    break;
+                case "LEFTOVER_SKIP":
+                    AppEnvironment.Log("CC AppX leftover cleanup skipped: " + payload);
+                    break;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX leftover cleanup: " + error);
     }
 
     // ------------------------------------------------------------------
