@@ -19,6 +19,8 @@ public sealed class TelemetryService : IDisposable
 
     public TelemetrySnapshot Current { get; private set; } = new();
     public event EventHandler<TelemetrySnapshot>? Updated;
+    /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
+    public bool Paused { get; set; }
 
     public TelemetryService(HardwareService hardware)
     {
@@ -43,7 +45,7 @@ public sealed class TelemetryService : IDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed) return;
+            if (_disposed || Paused) return;
             var os = _hardware.Os;
             var snap = Current;
             snap.Timestamp = DateTime.Now;
