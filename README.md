@@ -1,4 +1,4 @@
-# Clevo Open Control
+﻿# Clevo Open Control
 
 An independent, open-source control panel for Clevo laptops with an Insyde ACPI bridge.
 Built with .NET 11 and WPF UI, it reads and controls the same EC/ACPI interfaces used by
@@ -13,8 +13,10 @@ Clevo Control Center while keeping every hardware feature capability-gated.
 
 - **Dashboard & basic controls** — live CPU, GPU, mainboard/battery and memory/disk telemetry
   in four responsive cards, combined with power modes, linked default fan rule, Windows power
-  mode, GPU switch, system switches and display/audio controls on one page, inspired by Lenovo
-  Legion Toolkit's dashboard layout.
+  mode, GPU switch (with current mode and adapter status), system switches and display/audio
+  controls on one page, inspired by Lenovo Legion Toolkit's dashboard layout. Telemetry rows are
+  capability-gated: single-fan systems hide the GPU fan and systems without a discrete GPU hide
+  discrete-only clock, power, fan and VRAM rows.
 - **Telemetry** — CPU temperature, usage, frequency, fan speed and power; GPU temperature,
   usage, clock, fan speed, power and VRAM; PCH temperature and system fan; battery status and
   level; memory usage, capacity and temperature (when readable); C: drive usage, capacity and
@@ -38,8 +40,9 @@ Clevo Control Center while keeping every hardware feature capability-gated.
   mute switch on the same row.
 - **Lighting** — per-key or multi-zone RGB control: brightness (0–4), speed (1–3), effects
   (Wave, Breathe, Blink, Random, Scan, Ripple, Snake, Fn, Fade in/out, Custom), random/custom
-  variants, sleep timer, default color and palette. Light bar controls (Static, Breathe, Wave,
-  Random, Scan, Color, brightness 0–4, speed 1–3, palette) appear only when supported.
+  variants, sleep timer, default color and palette. The page includes an animated keyboard deck
+  preview and, when supported, a segmented Control Center-style light bar preview with effects
+  (Static, Breathe, Wave, Random, Scan, Color), brightness 0–4, speed 1–3 and palette.
 - **Battery** — charge level, status, current/full/design capacity, charge and discharge power,
   and charging modes (Maximum 100%, Recommended 70–80%, Custom thresholds) written through
   EC to BIOS with a read-back check and a short description on each mode.
@@ -49,8 +52,9 @@ Clevo Control Center while keeping every hardware feature capability-gated.
   cleanup and driver status. The shield is enabled by default: it terminates Control Center on
   startup, disables its launch hooks, and keeps a lightweight guard running to prevent CC from
   respawning while Clevo Open Control is active.
-- **Updates & About** — GitHub Releases update checks with release info, a built-in changelog
-  dialog, project link and a donation QR popup.
+- **Updates & About** — GitHub Releases update checks via the public releases feed/redirect
+  (no unauthenticated API rate limit), release info, a built-in changelog dialog, project link
+  and a donation QR popup.
 - **Tray menu** — right-click the tray icon to switch power modes (Performance / Entertainment
   / Quiet), show the window, or exit.
 - **Compatibility** — imports existing Control Center registry settings and
@@ -116,7 +120,7 @@ Everything needed to compile is kept inside the working directory and is ignored
 # 3. Publish app + setup helper into publish\app
 .\scripts\build.ps1
 # 4. Build the FluentSetup installer (requires FluentSetup CLI)
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.6 -D PawnIOVersion=2.2.0.0
+fsetup build .\installer\fluentsetup.json -D Version=0.0.0.7 -D PawnIOVersion=2.2.0.0
 ```
 
 Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
@@ -125,7 +129,7 @@ Safe UI mode (no hardware DLL loads or writes; simulated telemetry):
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Version format: `0.0.0.6 <8-char commit id>` (for example `0.0.0.6 1234abcd`).
+Version format: `0.0.0.7 <8-char commit id>` (for example `0.0.0.7 1234abcd`).
 
 ## Warnings
 
