@@ -1,0 +1,104 @@
+<UserControl x:Class="ClevoOpenControl.Views.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,20">
+        <StackPanel>
+            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
+
+            <!-- General -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LanguageLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="LanguageCombo_SelectionChanged" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="OsdLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button x:Name="OsdPreviewButton" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center" Click="OsdToggle_Click" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="OsdOpacityLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <Grid Grid.Column="1">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="OsdOpacitySlider" Minimum="20" Maximum="100" SmallChange="1" LargeChange="10"
+                                    ValueChanged="OsdOpacitySlider_ValueChanged" VerticalAlignment="Center" />
+                            <TextBlock x:Name="OsdOpacityValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+                        </Grid>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Window & startup -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoStartToggle_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- CC coexistence -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="CcShieldLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <ui:ToggleSwitch x:Name="CcShieldToggle" Grid.Column="1" VerticalAlignment="Center" Click="CcShieldToggle_Click" />
+                    </Grid>
+                    <TextBlock x:Name="ImportCleanDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="CleanupUnsupportedLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <ui:Button x:Name="CleanupUnsupportedButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" VerticalAlignment="Center" Click="CleanupUnsupportedButton_Click" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button x:Name="ImportCleanButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="ImportCleanButton_Click" Margin="0,0,8,0" />
+                        <ui:Button x:Name="ShieldButton" Style="{StaticResource AppButtonStyle}" Click="ShieldButton_Click" Margin="0,0,8,0" />
+                        <ui:Button x:Name="DeepCleanButton" Style="{StaticResource AppButtonStyle}" Appearance="Danger" Click="DeepCleanButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Drivers -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
+                    <Border Style="{StaticResource PillStyle}" Margin="0,0,0,10" Padding="10,6">
+                        <StackPanel>
+                            <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource CaptionTextStyle}" Margin="0,0,0,2" />
+                            <TextBlock x:Name="AcpiStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
+                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

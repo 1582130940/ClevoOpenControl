@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$FetchDeps,
     [switch]$SkipHelper,
     [string]$Configuration = "Release"
@@ -6,17 +6,22 @@
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$dotnetRoot = Join-Path $root ".tools\dotnet"
-$dotnet = Join-Path $dotnetRoot "dotnet.exe"
-if (-not (Test-Path $dotnet)) {
-    throw "Local .NET SDK not found at $dotnet. Extract dotnet-sdk-11.0.101-win-x64.zip into .tools\dotnet first."
+$localDotnetRoot = Join-Path $root ".tools\dotnet"
+$localDotnet = Join-Path $localDotnetRoot "dotnet.exe"
+if (Test-Path $localDotnet) {
+    $dotnet = $localDotnet
+    $env:DOTNET_ROOT = $localDotnetRoot
+    $env:PATH = "$localDotnetRoot;$env:PATH"
+} else {
+    $dotnet = "dotnet"
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw "No .NET SDK found. Install the .NET 11 SDK, or extract dotnet-sdk-11.0.101-win-x64.zip into .tools\dotnet."
+    }
 }
-
-$env:DOTNET_ROOT = $dotnetRoot
-$env:PATH = "$dotnetRoot;$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 $env:DOTNET_NOLOGO = "1"
 $env:DOTNET_CLI_HOME = Join-Path $root ".tools\dotnet-home"
+New-Item -ItemType Directory -Force -Path $env:DOTNET_CLI_HOME | Out-Null
 $env:NUGET_PACKAGES = Join-Path $root ".tools\nuget"
 
 function Get-ShortHash {
@@ -27,7 +32,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.7"
+$version = "0.0.0.8"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
@@ -44,15 +49,15 @@ if (Test-Path $appPublish) {
     }
 }
 
-& $dotnet publish (Join-Path $root "src\ClevoOpenControl\ClevoOpenControl.csproj") `
+& $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
     -c $Configuration -r win-x64 --self-contained false -o $appPublish `
     -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
-    -p:ApplicationIcon="$root\src\ClevoOpenControl\Assets\app.ico" `
+    -p:ApplicationIcon="$root\ClevoOpenControl\Assets\app.ico" `
     -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
 if (-not $SkipHelper) {
-    & $dotnet publish (Join-Path $root "src\ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
+    & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
         -c $Configuration -r win-x64 --self-contained false -o $appPublish `
         -p:DebugType=None -p:DebugSymbols=false
     if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }

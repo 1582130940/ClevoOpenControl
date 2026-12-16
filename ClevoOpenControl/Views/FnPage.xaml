@@ -1,0 +1,53 @@
+<UserControl x:Class="ClevoOpenControl.Views.FnPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,20">
+        <StackPanel>
+            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="MonitorTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
+                            <TextBlock x:Name="MonitorDesc" Style="{StaticResource SubtleTextStyle}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="FnEnableToggle" Grid.Column="1" VerticalAlignment="Center" Click="FnEnableToggle_Click" />
+                    </Grid>
+                    <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,12,0,10" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="StatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,10,0" />
+                        <TextBlock x:Name="StatusText" Style="{StaticResource SubtleTextStyle}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock x:Name="RemapNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="MappingTitle" Style="{StaticResource SectionTitleStyle}" />
+                    <StackPanel x:Name="MappingPanel" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock x:Name="EventsTitle" Style="{StaticResource SectionTitleStyle}" />
+                    <Border CornerRadius="6" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="10,8">
+                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <TextBlock x:Name="EventLogText" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </ScrollViewer>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
