@@ -4,7 +4,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   Padding="20,14,20,14" Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
@@ -17,22 +17,16 @@
                         <TextBlock x:Name="ReadResultTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         <ui:Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                     </Grid>
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <TextBlock x:Name="EcVersionValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                    </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="FnLockLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <TextBlock x:Name="FnLockValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                    </Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,48,0">
+                            <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="EcVersionValue" Style="{StaticResource MetricValueStyle}" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="FnLockLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="FnLockValue" Style="{StaticResource MetricValueStyle}" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

@@ -15,7 +15,10 @@ namespace ClevoOpenControl.Controls;
 public sealed class KeyboardLightingPreview : FrameworkElement
 {
     private const int LedCount = 120;
+    private const int ActiveIntervalMs = 40;
+    private const int IdlePollIntervalMs = 500;
     private readonly DispatcherTimer _timer;
+    private Window? _window;
     private double _phase;
     private double _scale = 1;
     private double _offsetX;
@@ -24,8 +27,8 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 
     public KeyboardEffect PreviewEffect { get; set; } = KeyboardEffect.Wave;
     public int ColorRgb { get; set; } = 0x0000FF;
-    public int Brightness { get; set; } = 4;
-    public int Speed { get; set; } = 1;
+    public int Brightness { get; set; } = 2;
+    public int Speed { get; set; } = 2;
     public bool IsPerKey { get; set; } = true;
     public bool RandomVariant { get; set; }
     public int ZoneCount { get; set; } = 4;
@@ -42,15 +45,20 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         SnapsToDevicePixels = true;
         ClipToBounds = true;
         Focusable = false;
-        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
+        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(ActiveIntervalMs) };
         _timer.Tick += (_, _) =>
         {
             if (!IsAnimated) { _timer.Stop(); InvalidateVisual(); return; }
+            // While the keyboard/light bar is asleep, stay idle and only poll the idle timer.
+            if (IsLightingAsleepNow()) { SetInterval(IdlePollIntervalMs); return; }
+            SetInterval(ActiveIntervalMs);
             _phase += 0.04;
             InvalidateVisual();
         };
         Loaded += (_, _) =>
         {
+            _window = Window.GetWindow(this);
+            if (_window is not null) _window.StateChanged += OnWindowStateChanged;
             ThemeService.ThemeApplied += OnThemeApplied;
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             IsVisibleChanged += OnIsVisibleChanged;
@@ -58,6 +66,8 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
+            if (_window is not null) _window.StateChanged -= OnWindowStateChanged;
+            _window = null;
             ThemeService.ThemeApplied -= OnThemeApplied;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
             IsVisibleChanged -= OnIsVisibleChanged;
@@ -67,9 +77,25 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateAnimationState();
 
+    private void OnWindowStateChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateAnimationState);
+
+    private void SetInterval(int ms)
+    {
+        var target = TimeSpan.FromMilliseconds(ms);
+        if (_timer.Interval != target) _timer.Interval = target;
+    }
+
+    private static bool IsLightingAsleepNow()
+    {
+        try { return AppServices.Hardware.IsLightingAsleep; }
+        catch { return false; }
+    }
+
     /// <summary>Only dynamic effects need a 25 FPS redraw; static/custom/off states stay idle.</summary>
     private bool IsAnimated =>
-        SystemParameters.ClientAreaAnimation && IsVisible && !EditingPerKey && Brightness > 0 &&
+        SystemParameters.ClientAreaAnimation && IsVisible &&
+        _window?.WindowState != WindowState.Minimized &&
+        (!EditingPerKey || PreviewEffect == KeyboardEffect.Blink) && Brightness > 0 &&
         PreviewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn);
 
     private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
@@ -84,7 +110,11 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     {
         if (IsAnimated)
         {
-            if (!_timer.IsEnabled) _timer.Start();
+            if (!_timer.IsEnabled)
+            {
+                SetInterval(IsLightingAsleepNow() ? IdlePollIntervalMs : ActiveIntervalMs);
+                _timer.Start();
+            }
         }
         else
         {
@@ -199,7 +229,24 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         Color deckDim = dark ? Color.FromRgb(0x27, 0x2B, 0x33) : Color.FromRgb(0xE7, 0xEB, 0xF2);
         Color bevelColor = dark ? Color.FromRgb(0x0D, 0x0F, 0x13) : Color.FromRgb(0xC8, 0xCF, 0xDA);
         Color idleBorder = dark ? Color.FromRgb(0x3A, 0x3F, 0x49) : Color.FromRgb(0xB5, 0xBD, 0xCA);
-        int[]? perKey = EditingPerKey ? PerKeyColors : null;
+        // Static per-key editing renders the matrix directly; Blink (custom variant) keeps
+        // animating the on/off phase while using each key's matrix colour.
+        int[]? perKey = EditingPerKey && PreviewEffect == KeyboardEffect.Custom ? PerKeyColors : null;
+
+        // When the host-driven blink engine is running, mirror its actual on/off state and
+        // per-LED colours so the preview never lags behind the keyboard.
+        bool hwBlink = false;
+        bool hwBlinkOn = false;
+        int[]? hwBlinkFrame = null;
+        if (PreviewEffect == KeyboardEffect.Blink && IsPerKey)
+        {
+            try
+            {
+                hwBlink = AppServices.Hardware.TryGetPerKeyBlinkFrame(out hwBlinkOn, out var frame) && frame.Length >= 120;
+                if (hwBlink) hwBlinkFrame = frame;
+            }
+            catch { hwBlink = false; }
+        }
 
         foreach (var key in PerKeyLayout.Keys)
         {
@@ -212,7 +259,13 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             int zone = Math.Min(zoneCount - 1, (int)(xNorm * zoneCount));
             Color litColor;
             double intensity;
-            if (perKey is not null)
+            if (hwBlink && hwBlinkFrame is not null)
+            {
+                litColor = AverageKeyColor(hwBlinkFrame, key.Leds);
+                bool black = litColor.R == 0 && litColor.G == 0 && litColor.B == 0;
+                intensity = (!lit || !hwBlinkOn || black) ? 0 : (0.55 + 0.45 * brightnessScale);
+            }
+            else if (perKey is not null)
             {
                 litColor = AverageKeyColor(perKey, key.Leds);
                 intensity = (litColor.R == 0 && litColor.G == 0 && litColor.B == 0) ? 0 : (lit ? 0.55 + 0.45 * brightnessScale : 0);
@@ -223,6 +276,11 @@ public sealed class KeyboardLightingPreview : FrameworkElement
                 if (!IsPerKey && ZoneColors is not null && zone < ZoneColors.Length)
                     zoneBase = ColorFromRgb(ZoneColors[zone]);
                 litColor = EvaluateColor(led, zone, xNorm, yNorm, time, zoneBase, out intensity);
+                if (PreviewEffect == KeyboardEffect.Blink && !RandomVariant && IsPerKey && PerKeyColors is not null)
+                {
+                    litColor = AverageKeyColor(PerKeyColors, key.Leds);
+                    if (litColor.R == 0 && litColor.G == 0 && litColor.B == 0) intensity = 0;
+                }
                 intensity = Math.Clamp(intensity, 0, 1);
                 if (!lit) intensity = 0;
             }

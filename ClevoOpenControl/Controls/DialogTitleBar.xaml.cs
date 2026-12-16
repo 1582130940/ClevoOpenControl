@@ -1,0 +1,45 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using ClevoOpenControl.Services;
+
+namespace ClevoOpenControl.Controls;
+
+/// <summary>
+/// Custom title bar for dialog windows, matching the main window's title bar layout:
+/// app icon and title on the left, a single caption close button on the right.
+/// </summary>
+public partial class DialogTitleBar : UserControl
+{
+    public DialogTitleBar()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => CloseButton.ToolTip = AppServices.Loc["Window.Close"];
+    }
+
+    public string Title
+    {
+        get => TitleText.Text;
+        set => TitleText.Text = value ?? string.Empty;
+    }
+
+    private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        try { Window.GetWindow(this)?.DragMove(); } catch { /* drag canceled */ }
+    }
+
+    private void Root_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var window = Window.GetWindow(this);
+        if (window is null) return;
+        try
+        {
+            var point = PointToScreen(e.GetPosition(this));
+            SystemCommands.ShowSystemMenu(window, point);
+        }
+        catch { }
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
+}

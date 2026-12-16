@@ -4,15 +4,17 @@ namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
 /// Per-key keyboard MCU channel (HID VID 048D / PID 8910, usage page FF89 / usage CC,
-/// feature report starting with report ID 0xCC, device report length 6..16 bytes).
+/// 64-byte feature report starting with report ID 0xCC).
 /// Implements the same 5-byte command protocol as the OEM perkey API: [0,12] clears to
 /// static mode, [1, (row&lt;&lt;5)|col, r,g,b] sets one of the 120 LEDs,
 /// [9, levelRaw, speed, 0, 0] applies brightness 0/2/4/6/10 and speed 0..2.
+/// The MCU accepts the full 64-byte report even when the HID descriptor advertises a
+/// shorter feature length (this machine reports 7); the OEM HID_Device.dll always sends 64.
 /// </summary>
 public sealed class PerKeyHidService : IDisposable
 {
     private const byte ReportId = 0xCC;
-    private const int ReportLength = 16;
+    private const int ReportLength = 64;
     private const int ErrorNoMoreItems = 259;
     private const uint DigcfPresent = 0x00000002;
     private const uint DigcfDeviceInterface = 0x00000010;
@@ -26,12 +28,10 @@ public sealed class PerKeyHidService : IDisposable
     private static readonly byte[] BrightnessMap = [0, 2, 4, 6, 10];
 
     private IntPtr _handle;
-    private readonly int _reportLength;
 
-    private PerKeyHidService(IntPtr handle, int reportLength)
+    private PerKeyHidService(IntPtr handle)
     {
         _handle = handle;
-        _reportLength = Math.Clamp(reportLength, 6, ReportLength);
     }
 
     /// <summary>Read-only presence check: true when a unique matching per-key HID collection exists.</summary>
@@ -83,7 +83,6 @@ public sealed class PerKeyHidService : IDisposable
                     IntPtr handle = CreateFileW(path, GenericRead | GenericWrite, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
                     if (handle == InvalidHandle || handle == IntPtr.Zero) continue;
                     bool matchesDevice = false;
-                    int matchedReportLength = 0;
                     try
                     {
                         if (HidD_GetPreparsedData(handle, out IntPtr preparsed))
@@ -99,11 +98,10 @@ public sealed class PerKeyHidService : IDisposable
                                         ushort usagePage = (ushort)Marshal.ReadInt16(caps, 2);
                                         ushort featureLength = (ushort)Marshal.ReadInt16(caps, 8);
                                         var attrs = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
-                                        if (usage == 0xCC && usagePage == 0xFF89 && featureLength is >= 6 and <= ReportLength &&
+                                        if (usage == 0xCC && usagePage == 0xFF89 && featureLength is >= 6 and <= 64 &&
                                             HidD_GetAttributes(handle, ref attrs) && attrs.ProductID == 0x8910)
                                         {
                                             matchesDevice = true;
-                                            matchedReportLength = featureLength;
                                         }
                                     }
                                 }
@@ -119,7 +117,7 @@ public sealed class PerKeyHidService : IDisposable
                     if (matchesDevice)
                     {
                         matches++;
-                        if (matches == 1) found = new PerKeyHidService(handle, matchedReportLength);
+                        if (matches == 1) found = new PerKeyHidService(handle);
                         else CloseHandle(handle);
                     }
                 }
@@ -139,18 +137,24 @@ public sealed class PerKeyHidService : IDisposable
         return found;
     }
 
-    /// <summary>Sends a 5-byte command as a 16-byte feature report prefixed with 0xCC.</summary>
+    /// <summary>Sends a 5-byte command as a 64-byte feature report prefixed with 0xCC.</summary>
     public bool TrySend(byte command, byte d0, byte d1, byte d2, byte d3)
     {
         if (_handle == IntPtr.Zero || _handle == InvalidHandle) return false;
-        var report = new byte[_reportLength];
+        // Always send the full OEM 64-byte feature report; the MCU ignores shorter buffers.
+        var report = new byte[ReportLength];
         report[0] = ReportId;
         report[1] = command;
         report[2] = d0;
         report[3] = d1;
         report[4] = d2;
         report[5] = d3;
-        try { return HidD_SetFeature(_handle, report, (uint)report.Length); }
+        try
+        {
+            bool ok = HidD_SetFeature(_handle, report, (uint)report.Length);
+            if (!ok) AppEnvironment.Log($"Per-key HID write failed: Win32={Marshal.GetLastWin32Error()}");
+            return ok;
+        }
         catch { return false; }
     }
 

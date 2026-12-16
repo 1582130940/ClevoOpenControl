@@ -11,7 +11,7 @@ public partial class DonationWindow : FluentWindow
     {
         InitializeComponent();
         var loc = AppServices.Loc;
-        DialogTitleBar.Title = loc["About.DonationTitle"];
+        Title = DialogTitleBar.Title = loc["About.DonationTitle"];
         DonationText.Text = loc["About.DonationText"];
         DonationNote.Text = loc["About.DonationNote"];
         CloseButton.Content = loc["Common.OK"];

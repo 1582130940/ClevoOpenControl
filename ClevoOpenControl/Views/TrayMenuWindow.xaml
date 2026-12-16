@@ -31,15 +31,15 @@
                 </Border>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
                     <TextBlock x:Name="HeaderTitle" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
-                    <TextBlock x:Name="HeaderModel" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" />
+                    <TextBlock x:Name="HeaderModel" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" />
                 </StackPanel>
-                <TextBlock x:Name="HeaderVersion" Grid.Column="2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" VerticalAlignment="Center" />
+                <TextBlock x:Name="HeaderVersion" Grid.Column="2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" VerticalAlignment="Center" />
             </Grid>
 
             <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,0,4,6" />
 
             <!-- Power modes -->
-            <TextBlock x:Name="ModeHeader" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="8,0,0,4" />
+            <TextBlock x:Name="ModeHeader" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" Margin="8,0,0,4" />
             <StackPanel x:Name="ModePanel" Margin="0,0,0,4" />
 
             <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,6,4,6" />

@@ -5,7 +5,7 @@
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 

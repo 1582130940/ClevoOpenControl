@@ -19,6 +19,7 @@ public sealed class FanController : IDisposable
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
+    private volatile bool _stopRequested;
     private int _disposed;
     private int _inTick;
 
@@ -65,12 +66,37 @@ public sealed class FanController : IDisposable
         _missedSensorReads = 0;
         _lastTickUtc = DateTime.UtcNow;
         _lastModeCheckUtc = DateTime.MinValue;
+        _stopRequested = false;
         _active = true;
         try { _timer.Change(TimeSpan.FromMilliseconds(120), TimeSpan.FromMilliseconds(500)); } catch { }
         AppEnvironment.Log("Active fan scheduler started");
     }
 
+    /// <summary>
+    /// Stops the scheduler, waits for any in-flight tick to finish, then returns the fan
+    /// channels to firmware auto control. Serializing with <see cref="_gate"/> prevents a late
+    /// C1 manual duty write from overriding the EC fan mode after the user leaves Custom mode.
+    /// </summary>
     public void Deactivate()
+    {
+        if (!_active && !_stopRequested) return;
+        _stopRequested = true;
+        try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        bool locked = false;
+        try
+        {
+            try { locked = _gate.Wait(1500); } catch { locked = false; }
+            DeactivateLocked();
+        }
+        finally
+        {
+            if (locked) _gate.Release();
+            _stopRequested = false;
+        }
+    }
+
+    /// <summary>Must be called while holding <see cref="_gate"/>.</summary>
+    private void DeactivateLocked()
     {
         if (!_active) return;
         _active = false;
@@ -78,19 +104,21 @@ public sealed class FanController : IDisposable
         _lastWrittenDuty = -1;
         _currentDuties = [];
         _lastWrittenDuties = [];
-        try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
         try { _hardware.RestoreFirmwareFanAuto(); } catch { }
         AppEnvironment.Log("Active fan scheduler stopped; fan auto restored");
     }
 
     private void Tick()
     {
-        if (!_active || AppEnvironment.IsSafeMode) return;
+        if (!_active || _stopRequested || AppEnvironment.IsSafeMode) return;
         if (Interlocked.Exchange(ref _inTick, 1) != 0) return;
         try
         {
             _gate.Wait();
-            try { TickCore(); }
+            try
+            {
+                if (_active && !_stopRequested) TickCore();
+            }
             finally { _gate.Release(); }
         }
         catch (Exception ex)
@@ -105,8 +133,9 @@ public sealed class FanController : IDisposable
 
     private void TickCore()
     {
-        if (!_settings.Current.ActiveFanControl) { Deactivate(); return; }
-        if (!_hardware.Capabilities.HasFanControl) { Deactivate(); return; }
+        if (!_active || _stopRequested) return;
+        if (!_settings.Current.ActiveFanControl) { DeactivateLocked(); return; }
+        if (!_hardware.Capabilities.HasFanControl) { DeactivateLocked(); return; }
 
         var now = DateTime.UtcNow;
         // Verify the EC is still in Custom mode every 3 seconds (handles tray/Fn-key changes).
@@ -115,7 +144,7 @@ public sealed class FanController : IDisposable
             _lastModeCheckUtc = now;
             if (_hardware.GetFanMode() != FanMode.Custom)
             {
-                Deactivate();
+                DeactivateLocked();
                 return;
             }
         }
@@ -147,7 +176,7 @@ public sealed class FanController : IDisposable
             if (_missedSensorReads >= 8)
             {
                 AppEnvironment.Log("Fan scheduler stopped: no temperature sensor available");
-                Deactivate();
+                DeactivateLocked();
             }
             return;
         }
@@ -201,6 +230,7 @@ public sealed class FanController : IDisposable
             if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 1.0) changed = true;
         }
         _currentDuty = _currentDuties.Length > 0 ? _currentDuties.Max() : 0;
+        if (!_active || _stopRequested) return;
         if (changed && _hardware.ApplyManualFanDuties(rounded))
         {
             for (int i = 0; i < count; i++) _lastWrittenDuties[i] = rounded[i];
@@ -219,6 +249,9 @@ public sealed class FanController : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        // Give the fan channels back to firmware before the process goes away; otherwise a
+        // leftover C1 manual duty would keep overriding Auto/Max after COC exits.
+        try { Deactivate(); } catch { }
         _active = false;
         try { _timer.Dispose(); } catch { }
         // Keep _gate alive; a timer callback may still be unwinding during application exit.

@@ -4,7 +4,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
             <!-- About the app -->

@@ -5,7 +5,7 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="CcWarningBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
@@ -66,10 +66,10 @@
                 <!-- Mainboard + battery (upstream layout: two sections per card) -->
                 <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="BoardSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
-                        <Grid Height="88">
+                        <TextBlock x:Name="BoardSectionTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="PchTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="PchTempValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="BoardFanLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -79,9 +79,9 @@
                         </Grid>
                         <Border x:Name="BatteryDivider" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
                         <TextBlock x:Name="BatterySectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
-                        <Grid Height="66">
+                        <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="BatteryStatusLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="BatteryStatusValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="BatteryLevelLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -93,8 +93,8 @@
                 <!-- Memory + disk combined (upstream layout: two sections per card) -->
                 <Border x:Name="StorageCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="MemorySectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
-                        <Grid Height="88">
+                        <TextBlock x:Name="MemorySectionTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="MemoryUsageLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -108,7 +108,7 @@
                         </Grid>
                         <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
                         <TextBlock x:Name="DiskSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
-                        <Grid Height="66">
+                        <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="DiskUsageLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -159,11 +159,11 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
                                 <ComboBox x:Name="WinPowerAcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                                <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
                                 <ComboBox x:Name="WinPowerDcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
                             </StackPanel>
                         </Grid>
@@ -196,7 +196,7 @@
                             <Grid x:Name="GpuStatusGrid">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="20"/><RowDefinition Height="20"/><RowDefinition Height="20"/>
+                                    <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" x:Name="GpuCurrentModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />

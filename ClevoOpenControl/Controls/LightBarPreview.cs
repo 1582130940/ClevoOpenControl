@@ -14,9 +14,12 @@ namespace ClevoOpenControl.Controls;
 public sealed class LightBarPreview : FrameworkElement
 {
     private const int SegmentCount = 12;
+    private const int ActiveIntervalMs = 40;
+    private const int IdlePollIntervalMs = 500;
     private static readonly LinearGradientBrush DarkHousing = CreateHousing(true);
     private static readonly LinearGradientBrush LightHousing = CreateHousing(false);
     private readonly DispatcherTimer _timer;
+    private Window? _window;
 
     private static LinearGradientBrush CreateHousing(bool dark)
     {
@@ -45,22 +48,27 @@ public sealed class LightBarPreview : FrameworkElement
 
     public LightBarEffect PreviewEffect { get; set; } = LightBarEffect.Static;
     public int ColorRgb { get; set; } = 0x0000FF;
-    public int Brightness { get; set; } = 4;
-    public int Speed { get; set; } = 1;
+    public int Brightness { get; set; } = 2;
+    public int Speed { get; set; } = 2;
 
     public LightBarPreview()
     {
         SnapsToDevicePixels = true;
         ClipToBounds = true;
-        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
+        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(ActiveIntervalMs) };
         _timer.Tick += (_, _) =>
         {
             if (!IsAnimated) { _timer.Stop(); InvalidateVisual(); return; }
+            // The light bar follows the keyboard idle timer; pause both previews while asleep.
+            if (IsLightingAsleepNow()) { SetInterval(IdlePollIntervalMs); return; }
+            SetInterval(ActiveIntervalMs);
             _phase += 0.04;
             InvalidateVisual();
         };
         Loaded += (_, _) =>
         {
+            _window = Window.GetWindow(this);
+            if (_window is not null) _window.StateChanged += OnWindowStateChanged;
             ThemeService.ThemeApplied += OnThemeApplied;
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             IsVisibleChanged += OnIsVisibleChanged;
@@ -68,6 +76,8 @@ public sealed class LightBarPreview : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
+            if (_window is not null) _window.StateChanged -= OnWindowStateChanged;
+            _window = null;
             ThemeService.ThemeApplied -= OnThemeApplied;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
             IsVisibleChanged -= OnIsVisibleChanged;
@@ -78,8 +88,23 @@ public sealed class LightBarPreview : FrameworkElement
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateAnimationState();
 
+    private void OnWindowStateChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateAnimationState);
+
+    private void SetInterval(int ms)
+    {
+        var target = TimeSpan.FromMilliseconds(ms);
+        if (_timer.Interval != target) _timer.Interval = target;
+    }
+
+    private static bool IsLightingAsleepNow()
+    {
+        try { return AppServices.Hardware.IsLightingAsleep; }
+        catch { return false; }
+    }
+
     private bool IsAnimated =>
-        SystemParameters.ClientAreaAnimation && IsVisible && Brightness > 0 && PreviewEffect != LightBarEffect.Static;
+        SystemParameters.ClientAreaAnimation && IsVisible && _window?.WindowState != WindowState.Minimized &&
+        Brightness > 0 && PreviewEffect != LightBarEffect.Static;
 
     private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
 
@@ -93,7 +118,11 @@ public sealed class LightBarPreview : FrameworkElement
     {
         if (IsAnimated)
         {
-            if (!_timer.IsEnabled) _timer.Start();
+            if (!_timer.IsEnabled)
+            {
+                SetInterval(IsLightingAsleepNow() ? IdlePollIntervalMs : ActiveIntervalMs);
+                _timer.Start();
+            }
         }
         else
         {

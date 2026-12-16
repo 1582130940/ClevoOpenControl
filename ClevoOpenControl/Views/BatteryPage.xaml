@@ -5,7 +5,7 @@
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel>
+        <StackPanel Style="{StaticResource PageContentStyle}">
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
@@ -34,58 +34,78 @@
                     <ProgressBar x:Name="LevelBar" Height="6" Minimum="0" Maximum="100" Margin="0,0,0,12"
                                  Background="{DynamicResource ControlStrongFillColorDefaultBrush}"
                                  Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="32" />
-                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Grid Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LevelLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="LevelValue" Style="{StaticResource MetricValueStyle}"/>
+                    <StackPanel>
+                        <Grid Margin="0,3,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LevelLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="LevelValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CurrentCapLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="CurrentCapValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-                        <Grid Grid.Row="0" Grid.Column="3" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="CurrentCapLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="CurrentCapValue" Style="{StaticResource MetricValueStyle}"/>
+                        <Grid Margin="0,3,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FullCapLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="FullCapValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DesignCapLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="DesignCapValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-
-                        <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="FullCapLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="FullCapValue" Style="{StaticResource MetricValueStyle}"/>
+                        <Grid Margin="0,3,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ChargeRateLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="ChargeRateValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DischargeRateLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="DischargeRateValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-                        <Grid Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="DesignCapLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="DesignCapValue" Style="{StaticResource MetricValueStyle}"/>
+                        <Grid x:Name="ChargeLimitsRow" Margin="0,3,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="MaxChargeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="MaxChargeValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="MinChargeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="MinChargeValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-
-                        <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ChargeRateLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="ChargeRateValue" Style="{StaticResource MetricValueStyle}"/>
+                        <Grid Margin="0,3,0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryVoltageLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryVoltageValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-                        <Grid Grid.Row="2" Grid.Column="3" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="DischargeRateLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="DischargeRateValue" Style="{StaticResource MetricValueStyle}"/>
-                        </Grid>
-
-                        <Grid Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="MaxChargeLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="MaxChargeValue" Style="{StaticResource MetricValueStyle}"/>
-                        </Grid>
-                        <Grid Grid.Row="3" Grid.Column="3" Grid.ColumnSpan="2" Margin="0,2,0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="MinChargeLabel" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock Grid.Column="1" x:Name="MinChargeValue" Style="{StaticResource MetricValueStyle}"/>
-                        </Grid>
-                    </Grid>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
