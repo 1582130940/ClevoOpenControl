@@ -23,7 +23,7 @@
 
                 <!-- ============================ COOLING ============================ -->
                 <StackPanel x:Name="CoolingColumn" Grid.Column="0">
-                    <TextBlock x:Name="CoolingTitle" Style="{StaticResource SectionTitleStyle}" Margin="2,0,0,8" />
+                    <TextBlock x:Name="CoolingTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
                     <ui:CardControl x:Name="FanModeCard" Margin="0,0,0,8" Padding="14,12"
                                     CornerRadius="{DynamicResource PopupCornerRadius}">
                         <ui:CardControl.Icon>
@@ -48,24 +48,35 @@
                         <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center" Click="NoiselessToggle_Click" />
                     </ui:CardControl>
 
-                    <ui:CardControl x:Name="FanOffsetCard" Margin="0,0,0,8" Padding="14,12"
-                                    CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
-                        <ui:CardControl.Icon>
-                            <ui:FontIcon Glyph="&#xE9E9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </ui:CardControl.Icon>
-                        <ui:CardControl.Header>
-                            <controls:CardHeaderControl x:Name="FanOffsetHeader" />
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="FanOffsetSlider" Width="120" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
-                                    TickFrequency="25" TickPlacement="BottomRight" VerticalAlignment="Center" ValueChanged="FanOffsetSlider_ValueChanged" />
-                            <TextBox x:Name="FanOffsetBox" Width="58" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="3"
-                                     VerticalAlignment="Center" LostFocus="FanOffsetBox_LostFocus" KeyDown="FanOffsetBox_KeyDown" />
-                            <TextBlock x:Name="FanOffsetUnit" Text="%" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="3,0,0,0" />
-                            <ui:Button x:Name="FanOffsetApplyButton" Style="{StaticResource AppButtonStyle}" Click="FanOffsetApplyButton_Click" Margin="8,0,0,0" />
+                    <Border x:Name="FanOffsetCard" Style="{StaticResource CardStyle}" Margin="0,0,0,8" Visibility="Collapsed">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:FontIcon Glyph="&#xE9E9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
+                                             Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <controls:CardHeaderControl x:Name="FanOffsetHeader" Grid.Column="1" VerticalAlignment="Center" />
+                                <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="2" VerticalAlignment="Center" Checked="FanOffsetToggle_Changed" Unchecked="FanOffsetToggle_Changed" />
+                            </Grid>
+                            <Grid x:Name="FanOffsetEditor" Margin="0,10,0,0" IsEnabled="False">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="FanOffsetSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                        VerticalAlignment="Center" ValueChanged="FanOffsetSlider_ValueChanged" />
+                                <TextBox x:Name="FanOffsetBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="52" Margin="8,0,0,0"
+                                         MaxLength="3" LostFocus="FanOffsetBox_LostFocus" KeyDown="FanOffsetBox_KeyDown" />
+                                <TextBlock x:Name="FanOffsetUnit" Grid.Column="2" Text="%" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <ui:Button x:Name="FanOffsetApplyButton" Grid.Column="3" Style="{StaticResource AppButtonStyle}" Click="FanOffsetApplyButton_Click" Margin="8,0,0,0" />
+                            </Grid>
                         </StackPanel>
-                    </ui:CardControl>
+                    </Border>
 
                     <ui:CardControl x:Name="TurboFanCard" Margin="0,0,0,8" Padding="14,12"
                                     CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
@@ -105,6 +116,8 @@
                                     <ComboBox x:Name="FanSelectorCombo" Width="150" SelectionChanged="FanSelectorCombo_SelectionChanged" />
                                 </StackPanel>
                             </Grid>
+                            <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
 
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -133,8 +146,8 @@
                                                         <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetricLabelStyle}" />
-                                                    <TextBox Grid.Column="1" Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" Width="88" HorizontalAlignment="Left" />
-                                                    <TextBox Grid.Column="2" Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" Width="88" HorizontalAlignment="Left" />
+                                                    <TextBox Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" Width="76" HorizontalAlignment="Left" />
+                                                    <TextBox Grid.Column="2" Style="{StaticResource NumericBoxStyle}" Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" Width="76" HorizontalAlignment="Left" />
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -156,11 +169,11 @@
 
                 <!-- ============================= POWER ============================= -->
                 <StackPanel x:Name="PowerColumn" Grid.Column="2">
-                    <TextBlock x:Name="PowerTitle" Style="{StaticResource SectionTitleStyle}" Margin="2,0,0,8" />
+                    <TextBlock x:Name="PowerTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
                     <!-- CPU power limits -->
                     <Border x:Name="PlCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="PlTitle" Style="{StaticResource SubSectionTitleStyle}" />
                             <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
 
                             <Border Style="{StaticResource PillStyle}" Padding="10,7" Margin="0,0,0,10">
@@ -237,19 +250,15 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                    <TextBox x:Name="Pl1Box" />
+                                    <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                    <TextBox x:Name="Pl2Box" />
+                                    <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock x:Name="PlTimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBox x:Name="PlTimeBox" Width="52" Padding="4,6" TextAlignment="Right" MaxLength="6"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock x:Name="PlTimeUnit" Text="s" Style="{StaticResource MetricLabelStyle}" Margin="4,0,0,0" />
-                                    </StackPanel>
+                                    <TextBox x:Name="PlTimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="PlRangeHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,8" />
@@ -263,7 +272,7 @@
                     <!-- CPU feature switches -->
                     <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SubSectionTitleStyle}" />
                             <Grid x:Name="SpeedStepRow" Margin="0,2,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -282,11 +291,11 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="54" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
-                                    <TextBox x:Name="EppBox" Grid.Column="1" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="3" VerticalAlignment="Center"
+                                    <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="56" Margin="8,0,0,0" MaxLength="3"
                                              LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
                                     <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
                                 </Grid>
@@ -297,18 +306,18 @@
                     <!-- GPU power limit -->
                     <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SubSectionTitleStyle}" />
                             <TextBlock x:Name="GpuLimitDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Slider x:Name="GpuLimitSlider" Grid.Column="0" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
-                                <TextBox x:Name="GpuLimitBox" Grid.Column="1" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="6" VerticalAlignment="Center"
+                                <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="64" Margin="8,0,0,0" MaxLength="6"
                                          LostFocus="GpuLimitBox_LostFocus" KeyDown="GpuLimitBox_KeyDown" />
-                                <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="3,0,0,0" />
+                                <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
                             </Grid>
                             <TextBlock x:Name="GpuRangeText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <StackPanel Orientation="Horizontal">

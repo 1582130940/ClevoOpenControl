@@ -11,7 +11,17 @@ namespace ClevoOpenControl;
 
 public partial class App : Application
 {
+    private static string EventPrefix => AppEnvironment.IsSafeMode ? @"Local\ClevoOpenControl.Safe." : @"Local\ClevoOpenControl.";
+    private static string ExitRequestEventName => EventPrefix + "ExitRequest";
+    private static string ExitedEventName => EventPrefix + "Exited";
+    private static string ShowRequestEventName => EventPrefix + "ShowRequest";
+
     private Mutex? _mutex;
+    private EventWaitHandle? _exitRequestEvent;
+    private EventWaitHandle? _showRequestEvent;
+    private EventWaitHandle? _exitedEvent;
+    private RegisteredWaitHandle? _exitWait;
+    private RegisteredWaitHandle? _showWait;
     private bool _ownsMutex;
     private bool _exitRequested;
     private bool _forceShow;
@@ -24,6 +34,12 @@ public partial class App : Application
         base.OnStartup(e);
         AppEnvironment.ParseArgs(e.Args);
         // Installer/maintenance CLI switches: run silently and exit without showing a window.
+        if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
+        {
+            RequestRunningInstanceExit();
+            Shutdown(0);
+            return;
+        }
         if (e.Args.Any(a => a.Equals("--install-autostart", StringComparison.OrdinalIgnoreCase)))
         {
             AutoStartService.SetEnabled(true);
@@ -45,9 +61,23 @@ public partial class App : Application
         _mutex = new Mutex(true, mutexName, out _ownsMutex);
         if (!_ownsMutex)
         {
+            // A manual second launch (Start Menu, desktop shortcut) brings the running window forward.
+            if (!AppEnvironment.IsAutoStartLaunch)
+            {
+                try
+                {
+                    if (EventWaitHandle.TryOpenExisting(ShowRequestEventName, out var showEvent))
+                    {
+                        showEvent.Set();
+                        showEvent.Dispose();
+                    }
+                }
+                catch { }
+            }
             Shutdown(0);
             return;
         }
+        SetupInstanceEvents();
 
         DispatcherUnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += (_, args) => { AppEnvironment.Log("Unobserved task exception", args.Exception); args.SetObserved(); };
@@ -153,10 +183,15 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
         }
 
-        // First launch after installation always shows the main window; later launches follow
-        // the configured startup behaviour (minimized to tray by default).
+        // First launch after installation, or the first manual launch after an update, always
+        // shows the main window even if the saved startup preference is "minimize to tray".
+        // Autostart launches keep honoring the saved preference.
         bool firstRun = !settings.FirstRunCompleted;
-        bool shouldShow = _forceShow || firstRun || !settings.StartMinimized;
+        string currentVersion = AppEnvironment.VersionOnly;
+        bool versionChanged = !string.IsNullOrWhiteSpace(settings.LastNotifiedVersion) &&
+            !settings.LastNotifiedVersion.Equals(currentVersion, StringComparison.OrdinalIgnoreCase);
+        bool showAfterInstallOrUpdate = !AppEnvironment.IsAutoStartLaunch && (firstRun || versionChanged);
+        bool shouldShow = _forceShow || !settings.StartMinimized || showAfterInstallOrUpdate;
         settings.FirstRunCompleted = true;
         AppServices.Settings.Save();
 
@@ -169,22 +204,26 @@ public partial class App : Application
             AppServices.Tray.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
         }
 
-        // Show the built-in changelog once after the application version changes (skipped on first install).
-        if (!firstRun && !settings.LastNotifiedVersion.Equals(AppEnvironment.VersionOnly, StringComparison.OrdinalIgnoreCase))
+        // Show the built-in changelog once after the application version changes (skipped on first install
+        // and on autostart launches; a later manual launch will show both the window and the changelog).
+        if (!firstRun && versionChanged)
         {
-            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
-            AppServices.Settings.Save();
-            try
+            if (!AppEnvironment.IsAutoStartLaunch)
             {
-                var changelog = new ChangelogWindow();
-                changelog.ShowForOwner(window.IsVisible ? window : null);
-                AppEnvironment.Log($"Changelog shown for version {AppEnvironment.VersionOnly}");
+                settings.LastNotifiedVersion = currentVersion;
+                AppServices.Settings.Save();
+                try
+                {
+                    var changelog = new ChangelogWindow();
+                    changelog.ShowForOwner(window.IsVisible ? window : null);
+                    AppEnvironment.Log($"Changelog shown for version {currentVersion}");
+                }
+                catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
-            catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
         }
         else if (firstRun)
         {
-            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
+            settings.LastNotifiedVersion = currentVersion;
             AppServices.Settings.Save();
         }
 
@@ -395,8 +434,47 @@ public partial class App : Application
         e.Handled = true;
     }
 
+    private static void RequestRunningInstanceExit()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(ExitRequestEventName, out var request)) return;
+            using (request)
+            {
+                request.Set();
+                // Wait until the running instance has finished saving settings and releasing hardware.
+                if (EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited))
+                {
+                    using (exited) exited.WaitOne(TimeSpan.FromSeconds(10));
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void SetupInstanceEvents()
+    {
+        try
+        {
+            _exitRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitRequestEventName);
+            _showRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestEventName);
+            _exitedEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitedEventName);
+            _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequestEvent, (_, timedOut) =>
+            {
+                if (!timedOut) Dispatcher.BeginInvoke(ExitApplication);
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+            _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequestEvent, (_, timedOut) =>
+            {
+                if (!timedOut) Dispatcher.BeginInvoke(ShowMainWindow);
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+        }
+        catch (Exception ex) { AppEnvironment.Log("Single-instance events failed", ex); }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        try { _exitWait?.Unregister(null); } catch { }
+        try { _showWait?.Unregister(null); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.PanelWake.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
@@ -407,6 +485,11 @@ public partial class App : Application
         try { AppServices.Hardware.Dispose(); } catch { }
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();
+        // Signal the installer's closeCommand helper only after cleanup has completed.
+        try { _exitedEvent?.Set(); } catch { }
+        try { _exitRequestEvent?.Dispose(); } catch { }
+        try { _showRequestEvent?.Dispose(); } catch { }
+        try { _exitedEvent?.Dispose(); } catch { }
         base.OnExit(e);
     }
 }
