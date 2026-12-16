@@ -1,8 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -22,9 +21,9 @@ public sealed class ThemeOption
     public override string ToString() => Display;
 }
 
-public sealed class ChannelOption
+public sealed class StartupOption
 {
-    public UpdateChannel Channel { get; init; }
+    public bool MinimizeToTray { get; init; }
     public string Display { get; set; } = string.Empty;
     public override string ToString() => Display;
 }
@@ -33,11 +32,9 @@ public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
-    private string? _latestReleaseUrl;
-    private bool _releaseLoading;
     private readonly List<LangOption> _languages = [];
     private readonly List<ThemeOption> _themes = [];
-    private readonly List<ChannelOption> _channels = [];
+    private readonly List<StartupOption> _startupOptions = [];
 
     public SettingsPage()
     {
@@ -53,10 +50,14 @@ public partial class SettingsPage : UserControl
             new ThemeOption { Theme = ThemePreference.Dark },
             new ThemeOption { Theme = ThemePreference.Light },
         });
-        _channels.Add(new ChannelOption { Channel = UpdateChannel.GitHubRelease });
+        _startupOptions.AddRange(new[]
+        {
+            new StartupOption { MinimizeToTray = true },
+            new StartupOption { MinimizeToTray = false },
+        });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
-        UpdateChannelCombo.ItemsSource = _channels;
+        StartupBehaviorCombo.ItemsSource = _startupOptions;
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; LoadFromSettings(); }
@@ -78,13 +79,10 @@ public partial class SettingsPage : UserControl
             BuildOptionDisplays();
             LanguageCombo.SelectedItem = _languages.FirstOrDefault(l => l.Code == s.Language) ?? _languages[0];
             ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == s.Theme) ?? _themes[0];
-            UpdateChannelCombo.SelectedItem = _channels[0];
+            StartupBehaviorCombo.SelectedItem = _startupOptions.FirstOrDefault(o => o.MinimizeToTray == s.StartMinimized) ?? _startupOptions[0];
             OsdToggle.IsChecked = s.OsdEnabled;
-            StartMinimizedToggle.IsChecked = s.StartMinimized;
-            ShowOnStartupToggle.IsChecked = s.ShowMainWindowOnStartup;
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
-            VersionValue.Text = AppEnvironment.VersionDisplay;
             RefreshAcpiStatus();
         }
         finally { _loading = false; }
@@ -114,7 +112,8 @@ public partial class SettingsPage : UserControl
         _themes[0].Display = loc["Settings.Theme.System"];
         _themes[1].Display = loc["Settings.Theme.Dark"];
         _themes[2].Display = loc["Settings.Theme.Light"];
-        _channels[0].Display = loc["Settings.UpdateChannel.GitHub"];
+        _startupOptions[0].Display = loc["Settings.Startup.Minimized"];
+        _startupOptions[1].Display = loc["Settings.Startup.ShowWindow"];
     }
 
     private void ShowResult(bool success, string title, string message)
@@ -162,20 +161,13 @@ public partial class SettingsPage : UserControl
             OsdToggle.IsChecked = true;
             _loading = false;
         }
-        AppServices.Osd.Show(loc["Osd.Volume"], "65%", "");
+        AppServices.Osd.Show(loc["Osd.Volume"], "65%", "\uE767");
     }
 
-    private void StartMinimizedToggle_Click(object sender, RoutedEventArgs e)
+    private void StartupBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
-        AppServices.Settings.Current.StartMinimized = StartMinimizedToggle.IsChecked == true;
-        AppServices.Settings.Save();
-    }
-
-    private void ShowOnStartupToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        AppServices.Settings.Current.ShowMainWindowOnStartup = ShowOnStartupToggle.IsChecked == true;
+        if (_loading || StartupBehaviorCombo.SelectedItem is not StartupOption option) return;
+        AppServices.Settings.Current.StartMinimized = option.MinimizeToTray;
         AppServices.Settings.Save();
     }
 
@@ -285,56 +277,6 @@ public partial class SettingsPage : UserControl
         catch (Exception ex) { AppEnvironment.Log("Open install folder failed", ex); }
     }
 
-    private void UpdateChannelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || UpdateChannelCombo.SelectedItem is not ChannelOption option) return;
-        AppServices.Settings.Current.UpdateChannel = option.Channel;
-        AppServices.Settings.Save();
-    }
-
-    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
-    {
-        var loc = AppServices.Loc;
-        if (_releaseLoading) return;
-        _releaseLoading = true;
-        CheckUpdateButton.IsEnabled = false;
-        CheckUpdateButton.Content = loc["Common.Checking"];
-        try
-        {
-            var result = await AppServices.Updates.CheckAsync(force: true);
-            _latestReleaseUrl = result.ReleaseUrl ?? AppEnvironment.ReleaseUrl;
-            OpenReleaseButton.IsEnabled = true;
-            if (!result.Success)
-                ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
-            else if (result.UpdateAvailable)
-                ShowResult(true, string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty), result.ReleaseTitle ?? string.Empty);
-            else
-                ShowResult(true, string.Format(loc["Settings.UpToDate"], result.CurrentVersion), result.ReleaseTitle ?? string.Empty);
-        }
-        finally
-        {
-            _releaseLoading = false;
-            CheckUpdateButton.IsEnabled = true;
-            CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
-        }
-    }
-
-    private void ChangelogButton_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var dialog = new ChangelogWindow();
-            dialog.ShowForOwner(Window.GetWindow(this));
-        }
-        catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
-    }
-
-    private void OpenReleaseButton_Click(object sender, RoutedEventArgs e) =>
-        AppEnvironment.OpenUrl(_latestReleaseUrl ?? AppEnvironment.ReleaseUrl);
-
-    private void GitHubButton_Click(object sender, RoutedEventArgs e) =>
-        AppEnvironment.OpenUrl($"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}");
-
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
@@ -348,8 +290,7 @@ public partial class SettingsPage : UserControl
         OsdLabel.Text = loc["Settings.Osd"];
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
         WindowTitle.Text = loc["Settings.Window"];
-        StartMinimizedLabel.Text = loc["Settings.StartMinimized"];
-        ShowOnStartupLabel.Text = loc["Settings.ShowOnStartup"];
+        StartupBehaviorLabel.Text = loc["Settings.Startup"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
@@ -361,27 +302,18 @@ public partial class SettingsPage : UserControl
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
-        UpdatesTitle.Text = loc["Settings.Updates"];
-        UpdateChannelLabel.Text = loc["Settings.UpdateChannel"];
-        CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
-        OpenReleaseButton.Content = loc["Settings.OpenRelease"];
-        ChangelogButton.Content = loc["Settings.ViewChangelog"];
-        AboutTitle.Text = loc["Settings.About"];
-        DisclaimerText.Text = loc["Settings.Disclaimer"];
-        VersionLabel.Text = loc["Settings.Version"];
-        GitHubButton.Content = loc["Settings.GitHub"];
 
         bool previous = _loading;
         _loading = true;
         try
         {
             BuildOptionDisplays();
-            // Refresh ComboBox displays.
             var langIndex = LanguageCombo.SelectedIndex;
             var themeIndex = ThemeCombo.SelectedIndex;
+            var startupIndex = StartupBehaviorCombo.SelectedIndex;
             LanguageCombo.ItemsSource = null; LanguageCombo.ItemsSource = _languages; LanguageCombo.SelectedIndex = langIndex;
             ThemeCombo.ItemsSource = null; ThemeCombo.ItemsSource = _themes; ThemeCombo.SelectedIndex = themeIndex;
-            UpdateChannelCombo.ItemsSource = null; UpdateChannelCombo.ItemsSource = _channels; UpdateChannelCombo.SelectedIndex = 0;
+            StartupBehaviorCombo.ItemsSource = null; StartupBehaviorCombo.ItemsSource = _startupOptions; StartupBehaviorCombo.SelectedIndex = startupIndex;
         }
         finally { _loading = previous; }
     }

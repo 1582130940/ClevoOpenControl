@@ -1,10 +1,10 @@
-<Project>
+﻿<Project>
   <PropertyGroup>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>0.0.0.5</Version>
+    <Version>0.0.0.6</Version>
     <Authors>Clevo Open Control contributors</Authors>
     <Product>Clevo Open Control</Product>
     <Copyright>Copyright (c) Clevo Open Control contributors</Copyright>

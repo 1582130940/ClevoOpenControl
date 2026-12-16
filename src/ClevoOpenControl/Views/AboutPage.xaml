@@ -1,0 +1,57 @@
+﻿<UserControl x:Class="ClevoOpenControl.Views.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,16,20,20">
+        <StackPanel>
+            <TextBlock x:Name="TitleText" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
+
+            <!-- Updates -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="UpdatesTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,10" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="UpdateChannelLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="UpdateChannelCombo" Grid.Column="1" SelectionChanged="UpdateChannelCombo_SelectionChanged" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button x:Name="CheckUpdateButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CheckUpdateButton_Click" Margin="0,0,8,0" />
+                        <ui:Button x:Name="OpenReleaseButton" Style="{StaticResource AppButtonStyle}" Click="OpenReleaseButton_Click" IsEnabled="False" Margin="0,0,8,0" />
+                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- About -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="AboutTitle" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,18,0" />
+                        <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Donation -->
+            <Border Style="{StaticResource CardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="DonationTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="DonationText" Style="{StaticResource SubtleTextStyle}" />
+                    </StackPanel>
+                    <ui:Button x:Name="DonationButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
+                               Appearance="Primary" VerticalAlignment="Center" Click="DonationButton_Click" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
