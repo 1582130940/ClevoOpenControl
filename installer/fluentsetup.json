@@ -1,8 +1,8 @@
-﻿{
+{
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.0.7",
+    "Version": "0.0.0.8",
     "PawnIOVersion": "2.2.0.0"
   },
   "app": {
@@ -19,7 +19,7 @@
         "url": "https://github.com/1582130940/ClevoOpenControl"
       }
     ],
-    "icon": "../src/ClevoOpenControl/Assets/app.ico",
+    "icon": "../ClevoOpenControl/Assets/app.ico",
     "mainExecutable": "ClevoOpenControl.exe"
   },
   "files": {
@@ -75,8 +75,7 @@
       },
       "default": true,
       "detect": {
-        "scheduledTask": "ClevoOpenControl",
-        "runValue": "ClevoOpenControl"
+        "scheduledTask": "ClevoOpenControl"
       }
     }
   ],
@@ -109,12 +108,6 @@
       "timeoutSeconds": 45,
       "onFailure": "warn",
       "ifOption": "autostart",
-      "fallbackRunValue": {
-        "name": "ClevoOpenControl",
-        "arguments": [
-          "--autostart"
-        ]
-      },
       "name": {
         "en-US": "Registering Clevo Open Control to start with Windows",
         "zh-CN": "注册 Clevo Open Control 开机自启动",
