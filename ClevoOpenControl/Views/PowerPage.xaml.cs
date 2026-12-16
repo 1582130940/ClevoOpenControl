@@ -53,6 +53,7 @@ public partial class PowerPage : UserControl
             PowerPanel.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasPower ? Visibility.Collapsed : Visibility.Visible;
             PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
+            PowerStatusCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
 
             if (cap.HasPl1Pl2) ReloadPowerLimits();
             ReloadCpuFeatures();
@@ -64,6 +65,7 @@ public partial class PowerPage : UserControl
     // -----------------------------------------------------------------
     // Power limits (PL1 / PL2 / PL time) + live MSR + CPU package power
     // -----------------------------------------------------------------
+    /// <summary>Reloads both the read-only status card and the editable input fields.</summary>
     private void ReloadPowerLimits()
     {
         bool previous = _loading;
@@ -99,6 +101,18 @@ public partial class PowerPage : UserControl
             PlTimeBox.Text = $"{shownTime:0.##}";
         }
         finally { _loading = previous; }
+    }
+
+    /// <summary>Refreshes only the read-only status values without overwriting user input.</summary>
+    private void RefreshPowerStatus()
+    {
+        var loc = AppServices.Loc;
+        AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2, out var savedTime,
+            out var pl1Saved, out var pl2Saved, out var timeSaved);
+        DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : loc["Power.NotSet"];
+        DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : loc["Power.NotSet"];
+        DchuPlTimeValue.Text = timeSaved ? $"{savedTime:0.#} s" : loc["Power.NotSet"];
+        UpdateLivePowerReadout();
     }
 
     private void UpdateLivePowerReadout()
@@ -140,7 +154,7 @@ public partial class PowerPage : UserControl
         return $"{seconds:0.#} s";
     }
 
-    private void PlRefreshButton_Click(object sender, RoutedEventArgs e) => ReloadPowerLimits();
+    private void PlRefreshButton_Click(object sender, RoutedEventArgs e) => RefreshPowerStatus();
 
     private void PlApplyButton_Click(object sender, RoutedEventArgs e)
     {
@@ -373,7 +387,8 @@ public partial class PowerPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.PowerUnsupported"];
-        PowerTitle.Text = loc["Fan.PowerSection"];
+        PowerStatusTitle.Text = loc["Power.StatusTitle"];
+        PlRefreshButton.Content = loc["Common.Refresh"];
 
         PlTitle.Text = loc["Power.Title"];
         PlDesc.Text = loc["Power.PlDesc"];
@@ -392,7 +407,6 @@ public partial class PowerPage : UserControl
         PlTimeLabel.Text = loc["Power.PlTime"];
         PlRangeHint.Text = string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
-        PlRefreshButton.Content = loc["Common.Refresh"];
 
         CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
         SpeedStepTitle.Text = loc["Power.SpeedStep"];
