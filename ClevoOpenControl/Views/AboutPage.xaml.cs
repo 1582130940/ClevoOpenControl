@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 1582130940
+// SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Windows;
@@ -130,7 +130,6 @@ public partial class AboutPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
-        TitleText.Text = loc["Nav.About"];
         UpdatesTitle.Text = loc["Settings.Updates"];
         UpdateChannelLabel.Text = loc["Settings.UpdateChannel"];
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
