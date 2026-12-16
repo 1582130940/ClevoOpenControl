@@ -260,7 +260,7 @@ public partial class DashboardPage : UserControl
         _powerModeOptions[1].Display = loc["Mode.PowerSaving"];
         _powerModeOptions[2].Display = loc["Mode.Entertainment"];
         _powerModeOptions[3].Display = loc["Mode.Performance"];
-        // Power Saving is a Control Center EC mode offered on Insyde models when supported.
+        // Power Saving is a Control Center EC mode offered when supported.
         bool showPowerSaving = AppServices.Hardware.Capabilities.HasPowerSavingMode;
         var visible = _powerModeOptions.Where(o => showPowerSaving || o.Mode != PowerMode.PowerSaving).ToList();
         bool previous = _loading;
@@ -855,7 +855,9 @@ public partial class DashboardPage : UserControl
         ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
+        PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
         FanRuleTitle.Text = loc["Controls.FanRule"];
+        FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
         ReloadPowerModeOptions();
 
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];

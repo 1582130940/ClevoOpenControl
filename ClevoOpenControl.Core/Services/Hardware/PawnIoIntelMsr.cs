@@ -5,7 +5,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// <summary>
 /// Read-only CPU thermal and RAPL package power telemetry through the signed PawnIO IntelMSR module.
 /// Uses MSR_IA32_PACKAGE_THERM_STATUS (0x1B1), MSR_IA32_THERM_STATUS (0x19C), MSR_IA32_TEMPERATURE_TARGET (0x1A2),
-/// MSR_RAPL_POWER_UNIT (0x606) and MSR_PKG_ENERGY_STATUS (0x611).
+/// MSR_RAPL_POWER_UNIT (0x606), MSR_PKG_POWER_LIMIT (0x610) and MSR_PKG_ENERGY_STATUS (0x611).
 /// </summary>
 public sealed class PawnIoIntelMsr : IDisposable
 {
@@ -119,12 +119,13 @@ public sealed class PawnIoIntelMsr : IDisposable
     }
 
     /// <summary>
-    /// Reads the live package RAPL PL1/PL2 MSRs (MSR 0x610). This reflects limits written by
-    /// other tools such as ThrottleStop, not just the DCHU cached values.
+    /// Reads the live package RAPL PL1/PL2 limits and time windows from MSR 0x610.
+    /// Power fields are bits 0-14 / 32-46, time windows are bits 17-23 / 49-55,
+    /// scaled by the power and time units in MSR_RAPL_POWER_UNIT (0x606).
     /// </summary>
-    public bool TryReadRapPowerLimits(out double pl1W, out double pl2W)
+    public bool TryReadRapPowerLimits(out double pl1W, out double pl2W, out double pl1Seconds, out double pl2Seconds)
     {
-        pl1W = pl2W = 0;
+        pl1W = pl2W = pl1Seconds = pl2Seconds = 0;
         if (AppEnvironment.IsSafeMode) return false;
         lock (_gate)
         {
@@ -134,6 +135,9 @@ public sealed class PawnIoIntelMsr : IDisposable
             int powerExp = (int)(unitMsr & 0x0F);
             if (powerExp > 15) return false;
             double powerUnit = Math.Pow(2, -powerExp);
+            int timeExp = (int)((unitMsr >> 16) & 0x1F);
+            if (timeExp > 24) return false;
+            double timeUnit = Math.Pow(2, -timeExp);
             if (!TryReadMsrLocked(MsrPkgPowerLimit, out var limitMsr)) return false;
             int pl1Raw = (int)(limitMsr & 0x7FFF);
             int pl2Raw = (int)((limitMsr >> 32) & 0x7FFF);
@@ -141,11 +145,32 @@ public sealed class PawnIoIntelMsr : IDisposable
             double p1 = pl1Raw * powerUnit;
             double p2 = pl2Raw * powerUnit;
             if (p1 is < 1 or > 1000 || p2 is < 1 or > 1000) return false;
+            // Time windows are 7-bit fields encoded as 2^Y * (1 + F/4) * time_unit,
+            // where F is bits 6:5 and Y is bits 4:0 of the field (Intel SDM Vol. 3B 14.9.3).
+            int t1Raw = (int)((limitMsr >> 17) & 0x7F);
+            int t2Raw = (int)((limitMsr >> 49) & 0x7F);
+            static double DecodeTimeWindow(int raw, double unit)
+            {
+                if (raw <= 0) return 0;
+                int y = raw & 0x1F;
+                int f = (raw >> 5) & 0x03;
+                return Math.Pow(2, y) * (1.0 + f / 4.0) * unit;
+            }
+            double t1 = DecodeTimeWindow(t1Raw, timeUnit);
+            double t2 = DecodeTimeWindow(t2Raw, timeUnit);
+            // An out-of-range or unset window must not discard the readable PL1/PL2 limits.
+            if (double.IsNaN(t1) || double.IsInfinity(t1) || t1 < 0 || t1 > 1000) t1 = 0;
+            if (double.IsNaN(t2) || double.IsInfinity(t2) || t2 < 0 || t2 > 1000) t2 = 0;
             pl1W = p1;
             pl2W = p2;
+            pl1Seconds = t1;
+            pl2Seconds = t2;
             return true;
         }
     }
+
+    public bool TryReadRapPowerLimits(out double pl1W, out double pl2W) =>
+        TryReadRapPowerLimits(out pl1W, out pl2W, out _, out _);
 
     /// <summary>Checks whether the RAPL power unit and package energy counter are readable.</summary>
     public bool TryProbePackageEnergy()

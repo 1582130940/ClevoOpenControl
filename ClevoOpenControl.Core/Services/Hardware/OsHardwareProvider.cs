@@ -1129,8 +1129,6 @@ public sealed class OsHardwareProvider
         catch (Exception ex) { AppEnvironment.Log("Set volume failed", ex); return false; }
     }
 
-    private ushort[]? _originalRamp;
-
     public bool TryGetBlueLightPercent(out double percent)
     {
         percent = 0;
@@ -1145,7 +1143,9 @@ public sealed class OsHardwareProvider
                 // Clevo CC uses gamma 1.0..2.0; estimate the continuous percent from the blue midpoint.
                 double b = ramp.Blue[127] / 65535.0;
                 double gamma = b > 0 ? Math.Log(b) / Math.Log(0.5) : 1.0;
-                percent = Math.Clamp((gamma - 1.0) * 100.0, 0, 100);
+                double value = Math.Round(Math.Clamp((gamma - 1.0) * 100.0, 0, 100));
+                // A neutral ramp reads back as ~1% because 256*127 is not an exact half-scale value.
+                percent = value <= 2.0 ? 0 : value;
                 return true;
             }
             finally { ReleaseDC(IntPtr.Zero, dc); }
@@ -1163,26 +1163,14 @@ public sealed class OsHardwareProvider
             if (dc == IntPtr.Zero) return false;
             try
             {
-                if (_originalRamp is null && GetDeviceGammaRamp(dc, ref ramp))
-                {
-                    _originalRamp = new ushort[256 * 3];
-                    Array.Copy(ramp.Red, 0, _originalRamp, 0, 256);
-                    Array.Copy(ramp.Green, 0, _originalRamp, 256, 256);
-                    Array.Copy(ramp.Blue, 0, _originalRamp, 512, 256);
-                }
                 // Continuous blue-channel gamma from 1.0 (off) to 2.0 (full filter), matching Clevo CC.
+                // At 0% gamma is 1.0, restoring a neutral identity ramp.
                 double gamma = 1.0 + percent / 100.0;
                 for (int i = 0; i < 256; i++)
                 {
                     ramp.Red[i] = (ushort)(256 * i);
                     ramp.Green[i] = (ushort)(256 * i);
                     ramp.Blue[i] = (ushort)Math.Clamp(256.0 / gamma * i, 0, 65535);
-                }
-                if (percent <= 0.01 && _originalRamp is not null)
-                {
-                    Array.Copy(_originalRamp, 0, ramp.Red, 0, 256);
-                    Array.Copy(_originalRamp, 256, ramp.Green, 0, 256);
-                    Array.Copy(_originalRamp, 512, ramp.Blue, 0, 256);
                 }
                 return SetDeviceGammaRamp(dc, ref ramp);
             }

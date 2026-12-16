@@ -60,7 +60,9 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="FanOffsetSlider" Width="120" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
                                     TickFrequency="25" TickPlacement="BottomRight" VerticalAlignment="Center" ValueChanged="FanOffsetSlider_ValueChanged" />
-                            <TextBlock x:Name="FanOffsetValue" Style="{StaticResource MetricValueStyle}" Width="42" TextAlignment="Right" VerticalAlignment="Center" />
+                            <TextBox x:Name="FanOffsetBox" Width="58" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="3"
+                                     VerticalAlignment="Center" LostFocus="FanOffsetBox_LostFocus" KeyDown="FanOffsetBox_KeyDown" />
+                            <TextBlock x:Name="FanOffsetUnit" Text="%" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="3,0,0,0" />
                             <ui:Button x:Name="FanOffsetApplyButton" Style="{StaticResource AppButtonStyle}" Click="FanOffsetApplyButton_Click" Margin="8,0,0,0" />
                         </StackPanel>
                     </ui:CardControl>
@@ -206,6 +208,14 @@
                                         <TextBlock x:Name="LivePl2Label" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="LivePl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                                     </Grid>
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="LivePlTimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                        <TextBlock x:Name="LivePlTimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                    </Grid>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -235,7 +245,11 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock x:Name="PlTimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                    <ComboBox x:Name="PlTimeCombo" Width="74" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="PlTimeBox" Width="52" Padding="4,6" TextAlignment="Right" MaxLength="6"
+                                                 VerticalAlignment="Center" />
+                                        <TextBlock x:Name="PlTimeUnit" Text="s" Style="{StaticResource MetricLabelStyle}" Margin="4,0,0,0" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="PlRangeHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,8" />
@@ -268,26 +282,15 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="44" />
+                                        <ColumnDefinition Width="54" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
-                                    <TextBlock x:Name="EppValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <TextBox x:Name="EppBox" Grid.Column="1" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="3" VerticalAlignment="Center"
+                                             LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
                                     <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>
-                            <Border x:Name="C1ESeparator" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
-                            <Grid x:Name="C1ERow">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
-                                    <TextBlock x:Name="C1ETitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    <TextBlock x:Name="C1EDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                </StackPanel>
-                                <ui:ToggleSwitch x:Name="C1EToggle" Grid.Column="1" VerticalAlignment="Center" Click="C1EToggle_Click" />
-                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -299,10 +302,13 @@
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="56" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Slider x:Name="GpuLimitSlider" Grid.Column="0" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
-                                <TextBlock x:Name="GpuLimitValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" VerticalAlignment="Center" />
+                                <TextBox x:Name="GpuLimitBox" Grid.Column="1" Padding="4,6" Margin="6,0,0,0" TextAlignment="Right" MaxLength="6" VerticalAlignment="Center"
+                                         LostFocus="GpuLimitBox_LostFocus" KeyDown="GpuLimitBox_KeyDown" />
+                                <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="3,0,0,0" />
                             </Grid>
                             <TextBlock x:Name="GpuRangeText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                             <StackPanel Orientation="Horizontal">

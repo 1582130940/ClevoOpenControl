@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using System.Windows.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -20,15 +22,24 @@ public partial class FanPage : UserControl
     private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private bool _drawingPreview;
     private GpuPowerLimitInfo? _gpuInfo;
+    private readonly DispatcherTimer _livePowerTimer;
 
     public FanPage()
     {
         InitializeComponent();
         FanPointsItems.ItemsSource = _fanRows;
+        _livePowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _livePowerTimer.Tick += (_, _) =>
+        {
+            if (IsVisible && Window.GetWindow(this) is { IsVisible: true, WindowState: not WindowState.Minimized })
+                UpdateLivePowerReadout();
+        };
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; ReloadAll(); }
+            _livePowerTimer.Start();
         };
+        Unloaded += (_, _) => _livePowerTimer.Stop();
     }
 
     public void OnNavigatedTo()
@@ -45,7 +56,7 @@ public partial class FanPage : UserControl
         try
         {
             bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode;
-            bool hasPower = cap.HasPl1Pl2 || cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasC1EControl || cap.HasGpuPowerLimit;
+            bool hasPower = cap.HasPl1Pl2 || cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasGpuPowerLimit;
             CoolingColumn.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             PowerColumn.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
             UpdateColumnLayout(hasCooling, hasPower);
@@ -134,9 +145,9 @@ public partial class FanPage : UserControl
             FanOffsetCard.Visibility = cap.HasFanOffsetControl ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasFanOffsetControl)
             {
-                int offset = AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0;
-                FanOffsetSlider.Value = Math.Clamp(offset, 0, 100);
-                FanOffsetValue.Text = $"{offset}%";
+                int offset = Math.Clamp(AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0, 0, 100);
+                FanOffsetSlider.Value = offset;
+                FanOffsetBox.Text = offset.ToString(CultureInfo.InvariantCulture);
             }
             TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasTurboFanSwitch)
@@ -147,13 +158,38 @@ public partial class FanPage : UserControl
 
     private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (FanOffsetValue is null) return;
-        FanOffsetValue.Text = $"{Math.Round(e.NewValue):0}%";
+        if (FanOffsetBox is null) return;
+        FanOffsetBox.Text = $"{Math.Round(e.NewValue):0}";
+    }
+
+    private void FanOffsetBox_LostFocus(object sender, RoutedEventArgs e) => CommitFanOffsetBox();
+
+    private void FanOffsetBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitFanOffsetBox();
+        e.Handled = true;
+    }
+
+    private void CommitFanOffsetBox()
+    {
+        if (FanOffsetBox is null) return;
+        if (int.TryParse(FanOffsetBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            value = Math.Clamp(value, 0, 100);
+            FanOffsetSlider.Value = value;
+            FanOffsetBox.Text = value.ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            FanOffsetBox.Text = $"{Math.Round(FanOffsetSlider.Value):0}";
+        }
     }
 
     private void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        CommitFanOffsetBox();
         int percent = (int)Math.Round(FanOffsetSlider.Value);
         FanOffsetApplyButton.IsEnabled = false;
         bool ok;
@@ -518,29 +554,46 @@ public partial class FanPage : UserControl
                 ? $"{plTime:0.#} s"
                 : AppServices.Loc["Common.Dash"];
 
-            if (AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2))
-            {
-                LivePl1Value.Text = $"{live1:0.#} W";
-                LivePl2Value.Text = $"{live2:0.#} W";
-            }
-            else
-            {
-                LivePl1Value.Text = AppServices.Loc["Common.Dash"];
-                LivePl2Value.Text = AppServices.Loc["Common.Dash"];
-            }
-            double? pkg = AppServices.Telemetry?.Current?.CpuPowerW;
-            if (!pkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) pkg = p;
-            PkgPowerValue.Text = pkg.HasValue ? $"{pkg.Value:0.#} W" : AppServices.Loc["Common.Dash"];
+            UpdateLivePowerReadout();
 
             Pl1Box.Text = shownPl1.ToString();
             Pl2Box.Text = shownPl2.ToString();
-            var timeItems = HardwareService.PlTimeOptions.Select(v => $"{v} s").ToList();
-            PlTimeCombo.ItemsSource = timeItems;
             float currentTime = AppServices.Hardware.TryReadPlTime(out var t) ? t : 28;
-            int nearest = HardwareService.PlTimeOptions.OrderBy(v => Math.Abs(v - currentTime)).First();
-            PlTimeCombo.SelectedItem = $"{nearest} s";
+            PlTimeBox.Text = $"{currentTime:0.##}";
         }
         finally { _loading = previous; }
+    }
+
+    private void UpdateLivePowerReadout()
+    {
+        if (LivePl1Value is null) return;
+        if (AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveTime1, out var liveTime2))
+        {
+            LivePl1Value.Text = $"{live1:0.#} W";
+            LivePl2Value.Text = $"{live2:0.#} W";
+            LivePlTimeValue.Text = liveTime1 <= 0 && liveTime2 <= 0
+                ? AppServices.Loc["Common.Dash"]
+                : $"{FormatSeconds(liveTime1)} / {FormatSeconds(liveTime2)}";
+            LivePlTimeValue.ToolTip = "PL1 / PL2";
+        }
+        else
+        {
+            LivePl1Value.Text = AppServices.Loc["Common.Dash"];
+            LivePl2Value.Text = AppServices.Loc["Common.Dash"];
+            LivePlTimeValue.Text = AppServices.Loc["Common.Dash"];
+            LivePlTimeValue.ToolTip = null;
+        }
+        double? pkg = AppServices.Telemetry?.Current?.CpuPowerW;
+        if (!pkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) pkg = p;
+        PkgPowerValue.Text = pkg.HasValue ? $"{pkg.Value:0.#} W" : AppServices.Loc["Common.Dash"];
+    }
+
+    private static string FormatSeconds(double seconds)
+    {
+        if (seconds <= 0) return "0 s";
+        if (seconds < 1) return $"{seconds * 1000:0.#} ms";
+        if (seconds < 10) return $"{seconds:0.##} s";
+        return $"{seconds:0.#} s";
     }
 
     private void PlRefreshButton_Click(object sender, RoutedEventArgs e) => ReloadPowerLimits();
@@ -561,11 +614,12 @@ public partial class FanPage : UserControl
             return;
         }
         float? plTime = null;
-        if (PlTimeCombo.SelectedItem is string timeText)
+        if (!TryParseNumber(PlTimeBox.Text, out var secs) || secs < 1 || secs > 128)
         {
-            var digits = new string(timeText.TakeWhile(char.IsDigit).ToArray());
-            if (int.TryParse(digits, out var secs)) plTime = secs;
+            FluentDialog.Warn(loc["Power.PlTimeRange"]);
+            return;
         }
+        plTime = (float)Math.Round(secs, 2);
         PlApplyButton.IsEnabled = false;
         bool ok;
         try
@@ -585,18 +639,16 @@ public partial class FanPage : UserControl
     }
 
     // -----------------------------------------------------------------
-    // CPU power policy switches (SpeedStep / Speed Shift EPP / C1E)
+    // CPU power policy switches (SpeedStep / Speed Shift EPP)
     // -----------------------------------------------------------------
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasC1EControl;
+        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
         SpeedStepRow.Visibility = cap.HasSpeedStepControl ? Visibility.Visible : Visibility.Collapsed;
         SpeedShiftRow.Visibility = cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
-        C1ERow.Visibility = cap.HasC1EControl ? Visibility.Visible : Visibility.Collapsed;
-        C1ESeparator.Visibility = cap.HasC1EControl && cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
@@ -605,12 +657,10 @@ public partial class FanPage : UserControl
                 SpeedStepToggle.IsChecked = AppServices.Hardware.TryReadSpeedStep(out var ss) && ss;
             if (cap.HasSpeedShiftControl)
             {
-                var epp = AppServices.Hardware.TryReadSpeedShiftEpp(out var ac, out var dc) ? ac : 50;
-                EppSlider.Value = Math.Clamp(epp, 0, 100);
-                EppValue.Text = $"{epp}";
+                int epp = Math.Clamp(AppServices.Hardware.TryReadSpeedShiftEpp(out var ac, out var dc) ? ac : 50, 0, 100);
+                EppSlider.Value = epp;
+                EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
             }
-            if (cap.HasC1EControl)
-                C1EToggle.IsChecked = AppServices.Hardware.TryReadC1E(out var c1e) && c1e;
         }
         finally { _loading = previous; }
     }
@@ -636,12 +686,37 @@ public partial class FanPage : UserControl
 
     private void EppSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (EppValue is null) return;
-        EppValue.Text = $"{Math.Round(e.NewValue):0}";
+        if (EppBox is null) return;
+        EppBox.Text = $"{Math.Round(e.NewValue):0}";
+    }
+
+    private void EppBox_LostFocus(object sender, RoutedEventArgs e) => CommitEppBox();
+
+    private void EppBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitEppBox();
+        e.Handled = true;
+    }
+
+    private void CommitEppBox()
+    {
+        if (EppBox is null) return;
+        if (int.TryParse(EppBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            value = Math.Clamp(value, 0, 100);
+            EppSlider.Value = value;
+            EppBox.Text = value.ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            EppBox.Text = $"{Math.Round(EppSlider.Value):0}";
+        }
     }
 
     private void EppApplyButton_Click(object sender, RoutedEventArgs e)
     {
+        CommitEppBox();
         int value = (int)Math.Round(EppSlider.Value);
         EppApplyButton.IsEnabled = false;
         bool ok;
@@ -656,25 +731,6 @@ public partial class FanPage : UserControl
         {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             ReloadCpuFeatures();
-        }
-    }
-
-    private void C1EToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        bool enabled = C1EToggle.IsChecked == true;
-        C1EToggle.IsEnabled = false;
-        bool ok;
-        try { ok = AppServices.Hardware.SetC1E(enabled); }
-        finally { C1EToggle.IsEnabled = true; }
-        if (ok)
-        {
-            AppServices.Osd.Show(AppServices.Loc["Power.C1E"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            if (AppServices.Hardware.TryReadC1E(out var actual)) C1EToggle.IsChecked = actual;
         }
     }
 
@@ -695,8 +751,9 @@ public partial class FanPage : UserControl
         {
             GpuLimitSlider.Minimum = _gpuInfo.MinW;
             GpuLimitSlider.Maximum = _gpuInfo.MaxW;
-            GpuLimitSlider.Value = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
-            GpuLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
+            double current = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
+            GpuLimitSlider.Value = current;
+            GpuLimitBox.Text = $"{current:0.#}";
             GpuRangeText.Text = string.Format(AppServices.Loc["Power.GpuRange"], _gpuInfo.MinW, _gpuInfo.MaxW, _gpuInfo.CurrentW, _gpuInfo.DefaultW);
         }
         finally { _loading = previous; }
@@ -704,13 +761,45 @@ public partial class FanPage : UserControl
 
     private void GpuLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (GpuLimitValue is null) return;
-        GpuLimitValue.Text = $"{e.NewValue:0.#} W";
+        if (GpuLimitBox is null) return;
+        GpuLimitBox.Text = $"{e.NewValue:0.#}";
+    }
+
+    private void GpuLimitBox_LostFocus(object sender, RoutedEventArgs e) => CommitGpuLimitBox();
+
+    private void GpuLimitBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitGpuLimitBox();
+        e.Handled = true;
+    }
+
+    private void CommitGpuLimitBox()
+    {
+        if (GpuLimitBox is null) return;
+        if (TryParseNumber(GpuLimitBox.Text, out var watts))
+        {
+            watts = Math.Round(Math.Clamp(watts, GpuLimitSlider.Minimum, GpuLimitSlider.Maximum), 1);
+            GpuLimitSlider.Value = watts;
+            GpuLimitBox.Text = $"{watts:0.#}";
+        }
+        else
+        {
+            GpuLimitBox.Text = $"{GpuLimitSlider.Value:0.#}";
+        }
+    }
+
+    private static bool TryParseNumber(string text, out double value)
+    {
+        text = text.Trim();
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+               double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
     }
 
     private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_gpuInfo is null) return;
+        CommitGpuLimitBox();
         double watts = Math.Round(GpuLimitSlider.Value, 1);
         GpuApplyButton.IsEnabled = false;
         bool ok;
@@ -774,6 +863,7 @@ public partial class FanPage : UserControl
         LiveCurrentTitle.Text = loc["Power.LiveCurrent"];
         LivePl1Label.Text = loc["Power.LivePl1"];
         LivePl2Label.Text = loc["Power.LivePl2"];
+        LivePlTimeLabel.Text = loc["Power.LivePlTime"];
         PkgPowerLabel.Text = loc["Power.PkgPower"];
         Pl1Label.Text = loc["Power.Pl1Input"];
         Pl2Label.Text = loc["Power.Pl2Input"];
@@ -788,8 +878,6 @@ public partial class FanPage : UserControl
         SpeedShiftTitle.Text = loc["Power.SpeedShift"];
         SpeedShiftDesc.Text = loc["Power.SpeedShiftDesc"];
         EppApplyButton.Content = loc["Common.Apply"];
-        C1ETitle.Text = loc["Power.C1E"];
-        C1EDesc.Text = loc["Power.C1EDesc"];
 
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
         GpuLimitDesc.Text = loc["Power.GpuLimitDesc"];

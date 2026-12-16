@@ -114,20 +114,20 @@ public sealed class OsdService : IDisposable
             case 0x14: // Caps Lock
             {
                 bool caps = (GetKeyState(0x14) & 1) != 0;
-                Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
+                Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "A");
                 CapsLockPressed?.Invoke(this, EventArgs.Empty);
                 break;
             }
             case 0x90: // Num Lock
             {
                 bool num = (GetKeyState(0x90) & 1) != 0;
-                Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
+                Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "1");
                 break;
             }
             case 0x91: // Scroll Lock
             {
                 bool scroll = (GetKeyState(0x91) & 1) != 0;
-                Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "\uE72E");
+                Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "S");
                 break;
             }
             case 0xAD: // Volume mute
@@ -371,6 +371,12 @@ public sealed class OsdWindow : Window
         _subtitle.Text = subtitle;
         _subtitle.Visibility = string.IsNullOrEmpty(subtitle) ? Visibility.Collapsed : Visibility.Visible;
         _icon.Text = glyph;
+        bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
+        _icon.FontFamily = iconFontGlyph
+            ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
+            : new FontFamily("Segoe UI Variable Display,Segoe UI");
+        _icon.FontSize = iconFontGlyph ? 17 : 16;
+        _icon.FontWeight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
         _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
 
         if (!IsVisible) Show();

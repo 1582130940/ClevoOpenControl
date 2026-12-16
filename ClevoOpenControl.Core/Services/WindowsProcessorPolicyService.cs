@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// CPU frequency, HWP EPP and idle-state controls through the active Windows power scheme.
-/// The signed PawnIO IntelMSR module only permits RAPL/PL MSR access, so these three features
+/// CPU frequency and HWP EPP controls through the active Windows power scheme.
+/// The signed PawnIO IntelMSR module only permits RAPL/PL MSR access, so these features
 /// use Windows' documented processor power policies instead of raw MSR writes:
 /// SpeedStep = Processor performance state range (PROCTHROTTLEMIN/MAX),
-/// Speed Shift EPP = PERFEPP, C1E/idle states = IDLEDISABLE.
+/// Speed Shift EPP = PERFEPP.
 /// </summary>
 public static class WindowsProcessorPolicyService
 {
@@ -15,12 +15,10 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid ProcThrottleMin = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
     private static readonly Guid ProcThrottleMax = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
     private static readonly Guid PerfEpp = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
-    private static readonly Guid IdleDisable = new("5d76a2ca-e8c0-402f-a133-2158492d58ad");
 
     private static readonly object MockGate = new();
     private static bool _mockSpeedStep = true;
     private static int _mockEpp = 50;
-    private static bool _mockC1E = true;
 
     public const int EppMin = 0;
     public const int EppMax = 100;
@@ -90,18 +88,17 @@ public static class WindowsProcessorPolicyService
         return r1 == 0 && r2 == 0 && r3 == 0;
     }
 
-    /// <summary>Read-only capability probe for the three hidden processor policy settings.</summary>
-    public static void Probe(out bool speedStep, out bool speedShift, out bool c1e)
+    /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
+    public static void Probe(out bool speedStep, out bool speedShift)
     {
-        speedStep = speedShift = c1e = false;
+        speedStep = speedShift = false;
         if (AppEnvironment.IsSafeMode)
         {
-            speedStep = speedShift = c1e = true;
+            speedStep = speedShift = true;
             return;
         }
         if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) speedStep = true;
         speedShift = TryReadPair(PerfEpp, out _, out _);
-        c1e = TryReadPair(IdleDisable, out _, out _);
     }
 
     public static bool TryReadSpeedStep(out bool enabled)
@@ -157,28 +154,5 @@ public static class WindowsProcessorPolicyService
             lock (MockGate) { _mockEpp = value; return true; }
         }
         return TryWritePair(PerfEpp, (uint)value, (uint)value);
-    }
-
-    public static bool TryReadC1E(out bool enabled)
-    {
-        enabled = true;
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate) { enabled = _mockC1E; return true; }
-        }
-        if (!TryReadPair(IdleDisable, out var ac, out var dc)) return false;
-        enabled = ac == 0 && dc == 0;
-        return true;
-    }
-
-    /// <summary>IDLEDISABLE 0 = idle states enabled (C1E on), 1 = processor idle disabled.</summary>
-    public static bool SetC1E(bool enabled)
-    {
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate) { _mockC1E = enabled; return true; }
-        }
-        uint value = enabled ? 0u : 1u;
-        return TryWritePair(IdleDisable, value, value);
     }
 }

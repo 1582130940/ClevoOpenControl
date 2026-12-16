@@ -23,7 +23,6 @@ public sealed class HardwareCapabilities
     public bool HasPowerSavingMode { get; set; }
     public bool HasSpeedStepControl { get; set; }
     public bool HasSpeedShiftControl { get; set; }
-    public bool HasC1EControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 
     public bool HasFanControl { get; set; }
@@ -92,7 +91,7 @@ public sealed class HardwareCapabilities
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 
-    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasC1EControl || HasGpuPowerLimit;
+    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasGpuPowerLimit;
     public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 }
 

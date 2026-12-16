@@ -257,6 +257,7 @@ public partial class LightingPage : UserControl
                     GroupName = "KeyboardEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
                     Margin = new Thickness(0, 0, 6, 6),
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
                 };
                 rb.Checked += (s, _) =>
                 {
@@ -284,6 +285,7 @@ public partial class LightingPage : UserControl
                     GroupName = "LightBarEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
                     Margin = new Thickness(0, 0, 6, 6),
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
                 };
                 rb.Checked += (s, _) =>
                 {
@@ -331,7 +333,13 @@ public partial class LightingPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
         });
-        panel.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 110,
+        });
         return panel;
     }
 

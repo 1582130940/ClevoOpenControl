@@ -16,12 +16,11 @@
 </div>
 
 > [!IMPORTANT]
-> Clevo Open Control（简称 COC）是一个独立的社区项目，与蓝天（Clevo）、同方（Tongfang）、Insyde、Intel、NVIDIA、
-> Monster、神舟（Hasee）、机械革命（Machenike）、TUXEDO 或任何其他笔记本 OEM/ODM 厂商均无关联，也未获得其认可、
-> 赞助或授权。所有产品名称、商标、驱动与二进制载荷均归各自所有者所有，使用风险自负。
+> Clevo Open Control（简称 COC）是一个独立的社区项目，与蓝天（Clevo）、Insyde、Intel、NVIDIA 或任何笔记本 OEM
+> 厂商均无关联，也未获得其认可、赞助或授权。所有产品名称、商标、驱动与二进制载荷均归各自所有者所有，使用风险自负。
 
-Clevo Open Control 是一个面向蓝天 / 同方 / Insyde 平台笔记本的独立开源控制面板，使用 .NET 11 与 WPF UI 构建，
-通过与原版 Control Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力探测后才显示。
+Clevo Open Control 是一个面向蓝天笔记本的独立开源控制面板，使用 .NET 11 与 WPF UI 构建，通过与原版 Control
+Center 相同的 EC/ACPI/DCHU 接口控制硬件，所有功能均经过能力探测后才显示。
 
 ## 目录
 
@@ -55,8 +54,8 @@ Clevo Open Control 是一个面向蓝天 / 同方 / Insyde 平台笔记本的独
    - **PawnIO** — 缺失时安装、较旧时更新、已是最新时跳过（已随程序附带签名的 `IntelMSR`、`IntelPCHThermal`、
      `IntelOOBMSM` 模块）。
    如果安装助手提示需要重启，请重启 Windows。
-4. 打开程序。若仍有必需组件缺失，概览页会显示警告条，**设置 → 驱动与依赖** 会列出缺失项并提供各组件项目链接；
-   点击 **运行安装助手** 即可修复。
+4. 打开程序。若仍有必需组件缺失，概览页会显示警告条，**设置 → 驱动与依赖** 会列出缺失项；点击
+   **运行安装助手** 即可修复。
 
 ## 功能
 
@@ -66,31 +65,33 @@ Clevo Open Control 是一个面向蓝天 / 同方 / Insyde 平台笔记本的独
 - **散热控制** — 独立左栏：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线。**恢复默认会恢复当前所选风扇自己捕获的 EC/CC 默认曲线**，不再错误使用
   风扇 1 的默认值。
-- **功耗控制** — 独立右栏：PL1/PL2/PL 时间并写明有效范围（1–330 W）；同时显示 DCHU 固件当前值与 MSR 0x610 /
-  RAPL 实时硬件值（可看到 ThrottleStop 等工具修改后的值）；实时 PKG Power；CPU SpeedStep、Speed Shift EPP（0–100）、
-  C1E/空闲状态开关；NVIDIA 显卡整卡功耗上限（来自 `nvidia-smi`，显示范围与默认值）。
+- **功耗控制** — 独立右栏：PL1/PL2/PL 时间并写明有效范围（1–330 W）；同时显示 DCHU 固件值、MSR 0x610/RAPL
+  实时功耗限制与时间窗口、实时 CPU 封装功耗，并支持直接输入数值；CPU SpeedStep、Speed Shift EPP（0–100），以及
+  NVIDIA 显卡整卡功耗上限（显示范围与默认值）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；仅在固件要求时读取 EC。
 - **灯光** — 支持单键 RGB（HID PID 8910）、多区 RGB（3/4/6 区），以及旧款 DCHU 命令 103 RGB/15 色键盘
-  （单区 KB 类型 1/6/22/38、三区类型 2），支持 WMI `CLEVO_GET` `SetKBLED` 回退。灯效按钮带图标；键盘和光条均有
-  **恢复默认**；分区颜色可单独选择。光条带 12 段预览并支持 7 种固件预设色。预览与 OSD 动画遵循 Windows
-  “显示动画”系统设置。
+  （单区 KB 类型 1/6/22/38、三区类型 2），支持 `CLEVO_GET` WMI `SetKBLED` 回退。灯效按钮带图标且大小一致；键盘
+  和光条均有 **恢复默认**；分区颜色可单独选择。光条带 12 段预览并支持 7 种固件预设色。预览与 OSD 动画遵循
+  Windows“显示动画”系统设置。
 - **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态，以及可选的 Fn 快捷键（OutLog）监听。
-- **显示与音频** — 蓝光过滤、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，默认 2 秒）的 OSD。
+- **显示与音频** — 蓝光滤镜（默认关闭）、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，
+  默认 2 秒）的 OSD。
 - **电池** — 大尺寸电池图标、容量详情、充放电功率与充电模式（写入后回读校验）。
 - **内存与 NPU** — 内存条数/插槽、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 三种语言、主题、启动行为、管理员自启动、OSD、CC 屏蔽、导入并清理旧 Control Center 配置、日志目录
-  快捷入口以及组件项目链接。
+- **设置** — 三种语言、主题、启动行为、管理员自启动、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录
+  快捷入口。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
 - **低占用优化** — 无后台服务、无遥测；原生托盘宿主不再依赖 WinForms；渲染画刷缓存；隐藏/最小化时暂停遥测轮询并
   自动回收工作集；日志自动轮转清理。
 
 ## 兼容性与范围
 
-面向具有 Insyde ACPI 桥（`ACPI\CLV0001`、`ACPI\CLV0002`、`InsydeDCHU.dll`）的蓝天/同方笔记本；旧款仅提供
-`CLEVO_GET` WMI 的机型会作为传输回退被探测并尽可能支持。页面、开关、风扇模式、功耗控制与灯光后端均由能力探测
-决定，无法确认的项目一律隐藏。Flexikey 宏与超频（电压/倍频调节）有意不实现。
+Clevo Open Control 面向蓝天（Clevo）笔记本，理论上适用于带有 `ACPI\CLV0001`（AcpiBridge）与 `ACPI\CLV0002`
+（AcpiBridge1）ACPI 桥设备的笔记本；旧款仅提供 `CLEVO_GET` ACPI WMI 接口的机型会在存在时作为回退被探测。页面、
+开关、风扇模式、功耗控制与灯光后端均由能力探测决定，无法确认的项目一律隐藏。Flexikey 宏与超频（电压/倍频调节）
+有意不实现。
 
 ## 下载
 
@@ -143,21 +144,17 @@ scripts\                      一键环境与构建脚本
 没有社区项目对这些接口的整理与探索，就不会有 Clevo Open Control：
 
 - **[Lenovo Legion Toolkit (LLT)](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit)** — UI 结构、
-  Fluent 卡片行、导航、服务/客户端拆分、状态圆点样式以及 README/发布风格参考。
+  Fluent 卡片行、导航、服务/客户端拆分、状态圆点样式以及 README 风格参考。
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** — 单键 120-LED 矩阵布局与协议事实。
-- **[CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour)** — 旧款 Clevo DCHU 命令 103 键盘协议、
+- **[CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour)** — 旧款 DCHU 命令 103 键盘协议、
   KB 类型识别与 WMI 回退参考。
 - **[Clevo Control Panel](https://github.com/xukuncai-hub/ClevoControlPanel)** — DCHU 15 色键盘灯效码、风扇偏移/
   涡轮标志与 `CLEVO_GET` WMI 回退参考。
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — 直接按风扇写入 PK04(1)/0xC1 占空比协议、
   恢复固件自动与风扇控制安全性研究。
-- **[HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter)** 与
-  **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — 蓝天/TUXEDO ACPI/WMI 接口与灯光参考。
-- **[Monster Control Center](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade)** — 性能
-  模式、15 色键盘状态布局与温控保护思路参考。
-- **[Machenike/Clevo Keyboard RGB](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb)** — DCHU 103 RGB
-  启用/亮度数据包参考。
-- **PawnIO** 与 **PawnIO.Modules**（namazso）— 签名的 MSR/PCH 内核模块框架。
+- **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — 蓝天 ACPI/WMI 接口与灯光参考。
+- **[PawnIO](https://github.com/namazso/PawnIO)** 与 **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)**
+  （namazso）— 签名的 MSR/PCH 内核模块框架。
 
 这些项目仅作为协议与界面参考；除非 [NOTICE.md](NOTICE.md) 另有说明，其源代码不会打包进 Clevo Open Control。
 
@@ -167,20 +164,20 @@ scripts\                      一键环境与构建脚本
 
 | 组件 | 版本 | 许可证 | 用途 |
 |---|---|---|---|
-| .NET SDK / .NET 11 Desktop Runtime | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
-| WPF UI | 4.3.0 | MIT | Fluent 控件、主题与弹窗 |
-| NAudio.Wasapi | 22.0.0 | MIT | Windows 音量与静音控制 |
-| TaskScheduler | 2.12.2 | MIT | 管理员登录自启动任务 |
-| System.Management | 11.0.1 | MIT | WMI 硬件/驱动查询与 CLEVO_GET 回退 |
-| FluentSetup | 1.6.1 | MIT | 安装包构建与引导程序 |
-| PawnIO + PawnIO.Modules | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH 遥测与 CPU 功耗 |
-| OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
+| [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
+| [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent 控件、主题与弹窗 |
+| [NAudio.Wasapi](https://github.com/naudio/NAudio) | 22.0.0 | MIT | Windows 音量与静音控制 |
+| [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 管理员登录自启动任务 |
+| [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 硬件/驱动查询与 `CLEVO_GET` 回退 |
+| [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建与引导程序 |
+| [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH 遥测与 CPU 功耗 |
+| [OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
 
 > [!NOTE]
 > **二进制载荷声明。** `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 包含为
-> 兼容性与驱动修复而原样分发的厂商/上游二进制文件，其版权与所有权归各自所有者（Clevo / Insyde / namazso /
-> PawnIO）所有，**不属于本项目 GPL 许可范围**。PawnIO 安装包适用 PawnIO 许可证，蓝天/Insyde 驱动适用原厂条款。
-> 本项目不主张对任何厂商二进制、驱动、固件或商标的所有权。
+> 兼容性与驱动修复而原样分发的厂商/上游二进制文件，其版权与所有权归各自所有者所有，**不属于本项目 GPL 许可范围**。
+> PawnIO 安装包适用 PawnIO 许可证，AcpiBridge/DCHU 驱动适用原厂条款。本项目不主张对任何厂商二进制、驱动、固件
+> 或商标的所有权。
 
 ## 日志与清理
 

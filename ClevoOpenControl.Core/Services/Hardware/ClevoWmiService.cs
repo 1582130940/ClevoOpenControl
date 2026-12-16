@@ -4,9 +4,9 @@ namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
 /// Read/write fallback through the Clevo ACPI WMI interface (root\WMI: CLEVO_GET).
-/// Older Insyde models expose fan telemetry, SetKBLED and SystemControlFunction here even
+/// Older Clevo models expose fan telemetry, SetKBLED and SystemControlFunction here even
 /// when the DCHU package channel is unavailable or rejects a request. Reference behavior:
-/// Clevo ControlPanel (WMI fallback), CppKeyboardColour (SetKBLED), TUXEDO/Clevo WMI.
+/// Clevo ControlPanel (WMI fallback) and CppKeyboardColour (SetKBLED).
 /// Every call is late-bound and failures return false, so unsupported models stay hidden.
 /// </summary>
 public static class ClevoWmiService
