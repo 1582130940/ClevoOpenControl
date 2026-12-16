@@ -70,6 +70,12 @@ public sealed class SettingsService
                         loaded.FirstRunCompleted = true;
                         loaded.SettingsSchema = 5;
                     }
+                    // Schema 6 (0.0.1.0): per-fan defaults and the Control Center Power Saving mode.
+                    if (loaded.SettingsSchema < 6)
+                    {
+                        loaded.FanDefaults ??= new Dictionary<int, FanCurve>();
+                        loaded.SettingsSchema = 6;
+                    }
                     return loaded;
                 }
             }

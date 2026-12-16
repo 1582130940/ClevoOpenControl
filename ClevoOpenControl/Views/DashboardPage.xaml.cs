@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -42,15 +43,16 @@ public partial class DashboardPage : UserControl
     private readonly DispatcherTimer _volumeTimer;
     private bool _suppressSliderWrites = true;
     private TelemetrySnapshot _snapshot = new();
-    private Wpf.Ui.Controls.ToggleSwitch? _capsToggle;
-    private Wpf.Ui.Controls.ToggleSwitch? _numToggle;
-    private Wpf.Ui.Controls.ToggleSwitch? _scrollToggle;
+    private (Ellipse Dot, TextBlock Label, TextBlock State)? _capsIndicator;
+    private (Ellipse Dot, TextBlock Label, TextBlock State)? _numIndicator;
+    private (Ellipse Dot, TextBlock Label, TextBlock State)? _scrollIndicator;
     private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private int _telemetryColumns;
 
     private readonly List<PowerModeOption> _powerModeOptions =
     [
         new() { Mode = PowerMode.Quiet },
+        new() { Mode = PowerMode.PowerSaving },
         new() { Mode = PowerMode.Entertainment },
         new() { Mode = PowerMode.Performance },
     ];
@@ -231,13 +233,13 @@ public partial class DashboardPage : UserControl
         LeftControlColumn.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed;
         if (leftVisible)
         {
-            Grid.SetColumn(SystemCard, 2);
-            Grid.SetColumnSpan(SystemCard, 1);
+            Grid.SetColumn(RightControlColumn, 2);
+            Grid.SetColumnSpan(RightControlColumn, 1);
         }
         else
         {
-            Grid.SetColumn(SystemCard, 0);
-            Grid.SetColumnSpan(SystemCard, 3);
+            Grid.SetColumn(RightControlColumn, 0);
+            Grid.SetColumnSpan(RightControlColumn, 3);
         }
     }
 
@@ -255,15 +257,19 @@ public partial class DashboardPage : UserControl
     {
         var loc = AppServices.Loc;
         _powerModeOptions[0].Display = loc["Mode.Quiet"];
-        _powerModeOptions[1].Display = loc["Mode.Entertainment"];
-        _powerModeOptions[2].Display = loc["Mode.Performance"];
+        _powerModeOptions[1].Display = loc["Mode.PowerSaving"];
+        _powerModeOptions[2].Display = loc["Mode.Entertainment"];
+        _powerModeOptions[3].Display = loc["Mode.Performance"];
+        // Power Saving is a Control Center EC mode offered on Insyde models when supported.
+        bool showPowerSaving = AppServices.Hardware.Capabilities.HasPowerSavingMode;
+        var visible = _powerModeOptions.Where(o => showPowerSaving || o.Mode != PowerMode.PowerSaving).ToList();
         bool previous = _loading;
         _loading = true;
         try
         {
             PowerModeCombo.ItemsSource = null;
-            PowerModeCombo.ItemsSource = _powerModeOptions;
-            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == _powerMode) ?? _powerModeOptions[1];
+            PowerModeCombo.ItemsSource = visible;
+            PowerModeCombo.SelectedItem = visible.FirstOrDefault(o => o.Mode == _powerMode) ?? visible[0];
         }
         finally { _loading = previous; }
     }
@@ -307,7 +313,7 @@ public partial class DashboardPage : UserControl
         _loading = true;
         try
         {
-            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == mode) ?? _powerModeOptions[1];
+            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == mode) ?? _powerModeOptions[0];
         }
         finally { _loading = false; }
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
@@ -501,6 +507,7 @@ public partial class DashboardPage : UserControl
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
+        LockKeyPanel.Children.Clear();
         _toggleStatus.Clear();
         var cap = AppServices.Hardware.Capabilities;
         var loc = AppServices.Loc;
@@ -509,7 +516,7 @@ public partial class DashboardPage : UserControl
         if (cap.HasAirplaneControl) AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], AppServices.Hardware.ReadAirplaneMode(), v => AppServices.Hardware.SetAirplaneMode(v));
         if (cap.HasKeyboardSettings)
         {
-            var (winLock, _, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
+            var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
             AddToggleRow(SystemTogglePanel, loc["Controls.WinKeyLock"], winLock, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
@@ -520,30 +527,54 @@ public partial class DashboardPage : UserControl
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
                 return AppServices.Hardware.WriteKeyboardSettings(w, s, v);
             });
+            AddToggleRow(SystemTogglePanel, loc["Controls.FnWinSwap"], swap, v =>
+            {
+                var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
+                return AppServices.Hardware.WriteKeyboardSettings(w, v, f);
+            });
         }
 
+        // Caps/Num/Scroll Lock are status-only indicators on their own full-width row.
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        _capsToggle = AddToggleRow(SystemTogglePanel, loc["Controls.CapsLock"], caps, _ =>
+        _capsIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.CapsLock"], caps);
+        _numIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.NumLock"], num);
+        _scrollIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.ScrollLock"], scroll);
+    }
+
+    private (Ellipse Dot, TextBlock Label, TextBlock State) AddLockKeyIndicator(Panel host, string label, bool initial)
+    {
+        var panel = new StackPanel
         {
-            HardwareService.ToggleLockKey(0x14);
-            return true;
-        });
-        _numToggle = AddToggleRow(SystemTogglePanel, loc["Controls.NumLock"], num, _ =>
-        {
-            HardwareService.ToggleLockKey(0x90);
-            return true;
-        });
-        _scrollToggle = AddToggleRow(SystemTogglePanel, loc["Controls.ScrollLock"], scroll, _ =>
-        {
-            HardwareService.ToggleLockKey(0x91);
-            return true;
-        });
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 4, 12, 4),
+        };
+        var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("TextFillColorPrimaryBrush") };
+        var state = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") };
+        panel.Children.Add(dot);
+        panel.Children.Add(text);
+        panel.Children.Add(state);
+        host.Children.Add(panel);
+        var result = (dot, text, state);
+        UpdateLockIndicator(result, initial);
+        return result;
+    }
+
+    private void UpdateLockIndicator((Ellipse Dot, TextBlock Label, TextBlock State)? indicator, bool value)
+    {
+        if (indicator is not var (dot, _, state)) return;
+        state.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
+        dot.Fill = (Brush)(TryFindResource(value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush")
+                   ?? TryFindResource("TextFillColorSecondaryBrush")
+                   ?? Brushes.Gray);
     }
 
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter)
     {
         int index = host.Children.Count;
-        var row = new Grid { Margin = new Thickness(0, 5, index % 2 == 0 ? 20 : 0, 5), MinHeight = 32 };
+        int columns = host is System.Windows.Controls.Primitives.UniformGrid uniform ? Math.Max(1, uniform.Columns) : 2;
+        var row = new Grid { Margin = new Thickness(0, 5, index % columns == columns - 1 ? 0 : 14, 5), MinHeight = 32 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -600,9 +631,9 @@ public partial class DashboardPage : UserControl
     private void RefreshLockKeys()
     {
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        if (_capsToggle is not null) { if (_capsToggle.IsChecked != caps) _capsToggle.IsChecked = caps; UpdateToggleStatus(_capsToggle, caps); }
-        if (_numToggle is not null) { if (_numToggle.IsChecked != num) _numToggle.IsChecked = num; UpdateToggleStatus(_numToggle, num); }
-        if (_scrollToggle is not null) { if (_scrollToggle.IsChecked != scroll) _scrollToggle.IsChecked = scroll; UpdateToggleStatus(_scrollToggle, scroll); }
+        UpdateLockIndicator(_capsIndicator, caps);
+        UpdateLockIndicator(_numIndicator, num);
+        UpdateLockIndicator(_scrollIndicator, scroll);
     }
 
     // -----------------------------------------------------------------
@@ -879,6 +910,7 @@ public partial class DashboardPage : UserControl
         BuildGpuOptions();
         RefreshGpuStatus();
         SystemTitle.Text = loc["Controls.SystemToggles"];
+        LockKeysTitle.Text = loc["Controls.LockKeys"];
 
         DisplayTitle.Text = loc["Controls.DisplayAudio"];
         BlueLightLabel.Text = loc["Controls.BlueLight"];

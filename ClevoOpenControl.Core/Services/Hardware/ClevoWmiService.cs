@@ -1,0 +1,98 @@
+using System.Management;
+
+namespace ClevoOpenControl.Services.Hardware;
+
+/// <summary>
+/// Read/write fallback through the Clevo ACPI WMI interface (root\WMI: CLEVO_GET).
+/// Older Insyde models expose fan telemetry, SetKBLED and SystemControlFunction here even
+/// when the DCHU package channel is unavailable or rejects a request. Reference behavior:
+/// Clevo ControlPanel (WMI fallback), CppKeyboardColour (SetKBLED), TUXEDO/Clevo WMI.
+/// Every call is late-bound and failures return false, so unsupported models stay hidden.
+/// </summary>
+public static class ClevoWmiService
+{
+    private static readonly object Gate = new();
+    private static bool _checked;
+    private static string? _instancePath;
+
+    public static bool IsAvailable()
+    {
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (Gate)
+        {
+            if (_checked) return _instancePath is not null;
+            _checked = true;
+            try
+            {
+                using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT __PATH FROM CLEVO_GET");
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    var path = obj["__PATH"]?.ToString();
+                    if (!string.IsNullOrWhiteSpace(path))
+                    {
+                        _instancePath = path;
+                        AppEnvironment.Log("CLEVO_GET WMI interface detected");
+                        break;
+                    }
+                }
+            }
+            catch { _instancePath = null; }
+            return _instancePath is not null;
+        }
+    }
+
+    private static bool TryInvoke(string method, uint? argument, out uint result)
+    {
+        result = 0;
+        if (AppEnvironment.IsSafeMode || !IsAvailable()) return false;
+        lock (Gate)
+        {
+            try
+            {
+                using var cls = new ManagementClass("root\\WMI", "CLEVO_GET", null);
+                var inParams = argument.HasValue ? cls.GetMethodParameters(method) : null;
+                if (inParams is not null) inParams["Data"] = argument!.Value;
+                using var outParams = argument.HasValue
+                    ? cls.InvokeMethod(method, inParams, null)
+                    : cls.InvokeMethod(method, null, null);
+                if (outParams is not null && outParams.Properties["Data"]?.Value is { } value)
+                {
+                    try { result = Convert.ToUInt32(value); } catch { result = 0; }
+                }
+                return true;
+            }
+            catch (Exception ex) when (ex is ManagementException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>Sends a raw 32-bit SetKBLED packet (same layout as SetDCHU_Data(103, ...)).</summary>
+    public static bool TrySendKbLed(uint packet) =>
+        TryInvoke("SetKBLED", packet, out _) || TryInvoke("SetKBLED", null, out _);
+
+    /// <summary>Reads fan telemetry through Fan1Info/Fan2Info/GetFan12RPM (read-only).</summary>
+    public static bool TryReadFanTelemetry(out byte[] buffer)
+    {
+        buffer = new byte[256];
+        if (!TryInvoke("Fan1Info", null, out var f1)) return false;
+        TryInvoke("Fan2Info", null, out var f2);
+        TryInvoke("GetFan12RPM", null, out var rpms);
+        buffer[16] = (byte)(((f1 & 0xFF) * 100 / 255) & 0xFF);
+        buffer[19] = (byte)(((f2 & 0xFF) * 100 / 255) & 0xFF);
+        buffer[18] = (byte)((f1 >> 16) & 0xFF);
+        buffer[21] = (byte)((f2 >> 16) & 0xFF);
+        ushort raw1 = (ushort)(rpms & 0xFFFF);
+        ushort raw2 = (ushort)((rpms >> 16) & 0xFFFF);
+        // WMI returns a tach counter; convert to the 16-bit period layout used by package 12.
+        int counter1 = raw1 > 0 ? (int)Math.Round(2156250.0 / raw1) : 0;
+        int counter2 = raw2 > 0 ? (int)Math.Round(2156250.0 / raw2) : 0;
+        buffer[2] = (byte)((counter1 >> 8) & 0xFF);
+        buffer[3] = (byte)(counter1 & 0xFF);
+        buffer[4] = (byte)((counter2 >> 8) & 0xFF);
+        buffer[5] = (byte)(counter2 & 0xFF);
+        return true;
+    }
+}

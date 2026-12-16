@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using Octokit;
+using System.Text.Json;
 
 namespace ClevoOpenControl.Services;
 
@@ -22,13 +22,15 @@ public sealed class UpdateCheckResult
 
 /// <summary>
 /// Checks GitHub Releases without consuming the unauthenticated API rate limit.
-/// The public releases Atom feed and latest-release redirect are used first; Octokit is only a fallback.
+/// The public releases Atom feed and latest-release redirect are used first; the GitHub REST API
+/// is used as a fallback over plain HttpClient to avoid shipping a large API client dependency.
 /// </summary>
 public sealed class UpdateService
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
     private static readonly HttpClient Http = CreateClient(autoRedirect: true);
     private static readonly HttpClient NoRedirectHttp = CreateClient(autoRedirect: false);
+    private static readonly HttpClient ApiHttp = CreateApiClient();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private UpdateCheckResult? _cached;
     private DateTime _cachedAtUtc = DateTime.MinValue;
@@ -41,6 +43,14 @@ public sealed class UpdateService
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/atom+xml, application/xml, text/html;q=0.9, */*;q=0.5");
+        return client;
+    }
+
+    private static HttpClient CreateApiClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
 
@@ -72,20 +82,30 @@ public sealed class UpdateService
 
             try
             {
-                var client = new GitHubClient(new ProductHeaderValue(AppEnvironment.AppId));
-                var release = await client.Repository.Release.GetLatest(AppEnvironment.GitHubOwner, AppEnvironment.GitHubRepo)
-                    .WaitAsync(cancellationToken).ConfigureAwait(false);
-                var result = CreateResult(current, release.TagName, release.Name, release.Body, release.HtmlUrl, release.PublishedAt);
+                string apiUrl = $"https://api.github.com/repos/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases/latest";
+                using var response = await ApiHttp.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    var noRelease = CreateNoReleaseResult(current);
+                    _cached = noRelease;
+                    _cachedAtUtc = DateTime.UtcNow;
+                    return noRelease;
+                }
+                response.EnsureSuccessStatusCode();
+                using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+                var root = json.RootElement;
+                string? tag = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
+                string? title = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
+                string? notes = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() : null;
+                string? url = root.TryGetProperty("html_url", out var urlProp) ? urlProp.GetString() : null;
+                DateTimeOffset? published = root.TryGetProperty("published_at", out var publishedProp) &&
+                    publishedProp.TryGetDateTimeOffset(out var parsedPublished)
+                    ? parsedPublished : null;
+                var result = CreateResult(current, tag, title, notes, url, published);
                 _cached = result;
                 _cachedAtUtc = DateTime.UtcNow;
                 return result;
-            }
-            catch (NotFoundException)
-            {
-                var noRelease = CreateNoReleaseResult(current);
-                _cached = noRelease;
-                _cachedAtUtc = DateTime.UtcNow;
-                return noRelease;
             }
             catch (Exception ex)
             {
@@ -214,7 +234,7 @@ public sealed class UpdateService
         int index = url.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
         if (index < 0)
         {
-            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.0.14".
+            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.1.0".
             int slash = url.LastIndexOf('/');
             if (url.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && slash >= 0 && slash + 1 < url.Length)
                 return Uri.UnescapeDataString(url[(slash + 1)..]);

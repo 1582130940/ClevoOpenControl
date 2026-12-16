@@ -3,10 +3,10 @@
 
   # Clevo Open Control
 
-  [![Latest Release](https://img.shields.io/github/v/release/1582130940/ClevoOpenControl?logo=github&color=blue&label=version)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
-  [![Release Date](https://img.shields.io/github/release-date/1582130940/ClevoOpenControl?label=updated)](https://github.com/1582130940/ClevoOpenControl/releases)
+  [![Latest Release](https://img.shields.io/github/v/release/1582130940/ClevoOpenControl?logo=github&logoColor=white&color=blue&label=version)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
+  [![Release Date](https://img.shields.io/github/release-date/1582130940/ClevoOpenControl?logo=github&logoColor=white&label=updated)](https://github.com/1582130940/ClevoOpenControl/releases)
   [![Downloads](https://img.shields.io/github/downloads/1582130940/ClevoOpenControl/total?color=brightgreen)](https://github.com/1582130940/ClevoOpenControl/releases)
-  [![License](https://img.shields.io/github/license/1582130940/ClevoOpenControl?color=informational&logo=gnu&label=license)](LICENSE)
+  [![License](https://img.shields.io/github/license/1582130940/ClevoOpenControl?color=informational&logo=gnu&logoColor=white&label=license)](LICENSE)
   <br>
   [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl)
   [![Target](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -16,13 +16,27 @@
 </div>
 
 > [!IMPORTANT]
-> Clevo Open Control is an independent community project. It is **not affiliated with, endorsed by, sponsored by, or
-> associated with Clevo, Insyde, Intel, NVIDIA, or any notebook OEM**. All product names and trademarks belong to their
-> respective owners. Use at your own risk.
+> Clevo Open Control (COC) is an independent community project. It is **not affiliated with, endorsed by, sponsored by, or
+> associated with Clevo, Insyde, Intel, NVIDIA, Monster, Hasee, Machenike, TUXEDO, or any other notebook OEM/ODM**.
+> All product names, trademarks, drivers and binary payloads belong to their respective owners. Use at your own risk.
 
-Clevo Open Control (COC) is an open-source Windows control panel for Clevo laptops with an Insyde ACPI bridge. Built
-with .NET 11 and WPF UI, it controls the same EC/ACPI interfaces as Clevo Control Center while capability-gating every
-hardware feature.
+Clevo Open Control is an open-source Windows control panel for Clevo / Tongfang / Insyde-based laptops. Built with
+.NET 11 and WPF UI, it replaces Clevo Control Center by talking to the same EC/ACPI/DCHU interfaces while
+capability-gating every hardware feature.
+
+## Table of Contents
+
+- [Installation](#installation)
+- [Features](#features)
+- [Compatibility & scope](#compatibility--scope)
+- [Download](#download)
+- [Build](#build)
+- [Credits & acknowledgements](#credits--acknowledgements)
+- [Third-party components & binary notice](#third-party-components--binary-notice)
+- [Logs & cleanup](#logs--cleanup)
+- [Warnings](#warnings)
+- [Donation](#donation)
+- [License](#license)
 
 ## Installation
 
@@ -36,67 +50,69 @@ hardware feature.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
    and run it. FluentSetup downloads the .NET 11 Desktop Runtime when missing and then launches the localized setup
    helper.
-3. The setup helper checks the required components and restores them from the bundled `drivers\` payload:
+3. The setup helper checks required components and restores missing ones from the bundled `drivers\` payload:
    - **ACPI bridge devices and drivers** — `ACPI\CLV0001` (AcpiBridge) and `ACPI\CLV0002` (AcpiBridge1), including
      `CCDCHUService` in the Windows driver store. Missing or older matching drivers are installed/updated and strictly
      older leftover packages are removed.
-   - **DCHU interface** — the app's private `DCHU\InsydeDCHU.dll`, restored from the payload if missing.
-   - **PawnIO** — installed when missing, updated when older, skipped when current (the `IntelMSR`,
-     `IntelPCHThermal` and `IntelOOBMSM` modules are bundled with the app).
+   - **DCHU interface** — the app-private `DCHU\InsydeDCHU.dll`, restored from the payload if missing.
+   - **PawnIO** — installed when missing, updated when older, skipped when current (bundled signed `IntelMSR`,
+     `IntelPCHThermal` and `IntelOOBMSM` modules).
    Restart Windows if the helper reports that a restart is required.
-4. After installation, open the app. If any required component is still missing, the Dashboard shows a warning banner
-   and **Settings → Drivers** lists the missing items; click **Run Setup Helper** to repair them.
+4. Open the app. If any required component is still missing, the Dashboard shows a warning banner and
+   **Settings → Drivers** lists the missing items plus quick links to each component project; click **Run Setup Helper**
+   to repair them.
 
 ## Features
 
 - **Dashboard & controls** — responsive CPU, GPU, mainboard/battery and memory/disk telemetry combined with power
-  modes, linked fan rule, Windows power mode, GPU switch with adapter status, system switches and display/audio
-  controls. Rows are hidden when the hardware cannot provide them.
-- **Memory & NPU** — installed module count, memory type (DDR4/DDR5), speed (MT/s), and Intel NPU utilization read
-  from the NPU device LUID + Windows GPU Engine counters.
+  modes (Quiet, Power saving, Entertainment, Performance), linked fan rule, Windows power mode, GPU switch with
+  adapter status, Fn/Win swap, Win/Fn locks, a dedicated status-only Caps/Num/Scroll Lock row and display/audio
+  controls. Everything unsupported is hidden.
+- **Cooling** — separate side-by-side cooling column: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
+  fan speed offset, optional low-latency active scheduler, and 10-point PCHIP fan curves. **Restore default restores
+  the selected fan's own captured EC/CC default curve**, not fan 1's.
+- **Power** — separate side-by-side power column: PL1/PL2/PL time with written valid ranges (1–330 W), live DCHU
+  values plus live MSR 0x610/RAPL reads (so changes made by ThrottleStop are visible), live PKG power, CPU
+  SpeedStep, Speed Shift EPP (0–100) and C1E/idle-state switches, and NVIDIA GPU board power limit from `nvidia-smi`
+  with its valid range and default.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, and EC only where firmware requires it.
-- **Cooling & power** — per-power-mode fan modes, optional active fan scheduler using PawnIO/OS temperatures,
-  10-point PCHIP fan curves (reset restores the CC default table) and PL1/PL2 limits when exposed.
-- **GPU switch** — firmware-reported modes (Integrated, MSHybrid, Dynamic, Discrete) with Apply & restart.
-- **System switches** — touchpad (Windows Precision Touchpad, Ctrl+Win+F24), camera (DCHU command 34 + saved state),
-  Windows airplane mode (Radio Management COM), Windows/Fn key lock and Caps/Num/Scroll Lock switches.
-- **Display & audio** — continuous blue-light filter, brightness, volume, mute and OSD with configurable opacity
-  (default 50%) and display duration in whole seconds (1–5 s, default 2 s).
-- **Fn hotkeys** — opt-in native `OutLog` (`PowerBIOSServer_Out`, `Arg001^`) monitoring for F3 mode cycle, F6
-  microphone mute, F9 touchpad, F10 internal display off/wake, F11 airplane mode, brightness and keyboard backlight
-  events. The Fn Keys page shows the firmware key map and recent events side by side. Remapping is EC-defined; Control
-  Center exposes no generic Fn remapping API.
-- **Lighting** — per-key or multi-zone RGB effects with a blank-keycap full keyboard preview; per-key keyboards
-  support painting custom colors per keycap (120-LED matrix over HID). The light bar has a 12-segment preview and
-  supports 7 firmware preset colors. Keyboard sleep timer follows CC semantics (default 30 seconds, H/M/S). The light
-  bar has no separate firmware sleep timer.
-- **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes (100%, Recommended
-  70–80%, Custom) with read-back verification.
-- **System information** — click the model badge in the title bar for BIOS, EC firmware, serial number, UUID and
-  ACPI bridge details.
-- **Settings** — three languages, theme, startup behavior, elevated-only auto-start, OSD options, CC shield and
-  import-and-clean of old Control Center configuration.
-- **Drivers & installer** — localized GUI setup helper for PawnIO, AcpiBridge/CCDCHUService and DCHU component checks;
-  driver payloads are stored in `drivers\` in this repository, and the app keeps its own `DCHU\InsydeDCHU.dll`.
+- **Lighting** — per-key RGB (HID PID 8910), multi-zone RGB (3/4/6 zones), and legacy DCHU command-103 RGB/15-color
+  keyboards (single-zone KB types 1/6/22/38 and 3-zone type 2) with optional WMI `CLEVO_GET` `SetKBLED` fallback.
+  Effect buttons use icons; keyboard and light bar have **Restore defaults**; zone colors have per-zone pickers.
+  The light bar has a 12-segment preview and 7 firmware preset colors. Previews/OSD follow Windows animation settings.
+- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and optional Fn hotkeys (OutLog).
+- **Display & audio** — blue-light filter, brightness, volume, mute and OSD with opacity (default 50%) and duration
+  (1–5 s, default 2 s).
+- **Battery** — large battery gauge, capacity details, charge/discharge power and charging modes with read-back.
+- **Memory & NPU** — module count/slots, type (DDR4/DDR5), speed (MT/s), and Intel NPU usage.
+- **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
+  details.
+- **Settings** — three languages, theme, startup behavior, elevated auto-start, OSD, CC shield, import-and-clean of old
+  Control Center configs, log folder shortcut and component project links.
+- **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
+- **Low footprint** — no background services, no telemetry, native tray host without WinForms, cached render brushes,
+  paused polling while hidden/minimized, automatic working-set trimming, and automatic log rotation.
 
 ## Compatibility & scope
 
-Targets Clevo laptops with an Insyde ACPI Bridge (`ACPI\CLV0001`, `ACPI\CLV0002` and `InsydeDCHU.dll`). Capability
-probing decides which pages, switches, fan modes and lighting features are shown; anything unconfirmed is hidden.
-Flexikey macros and CPU/GPU overclocking are intentionally not implemented.
+Targets Clevo/Tongfang laptops with an Insyde ACPI Bridge (`ACPI\CLV0001`, `ACPI\CLV0002`, `InsydeDCHU.dll`).
+Older models with `CLEVO_GET` WMI are detected and supported as a transport fallback where possible. Capability probing
+decides which pages, switches, fan modes, power controls and lighting backends are shown; anything unconfirmed is
+hidden. Flexikey macros and overclocking (voltage/ratio tuning) are intentionally not implemented.
 
 ## Download
 
-Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest).
-Uninstall the original Control Center first, then run the installer. The FluentSetup installer downloads the .NET 11
-Desktop Runtime when missing, runs the setup helper (component check plus PawnIO and AcpiBridge install/update/skip),
-and registers the elevated logon task.
+[![Download](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
+
+Download the latest installer from GitHub Releases. Uninstall the original Control Center first, then run the
+installer. FluentSetup downloads the .NET 11 Desktop Runtime when missing, runs the setup helper (component check plus
+PawnIO and AcpiBridge install/update/skip), and registers the elevated logon task.
 
 ## Build
 
-All build tools are portable and placed inside `.tools\` in the working directory; nothing is installed system-wide.
-The driver payloads are already included in the repository under `drivers\`, so no manual downloads are required.
+All build tools are portable and placed inside `.tools\` in the workspace; nothing is installed system-wide. The
+driver payloads are included in `drivers\`, so no manual downloads are required.
 
 ```text
 ClevoOpenControl.slnx         solution (Core, WPF app, SetupHelper, Probe)
@@ -109,11 +125,7 @@ installer\                    FluentSetup project
 scripts\                      one-click environment and build scripts
 ```
 
-The code follows the Lenovo Legion Toolkit split: hardware/OS logic lives in `ClevoOpenControl.Core` with no WPF
-references, and the WPF project only contains UI composition, controls and dialogs. Services such as `HardwareService`,
-`FanController` and `CcShieldGuard` receive settings through constructors instead of touching the UI composition root.
-
-One command to download the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, build the app, and generate the
+One command to download the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, build the app and generate the
 installer:
 
 ```powershell
@@ -123,16 +135,9 @@ installer:
 Or step by step:
 
 ```powershell
-# Download portable .NET 11 SDK and FluentSetup CLI into .tools\ (safe to delete at any time)
-.\scripts\setup-env.ps1
-
-# Publish app + setup helper and build installer\dist\ClevoOpenControl-<version>-Setup.exe
-.\scripts\build.ps1 -Installer
+.\scripts\setup-env.ps1                 # portable SDK + FluentSetup CLI in .tools\ (safe to delete anytime)
+.\scripts\build.ps1 -Installer          # publish + installer\dist\ClevoOpenControl-<version>-Setup.exe
 ```
-
-`scripts\build.ps1 -Installer` automatically runs `setup-env.ps1` when the local toolchain is missing.
-`scripts\fetch-deps.ps1` is only a maintenance helper that refreshes `drivers\` from local OEM packages when updating
-driver versions. Requirements: Windows 10 1809+ / Windows 11 x64 and PowerShell 5.1+; no system .NET SDK is needed.
 
 For UI work only:
 
@@ -140,44 +145,74 @@ For UI work only:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware settings. Version format: `0.0.0.14 <8-char commit id>`.
+Safe mode loads no hardware DLL and writes no hardware settings. Requirements: Windows 10 1809+ / Windows 11 x64,
+PowerShell 5.1+; no system .NET SDK is needed.
 
-## Third-party components
+## Credits & acknowledgements
 
-All libraries are pinned to their latest stable releases; license details are in [NOTICE.md](NOTICE.md).
+Clevo Open Control would not be possible without the work of the community projects that documented these interfaces:
+
+- **[Lenovo Legion Toolkit (LLT)](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit)** — UI structure,
+  Fluent card rows, navigation, service/client split, status-dot style and release/readme style inspiration.
+- **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** — per-key 120-LED matrix layout and
+  protocol facts.
+- **[CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour)** — legacy Clevo DCHU command 103
+  keyboard protocol, KB type identification and WMI fallback reference.
+- **[Clevo Control Panel](https://github.com/xukuncai-hub/ClevoControlPanel)** — DCHU 15-color keyboard effect codes,
+  fan offset/turbo flags and `CLEVO_GET` WMI fallback reference.
+- **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — direct per-fan PK04(1)/0xC1 duty protocol,
+  firmware-auto restore and fan control safety research.
+- **[HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter)** and
+  **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo/TUXEDO ACPI/WMI interface and lighting references.
+- **[Monster Control Center](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade)** — power
+  mode, 15-color keyboard state layout and thermal protection ideas.
+- **[Machenike/Clevo Keyboard RGB](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb)** — DCHU 103 RGB
+  enable/brightness packet reference.
+- **PawnIO** and **PawnIO.Modules** by namazso — signed MSR/PCH kernel module framework.
+
+These projects are referenced for protocol and UI ideas; unless noted in [NOTICE.md](NOTICE.md), their source code is
+not bundled into Clevo Open Control.
+
+## Third-party components & binary notice
+
+Libraries are pinned to their current stable releases; full license texts are in [NOTICE.md](NOTICE.md).
 
 | Component | Version | License | Use |
 |---|---|---|---|
 | .NET SDK / .NET 11 Desktop Runtime | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
-| WPF UI | 4.3.0 | MIT | Fluent controls, themes and dialog windows |
-| Octokit | 14.0.0 | MIT | GitHub Releases update checks |
+| WPF UI | 4.3.0 | MIT | Fluent controls, themes and dialogs |
 | NAudio.Wasapi | 22.0.0 | MIT | Windows audio endpoint volume/mute |
 | TaskScheduler | 2.12.2 | MIT | Elevated logon auto-start task |
-| System.Management | 11.0.1 | MIT | WMI hardware and driver queries |
+| System.Management | 11.0.1 | MIT | WMI hardware/driver queries and CLEVO_GET fallback |
 | FluentSetup | 1.6.1 | MIT | Installer builder and bootstrapper |
 | PawnIO + PawnIO.Modules | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH telemetry and CPU power |
 | OEM AcpiBridge / AcpiBridge1 / DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
 
+> [!NOTE]
+> **Binary payload notice.** `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe`
+> contain unmodified vendor/upstream binaries redistributed for device compatibility and driver repair. They remain
+> the property of their respective owners (Clevo / Insyde / namazso / PawnIO). They are not covered by this project's
+> GPL license; see the PawnIO license for the PawnIO installer and the OEM terms for the Clevo/Insyde drivers. No
+> ownership is claimed over any vendor binary, driver, firmware or trademark.
+
 ## Logs & cleanup
 
-Application logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\app.log`; the setup helper log is
-`%LOCALAPPDATA%\ClevoOpenControl\logs\setup-helper.log`. Settings → **Open log folder** opens this directory.
+Logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\app.log` and `setup-helper.log`. Logs rotate automatically
+(512 KB / 256 KB with one `.1` backup), duplicates within 5 seconds are dropped, and logs older than 30 days are
+removed. Settings → **Open log folder** opens the directory.
 
-Import-and-clean removes Control Center through its own paths first: UWP/AppX packages (`CLEVOCO.*`), classic MSI /
-InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver store), the
-installation folder, Start Menu/Desktop shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
-unsupported Flexikey/CPU OC/GPU OC settings. If Control Center's cached MSI package was already deleted (msiexec exit
-code 1605/1612), the orphaned Windows Installer registrations are removed directly.
+Import-and-clean removes Control Center through its own uninstall paths first: UWP/AppX packages (`CLEVOCO.*`),
+classic MSI/InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver
+store), the installation folder, shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
+unsupported Flexikey/CPU OC/GPU OC settings. Orphaned MSI registrations after exit codes 1605/1612 are removed.
 
 ## Warnings
 
-- EC/ACPI writes can destabilize a laptop. Only use features shown on hardware you own; fan curves, GPU switching,
-  charging thresholds and driver updates are applied at your own risk.
-- Uninstall the original Control Center before installing COC and do not run both at the same time. The CC shield and
-  import-and-clean action in Settings are additional safeguards.
+- EC/ACPI/MSR writes can destabilize a laptop. Use only features shown on hardware you own; fan curves, fan offset,
+  power limits, GPU power limits, GPU switching, charging thresholds and driver updates are applied at your own risk.
+- Uninstall the original Control Center before installing COC and do not run both at the same time.
 - Uninstalling Control Center may remove its AcpiBridge/DCHU driver components. The setup helper checks and restores
-  them on first install and on demand; `CCDCHUService` belongs to the AcpiBridge driver package in the Windows driver
-  store and is kept for the ACPI bridge.
+  them on first install and on demand; `CCDCHUService` belongs to the AcpiBridge driver package in the driver store.
 - GPU switching, driver setup and cleanup may require a restart. Nothing restarts without confirmation.
 
 ## Donation
@@ -190,4 +225,5 @@ If Clevo Open Control has been helpful, scan the QR code below to support the au
 
 ## License
 
-Licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+Clevo Open Control is licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE) and
+[NOTICE.md](NOTICE.md). Vendored third-party binaries remain under their respective licenses.

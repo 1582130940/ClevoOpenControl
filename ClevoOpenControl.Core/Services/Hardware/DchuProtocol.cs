@@ -271,14 +271,17 @@ public static class DchuProtocol
         }
     }
 
-    public static bool TrySetData(int cmd, byte[] payload)
+    public static bool TrySetData(int cmd, byte[] payload) => TrySetData(cmd, payload, payload.Length);
+
+    public static bool TrySetData(int cmd, byte[] payload, int length)
     {
-        if (AppEnvironment.IsSafeMode || payload.Length == 0 || !EnsureLoaded() || _setData is null) return false;
+        if (AppEnvironment.IsSafeMode || payload.Length == 0 || length <= 0 || !EnsureLoaded() || _setData is null) return false;
         try
         {
+            length = Math.Min(length, payload.Length);
             lock (LoadGate)
             {
-                int status = _setData(cmd, payload, payload.Length);
+                int status = _setData(cmd, payload, length);
                 // 0 = transport failure; negative/Ones rejected (EC unavailable can return 0xFFFFFFFF).
                 return status > 0;
             }

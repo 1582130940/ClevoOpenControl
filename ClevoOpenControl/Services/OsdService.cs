@@ -379,6 +379,13 @@ public sealed class OsdWindow : Window
 
         BeginAnimation(OpacityProperty, null);
         _slide.BeginAnimation(TranslateTransform.YProperty, null);
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            // Follow Windows animation settings: no custom fade/slide when animations are off.
+            Opacity = 1;
+            _slide.Y = 0;
+            return;
+        }
         Opacity = 0;
         _slide.Y = 14;
 
@@ -397,6 +404,7 @@ public sealed class OsdWindow : Window
     public void HideAnimated()
     {
         if (!IsVisible) return;
+        if (!SystemParameters.ClientAreaAnimation) { HideImmediate(); return; }
         int version = _animationVersion;
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
         var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };

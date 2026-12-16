@@ -28,6 +28,8 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     public int Speed { get; set; } = 1;
     public bool IsPerKey { get; set; } = true;
     public bool RandomVariant { get; set; }
+    public int ZoneCount { get; set; } = 4;
+    public int[]? ZoneColors { get; set; }
 
     /// <summary>When true, renders and edits <see cref="PerKeyColors"/> instead of an animated effect.</summary>
     public bool EditingPerKey { get; set; }
@@ -43,15 +45,54 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += (_, _) =>
         {
-            if (EditingPerKey) return;
+            if (!IsAnimated) { _timer.Stop(); InvalidateVisual(); return; }
             _phase += 0.04;
             InvalidateVisual();
         };
-        Loaded += (_, _) => { ThemeService.ThemeApplied += OnThemeApplied; if (!_timer.IsEnabled) _timer.Start(); };
-        Unloaded += (_, _) => { ThemeService.ThemeApplied -= OnThemeApplied; _timer.Stop(); };
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied += OnThemeApplied;
+            SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
+            IsVisibleChanged += OnIsVisibleChanged;
+            UpdateAnimationState();
+        };
+        Unloaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+            IsVisibleChanged -= OnIsVisibleChanged;
+            _timer.Stop();
+        };
     }
 
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateAnimationState();
+
+    /// <summary>Only dynamic effects need a 25 FPS redraw; static/custom/off states stay idle.</summary>
+    private bool IsAnimated =>
+        SystemParameters.ClientAreaAnimation && IsVisible && !EditingPerKey && Brightness > 0 &&
+        PreviewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn);
+
     private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
+
+    private void OnSystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SystemParameters.ClientAreaAnimation)) return;
+        Dispatcher.BeginInvoke(UpdateAnimationState);
+    }
+
+    private void UpdateAnimationState()
+    {
+        if (IsAnimated)
+        {
+            if (!_timer.IsEnabled) _timer.Start();
+        }
+        else
+        {
+            _timer.Stop();
+            _phase = 0;
+            InvalidateVisual();
+        }
+    }
 
     public void UpdatePreview(KeyboardEffect effect, int colorRgb, int brightness, int speed, bool perKey, bool randomVariant)
     {
@@ -61,6 +102,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         Speed = Math.Clamp(speed, 1, 3);
         IsPerKey = perKey;
         RandomVariant = randomVariant;
+        UpdateAnimationState();
         InvalidateVisual();
     }
 
@@ -69,6 +111,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         PerKeyColors = colors;
         PaintColor = paintColor & 0xFFFFFF;
         EditingPerKey = editing;
+        UpdateAnimationState();
         InvalidateVisual();
     }
 
@@ -165,7 +208,8 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             int led = key.Leds.Length > 0 ? key.Leds[0] : 0;
             double xNorm = Math.Clamp((key.X + key.Width * 0.5) / PerKeyLayout.Width, 0, 1);
             double yNorm = Math.Clamp(led / 20.0 / 5.0, 0, 1);
-            int zone = Math.Min(3, (int)(xNorm * 4.0));
+            int zoneCount = Math.Clamp(ZoneCount, 1, 6);
+            int zone = Math.Min(zoneCount - 1, (int)(xNorm * zoneCount));
             Color litColor;
             double intensity;
             if (perKey is not null)
@@ -175,7 +219,10 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             }
             else
             {
-                litColor = EvaluateColor(led, zone, xNorm, yNorm, time, baseColor, out intensity);
+                Color zoneBase = baseColor;
+                if (!IsPerKey && ZoneColors is not null && zone < ZoneColors.Length)
+                    zoneBase = ColorFromRgb(ZoneColors[zone]);
+                litColor = EvaluateColor(led, zone, xNorm, yNorm, time, zoneBase, out intensity);
                 intensity = Math.Clamp(intensity, 0, 1);
                 if (!lit) intensity = 0;
             }
@@ -184,29 +231,23 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             {
                 var glowRect = new Rect(rect.X - 2, rect.Y - 1.5, rect.Width + 4, rect.Height + 4);
                 var glow = Color.FromArgb((byte)(58 * intensity), litColor.R, litColor.G, litColor.B);
-                dc.DrawRoundedRectangle(new SolidColorBrush(glow), null, glowRect, radius + 2, radius + 2);
+                dc.DrawRoundedRectangle(UiRenderCache.Brush(glow), null, glowRect, radius + 2, radius + 2);
             }
             var bevelRect = new Rect(rect.X + 0.5, rect.Y + 2.5, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
-            dc.DrawRoundedRectangle(new SolidColorBrush(bevelColor), null, bevelRect, radius, radius);
+            dc.DrawRoundedRectangle(UiRenderCache.Brush(bevelColor), null, bevelRect, radius, radius);
 
             Color faceBase = intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
             if (lit) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
             var faceRect = new Rect(rect.X + 0.5, rect.Y + 0.5, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 3.5));
-            var faceBrush = new LinearGradientBrush
-            {
-                StartPoint = new Point(0.5, 0),
-                EndPoint = new Point(0.5, 1),
-                GradientStops =
-                {
-                    new GradientStop(Lighten(faceBase, 0.16), 0),
-                    new GradientStop(faceBase, 0.52),
-                    new GradientStop(Darken(faceBase, 0.18), 1),
-                },
-            };
+            dc.DrawRoundedRectangle(UiRenderCache.Brush(faceBase), null, faceRect, radius, radius);
+            // Glossy top highlight replaces a per-key LinearGradientBrush allocation each frame.
+            var glossRect = new Rect(faceRect.X + 1, faceRect.Y + 1, Math.Max(1, faceRect.Width - 2), Math.Max(1, faceRect.Height * 0.34));
+            dc.DrawRoundedRectangle(UiRenderCache.Brush(Color.FromArgb((byte)Math.Clamp(22 + 26 * intensity, 0, 255), 255, 255, 255)),
+                null, glossRect, Math.Max(1, radius * 0.7), Math.Max(1, radius * 0.7));
             Color border = intensity > 0.02
                 ? Color.FromArgb((byte)Math.Clamp(70 + 150 * intensity, 0, 255), litColor.R, litColor.G, litColor.B)
                 : idleBorder;
-            dc.DrawRoundedRectangle(faceBrush, new Pen(new SolidColorBrush(border), 1), faceRect, radius, radius);
+            dc.DrawRoundedRectangle(null, UiRenderCache.Pen(border, 1), faceRect, radius, radius);
         }
     }
 
@@ -229,8 +270,9 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     private Color EvaluateColor(int index, int zone, double xNorm, double yNorm, double time, Color baseColor, out double intensity)
     {
         double bright = Brightness <= 0 ? 0 : 0.35 + 0.65 * (Brightness / 4.0);
+        int zoneCount = Math.Clamp(ZoneCount, 1, 6);
         int effIndex = IsPerKey ? index : 4096 + zone;
-        double effX = IsPerKey ? xNorm : (zone + 0.5) / 4.0;
+        double effX = IsPerKey ? xNorm : (zone + 0.5) / zoneCount;
 
         switch (PreviewEffect)
         {
@@ -277,7 +319,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             case KeyboardEffect.Snake:
             {
                 double head = (time * 3.1) % Math.Max(1, IsPerKey ? 96 : 4);
-                double delta = ((head - (IsPerKey ? index : zone)) % (IsPerKey ? 96 : 4) + (IsPerKey ? 96 : 4)) % (IsPerKey ? 96 : 4);
+                double delta = ((head - (IsPerKey ? index : zone)) % (IsPerKey ? 96 : zoneCount) + (IsPerKey ? 96 : zoneCount)) % (IsPerKey ? 96 : zoneCount);
                 double tail = Math.Max(0, 1.0 - delta / (IsPerKey ? 11.0 : 2.6));
                 intensity = bright * (0.10 + 0.90 * tail * tail);
                 return baseColor;

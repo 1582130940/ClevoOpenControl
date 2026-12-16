@@ -165,7 +165,8 @@ public sealed class CcCompatibilityService
             settings.LastPowerMode = s.CurrentMode.ToLowerInvariant() switch
             {
                 "performance" => PowerMode.Performance,
-                "quiet" or "powersaving" or "quiet_plus" => PowerMode.Quiet,
+                "powersaving" => PowerMode.PowerSaving,
+                "quiet" or "quiet_plus" => PowerMode.Quiet,
                 _ => PowerMode.Entertainment,
             };
             changed = true;
