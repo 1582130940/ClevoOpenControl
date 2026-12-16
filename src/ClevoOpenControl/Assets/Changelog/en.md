@@ -1,3 +1,11 @@
+## 0.0.0.7
+- Made drop-down menus opaque, redesigned the app icon, and switched update checks to GitHub Releases web/Atom endpoints to avoid API rate limits.
+- Gated dashboard rows by hardware: single-fan systems hide the GPU fan, and integrated-only GPUs omit discrete-only clock, power, fan and VRAM rows.
+- Added an animated keyboard lighting preview and a segmented Control Center-style light bar preview.
+- GPU switch now shows the current mode and integrated/discrete adapter status; system switches show On/Off state text.
+- Fixed mute/volume behavior to match Windows (moving the slider unmutes), and prevented safe mode from writing system volume, brightness, lock keys or autostart.
+- Strengthened the default Control Center shield with process path scanning, startup shortcut/RunOnce cleanup, scheduled-task action checks and more frequent re-checks.
+
 ## 0.0.0.6
 - Fixed unclickable drop-downs and settings switches; replaced title bar buttons with custom WPF controls.
 - Reworked dashboard layout to match upstream: merged memory/disk and mainboard/battery cards, GPU switch as a drop-down, and added PawnIO IntelOOBMSM PMT fallback for PCH temperature on non-zero PCI bus platforms such as Arrow Lake-HX.
