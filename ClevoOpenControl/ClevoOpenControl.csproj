@@ -29,7 +29,8 @@
     <None Update="Assets\PawnIO\IntelPCHThermal.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelPCHThermal.bin" />
     <None Update="Assets\PawnIO\IntelOOBMSM.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelOOBMSM.bin" />
     <None Update="Assets\PawnIO\IntelMSR.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelMSR.bin" />
+    <None Update="Assets\PawnIO\SmbusI801.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\SmbusI801.bin" />
     <None Update="Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\COPYING.txt" />
-    <Resource Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\COPYING.txt" />
+    <Resource Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\COPYING.txt" />
   </ItemGroup>
 </Project>

@@ -346,6 +346,7 @@ public partial class SettingsPage : UserControl
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
+        AutoStartDesc.Text = loc["Settings.AutoStart.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
