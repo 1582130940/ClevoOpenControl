@@ -67,10 +67,11 @@ controls the same EC/ACPI/DCHU interfaces as Clevo Control Center while capabili
   adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio controls.
   Everything unsupported is hidden.
 - **Cooling** — separate side-by-side cooling column: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
-  fan speed offset, optional low-latency active scheduler, and 10-point PCHIP fan curves. **Restore default restores
-  the selected fan's own captured EC/CC default curve**, not fan 1's.
-- **Power** — separate side-by-side power column: PL1/PL2/PL time with valid range (1–330 W), DCHU firmware values,
-  live MSR 0x610/RAPL limits and time windows, live CPU package power, editable numeric inputs, CPU SpeedStep,
+  opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
+  The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
+  default fan table** (the same default points are shared by all fans).
+- **Power** — separate side-by-side power column: PL1/PL2/PL time with valid range (1–330 W), Control Center saved
+  values (DCHU), active MSR 0x610/RAPL limits and time windows, live CPU package power, editable numeric inputs, CPU SpeedStep,
   Speed Shift EPP (0–100), and NVIDIA GPU board power limit with its valid range and default.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, and EC only where firmware requires it.

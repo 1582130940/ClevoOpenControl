@@ -1,4 +1,15 @@
-# Changelog
+## 0.0.1.2
+- Made all numeric inputs compact, centered and consistent; aligned PL inputs with their labels and moved the PL time unit into its label.
+- Fan offset is now opt-in (off by default, 0%), has no step ticks, and can only be adjusted when enabled.
+- Removed the manual fan duty fallback that overwrote the fan offset field.
+- Fixed the fan table max-RPM field offset (bytes 10–11, not idle RPM) and removed stale captured defaults.
+- Restore default now loads Control Center's built-in fan curve; the table can only be edited in Custom fan mode.
+- Fixed missing On/Off OSD text and centered OSD content; restored the fan offset OSD icon.
+- Launching after an install or update now shows the main window; second launches bring the existing window forward.
+- Added a clean `--exit` handshake and installer close command so updates stop the app fully before replacing files.
+- Fitted the OSD card width to its content so short messages no longer leave a wide empty area.
+- Clarified DCHU saved PL values versus live MSR active values; unset saved entries now show "Not set" and inputs fall back to active/default values.
+- Added a note that Control Center's built-in default fan curve is shared by all fans; aligned section headings with their cards.
 
 ## 0.0.1.1
 - Fixed blue-light filter defaulting to 1% instead of 0% by filtering neutral gamma readout noise.
