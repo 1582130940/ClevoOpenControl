@@ -175,7 +175,8 @@ public sealed class TelemetryService : IDisposable
                     snap.DiskTotalGb = diskTotal;
                 }
                 if (caps.HasDiskTemperature) snap.DiskTemperatureC = os.GetDiskTemperatureC();
-                if (caps.HasMemoryTemperature) snap.MemoryTemperatureC = null;
+                if (caps.HasMemoryTemperature)
+                    snap.MemoryTemperatureC = _hardware.TryReadMemoryTemperature(out var memTemp, out _) ? memTemp : null;
             }
 
             Updated?.Invoke(this, snap);
