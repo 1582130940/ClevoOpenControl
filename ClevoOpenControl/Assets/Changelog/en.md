@@ -1,3 +1,15 @@
+## 0.0.0.11
+- Moved the driver payload into the tracked `drivers\` directory, added `scripts\setup-env.ps1` and `scripts\uild.ps1 -Installer` for one-click portable toolchain setup and installer builds, and removed GitHub Sponsors from the README.
+- First-install component check in the setup helper now repairs missing `DCHU\InsydeDCHU.dll`, ACPI bridge devices/drivers and `CCDCHUService`, and the Dashboard/Settings show missing components.
+- README now documents uninstalling the original Control Center before installing Clevo Open Control and the full installation tutorial.
+- Renamed "Updates & About" to "About" and removed app-internal update/about bullet from the README.
+- Unified corner radii with WPF UI resources (4 px controls, 8 px cards, dialogs, popups and OSD); fixed low-contrast slider and progress tracks; standardized sidebar icons on a uniform 24 px Fluent grid.
+- Replaced Win32 message boxes and the WinForms color dialog with WPF UI Fluent dialogs and a WPF UI HSV color picker; unified System information, changelog, donation and color picker window layout.
+- Control Center cleanup now uninstalls UWP/AppX packages and classic installer/MSI entries before removing leftover services (such as HKClipSvc) and retrying folder cleanup; results are summarized instead of showing raw errors.
+- Setup helper treats pnputil exit code 3010 and restart-required output as success, reports "Restart required" directly, and collapses detailed logs by default.
+- Added a large battery gauge to the Battery page; made keyboard and light bar previews transparent and theme-aware instead of black boxes.
+- Fixed OSD opacity slider writing a 1000x value to settings.
+
 ## 0.0.0.10
 - Removed redundant page titles and tightened card padding, gaps and alignment across all pages, including telemetry card right margins, switch column alignment and the Windows power mode card.
 - Replaced sidebar glyph icons with uniform-height Fluent vector icons and switched the title bar logo to a high-resolution PNG to remove jagged edges.

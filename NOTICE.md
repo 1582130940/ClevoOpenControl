@@ -18,6 +18,10 @@ The following third-party components are used or bundled:
 - **Colorful Control Center** (https://github.com/y4Nkk/colorful-control-center) — GPL-3.0-or-later. The per-key
   keyboard keycap geometry/120-LED layout facts in `Controls/PerKeyLayout.cs` and protocol notes were derived from
   this GPL-3.0 project.
+- **OEM driver payloads** — `drivers\AcpiBridge`, `drivers\AcpiBridge1`, `drivers\DCHU` and `drivers\PawnIO_setup.exe`
+  contain the original Clevo/Insyde AcpiBridge driver packages and the PawnIO installer redistributed unmodified for
+  device compatibility and driver repair. All rights remain with their respective owners; `drivers\PawnIO_setup.exe`
+  is subject to the PawnIO license.
 
 Architectural inspiration was drawn from Lenovo Legion Toolkit and community Clevo control projects; no code from
 those projects is bundled.

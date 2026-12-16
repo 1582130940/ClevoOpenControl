@@ -1,3 +1,15 @@
+## 0.0.0.11
+- 驅動載荷移入倉庫追蹤的 `drivers\` 目錄；新增 `scripts\setup-env.ps1` 與 `scripts\uild.ps1 -Installer`，一鍵下載可攜工具鏈並建置安裝包；README 移除 GitHub Sponsors。
+- 安裝助手在首次安裝時檢查並修復缺失的 `DCHU\InsydeDCHU.dll`、ACPI 橋裝置/驅動與 `CCDCHUService`，概覽與設定頁會提示缺失元件。
+- README 新增先解除安裝原版 Control Center 再安裝 Clevo Open Control 的完整安裝教學。
+- 側欄「更新與關於」簡化為「關於」，README 移除應用程式內更新/贊賞等實作細節。
+- 使用 WPF UI 資源統一圓角（控制項 4 px，卡片、彈窗與 OSD 8 px）；修正滑桿與進度條軌道對比度過低的問題；側欄圖示統一至 24 px Fluent 網格。
+- 使用 WPF UI Fluent 對話框替換 Win32 MessageBox，新增 WPF UI HSV 取色器替換 WinForms 色彩對話框；統一系統資訊、更新日誌、贊賞與取色器彈窗版面。
+- 清理 Control Center 時優先解除安裝 UWP/AppX 套件與傳統安裝程式/MSI 項目，再停止並移除殘留服務（如 HKClipSvc）、重試清理目錄；介面改為簡明狀態而非原始錯誤文字。
+- 安裝助手將 pnputil 結束代碼 3010 及「需要重新啟動」輸出視為成功，直接提示「需要重新啟動」，並預設摺疊詳細日誌。
+- 電池頁面新增大尺寸電池圖示；鍵盤與光條預覽改為透明並隨主題調整，不再使用黑色底框。
+- 修正 OSD 透明度滑桿將設定值放大 1000 倍的問題。
+
 ## 0.0.0.10
 - 移除各頁面重複標題，統一收緊卡片內邊距、間距與對齊，修正遙測卡片右側留白、系統開關右欄對齊以及 Windows 電源模式卡片的縱向分布。
 - 側欄圖示改用等高 Fluent 向量圖示，標題列 Logo 改用高解析度 PNG，消除鋸齒與圖示高度不一致。

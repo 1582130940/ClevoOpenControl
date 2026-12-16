@@ -19,8 +19,29 @@
 > Clevo Open Control 是一个独立的社区项目，与蓝天（Clevo）、Insyde、Intel、NVIDIA 或任何笔记本 OEM 厂商均无关联，
 > 也未获得其认可、赞助或授权。所有产品名称与商标归各自所有者所有，使用风险自负。
 
-Clevo Open Control 是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独立开源控制面板，使用 .NET 11 与 WPF UI 构建，
-操作与蓝天 Control Center 相同的 EC/ACPI 接口，所有硬件功能均经过能力探测后才显示。
+Clevo Open Control（简称 COC）是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独立开源控制面板，使用 .NET 11 与
+WPF UI 构建，操作与蓝天 Control Center 相同的 EC/ACPI 接口，所有硬件功能均经过能力探测后才显示。
+
+## 安装教程
+
+> [!WARNING]
+> **安装 Clevo Open Control（COC）前，请先卸载原版 Clevo Control Center。** 两者操作的是同一套 EC/ACPI/DCHU
+> 接口，不能同时运行。原版 Control Center 的卸载程序还可能一并移除 AcpiBridge/DCHU 驱动组件，因此 COC 在首次
+> 安装时会自动检查必需组件并修复缺失项。
+
+1. 在 Windows“设置 → 应用”中卸载原版 **Control Center**（包括其 UWP 组件）。卸载程序提示或系统要求时重启电脑。
+   仍需使用的 BIOS/`ClevoXxx` 固件工具可以保留。
+2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
+   FluentSetup 会在缺少 .NET 11 Desktop Runtime 时自动下载安装，然后启动本地化的安装助手。
+3. 安装助手会检查必需组件，并从随程序提供的 `drivers\` 驱动载荷中恢复缺失部分：
+   - **ACPI 桥设备与驱动** — `ACPI\CLV0001`（AcpiBridge）与 `ACPI\CLV0002`（AcpiBridge1），以及位于 Windows
+     驱动库中的 `CCDCHUService`。缺失或较旧的匹配驱动会被安装/更新，严格更旧的残留驱动包会被移除。
+   - **DCHU 接口** — 程序自带的 `DCHU\InsydeDCHU.dll`，缺失时从驱动载荷中恢复。
+   - **PawnIO** — 缺失时安装、较旧时更新、已是最新时跳过（`IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`
+     模块已随程序提供）。
+   如果安装助手提示需要重启，请重启 Windows 以完成驱动安装。
+4. 安装完成后打开程序。若仍有必需组件缺失，概览页会显示警告条，**设置 → 驱动与依赖** 中会列出缺失项；
+   点击 **运行安装助手** 即可修复。
 
 ## 功能
 
@@ -42,12 +63,11 @@ Clevo Open Control 是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独
 - **灯光** — 逐键或多区 RGB 灯效与无字符键帽全键盘预览；单键键盘支持点击/拖动键帽绘制 120 颗 LED 自定义颜色
   （通过 HID 写入）。光条带 12 段预览，仅支持固件预设 7 色。键盘休眠计时器遵循 CC 语义（默认 30 秒，时/分/秒）。
   光条没有独立的固件休眠计时器。
-- **电池** — 容量详情、充放电功率与充电模式（100%、推荐 70–80%、自定义），写入后回读校验。
+- **电池** — 大尺寸电池图标、容量详情、充放电功率与充电模式（100%、推荐 70–80%、自定义），写入后回读校验。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC 固件、序列号、UUID 与 ACPI 桥信息。
 - **设置** — 三种语言、主题、启动行为、仅以管理员身份自启动、OSD 选项、CC 屏蔽以及导入并清理旧 Control Center 配置。
-- **驱动与安装助手** — 本地化的 GUI 安装助手用于管理 PawnIO 与 AcpiBridge；程序自带 `DCHU\InsydeDCHU.dll`，
-  清理后无需保留 Control Center 目录。
-- **更新与关于** — GitHub Releases 检查、内置更新日志、项目链接与赞赏二维码弹窗。
+- **驱动与安装助手** — 本地化的 GUI 安装助手用于检查与修复 PawnIO、AcpiBridge/CCDCHUService 与 DCHU 组件；
+  驱动载荷直接存放在仓库的 `drivers\` 目录，程序自带 `DCHU\InsydeDCHU.dll`。
 
 ## 兼容性与范围
 
@@ -56,48 +76,59 @@ Clevo Open Control 是一个面向配备 Insyde ACPI 桥的蓝天笔记本的独
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包。FluentSetup
-安装包会在缺少 .NET 11 Desktop Runtime 时自动下载安装，并运行安装助手：检测/安装/更新/跳过 PawnIO，仅更新匹配的
-AcpiBridge 驱动、移除严格更旧的同款驱动包，并注册管理员登录任务。
+从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包。
+请先卸载原版 Control Center，再运行安装包。FluentSetup 安装包会在缺少 .NET 11 Desktop Runtime 时自动下载安装，
+运行安装助手（组件检查以及 PawnIO、AcpiBridge 的安装/更新/跳过），并注册管理员登录任务。
 
 ## 编译
 
-编译工具可放在工作目录中（已被 git 忽略），也可以使用系统已安装的 .NET 11 SDK。
+所有编译工具都以便携方式存放在工作目录的 `.tools\` 中，不会往系统安装任何编译环境。驱动载荷已直接包含在仓库的
+`drivers\` 目录中，无需手动下载。
 
 ```text
 ClevoOpenControl\             主程序
 ClevoOpenControl.SetupHelper\ 本地化 GUI 安装助手
+drivers\                      PawnIO 安装包、AcpiBridge/AcpiBridge1 驱动包、私有 InsydeDCHU.dll
 installer\                    FluentSetup 工程
-scripts\                      构建与依赖脚本
+scripts\                      一键环境与构建脚本
 ```
+
+一条命令下载便携版 .NET 11 SDK 与 FluentSetup CLI 到 `.tools\`，并构建主程序与安装包：
 
 ```powershell
-# 可选：下载 PawnIO 安装包、复制 AcpiBridge 驱动载荷，并将 InsydeDCHU.dll 复制到 installer\payload\drivers
-.\scripts\fetch-deps.ps1
-
-# 发布主程序与设置助手到 publish\app（优先使用 .tools\dotnet，否则使用 PATH 中的 dotnet）
-.\scripts\build.ps1
-
-# 构建安装包（需要 FluentSetup CLI）
-fsetup build .\installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2.2.0.0
+.\scripts\setup-env.ps1 -Build -Installer
 ```
 
-要求：Windows 10 1809+ / Windows 11 x64 以及 .NET 11 SDK。仅预览界面时：
+也可以分步执行：
+
+```powershell
+# 下载便携版 .NET 11 SDK 与 FluentSetup CLI 到 .tools\（可随时删除）
+.\scripts\setup-env.ps1
+
+# 发布主程序与安装助手，并生成 installer\dist\ClevoOpenControl-<版本>-Setup.exe
+.\scripts\build.ps1 -Installer
+```
+
+本地工具链缺失时，`scripts\build.ps1 -Installer` 会自动调用 `setup-env.ps1` 完成下载。
+`scripts\fetch-deps.ps1` 仅用于在升级驱动版本时从本机 OEM 包刷新 `drivers\` 目录。
+要求：Windows 10 1809+ / Windows 11 x64 以及 PowerShell 5.1+，无需系统安装 .NET SDK。
+
+仅预览界面时：
 
 ```powershell
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.10 <8 位提交哈希>`。
+安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.11 <8 位提交哈希>`。
 
 ## 警告
 
 - EC/ACPI 写入可能导致笔记本不稳定。请仅在自己拥有的硬件上使用应用显示的功能；风扇曲线、显卡切换、
   充电阈值和驱动更新风险自负。
-- 请勿同时运行 Clevo Open Control 与 Control Center；可启用 CC 屏蔽或使用导入并清理功能。
-- `CCDCHUService` 属于 Windows 驱动库中的 AcpiBridge 驱动包，会保留以维持 ACPI 桥；清理后不需要
-  Control Center 文件与 AppX 包。
-- 显卡切换与清理可能需要重启，任何重启都会先弹出确认。
+- 请先卸载原版 Control Center 再安装 COC，不要同时运行两者；设置中的 CC 屏蔽与导入并清理功能可作为额外保护。
+- 卸载原版 Control Center 可能一并移除其 AcpiBridge/DCHU 驱动组件；安装助手会在首次安装和手动运行时检查并恢复，
+  `CCDCHUService` 属于 Windows 驱动库中的 AcpiBridge 驱动包，会保留以维持 ACPI 桥。
+- 显卡切换、驱动安装与清理可能需要重启，任何重启都会先弹出确认。
 
 ## 赞赏
 
@@ -105,7 +136,6 @@ fsetup build .\installer\fluentsetup.json -D Version=0.0.0.10 -D PawnIOVersion=2
 
 ![赞赏二维码](ClevoOpenControl/Assets/Donate/donate.png)
 
-- GitHub Sponsors：<https://github.com/sponsors/1582130940>
 - 欢迎通过 GitHub Issues 反馈问题或提供硬件能力信息。
 
 ## 许可证
