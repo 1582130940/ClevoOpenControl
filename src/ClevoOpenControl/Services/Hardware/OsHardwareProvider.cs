@@ -504,16 +504,21 @@ public sealed class OsHardwareProvider
         {
             int percent = 0;
             int batteryStatus = 0;
-            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus FROM Win32_Battery"))
+            int designVoltageMv = 0;
+            string? manufacturer = null;
+            string? model = null;
+            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus, DesignVoltage, Name, DeviceID FROM Win32_Battery"))
             {
                 var first = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
                 if (first is null) return null;
                 if (first["EstimatedChargeRemaining"] is not null) int.TryParse(first["EstimatedChargeRemaining"].ToString(), out percent);
                 if (first["BatteryStatus"] is not null) int.TryParse(first["BatteryStatus"].ToString(), out batteryStatus);
+                if (first["DesignVoltage"] is not null) int.TryParse(first["DesignVoltage"].ToString(), out designVoltageMv);
+                model = first["Name"]?.ToString();
             }
 
             bool charging = false, discharging = false, online = false;
-            long? remainingMah = null, fullMah = null, designMah = null;
+            double? remainingMWh = null, fullMWh = null, designMWh = null;
             double? chargeRateW = null, dischargeRateW = null, voltageV = null;
 
             try
@@ -524,7 +529,7 @@ public sealed class OsHardwareProvider
                     if (obj["PowerOnline"] is bool po) online = po;
                     if (obj["Charging"] is bool ch) charging = ch;
                     if (obj["Discharging"] is bool dis) discharging = dis;
-                    if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMah = (long)rem;
+                    if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMWh = rem;
                     if (obj["Voltage"] is not null && TryToDouble(obj["Voltage"], out var volt) && volt > 0) voltageV = volt / 1000.0;
                     if (obj["ChargeRate"] is not null && TryToDouble(obj["ChargeRate"], out var cr) && cr > 0) chargeRateW = cr / 1000.0;
                     if (obj["DischargeRate"] is not null && TryToDouble(obj["DischargeRate"], out var dr) && dr > 0) dischargeRateW = dr / 1000.0;
@@ -543,25 +548,44 @@ public sealed class OsHardwareProvider
 
             try
             {
-                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT DesignedCapacity, FullChargedCapacity FROM BatteryStaticData");
                 using var fullSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
-                // BatteryStaticData does not expose FullChargedCapacity on all systems; read separately.
                 foreach (ManagementObject obj in fullSearcher.Get())
                 {
-                    if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc)) { fullMah = (long)fc; break; }
+                    if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc) && fc > 0)
+                    {
+                        fullMWh = fc;
+                        break;
+                    }
                 }
             }
-            catch { }
+            catch (Exception ex) { AppEnvironment.Log("BatteryFullChargedCapacity read failed", ex); }
+
             try
             {
-                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT DesignedCapacity, Manufacturer, DeviceName FROM BatteryStaticData");
+                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStaticData");
                 foreach (ManagementObject obj in searcher.Get())
                 {
-                    if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc)) designMah = (long)dc;
+                    if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
+                    manufacturer = obj["Manufacturer"]?.ToString();
+                    model ??= obj["DeviceName"]?.ToString();
                     break;
                 }
             }
-            catch { }
+            catch (Exception ex) { AppEnvironment.Log("BatteryStaticData read failed", ex); }
+
+            // Some ACPI batteries fail the static-data query; fall back to the design voltage
+            // and capacity reported through the standard battery class when possible.
+            double? designWh = designMWh.HasValue ? designMWh.Value / 1000.0 : null;
+            double? fullWh = fullMWh.HasValue ? fullMWh.Value / 1000.0 : null;
+            double? currentWh = remainingMWh.HasValue ? remainingMWh.Value / 1000.0 : null;
+            long? designMah = designMWh.HasValue && voltageV is > 0 ? (long)Math.Round(designMWh.Value / voltageV.Value) : null;
+            long? fullMah = fullMWh.HasValue && voltageV is > 0 ? (long)Math.Round(fullMWh.Value / voltageV.Value) : null;
+            long? currentMah = remainingMWh.HasValue && voltageV is > 0 ? (long)Math.Round(remainingMWh.Value / voltageV.Value) : null;
+            if (designMWh is null && fullMWh.HasValue && designVoltageMv > 0)
+            {
+                // Keep design capacity visible as the full-charge capacity when ACPI omits it.
+                designWh = fullWh;
+            }
 
             string statusText = charging ? "Charging" : discharging ? "Discharging" : online ? "FullyCharged" : (batteryStatus == 3 ? "FullyCharged" : "Unknown");
             return new BatteryDetailedInfo
@@ -570,15 +594,24 @@ public sealed class OsHardwareProvider
                 StatusText = statusText,
                 IsCharging = charging,
                 IsOnAc = online,
-                CurrentCapacityMah = remainingMah,
+                CurrentCapacityMah = currentMah,
                 FullChargeCapacityMah = fullMah,
                 DesignCapacityMah = designMah,
+                CurrentCapacityWh = currentWh,
+                FullChargeCapacityWh = fullWh,
+                DesignCapacityWh = designWh,
                 ChargeRateW = chargeRateW,
                 DischargeRateW = dischargeRateW,
-                VoltageV = voltageV,
+                VoltageV = voltageV ?? (designVoltageMv > 0 ? designVoltageMv / 1000.0 : null),
+                Manufacturer = manufacturer,
+                Model = model,
             };
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Battery details read failed", ex);
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------------

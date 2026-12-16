@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -33,6 +34,7 @@ public partial class SettingsPage : UserControl
     private bool _loading = true;
     private bool _initialized;
     private string? _latestReleaseUrl;
+    private bool _releaseLoading;
     private readonly List<LangOption> _languages = [];
     private readonly List<ThemeOption> _themes = [];
     private readonly List<ChannelOption> _channels = [];
@@ -83,7 +85,7 @@ public partial class SettingsPage : UserControl
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             VersionValue.Text = AppEnvironment.VersionDisplay;
-            UpdateNotesText.Text = AppServices.Loc["Settings.ReleaseNotes"];
+            UpdateMetaText.Text = string.Format(AppServices.Loc["Settings.LocalChangelog"], AppEnvironment.VersionOnly);
             RefreshAcpiStatus();
         }
         finally { _loading = false; }
@@ -279,29 +281,38 @@ public partial class SettingsPage : UserControl
     private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
+        if (_releaseLoading) return;
+        _releaseLoading = true;
         CheckUpdateButton.IsEnabled = false;
         CheckUpdateButton.Content = loc["Common.Checking"];
         try
         {
-            var result = await AppServices.Updates.CheckAsync();
-            UpdateNotesText.Text = string.IsNullOrWhiteSpace(result.ReleaseNotes) ? loc["Settings.ReleaseNotes"] : result.ReleaseNotes;
-            if (!result.Success)
-            {
-                ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
-                return;
-            }
+            var result = await AppServices.Updates.CheckAsync(force: true);
             _latestReleaseUrl = result.ReleaseUrl ?? AppEnvironment.ReleaseUrl;
             OpenReleaseButton.IsEnabled = true;
-            if (result.UpdateAvailable)
+            if (!result.Success)
+                ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
+            else if (result.UpdateAvailable)
                 ShowResult(true, string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty), result.ReleaseTitle ?? string.Empty);
             else
                 ShowResult(true, string.Format(loc["Settings.UpToDate"], result.CurrentVersion), result.ReleaseTitle ?? string.Empty);
         }
         finally
         {
+            _releaseLoading = false;
             CheckUpdateButton.IsEnabled = true;
             CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
         }
+    }
+
+    private void ChangelogButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new ChangelogWindow();
+            dialog.ShowForOwner(Window.GetWindow(this));
+        }
+        catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
     }
 
     private void OpenReleaseButton_Click(object sender, RoutedEventArgs e) =>
@@ -345,6 +356,8 @@ public partial class SettingsPage : UserControl
         UpdateChannelLabel.Text = loc["Settings.UpdateChannel"];
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
         OpenReleaseButton.Content = loc["Settings.OpenRelease"];
+        ChangelogButton.Content = loc["Settings.ViewChangelog"];
+        UpdateMetaText.Text = string.Format(loc["Settings.LocalChangelog"], AppEnvironment.VersionOnly);
         AboutTitle.Text = loc["Settings.About"];
         AboutDesc.Text = loc["Settings.About.Desc"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];

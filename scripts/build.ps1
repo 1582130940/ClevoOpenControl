@@ -27,7 +27,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.0.3"
+$version = "0.0.0.4"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
@@ -35,7 +35,14 @@ Write-Host "Building Clevo Open Control $informational"
 if ($FetchDeps) { & (Join-Path $PSScriptRoot "fetch-deps.ps1") }
 
 $appPublish = Join-Path $root "publish\app"
-if (Test-Path $appPublish) { Remove-Item $appPublish -Recurse -Force }
+if (Test-Path $appPublish) {
+    try { Remove-Item $appPublish -Recurse -Force -ErrorAction Stop }
+    catch {
+        # A previous instance may still be locking the default output folder.
+        $appPublish = Join-Path $root ("publish\app-" + $version)
+        if (Test-Path $appPublish) { Remove-Item $appPublish -Recurse -Force }
+    }
+}
 
 & $dotnet publish (Join-Path $root "src\ClevoOpenControl\ClevoOpenControl.csproj") `
     -c $Configuration -r win-x64 --self-contained false -o $appPublish `
@@ -50,19 +57,10 @@ if (-not $SkipHelper) {
     if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
 }
 
-# Copy optional runtime InsydeDCHU.dll from the local OEM package (never committed to git).
-$dchCandidates = @(
-    "G:\Model\Clevo X58xWNx\Driver\Clevo AcpiBridge1 7.0.67.0\InsydeDCHU.dll",
-    "C:\Program Files (x86)\ControlCenter\InsydeDCHU.dll",
-    "C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll"
-)
-$dch = $dchCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($dch) {
-    Copy-Item $dch (Join-Path $appPublish "InsydeDCHU.dll") -Force
-    Write-Host "Bundled InsydeDCHU.dll from $dch"
-} else {
-    Write-Warning "InsydeDCHU.dll not found; the app will fall back to the installed AcpiBridge package at runtime."
-}
+# InsydeDCHU.dll is resolved at runtime from the installed CCDCHUService package
+# (DriverStore AcpiBridge package) or the ControlCenter DCHU folder, matching upstream.
+# Do not bundle a stale 5-export copy from the model driver package.
+Write-Host "InsydeDCHU.dll is resolved at runtime from the installed AcpiBridge package."
 
 # Copy installer payload (drivers) into the publish tree so FluentSetup can bundle it.
 $payloadDrivers = Join-Path $root "installer\payload\drivers"

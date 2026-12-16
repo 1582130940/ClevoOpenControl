@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
+using ClevoOpenControl.Views;
 
 namespace ClevoOpenControl;
 
@@ -36,8 +37,9 @@ public partial class App : Application
         AppEnvironment.EnsureDirectories();
         AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, autostart={AppEnvironment.IsAutoStartLaunch})");
 
-        // Single instance per user session.
-        _mutex = new Mutex(true, "Local\\ClevoOpenControl.SingleInstance", out _ownsMutex);
+        // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
+        var mutexName = AppEnvironment.IsSafeMode ? "Local\\ClevoOpenControl.SingleInstance.Safe" : "Local\\ClevoOpenControl.SingleInstance";
+        _mutex = new Mutex(true, mutexName, out _ownsMutex);
         if (!_ownsMutex)
         {
             Shutdown(0);
@@ -109,8 +111,7 @@ public partial class App : Application
 
         AppServices.Tray = new TrayService(() => AppServices.Hardware.GetPowerMode());
         AppServices.Tray.ShowRequested += (_, _) => ShowMainWindow();
-        AppServices.Tray.ModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
-        AppServices.Tray.ExitRequested += (_, _) => ExitApplication();
+        AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
 
         // Sync autostart preference with Task Scheduler (skipped in safe mode).
@@ -131,6 +132,23 @@ public partial class App : Application
         {
             AppServices.Tray.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
         }
+
+        // Show the built-in changelog once after the application version changes.
+        if (!settings.LastNotifiedVersion.Equals(AppEnvironment.VersionOnly, StringComparison.OrdinalIgnoreCase))
+        {
+            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
+            AppServices.Settings.Save();
+            try
+            {
+                var changelog = new ChangelogWindow();
+                changelog.ShowForOwner(window.IsVisible ? window : null);
+                AppEnvironment.Log($"Changelog shown for version {AppEnvironment.VersionOnly}");
+            }
+            catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
+        }
+
+        if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
+            ShowTrayMenu(520, 520);
     }
 
     public void ShowMainWindow()
@@ -139,15 +157,82 @@ public partial class App : Application
         AppServices.MainWindow.ShowFromTray();
     }
 
+    private void ShowTrayMenu(int screenX, int screenY)
+    {
+        try
+        {
+            var menu = new TrayMenuWindow();
+            menu.PowerModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
+            menu.FanModeRequested += (_, fanMode) => ApplyFanModeFromTray(fanMode);
+            menu.ActiveFanControlRequested += (_, enabled) => ApplyActiveFanControlFromTray(enabled);
+            menu.ShowRequested += (_, _) => ShowMainWindow();
+            menu.ExitRequested += (_, _) => ExitApplication();
+            menu.ShowAt(screenX, screenY);
+        }
+        catch (Exception ex) { AppEnvironment.Log("Tray menu failed", ex); }
+    }
+
     private async Task ApplyModeFromTrayAsync(PowerMode mode)
     {
-        await Task.Run(() => AppServices.Hardware.SetPowerMode(mode));
+        bool ok = false;
+        FanMode appliedFan = FanMode.Auto;
+        try
+        {
+            ok = await Task.Run(() =>
+            {
+                bool result = AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var fan);
+                appliedFan = fan;
+                return result;
+            });
+        }
+        catch (Exception ex) { AppEnvironment.Log("Tray power mode change failed", ex); }
         var settings = AppServices.Settings.Current;
         settings.LastPowerMode = mode;
         AppServices.Settings.Save();
+        SyncFanController(appliedFan);
         AppServices.Tray?.RefreshModeChecks();
         AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
-        AppServices.MainWindow?.OnPowerModeChangedExternally(mode);
+        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
+        if (!ok) AppEnvironment.Log($"Tray power mode change failed: {mode}");
+    }
+
+    private void ApplyFanModeFromTray(FanMode fanMode)
+    {
+        var mode = AppServices.Hardware.GetPowerMode();
+        bool ok = AppServices.Hardware.SetFanModeForPowerMode(mode, fanMode);
+        AppServices.Settings.Save();
+        SyncFanController(fanMode);
+        AppServices.Osd.Show(AppServices.Loc[$"FanMode.{fanMode}"], AppServices.Loc["Controls.FanMode"]);
+        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
+        if (!ok) AppEnvironment.Log($"Tray fan mode change failed: {fanMode}");
+    }
+
+    private void ApplyActiveFanControlFromTray(bool enabled)
+    {
+        var settings = AppServices.Settings.Current;
+        settings.ActiveFanControl = enabled;
+        AppServices.Settings.Save();
+        if (enabled && AppServices.Hardware.GetFanMode() == FanMode.Custom)
+            SyncFanController(FanMode.Custom);
+        else
+            AppServices.FanController?.Deactivate();
+        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnHardwareStateChangedExternally());
+    }
+
+    private static void SyncFanController(FanMode fanMode)
+    {
+        var controller = AppServices.FanController;
+        if (controller is null) return;
+        var settings = AppServices.Settings.Current;
+        if (fanMode == FanMode.Custom && settings.ActiveFanControl && AppServices.Hardware.Capabilities.HasFanControl)
+        {
+            controller.SetCurves(settings.CustomFanCurves);
+            controller.Activate(settings.CustomFanCurves);
+        }
+        else
+        {
+            controller.Deactivate();
+        }
     }
 
     public void RequestExit() => ExitApplication();
