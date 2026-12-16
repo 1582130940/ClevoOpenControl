@@ -16,6 +16,13 @@ public sealed class WindowsPowerModeOption
     public override string ToString() => Display;
 }
 
+public sealed class PowerModeOption
+{
+    public PowerMode Mode { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
 public sealed class GpuModeOption
 {
     public GpuMode Mode { get; init; }
@@ -40,6 +47,13 @@ public partial class DashboardPage : UserControl
     private Wpf.Ui.Controls.ToggleSwitch? _scrollToggle;
     private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private int _telemetryColumns;
+
+    private readonly List<PowerModeOption> _powerModeOptions =
+    [
+        new() { Mode = PowerMode.Quiet },
+        new() { Mode = PowerMode.Entertainment },
+        new() { Mode = PowerMode.Performance },
+    ];
 
     private readonly List<WindowsPowerModeOption> _winPowerOptions =
     [
@@ -118,15 +132,12 @@ public partial class DashboardPage : UserControl
         _loading = true;
         try
         {
-            FanRuleRow.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
-            FanRulePanel.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
+            UpdatePowerRowLayout(cap.HasFanControl);
             SystemCard.Visibility = Visibility.Visible;
             DisplayCard.Visibility = (cap.HasBrightness || cap.HasBlueLightFilter || cap.HasVolume) ? Visibility.Visible : Visibility.Collapsed;
 
             _powerMode = AppServices.Hardware.GetPowerMode();
-            RbQuiet.IsChecked = _powerMode == PowerMode.Quiet;
-            RbEntertainment.IsChecked = _powerMode == PowerMode.Entertainment;
-            RbPerformance.IsChecked = _powerMode == PowerMode.Performance;
+            ReloadPowerModeOptions();
             ReloadWindowsPowerModes();
             if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
@@ -219,18 +230,39 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     // Power mode + default fan rule
     // -----------------------------------------------------------------
-    private void PowerMode_Checked(object sender, RoutedEventArgs e)
+    private void UpdatePowerRowLayout(bool hasFanControl)
     {
-        if (_loading) return;
-        var mode = ReferenceEquals(sender, RbPerformance) ? PowerMode.Performance
-            : ReferenceEquals(sender, RbQuiet) ? PowerMode.Quiet
-            : PowerMode.Entertainment;
-        _powerMode = mode;
-        bool ok = AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var linkedFan);
-        AppServices.Settings.Current.LastPowerMode = mode;
+        FanRuleCard.Visibility = hasFanControl ? Visibility.Visible : Visibility.Collapsed;
+        FanRuleCol.Width = hasFanControl ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        PowerGap2.Width = hasFanControl ? new GridLength(12) : new GridLength(0);
+    }
+
+    private void ReloadPowerModeOptions()
+    {
+        var loc = AppServices.Loc;
+        _powerModeOptions[0].Display = loc["Mode.Quiet"];
+        _powerModeOptions[1].Display = loc["Mode.Entertainment"];
+        _powerModeOptions[2].Display = loc["Mode.Performance"];
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            PowerModeCombo.ItemsSource = null;
+            PowerModeCombo.ItemsSource = _powerModeOptions;
+            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == _powerMode) ?? _powerModeOptions[1];
+        }
+        finally { _loading = previous; }
+    }
+
+    private void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || PowerModeCombo.SelectedItem is not PowerModeOption option) return;
+        _powerMode = option.Mode;
+        bool ok = AppServices.Hardware.SetPowerModeWithLinkedFan(_powerMode, out var linkedFan);
+        AppServices.Settings.Current.LastPowerMode = _powerMode;
         AppServices.Settings.Save();
         AppServices.SyncFanController(linkedFan);
-        AppServices.Osd.Show(AppServices.Loc[$"Mode.{mode}"], AppServices.Loc["Controls.PowerMode"]);
+        AppServices.Osd.Show(AppServices.Loc[$"Mode.{_powerMode}"], AppServices.Loc["Controls.PowerMode"]);
         if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
     }
@@ -239,10 +271,11 @@ public partial class DashboardPage : UserControl
     {
         _powerMode = mode;
         _loading = true;
-        RbQuiet.IsChecked = mode == PowerMode.Quiet;
-        RbEntertainment.IsChecked = mode == PowerMode.Entertainment;
-        RbPerformance.IsChecked = mode == PowerMode.Performance;
-        _loading = false;
+        try
+        {
+            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == mode) ?? _powerModeOptions[1];
+        }
+        finally { _loading = false; }
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
         else AppServices.FanController?.Deactivate();
     }
@@ -725,10 +758,8 @@ public partial class DashboardPage : UserControl
         ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
-        RbQuietTitle.Text = loc["Mode.Quiet"];
-        RbEntertainmentTitle.Text = loc["Mode.Entertainment"];
-        RbPerformanceTitle.Text = loc["Mode.Performance"];
         FanRuleTitle.Text = loc["Controls.FanRule"];
+        ReloadPowerModeOptions();
 
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];
         WinPowerAcLabel.Text = loc["PowerModeWindows.Ac"];
