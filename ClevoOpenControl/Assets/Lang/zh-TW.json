@@ -413,5 +413,6 @@
   "Components.MissingMessage": "部分硬體控制所需元件缺失（{0}）。請前往設定並執行安裝助手進行修復。",
   "Components.StatusOk": "所有必要元件皆已就緒。",
   "Components.StatusMissing": "缺失：{0}。請執行安裝助手進行修復。",
-  "Settings.ComponentsStatus": "元件狀態"
+  "Settings.ComponentsStatus": "元件狀態",
+  "Controls.Gpu.SameModeTip": "目前已處於此顯示卡模式"
 }
