@@ -86,12 +86,19 @@ WPF UI 构建，操作与蓝天 Control Center 相同的 EC/ACPI 接口，所有
 `drivers\` 目录中，无需手动下载。
 
 ```text
-ClevoOpenControl\             主程序
+ClevoOpenControl.slnx         解决方案（Core、WPF 主程序、安装助手、Probe）
+ClevoOpenControl.Core\        模型、硬件协议、遥测与系统服务（不依赖 WPF）
+ClevoOpenControl\             WPF 主程序（视图、控件、弹窗、托盘、OSD）
 ClevoOpenControl.SetupHelper\ 本地化 GUI 安装助手
+ClevoOpenControl.Probe\       只读能力与遥测探测命令行工具（支持 --json）
 drivers\                      PawnIO 安装包、AcpiBridge/AcpiBridge1 驱动包、私有 InsydeDCHU.dll
 installer\                    FluentSetup 工程
 scripts\                      一键环境与构建脚本
 ```
+
+代码结构参考 Lenovo Legion Toolkit：硬件与系统逻辑放在不引用 WPF 的 `ClevoOpenControl.Core` 中，WPF 工程只负责
+界面组合、控件与弹窗；`HardwareService`、`FanController`、`CcShieldGuard` 等服务通过构造函数接收设置服务，
+而不是直接访问界面组合根。
 
 一条命令下载便携版 .NET 11 SDK 与 FluentSetup CLI 到 `.tools\`，并构建主程序与安装包：
 
@@ -119,7 +126,7 @@ scripts\                      一键环境与构建脚本
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.13 <8 位提交哈希>`。
+安全模式不加载硬件 DLL，也不写入任何硬件设置。版本格式：`0.0.0.14 <8 位提交哈希>`。
 
 ## 第三方组件
 
@@ -136,6 +143,16 @@ scripts\                      一键环境与构建脚本
 | FluentSetup | 1.6.1 | MIT | 安装包构建与引导程序 |
 | PawnIO + PawnIO.Modules | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH 遥测与 CPU 功耗 |
 | OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
+
+## 日志与清理
+
+应用日志位于 `%LOCALAPPDATA%\ClevoOpenControl\logs\app.log`，安装助手日志位于
+`%LOCALAPPDATA%\ClevoOpenControl\logs\setup-helper.log`；设置页的 **打开日志目录** 按钮可直接打开该目录。
+
+导入并清理会优先走 Control Center 自身的卸载路径：UWP/AppX 包（`CLEVOCO.*`）、经典 MSI / InstallShield 包、
+残留服务（如 `HKClipSvc`，保留驱动库中的 `CCDCHUService`）、安装目录、开始菜单/桌面快捷方式、
+`%ProgramFiles(x86)%\Hotkey`、`clevomof.dll`、启动项以及不支持的 Flexikey/CPU 超频/GPU 超频配置。如果 Control
+Center 的 MSI 缓存包已经不存在（msiexec 退出码 1605/1612），会直接清除孤立的 Windows Installer 注册信息。
 
 ## 警告
 
