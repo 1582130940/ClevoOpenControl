@@ -39,6 +39,9 @@ public partial class App : Application
         }
         if (e.Args.Any(a => a.Equals("--install-autostart", StringComparison.OrdinalIgnoreCase)))
         {
+            // The installer runs this switch before showing the app; honor the saved interface
+            // language so the task author/description are localized the same way.
+            AppServices.Loc.ApplyPreference(AppServices.Settings.Current.Language);
             AutoStartService.SetEnabled(true);
             Shutdown(0);
             return;
@@ -98,22 +101,31 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("CC config import failed", ex); }
         }
 
-        // Default startup behavior: stop Control Center and disable its launch hooks before
-        // probing hardware, then keep a lightweight guard running while the shield is enabled.
+        // Default startup behavior: stop Control Center processes immediately (fast kill), then
+        // disable its launch hooks in the background and start the hardware probe right away so
+        // fan control engages as early as possible at logon.
         if (!AppEnvironment.IsSafeMode)
         {
             if (settings.CcShieldEnabled)
             {
                 try
                 {
-                    var shieldResult = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-                    AppEnvironment.Log("Startup CC shield: " + string.Join("; ", shieldResult.Actions));
-                    if (shieldResult.Errors.Count > 0)
-                        AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", shieldResult.Errors));
+                    int stopped = AppServices.CcCleanup.StopProcessesOnly();
+                    if (stopped > 0) AppEnvironment.Log($"Startup CC shield stopped {stopped} process(es)");
                 }
-                catch (Exception ex) { AppEnvironment.Log("Startup CC shield failed", ex); }
-                // Always start the recurring guard even if the initial one-shot cleanup partially failed.
+                catch (Exception ex) { AppEnvironment.Log("Startup CC process stop failed", ex); }
                 AppServices.CcGuard.Start();
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var hooks = AppServices.CcCleanup.ApplyShieldHooks();
+                        AppEnvironment.Log("Startup CC shield hooks: " + string.Join("; ", hooks.Actions));
+                        if (hooks.Errors.Count > 0)
+                            AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", hooks.Errors));
+                    }
+                    catch (Exception ex) { AppEnvironment.Log("Startup CC shield hooks failed", ex); }
+                });
             }
             else
             {
@@ -121,7 +133,9 @@ public partial class App : Application
             }
         }
 
+        var probeWatch = System.Diagnostics.Stopwatch.StartNew();
         await AppServices.Hardware.InitializeAsync();
+        AppEnvironment.Log($"Hardware probe completed in {probeWatch.ElapsedMilliseconds} ms");
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware) { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl && settings.ActiveFanControl)
@@ -165,11 +179,15 @@ public partial class App : Application
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
 
-        // Sync autostart preference with Task Scheduler (skipped in safe mode).
+        // Sync autostart preference with Task Scheduler in the background (skipped in safe mode).
+        // SetEnabled skips re-registration when the existing task already matches.
         if (!AppEnvironment.IsSafeMode)
         {
-            try { AutoStartService.SetEnabled(settings.AutoStart); }
-            catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
+            _ = Task.Run(() =>
+            {
+                try { AutoStartService.SetEnabled(settings.AutoStart); }
+                catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
+            });
         }
 
         // First launch after installation, or the first manual launch after an update, always
@@ -190,7 +208,7 @@ public partial class App : Application
         }
         else
         {
-            AppServices.Tray.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
+            AppServices.Tray.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
         }
 
         // Show the built-in changelog once after the application version changes (skipped on first install

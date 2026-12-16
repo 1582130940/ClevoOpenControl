@@ -848,6 +848,32 @@ public partial class DashboardPage : UserControl
     }
 
     // -----------------------------------------------------------------
+    // Control Center warning (LLT-style services-running notice)
+    // -----------------------------------------------------------------
+    private bool _ccRunning;
+    private string[] _ccProcesses = Array.Empty<string>();
+    private bool _ccShieldEnabled = true;
+
+    /// <summary>Called by the main window when the set of running Control Center processes changes.</summary>
+    public void SetCcWarning(bool running, string[] processes, bool shieldEnabled)
+    {
+        _ccRunning = running;
+        _ccProcesses = processes;
+        _ccShieldEnabled = shieldEnabled;
+        UpdateCcWarningBar();
+    }
+
+    private void UpdateCcWarningBar()
+    {
+        if (CcWarningBar is null) return;
+        var loc = AppServices.Loc;
+        CcWarningBar.Title = loc["CcWarning.Title"];
+        CcWarningBar.Message = string.Format(loc[_ccShieldEnabled ? "CcWarning.RunningShield" : "CcWarning.Running"],
+            string.Join(", ", _ccProcesses));
+        CcWarningBar.IsOpen = _ccRunning && !AppEnvironment.IsSafeMode;
+    }
+
+    // -----------------------------------------------------------------
     // Localization
     // -----------------------------------------------------------------
     public void ApplyLanguage()
@@ -856,6 +882,7 @@ public partial class DashboardPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        UpdateCcWarningBar();
         var missing = ComponentHealth.GetMissing(AppServices.Hardware.Capabilities);
         ComponentsBar.Title = loc["Components.MissingTitle"];
         ComponentsBar.Message = string.Format(loc["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc));

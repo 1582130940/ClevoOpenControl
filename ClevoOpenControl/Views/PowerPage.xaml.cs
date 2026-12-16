@@ -51,6 +51,7 @@ public partial class PowerPage : UserControl
             UnsupportedCard.Visibility = hasPower ? Visibility.Collapsed : Visibility.Visible;
             PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
             PowerStatusCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
+            PlGrid.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
 
             if (cap.HasPl1Pl2) ReloadPowerLimits();
             ReloadCpuFeatures();

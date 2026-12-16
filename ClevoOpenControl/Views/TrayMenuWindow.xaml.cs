@@ -48,7 +48,7 @@ public partial class TrayMenuWindow : Window
     {
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
-        HeaderTitle.Text = AppEnvironment.AppName;
+        HeaderTitle.Text = loc["App.Name"];
         HeaderVersion.Text = AppEnvironment.VersionOnly;
         HeaderModel.Text = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Dash"] : caps.Model;
         ModeHeader.Text = loc["Tray.SwitchMode"];

@@ -21,16 +21,49 @@ public partial class FnPage : UserControl
         ("F12", "Fn.F12"),
     ];
 
+    private string? _ecVersion;
+    private bool _fnLockSupported;
+    private bool _fnLocked;
+    private bool _firmwareRead;
+
     public FnPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => ApplyLanguage();
+        Loaded += (_, _) =>
+        {
+            if (!_firmwareRead) ReadFirmware();
+            ApplyLanguage();
+        };
     }
 
     public void OnNavigatedTo()
     {
+        ReadFirmware();
         ApplyLanguage();
         PageScroll.ScrollToTop();
+    }
+
+    private void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReadFirmware();
+        UpdateReadResult();
+    }
+
+    /// <summary>Reads the EC version and Fn-lock state through read-only DCHU package calls.</summary>
+    private void ReadFirmware()
+    {
+        _firmwareRead = true;
+        _ecVersion = AppServices.Hardware.TryReadEcVersion(out var version) ? version : null;
+        _fnLockSupported = AppServices.Hardware.TryReadFnLock(out var supported, out var locked);
+        _fnLocked = _fnLockSupported && locked;
+    }
+
+    private void UpdateReadResult()
+    {
+        var loc = AppServices.Loc;
+        EcVersionValue.Text = string.IsNullOrWhiteSpace(_ecVersion) ? loc["Fn.EcUnknown"] : _ecVersion;
+        if (!_fnLockSupported) FnLockValue.Text = loc["Fn.FnLockUnsupported"];
+        else FnLockValue.Text = _fnLocked ? loc["Fn.FnLockOn"] : loc["Fn.FnLockOff"];
     }
 
     private void BuildMappings()
@@ -80,8 +113,13 @@ public partial class FnPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        ReadResultTitle.Text = loc["Fn.ReadResult"];
+        RefreshButton.Content = loc["Common.Refresh"];
+        EcVersionLabel.Text = loc["Fn.EcVersionLabel"];
+        FnLockLabel.Text = loc["Fn.FnLockLabel"];
         MappingTitle.Text = loc["Fn.Mapping"];
         RemapNote.Text = loc["Fn.RemapNote"];
+        UpdateReadResult();
         BuildMappings();
     }
 }

@@ -329,6 +329,96 @@ public static class DchuProtocol
     }
 
     /// <summary>
+    /// Sends an already-built 256-byte packet through SetDCHU_DataEx(4, ...) without
+    /// overwriting byte 0. FnKey's EC version query uses [1, batch, 0, 0, 0, 0, 222];
+    /// its response is returned in bytes 1..5 (byte 0 is the transport status).
+    /// </summary>
+    public static bool TryPackageRaw(byte[] payload, out byte[] output)
+    {
+        output = new byte[PacketSize];
+        if (AppEnvironment.IsSafeMode || payload.Length == 0 || !EnsureLoaded() || _setDataEx is null) return false;
+        var native = IntPtr.Zero;
+        try
+        {
+            var inBuf = new byte[PacketSize];
+            Array.Copy(payload, inBuf, Math.Min(payload.Length, inBuf.Length));
+            native = AllocateOutput();
+            lock (LoadGate)
+            {
+                int status = _setDataEx(4, inBuf, PacketSize, native);
+                if (status != 4) return false;
+                var raw = ReadOutput(native);
+                if (raw[PacketSize] != raw[0]) return false;
+                Array.Copy(raw, output, PacketSize);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("SetDCHU_DataEx(4, raw packet) failed", ex);
+            return false;
+        }
+        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
+    }
+
+    /// <summary>
+    /// Reads the EC firmware version string exactly like FnKey does: three package 222 packets
+    /// with payload [1, batch, 0, 0, 0, 0, 222] return five ASCII bytes each, prefixed with "1.".
+    /// </summary>
+    public static bool TryReadEcVersion(out string version)
+    {
+        version = string.Empty;
+        if (AppEnvironment.IsSafeMode)
+        {
+            version = "1.00.00";
+            return true;
+        }
+        try
+        {
+            var bytes = new byte[24];
+            for (int batch = 1; batch <= 3; batch++)
+            {
+                var payload = new byte[256];
+                payload[0] = 1;
+                payload[1] = (byte)batch;
+                payload[6] = 222;
+                if (!TryPackageRaw(payload, out var response)) return false;
+                for (int i = 0; i < 5; i++) bytes[(batch - 1) * 5 + i] = response[1 + i];
+            }
+            string text = System.Text.Encoding.ASCII.GetString(bytes).Split('$')[0].Trim('\0', ' ');
+            if (text.Length == 0 || text.Any(c => c < 0x20 || c > 0x7E)) return false;
+            version = "1." + text;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("EC version read failed", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads firmware Fn-lock support/state (package subcommand 24). Response byte 0 is
+    /// 1 when Fn Lock is enabled, 2 when disabled, anything else means unsupported.
+    /// </summary>
+    public static bool TryReadFnLock(out bool supported, out bool locked)
+    {
+        supported = false;
+        locked = false;
+        if (AppEnvironment.IsSafeMode)
+        {
+            supported = true;
+            locked = false;
+            return true;
+        }
+        if (!TryPackage(24, null, out var response)) return false;
+        if (response[0] is not (1 or 2)) return false;
+        supported = true;
+        locked = response[0] == 1;
+        return true;
+    }
+
+    /// <summary>
     /// Live BIOS capability packet via SetDCHU_DataEx(4) with request byte 0 = 8.
     /// Matches upstream behavior: never trust the stale page-7 AppSettings cache.
     /// </summary>

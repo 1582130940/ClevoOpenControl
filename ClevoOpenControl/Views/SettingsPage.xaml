@@ -63,11 +63,12 @@
                         <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" />
                         <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
                     </Grid>
-                    <Grid>
+                    <Grid Margin="0,0,0,2">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                         <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoStartToggle_Click" />
                     </Grid>
+                    <TextBlock x:Name="AutoStartDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
