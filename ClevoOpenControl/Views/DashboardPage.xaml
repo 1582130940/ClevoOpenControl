@@ -151,18 +151,20 @@
                         <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" />
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="88" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       TextTrimming="CharacterEllipsis" />
                             <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="88" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       TextTrimming="CharacterEllipsis" />
                             <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
                     </StackPanel>

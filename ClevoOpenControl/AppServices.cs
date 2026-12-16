@@ -9,7 +9,7 @@ public static class AppServices
 {
     public static LocalizationService Loc => LocalizationService.Instance;
     public static SettingsService Settings { get; } = new();
-    public static HardwareService Hardware { get; } = new();
+    public static HardwareService Hardware { get; } = new(Settings);
     public static TelemetryService Telemetry { get; set; } = null!;
     public static FanController FanController { get; set; } = null!;
     public static OsdService Osd { get; set; } = null!;
@@ -17,7 +17,7 @@ public static class AppServices
     public static PanelWakeService PanelWake { get; } = new();
     public static CcCompatibilityService CcCompatibility { get; } = new();
     public static CcCleanupService CcCleanup { get; } = new();
-    public static CcShieldGuard CcGuard { get; } = new();
+    public static CcShieldGuard CcGuard { get; } = new(CcCleanup, Settings);
     public static UpdateService Updates { get; } = new();
     public static TrayService? Tray { get; set; }
     public static MainWindow? MainWindow { get; set; }

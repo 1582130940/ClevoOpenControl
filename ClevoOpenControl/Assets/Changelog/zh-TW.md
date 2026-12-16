@@ -1,3 +1,12 @@
+## 0.0.0.14
+- 參考 Lenovo Legion Toolkit 拆分程式碼：`ClevoOpenControl.Core` 存放模型、硬體協定、遙測與系統服務（不引用 WPF）；WPF 專案僅保留介面、控制項、彈窗、系統匣與 OSD；新增唯讀 `ClevoOpenControl.Probe` 命令列工具與 `ClevoOpenControl.slnx`；服務透過建構函式接收設定。
+- 風扇模式、寂靜模式、主動風扇控制改為 LLT 風格 `CardControl` 列（圖示、標題、說明、右側控制項）；下拉選單、開關與耗時按鈕在套用時停用，失敗時還原/重新載入。
+- 補齊原版 Control Center 的寂靜模式（Noiseless）開關：僅在韌體能力位支援時顯示，僅自動風扇模式下可用，依 CC 協定寫入 package 4/55 與 AppSettings 4/9。
+- 修正三張等寬卡片中 Windows 電源模式標籤被裁切的問題。
+- 顯示卡模式名稱與 Control Center 對齊：僅內顯、混合輸出、動態切換、獨顯直連。
+- 設定頁新增「開啟日誌目錄」，日誌位於 `%LOCALAPPDATA%\ClevoOpenControl\logs`。
+- 清理 Control Center 時新增：msiexec 傳回 1605/1612 後移除孤立 MSI 登錄資訊、開始功能表/桌面捷徑、殘留 Hotkey 目錄與 `clevomof.dll`。
+
 ## 0.0.0.13
 - 效能模式改為下拉選單；效能模式、預設風扇規則與 Windows 電源模式合併為一行三張等寬卡片。
 - 預設風扇規則從效能模式卡片中獨立出來，僅在支援風扇控制時顯示。

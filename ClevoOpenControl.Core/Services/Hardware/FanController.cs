@@ -11,6 +11,7 @@ namespace ClevoOpenControl.Services.Hardware;
 public sealed class FanController : IDisposable
 {
     private readonly HardwareService _hardware;
+    private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
     private readonly object _curveLock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -34,9 +35,10 @@ public sealed class FanController : IDisposable
     public double? LastGpuTemperatureC => _cachedGpuTemp;
     public bool IsActive => _active;
 
-    public FanController(HardwareService hardware)
+    public FanController(HardwareService hardware, SettingsService settings)
     {
         _hardware = hardware;
+        _settings = settings;
         _timer = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -98,7 +100,7 @@ public sealed class FanController : IDisposable
 
     private void TickCore()
     {
-        if (!AppServices.Settings.Current.ActiveFanControl) { Deactivate(); return; }
+        if (!_settings.Current.ActiveFanControl) { Deactivate(); return; }
         if (!_hardware.Capabilities.HasFanControl) { Deactivate(); return; }
 
         var now = DateTime.UtcNow;

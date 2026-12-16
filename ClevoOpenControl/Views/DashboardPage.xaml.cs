@@ -206,9 +206,23 @@ public partial class DashboardPage : UserControl
         if (_loading) return;
         if (WinPowerAcCombo.SelectedItem is not WindowsPowerModeOption ac ||
             WinPowerDcCombo.SelectedItem is not WindowsPowerModeOption dc) return;
-        bool ok = WindowsPowerModeService.Set(ac.Mode, dc.Mode);
+        WinPowerAcCombo.IsEnabled = false;
+        WinPowerDcCombo.IsEnabled = false;
+        bool ok;
+        try
+        {
+            ok = WindowsPowerModeService.Set(ac.Mode, dc.Mode);
+        }
+        finally
+        {
+            WinPowerAcCombo.IsEnabled = true;
+            WinPowerDcCombo.IsEnabled = true;
+        }
         if (!ok)
+        {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadWindowsPowerModes();
+        }
     }
 
     private void UpdateControlLayout()
@@ -257,13 +271,33 @@ public partial class DashboardPage : UserControl
     private void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PowerModeCombo.SelectedItem is not PowerModeOption option) return;
-        _powerMode = option.Mode;
-        bool ok = AppServices.Hardware.SetPowerModeWithLinkedFan(_powerMode, out var linkedFan);
-        AppServices.Settings.Current.LastPowerMode = _powerMode;
-        AppServices.Settings.Save();
-        AppServices.SyncFanController(linkedFan);
-        AppServices.Osd.Show(AppServices.Loc[$"Mode.{_powerMode}"], AppServices.Loc["Controls.PowerMode"]);
-        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        PowerModeCombo.IsEnabled = false;
+        bool ok;
+        try
+        {
+            _powerMode = option.Mode;
+            ok = AppServices.Hardware.SetPowerModeWithLinkedFan(_powerMode, out var linkedFan);
+            if (ok)
+            {
+                AppServices.Settings.Current.LastPowerMode = _powerMode;
+                AppServices.Settings.Save();
+                AppServices.SyncFanController(linkedFan);
+            }
+        }
+        finally
+        {
+            PowerModeCombo.IsEnabled = true;
+        }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc[$"Mode.{_powerMode}"], AppServices.Loc["Controls.PowerMode"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            RefreshPowerModeFromHardware(AppServices.Hardware.GetPowerMode());
+            return;
+        }
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
     }
 
@@ -300,11 +334,30 @@ public partial class DashboardPage : UserControl
     private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
-        bool ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
-        AppServices.Settings.Save();
-        AppServices.SyncFanController(option.Mode);
-        AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
-        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        FanModeCombo.IsEnabled = false;
+        bool ok;
+        try
+        {
+            ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
+            if (ok)
+            {
+                AppServices.Settings.Save();
+                AppServices.SyncFanController(option.Mode);
+            }
+        }
+        finally
+        {
+            FanModeCombo.IsEnabled = true;
+        }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc[$"FanMode.{option.Mode}"], AppServices.Loc["Controls.FanMode"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadFanRuleOptions();
+        }
     }
 
     // -----------------------------------------------------------------
@@ -411,10 +464,23 @@ public partial class DashboardPage : UserControl
     {
         if (_gpuInfo is null || GpuModeCombo.SelectedItem is not GpuModeOption option) return;
         if (option.Mode == _gpuInfo.CurrentMode) return;
-        bool ok = AppServices.Hardware.SetGpuMode(option.Mode);
+        GpuApplyButton.IsEnabled = false;
+        GpuModeCombo.IsEnabled = false;
+        bool ok;
+        try
+        {
+            ok = AppServices.Hardware.SetGpuMode(option.Mode);
+        }
+        finally
+        {
+            GpuModeCombo.IsEnabled = true;
+            UpdateGpuApplyState();
+        }
         if (!ok)
         {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadGpuSwitch();
+            RefreshGpuStatus();
             return;
         }
         _gpuInfo.CurrentMode = option.Mode;
