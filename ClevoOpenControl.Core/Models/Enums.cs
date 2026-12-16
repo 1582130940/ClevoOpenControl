@@ -6,14 +6,16 @@ public enum PowerMode
     Quiet = 0,
     Entertainment = 1,
     Performance = 2,
+    PowerSaving = 3,
 }
 
 public static class PowerModeExtensions
 {
-    // EC / DCHU values: 0 quiet, 2 performance, 3 entertainment.
+    // EC / DCHU values (same order as Control Center): 0 quiet, 1 power saving, 2 performance, 3 entertainment.
     public static byte ToHardware(this PowerMode mode) => mode switch
     {
         PowerMode.Quiet => 0,
+        PowerMode.PowerSaving => 1,
         PowerMode.Performance => 2,
         PowerMode.Entertainment => 3,
         _ => 3,
@@ -21,6 +23,7 @@ public static class PowerModeExtensions
 
     public static PowerMode FromHardware(byte value) => value switch
     {
+        1 => PowerMode.PowerSaving,
         2 => PowerMode.Performance,
         3 => PowerMode.Entertainment,
         _ => PowerMode.Quiet,
@@ -65,6 +68,10 @@ public enum KeyboardBackend
     None = 0,
     PerKey = 1,
     MultiZone = 2,
+    /// <summary>Older Clevo Insyde RGB keyboard driven by DCHU command 103 (single zone).</summary>
+    LegacySingleZone = 3,
+    /// <summary>Older Clevo Insyde RGB keyboard driven by DCHU command 103 (three zones).</summary>
+    LegacyMultiZone = 4,
 }
 
 public enum ThemePreference

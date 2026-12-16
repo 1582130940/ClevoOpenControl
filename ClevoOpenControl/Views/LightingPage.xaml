@@ -44,7 +44,7 @@
                                 </DockPanel>
                                 <Slider x:Name="BrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
+                            <StackPanel x:Name="SpeedPanel" Grid.Column="2">
                                 <DockPanel>
                                     <TextBlock x:Name="SpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                     <TextBlock x:Name="SpeedLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -60,6 +60,14 @@
                             <RadioButton x:Name="RbVariantRandom" GroupName="EffectVariant" Margin="0,0,10,0" Checked="Variant_Changed" />
                             <RadioButton x:Name="RbVariantCustom" GroupName="EffectVariant" Checked="Variant_Changed" />
                         </StackPanel>
+                        <Border x:Name="ZoneEditPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
+                                CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
+                                <WrapPanel x:Name="ZoneSwatchesPanel" />
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
                                 CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -81,7 +89,10 @@
 
                         <TextBlock x:Name="PaletteLabel" Style="{StaticResource CaptionTextStyle}" Margin="0,10,0,5" />
                         <WrapPanel x:Name="PalettePanel" />
-                        <ui:Button x:Name="ApplyEffectButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" HorizontalAlignment="Left" Margin="0,4,0,0" Click="ApplyEffectButton_Click" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <ui:Button x:Name="ApplyEffectButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="ApplyEffectButton_Click" Margin="0,0,8,0" />
+                            <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" />
+                        </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,12,0,10" />
 
@@ -144,7 +155,10 @@
                             <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                         <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,4" />
-                        <ui:Button x:Name="LightBarApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" HorizontalAlignment="Left" Click="LightBarApplyButton_Click" />
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button x:Name="LightBarApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="LightBarApplyButton_Click" Margin="0,0,8,0" />
+                            <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>

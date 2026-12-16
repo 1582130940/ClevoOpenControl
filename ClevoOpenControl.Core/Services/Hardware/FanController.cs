@@ -24,6 +24,8 @@ public sealed class FanController : IDisposable
 
     private double _currentDuty = -1;
     private double _lastWrittenDuty = -1;
+    private double[] _currentDuties = [];
+    private double[] _lastWrittenDuties = [];
     private DateTime _lastTickUtc = DateTime.UtcNow;
     private DateTime _lastGpuPollUtc = DateTime.MinValue;
     private DateTime _lastModeCheckUtc = DateTime.MinValue;
@@ -74,8 +76,11 @@ public sealed class FanController : IDisposable
         _active = false;
         _currentDuty = -1;
         _lastWrittenDuty = -1;
+        _currentDuties = [];
+        _lastWrittenDuties = [];
         try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
-        AppEnvironment.Log("Active fan scheduler stopped");
+        try { _hardware.RestoreFirmwareFanAuto(); } catch { }
+        AppEnvironment.Log("Active fan scheduler stopped; fan auto restored");
     }
 
     private void Tick()
@@ -165,24 +170,50 @@ public sealed class FanController : IDisposable
 
         double dt = Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.1, 1.5);
         _lastTickUtc = now;
-        if (_currentDuty < 0) _currentDuty = target; // immediate initial response, no startup lag
+        var caps = _hardware.Capabilities;
+        int count = Math.Clamp(caps.FanCount, 1, 4);
+        double[] targets = new double[count];
+        for (int i = 0; i < count; i++) targets[i] = target;
+        if (count >= 1 && caps.HasCpuFan) targets[0] = mathGuard(cpuDuty, maxTemp);
+        if (count >= 2 && caps.HasGpuFan) targets[1] = mathGuard(gpuDuty, maxTemp);
+        if (_currentDuties.Length != count)
+        {
+            _currentDuties = (double[])targets.Clone(); // immediate initial response, no startup lag
+            _lastWrittenDuties = new double[count];
+            for (int i = 0; i < count; i++) _lastWrittenDuties[i] = -1;
+        }
         else
         {
-            double rate = target > _currentDuty ? 85.0 : 12.0; // % per second: fast rise, gentle fall
-            double maxStep = rate * dt;
-            double diff = target - _currentDuty;
-            _currentDuty += Math.Clamp(diff, -maxStep, maxStep);
-        }
-        _currentDuty = Math.Clamp(_currentDuty, 0, 100);
-
-        int rounded = (int)Math.Round(_currentDuty);
-        if (Math.Abs(rounded - _lastWrittenDuty) >= 1.0)
-        {
-            if (_hardware.ApplyManualFanDuty(rounded))
+            for (int i = 0; i < count; i++)
             {
-                _lastWrittenDuty = rounded;
+                double cur = _currentDuties[i];
+                double diff = targets[i] - cur;
+                double rate = diff > 0 ? 85.0 : 12.0; // % per second: fast rise, gentle fall
+                double maxStep = rate * dt;
+                _currentDuties[i] = Math.Clamp(cur + Math.Clamp(diff, -maxStep, maxStep), 0, 100);
             }
         }
+        int[] rounded = new int[count];
+        bool changed = false;
+        for (int i = 0; i < count; i++)
+        {
+            rounded[i] = (int)Math.Round(_currentDuties[i]);
+            if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 1.0) changed = true;
+        }
+        _currentDuty = _currentDuties.Length > 0 ? _currentDuties.Max() : 0;
+        if (changed && _hardware.ApplyManualFanDuties(rounded))
+        {
+            for (int i = 0; i < count; i++) _lastWrittenDuties[i] = rounded[i];
+            _lastWrittenDuty = rounded.Max();
+        }
+    }
+
+    private static double mathGuard(double curveDuty, double maxTemp)
+    {
+        double duty = curveDuty;
+        if (maxTemp >= 92) duty = 100;
+        else if (maxTemp >= 86) duty = Math.Max(duty, 80);
+        return Math.Clamp(duty, 0, 100);
     }
 
     public void Dispose()

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -88,6 +89,7 @@ public partial class SettingsPage : UserControl
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             RefreshAcpiStatus();
+            BuildComponentLinks();
         }
         finally { _loading = false; }
     }
@@ -110,6 +112,33 @@ public partial class SettingsPage : UserControl
         }
         AcpiStatusText.Text = string.Join(Environment.NewLine, devices.Select(d =>
             $"{d.DeviceId}  |  {d.Name}  |  v{d.DriverVersion}  |  {d.Status}"));
+    }
+
+    private void BuildComponentLinks()
+    {
+        ComponentLinksPanel.Children.Clear();
+        var loc = AppServices.Loc;
+        var linkBrush = (Brush)FindResource("AccentTextFillColorPrimaryBrush");
+        foreach (var (labelKey, url) in new[]
+                 {
+                     ("Links.PawnIo", "https://github.com/namazso/PawnIO"),
+                     ("Links.PawnIoModules", "https://github.com/namazso/PawnIO.Modules"),
+                     ("Links.Drivers", $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/tree/main/drivers"),
+                     ("Links.Llt", "https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit"),
+                     ("Links.CppKeyboardColour", "https://github.com/DeviceIoControl/CppKeyboardColour"),
+                 })
+        {
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(loc[labelKey]))
+            {
+                Foreground = linkBrush,
+                TextDecorations = null,
+            };
+            link.Click += (_, _) => AppEnvironment.OpenUrl(url);
+            link.ToolTip = url;
+            var block = new TextBlock { Margin = new Thickness(0, 0, 14, 4), FontSize = 12 };
+            block.Inlines.Add(link);
+            ComponentLinksPanel.Children.Add(block);
+        }
     }
 
     private void BuildOptionDisplays()
@@ -349,6 +378,7 @@ public partial class SettingsPage : UserControl
         ImportCleanButton.Content = loc["Settings.ImportClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
         RefreshAcpiStatus();
+        BuildComponentLinks();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];

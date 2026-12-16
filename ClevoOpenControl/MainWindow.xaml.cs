@@ -64,7 +64,7 @@ public partial class MainWindow : FluentWindow
     {
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
-        NavFan.Visibility = (caps.HasFanControl || caps.HasPl1Pl2) ? Visibility.Visible : Visibility.Collapsed;
+        NavFan.Visibility = caps.HasAnyCoolingOrPower ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         NavFn.Visibility = (caps.HasFnHotkeys || AppEnvironment.IsSafeMode) ? Visibility.Visible : Visibility.Collapsed;
@@ -134,7 +134,11 @@ public partial class MainWindow : FluentWindow
         catch { }
     }
 
-    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+        AppEnvironment.TrimWorkingSet();
+    }
 
     private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
 
@@ -281,6 +285,7 @@ public partial class MainWindow : FluentWindow
             e.Cancel = true;
             Hide();
             AppServices.Tray?.ShowBalloon(AppEnvironment.AppName, AppServices.Loc["Tray.Show"]);
+            AppEnvironment.TrimWorkingSet();
             return;
         }
         base.OnClosing(e);

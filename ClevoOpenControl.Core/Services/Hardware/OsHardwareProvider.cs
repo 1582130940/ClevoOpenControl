@@ -162,6 +162,31 @@ public sealed class OsHardwareProvider
         return null;
     }
 
+    /// <summary>
+    /// Reads the Clevo model ID from PCI subsystem IDs (vendor 0x1558, model in the upper
+    /// 16 bits), like CppKeyboardColour's --model detector. Purely read-only registry access.
+    /// </summary>
+    public int GetClevoModelId()
+    {
+        try
+        {
+            using var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI");
+            if (pci is null) return 0;
+            foreach (var instance in pci.GetSubKeyNames())
+            {
+                int idx = instance.IndexOf("SUBSYS_", StringComparison.OrdinalIgnoreCase);
+                if (idx < 0 || instance.Length < idx + 14) continue;
+                string hex = instance.Substring(idx + 7, 8);
+                if (!uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out uint subsys)) continue;
+                if ((subsys & 0xFFFF) != 0x1558) continue;
+                int model = (int)((subsys >> 16) & 0xFFFF);
+                if (model != 0) return model;
+            }
+        }
+        catch { }
+        return 0;
+    }
+
     public bool HasWirelessAdapter()
     {
         try
@@ -454,7 +479,20 @@ public sealed class OsHardwareProvider
         catch { return false; }
     }
 
+    private DateTime _diskTempCheckedUtc = DateTime.MinValue;
+    private double? _diskTempCached;
+
     public double? GetDiskTemperatureC()
+    {
+        // WMI SMART queries are slow; refresh at most every 15 seconds.
+        var now = DateTime.UtcNow;
+        if ((now - _diskTempCheckedUtc).TotalSeconds < 15) return _diskTempCached;
+        _diskTempCheckedUtc = now;
+        _diskTempCached = ReadDiskTemperatureC();
+        return _diskTempCached;
+    }
+
+    private double? ReadDiskTemperatureC()
     {
         // Prefer the modern storage reliability counter (Windows 10 1809+), then SMART WMI.
         try
@@ -512,31 +550,35 @@ public sealed class OsHardwareProvider
     private string? _nvidiaSmiPath;
     private bool _nvidiaSmiChecked;
 
+    private string? ResolveNvidiaSmi()
+    {
+        if (_nvidiaSmiChecked) return _nvidiaSmiPath;
+        _nvidiaSmiChecked = true;
+        foreach (var candidate in new[]
+                 {
+                     "nvidia-smi.exe",
+                     Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
+                     @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+                 })
+        {
+            if (candidate == "nvidia-smi.exe" || File.Exists(candidate))
+            {
+                _nvidiaSmiPath = candidate;
+                break;
+            }
+        }
+        return _nvidiaSmiPath;
+    }
+
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW, out double? memUsedMb, out double? memTotalMb)
     {
         usage = clockMhz = tempC = powerW = memUsedMb = memTotalMb = null;
         try
         {
-            if (!_nvidiaSmiChecked)
-            {
-                _nvidiaSmiChecked = true;
-                foreach (var candidate in new[]
-                         {
-                             "nvidia-smi.exe",
-                             Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
-                             @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
-                         })
-                {
-                    if (candidate == "nvidia-smi.exe" || File.Exists(candidate))
-                    {
-                        _nvidiaSmiPath = candidate;
-                        break;
-                    }
-                }
-            }
-            if (_nvidiaSmiPath is null) return false;
+            var nvidiaSmi = ResolveNvidiaSmi();
+            if (nvidiaSmi is null) return false;
 
-            var psi = new ProcessStartInfo(_nvidiaSmiPath,
+            var psi = new ProcessStartInfo(nvidiaSmi,
                 "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits")
             {
                 RedirectStandardOutput = true,
@@ -560,6 +602,90 @@ public sealed class OsHardwareProvider
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>Reads the NVIDIA board power limit range through read-only nvidia-smi queries.</summary>
+    public bool TryGetNvidiaPowerLimits(out GpuPowerLimitInfo info)
+    {
+        info = new GpuPowerLimitInfo();
+        try
+        {
+            var nvidiaSmi = ResolveNvidiaSmi();
+            if (nvidiaSmi is null) return false;
+            if (!RunNvidiaSmi(nvidiaSmi, ["--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
+                    out var output, out _)) return false;
+            var line = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            var parts = line.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length < 3) return false;
+            var current = ParseDoubleOrNull(parts[0]);
+            var min = ParseDoubleOrNull(parts[1]);
+            var max = ParseDoubleOrNull(parts[2]);
+            var def = parts.Length > 3 ? ParseDoubleOrNull(parts[3]) : null;
+            if (current is null || min is null || max is null || max <= 0 || min > max) return false;
+            info = new GpuPowerLimitInfo
+            {
+                CurrentW = current.Value,
+                MinW = min.Value,
+                MaxW = max.Value,
+                DefaultW = def ?? current.Value,
+            };
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
+    public bool SetNvidiaPowerLimit(double watts)
+    {
+        try
+        {
+            var nvidiaSmi = ResolveNvidiaSmi();
+            if (nvidiaSmi is null) return false;
+            if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out _, out var exitCode) || exitCode != 0)
+                return false;
+            return TryGetNvidiaPowerLimits(out var after) && Math.Abs(after.CurrentW - watts) <= 2.0;
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("NVIDIA power limit update failed", ex);
+            return false;
+        }
+    }
+
+    private static bool RunNvidiaSmi(string executable, IReadOnlyList<string> arguments, out string output, out int exitCode)
+    {
+        output = string.Empty;
+        exitCode = -1;
+        try
+        {
+            var psi = new ProcessStartInfo(executable)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var arg in arguments) psi.ArgumentList.Add(arg);
+            using var proc = Process.Start(psi);
+            if (proc is null) return false;
+            output = proc.StandardOutput.ReadToEnd();
+            var error = proc.StandardError.ReadToEnd();
+            if (!proc.WaitForExit(2500))
+            {
+                try { proc.Kill(true); } catch { }
+                return false;
+            }
+            exitCode = proc.ExitCode;
+            if (exitCode != 0 && !string.IsNullOrWhiteSpace(error))
+                AppEnvironment.Log($"nvidia-smi failed (exit {exitCode}): {error.Trim()}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("nvidia-smi invocation failed: " + ex.Message);
+            return false;
+        }
     }
 
     public double? TryGetPerfCounterMax(string categoryName, string counterName, Func<string, bool>? instanceFilter = null)

@@ -66,7 +66,10 @@ public partial class TrayMenuWindow : Window
     private void BuildModeRows()
     {
         ModePanel.Children.Clear();
-        foreach (var mode in new[] { PowerMode.Performance, PowerMode.Entertainment, PowerMode.Quiet })
+        var modes = new List<PowerMode> { PowerMode.Performance, PowerMode.Entertainment };
+        if (AppServices.Hardware.Capabilities.HasPowerSavingMode) modes.Add(PowerMode.PowerSaving);
+        modes.Add(PowerMode.Quiet);
+        foreach (var mode in modes)
         {
             var captured = mode;
             var row = CreateRow(AppServices.Loc[$"Mode.{mode}"], _mode == mode);

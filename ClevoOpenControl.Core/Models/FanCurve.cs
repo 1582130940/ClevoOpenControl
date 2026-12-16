@@ -155,12 +155,14 @@ public sealed class FanCurve
 public sealed class FanSelectionByMode
 {
     public string Quiet { get; set; } = nameof(FanMode.Auto);
+    public string PowerSaving { get; set; } = nameof(FanMode.Auto);
     public string Entertainment { get; set; } = nameof(FanMode.Auto);
     public string Performance { get; set; } = nameof(FanMode.Auto);
 
     public FanMode Get(PowerMode mode) => mode switch
     {
         PowerMode.Quiet => parse(Quiet),
+        PowerMode.PowerSaving => parse(PowerSaving),
         PowerMode.Entertainment => parse(Entertainment),
         PowerMode.Performance => parse(Performance),
         _ => FanMode.Auto,
@@ -171,6 +173,7 @@ public sealed class FanSelectionByMode
         switch (mode)
         {
             case PowerMode.Quiet: Quiet = value.ToString(); break;
+            case PowerMode.PowerSaving: PowerSaving = value.ToString(); break;
             case PowerMode.Entertainment: Entertainment = value.ToString(); break;
             case PowerMode.Performance: Performance = value.ToString(); break;
         }

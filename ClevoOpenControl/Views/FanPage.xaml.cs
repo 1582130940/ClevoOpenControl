@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
 
@@ -17,6 +19,7 @@ public partial class FanPage : UserControl
     private int _selectedFanIndex;
     private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private bool _drawingPreview;
+    private GpuPowerLimitInfo? _gpuInfo;
 
     public FanPage()
     {
@@ -41,30 +44,50 @@ public partial class FanPage : UserControl
         _loading = true;
         try
         {
-            bool hasFan = cap.HasFanControl;
-            bool hasPl = cap.HasPl1Pl2;
-            FanModeCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
-            NoiselessCard.Visibility = hasFan && cap.HasNoiselessMode ? Visibility.Visible : Visibility.Collapsed;
-            ActiveFanCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
-            FanCard.Visibility = hasFan ? Visibility.Visible : Visibility.Collapsed;
-            PlCard.Visibility = hasPl ? Visibility.Visible : Visibility.Collapsed;
-            UnsupportedCard.Visibility = (!hasFan && !hasPl) ? Visibility.Visible : Visibility.Collapsed;
+            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode;
+            bool hasPower = cap.HasPl1Pl2 || cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasC1EControl || cap.HasGpuPowerLimit;
+            CoolingColumn.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
+            PowerColumn.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
+            UpdateColumnLayout(hasCooling, hasPower);
+            UnsupportedCard.Visibility = (!hasCooling && !hasPower) ? Visibility.Visible : Visibility.Collapsed;
+            PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
+            PowerUnsupportedCard.Visibility = hasPower ? Visibility.Collapsed : Visibility.Visible;
+            CoolingUnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
 
-            _powerMode = AppServices.Hardware.GetPowerMode();
-            if (hasFan) ReloadFanOptions();
-            if (hasPl)
+            if (cap.HasFanControl)
             {
-                if (!AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
-                {
-                    var s = AppServices.Settings.Current;
-                    pl1 = s.Pl1Watts > 0 ? s.Pl1Watts : 45;
-                    pl2 = s.Pl2Watts > 0 ? s.Pl2Watts : 80;
-                }
-                Pl1Box.Text = pl1.ToString();
-                Pl2Box.Text = pl2.ToString();
+                AppServices.Hardware.EnsureFanDefaultsCaptured();
+                _powerMode = AppServices.Hardware.GetPowerMode();
+                ReloadFanOptions();
+                ReloadFanExtras();
             }
+            if (cap.HasPl1Pl2) ReloadPowerLimits();
+            ReloadCpuFeatures();
+            ReloadGpuLimit();
         }
         finally { _loading = false; }
+    }
+
+    private void UpdateColumnLayout(bool hasCooling, bool hasPower)
+    {
+        if (hasCooling && hasPower)
+        {
+            CoolingCol.Width = new GridLength(1.25, GridUnitType.Star);
+            GapCol.Width = new GridLength(12);
+            PowerCol.Width = new GridLength(1, GridUnitType.Star);
+        }
+        else if (hasCooling)
+        {
+            CoolingCol.Width = new GridLength(1, GridUnitType.Star);
+            GapCol.Width = new GridLength(0);
+            PowerCol.Width = new GridLength(0);
+        }
+        else
+        {
+            CoolingCol.Width = new GridLength(0);
+            GapCol.Width = new GridLength(0);
+            PowerCol.Width = new GridLength(1, GridUnitType.Star);
+        }
     }
 
     private void ReloadFanOptions()
@@ -99,6 +122,73 @@ public partial class FanPage : UserControl
         AppServices.FanController?.SetCurves(_fanCurves);
         if (current == FanMode.Custom) AppServices.SyncFanController(FanMode.Custom);
         else AppServices.FanController?.Deactivate();
+    }
+
+    private void ReloadFanExtras()
+    {
+        var cap = AppServices.Hardware.Capabilities;
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            FanOffsetCard.Visibility = cap.HasFanOffsetControl ? Visibility.Visible : Visibility.Collapsed;
+            if (cap.HasFanOffsetControl)
+            {
+                int offset = AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0;
+                FanOffsetSlider.Value = Math.Clamp(offset, 0, 100);
+                FanOffsetValue.Text = $"{offset}%";
+            }
+            TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
+            if (cap.HasTurboFanSwitch)
+                TurboFanToggle.IsChecked = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
+        }
+        finally { _loading = previous; }
+    }
+
+    private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (FanOffsetValue is null) return;
+        FanOffsetValue.Text = $"{Math.Round(e.NewValue):0}%";
+    }
+
+    private void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        int percent = (int)Math.Round(FanOffsetSlider.Value);
+        FanOffsetApplyButton.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetFanOffset(percent); }
+        finally { FanOffsetApplyButton.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Settings.Current.FanOffsetPercent = percent;
+            AppServices.Settings.Save();
+            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "\uE9E9");
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadFanExtras();
+        }
+    }
+
+    private void TurboFanToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = TurboFanToggle.IsChecked == true;
+        TurboFanToggle.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetTurboFan(enabled); }
+        finally { TurboFanToggle.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (AppServices.Hardware.TryReadTurboFan(out var actual)) TurboFanToggle.IsChecked = actual;
+        }
     }
 
     private void InitializeFanSelector(int count)
@@ -371,13 +461,14 @@ public partial class FanPage : UserControl
         AppServices.SyncFanController(FanMode.Custom);
     }
 
+    /// <summary>Restores the selected fan's own captured CC/EC default curve (not fan 1's).</summary>
     private void FanResetButton_Click(object sender, RoutedEventArgs e)
     {
-        var defaults = FanCurve.CreateDefaultPoints();
-        for (int i = 0; i < _fanRows.Count && i < defaults.Count; i++)
+        var defaults = AppServices.Hardware.GetFanDefault(_selectedFanIndex);
+        for (int i = 0; i < _fanRows.Count && i < defaults.Points.Count; i++)
         {
-            _fanRows[i].Temperature = defaults[i].Temperature;
-            _fanRows[i].Duty = defaults[i].Duty;
+            _fanRows[i].Temperature = defaults.Points[i].Temperature;
+            _fanRows[i].Duty = defaults.Points[i].Duty;
         }
         UpdateFanCurvePreview();
     }
@@ -408,22 +499,239 @@ public partial class FanPage : UserControl
         }
     }
 
+    // -----------------------------------------------------------------
+    // Power limits (PL1 / PL2 / PL time) + live MSR + PKG power
+    // -----------------------------------------------------------------
+    private void ReloadPowerLimits()
+    {
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            bool dchuOk = AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2);
+            var s = AppServices.Settings.Current;
+            int shownPl1 = dchuOk ? pl1 : Math.Max(HardwareService.PowerLimitMinWatts, s.Pl1Watts > 0 ? s.Pl1Watts : 45);
+            int shownPl2 = dchuOk ? pl2 : Math.Max(HardwareService.PowerLimitMinWatts, s.Pl2Watts > 0 ? s.Pl2Watts : 80);
+            DchuPl1Value.Text = dchuOk ? $"{pl1} W" : AppServices.Loc["Common.Dash"];
+            DchuPl2Value.Text = dchuOk ? $"{pl2} W" : AppServices.Loc["Common.Dash"];
+            DchuPlTimeValue.Text = AppServices.Hardware.TryReadPlTime(out var plTime)
+                ? $"{plTime:0.#} s"
+                : AppServices.Loc["Common.Dash"];
+
+            if (AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2))
+            {
+                LivePl1Value.Text = $"{live1:0.#} W";
+                LivePl2Value.Text = $"{live2:0.#} W";
+            }
+            else
+            {
+                LivePl1Value.Text = AppServices.Loc["Common.Dash"];
+                LivePl2Value.Text = AppServices.Loc["Common.Dash"];
+            }
+            double? pkg = AppServices.Telemetry?.Current?.CpuPowerW;
+            if (!pkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) pkg = p;
+            PkgPowerValue.Text = pkg.HasValue ? $"{pkg.Value:0.#} W" : AppServices.Loc["Common.Dash"];
+
+            Pl1Box.Text = shownPl1.ToString();
+            Pl2Box.Text = shownPl2.ToString();
+            var timeItems = HardwareService.PlTimeOptions.Select(v => $"{v} s").ToList();
+            PlTimeCombo.ItemsSource = timeItems;
+            float currentTime = AppServices.Hardware.TryReadPlTime(out var t) ? t : 28;
+            int nearest = HardwareService.PlTimeOptions.OrderBy(v => Math.Abs(v - currentTime)).First();
+            PlTimeCombo.SelectedItem = $"{nearest} s";
+        }
+        finally { _loading = previous; }
+    }
+
+    private void PlRefreshButton_Click(object sender, RoutedEventArgs e) => ReloadPowerLimits();
+
     private void PlApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(Pl1Box.Text, out var pl1) || !int.TryParse(Pl2Box.Text, out var pl2))
+        var loc = AppServices.Loc;
+        if (!int.TryParse(Pl1Box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pl1) ||
+            !int.TryParse(Pl2Box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pl2))
         {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            FluentDialog.Warn(string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts));
             return;
         }
-        bool ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2);
+        if (pl1 < HardwareService.PowerLimitMinWatts || pl1 > HardwareService.PowerLimitMaxWatts ||
+            pl2 < HardwareService.PowerLimitMinWatts || pl2 > HardwareService.PowerLimitMaxWatts)
+        {
+            FluentDialog.Warn(string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts));
+            return;
+        }
+        float? plTime = null;
+        if (PlTimeCombo.SelectedItem is string timeText)
+        {
+            var digits = new string(timeText.TakeWhile(char.IsDigit).ToArray());
+            if (int.TryParse(digits, out var secs)) plTime = secs;
+        }
+        PlApplyButton.IsEnabled = false;
+        bool ok;
+        try
+        {
+            ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2, plTime);
+        }
+        finally { PlApplyButton.IsEnabled = true; }
         if (ok)
         {
             AppServices.Settings.Current.Pl1Watts = pl1;
             AppServices.Settings.Current.Pl2Watts = pl2;
             AppServices.Settings.Save();
-            AppServices.Osd.Show(AppServices.Loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", "\uE9D9");
+            AppServices.Osd.Show(loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", "\uE9D9");
+            ReloadPowerLimits();
         }
-        else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        else FluentDialog.Warn(loc["Common.Failed"]);
+    }
+
+    // -----------------------------------------------------------------
+    // CPU power policy switches (SpeedStep / Speed Shift EPP / C1E)
+    // -----------------------------------------------------------------
+    private void ReloadCpuFeatures()
+    {
+        var cap = AppServices.Hardware.Capabilities;
+        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasC1EControl;
+        CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        if (!any) return;
+        SpeedStepRow.Visibility = cap.HasSpeedStepControl ? Visibility.Visible : Visibility.Collapsed;
+        SpeedShiftRow.Visibility = cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
+        C1ERow.Visibility = cap.HasC1EControl ? Visibility.Visible : Visibility.Collapsed;
+        C1ESeparator.Visibility = cap.HasC1EControl && cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            if (cap.HasSpeedStepControl)
+                SpeedStepToggle.IsChecked = AppServices.Hardware.TryReadSpeedStep(out var ss) && ss;
+            if (cap.HasSpeedShiftControl)
+            {
+                var epp = AppServices.Hardware.TryReadSpeedShiftEpp(out var ac, out var dc) ? ac : 50;
+                EppSlider.Value = Math.Clamp(epp, 0, 100);
+                EppValue.Text = $"{epp}";
+            }
+            if (cap.HasC1EControl)
+                C1EToggle.IsChecked = AppServices.Hardware.TryReadC1E(out var c1e) && c1e;
+        }
+        finally { _loading = previous; }
+    }
+
+    private void SpeedStepToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = SpeedStepToggle.IsChecked == true;
+        SpeedStepToggle.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetSpeedStep(enabled); }
+        finally { SpeedStepToggle.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (AppServices.Hardware.TryReadSpeedStep(out var actual)) SpeedStepToggle.IsChecked = actual;
+        }
+    }
+
+    private void EppSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (EppValue is null) return;
+        EppValue.Text = $"{Math.Round(e.NewValue):0}";
+    }
+
+    private void EppApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        int value = (int)Math.Round(EppSlider.Value);
+        EppApplyButton.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetSpeedShiftEpp(value); }
+        finally { EppApplyButton.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Power.SpeedShift"], $"EPP {value}", "\uE9D9");
+            ReloadCpuFeatures();
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadCpuFeatures();
+        }
+    }
+
+    private void C1EToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = C1EToggle.IsChecked == true;
+        C1EToggle.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetC1E(enabled); }
+        finally { C1EToggle.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Power.C1E"], enabled ? AppServices.Loc["Common.On"] : AppServices.Loc["Common.Off"]);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (AppServices.Hardware.TryReadC1E(out var actual)) C1EToggle.IsChecked = actual;
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // GPU board power limit
+    // -----------------------------------------------------------------
+    private void ReloadGpuLimit()
+    {
+        var cap = AppServices.Hardware.Capabilities;
+        GpuPowerLimitInfo? info = null;
+        bool show = cap.HasGpuPowerLimit && AppServices.Hardware.TryGetGpuPowerLimit(out info);
+        if (show) _gpuInfo = info;
+        GpuLimitCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show || _gpuInfo is null) return;
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            GpuLimitSlider.Minimum = _gpuInfo.MinW;
+            GpuLimitSlider.Maximum = _gpuInfo.MaxW;
+            GpuLimitSlider.Value = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
+            GpuLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
+            GpuRangeText.Text = string.Format(AppServices.Loc["Power.GpuRange"], _gpuInfo.MinW, _gpuInfo.MaxW, _gpuInfo.CurrentW, _gpuInfo.DefaultW);
+        }
+        finally { _loading = previous; }
+    }
+
+    private void GpuLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (GpuLimitValue is null) return;
+        GpuLimitValue.Text = $"{e.NewValue:0.#} W";
+    }
+
+    private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_gpuInfo is null) return;
+        double watts = Math.Round(GpuLimitSlider.Value, 1);
+        GpuApplyButton.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetGpuPowerLimit(watts); }
+        finally { GpuApplyButton.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Power.GpuLimit"], $"{watts:0.#} W", "\uE9D9");
+            ReloadGpuLimit();
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadGpuLimit();
+        }
+    }
+
+    private void GpuDefaultButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_gpuInfo is null) return;
+        GpuLimitSlider.Value = _gpuInfo.DefaultW;
     }
 
     public void ApplyLanguage()
@@ -433,6 +741,15 @@ public partial class FanPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.Unsupported"];
+        CoolingUnsupportedText.Text = loc["Fan.CoolingUnsupported"];
+        PowerUnsupportedText.Text = loc["Fan.PowerUnsupported"];
+        CoolingTitle.Text = loc["Fan.CoolingSection"];
+        PowerTitle.Text = loc["Fan.PowerSection"];
+        FanOffsetHeader.Title = loc["Fan.Offset"];
+        FanOffsetHeader.Subtitle = loc["Fan.Offset.Desc"];
+        FanOffsetApplyButton.Content = loc["Common.Apply"];
+        TurboFanHeader.Title = loc["Fan.TurboFan"];
+        TurboFanHeader.Subtitle = loc["Fan.TurboFan.Desc"];
         FanModeHeader.Title = loc["Controls.FanMode"];
         FanModeHeader.Subtitle = loc["Fan.Mode.Desc"];
         NoiselessHeader.Title = loc["Fan.Noiseless"];
@@ -443,34 +760,43 @@ public partial class FanPage : UserControl
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
-
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
-        PlTitle.Text = loc["Fan.PowerLimits"];
-        Pl1Label.Text = loc["Controls.Pl1"];
-        Pl2Label.Text = loc["Controls.Pl2"];
+
+        PlTitle.Text = loc["Power.Title"];
+        PlDesc.Text = loc["Power.PlDesc"];
+        DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
+        DchuPl1Label.Text = loc["Power.DchuPl1"];
+        DchuPl2Label.Text = loc["Power.DchuPl2"];
+        DchuPlTimeLabel.Text = loc["Power.DchuPlTime"];
+        LiveCurrentTitle.Text = loc["Power.LiveCurrent"];
+        LivePl1Label.Text = loc["Power.LivePl1"];
+        LivePl2Label.Text = loc["Power.LivePl2"];
+        PkgPowerLabel.Text = loc["Power.PkgPower"];
+        Pl1Label.Text = loc["Power.Pl1Input"];
+        Pl2Label.Text = loc["Power.Pl2Input"];
+        PlTimeLabel.Text = loc["Power.PlTime"];
+        PlRangeHint.Text = string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
+        PlRefreshButton.Content = loc["Common.Refresh"];
+
+        CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
+        SpeedStepTitle.Text = loc["Power.SpeedStep"];
+        SpeedStepDesc.Text = loc["Power.SpeedStepDesc"];
+        SpeedShiftTitle.Text = loc["Power.SpeedShift"];
+        SpeedShiftDesc.Text = loc["Power.SpeedShiftDesc"];
+        EppApplyButton.Content = loc["Common.Apply"];
+        C1ETitle.Text = loc["Power.C1E"];
+        C1EDesc.Text = loc["Power.C1EDesc"];
+
+        GpuLimitTitle.Text = loc["Power.GpuLimit"];
+        GpuLimitDesc.Text = loc["Power.GpuLimitDesc"];
+        GpuApplyButton.Content = loc["Common.Apply"];
+        GpuDefaultButton.Content = loc["Power.GpuDefault"];
 
         if (!_initialized) return;
-        bool previous = _loading;
-        _loading = true;
-        try
-        {
-            if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanOptions();
-            if (AppServices.Hardware.Capabilities.HasPl1Pl2)
-            {
-                if (!AppServices.Hardware.TryReadPl1Pl2(out var pl1, out var pl2))
-                {
-                    var s = AppServices.Settings.Current;
-                    pl1 = s.Pl1Watts > 0 ? s.Pl1Watts : 45;
-                    pl2 = s.Pl2Watts > 0 ? s.Pl2Watts : 80;
-                }
-                Pl1Box.Text = pl1.ToString();
-                Pl2Box.Text = pl2.ToString();
-            }
-        }
-        finally { _loading = previous; }
+        ReloadAll();
     }
 }
