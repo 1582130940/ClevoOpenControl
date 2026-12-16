@@ -122,64 +122,50 @@
             </Grid>
 
             <!-- Power mode + Windows power mode -->
-            <Grid Margin="0,0,0,10">
+            <!-- Power mode, default fan rule and Windows power mode: three equal-width drop-down cards -->
+            <Grid x:Name="PowerRow" Margin="0,0,0,10">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition x:Name="PowerCol" Width="*" />
+                    <ColumnDefinition x:Name="PowerGap1" Width="12" />
+                    <ColumnDefinition x:Name="FanRuleCol" Width="*" />
+                    <ColumnDefinition x:Name="PowerGap2" Width="12" />
+                    <ColumnDefinition x:Name="WinPowerCol" Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+                <Border x:Name="PowerModeCard" Grid.Column="0" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <UniformGrid Columns="3">
-                            <RadioButton x:Name="RbQuiet" Style="{StaticResource SelectionCardStyle}" GroupName="PowerMode" Checked="PowerMode_Checked" Padding="10,8">
-                                <TextBlock x:Name="RbQuietTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </RadioButton>
-                            <RadioButton x:Name="RbEntertainment" Style="{StaticResource SelectionCardStyle}" GroupName="PowerMode" Checked="PowerMode_Checked" Padding="10,8">
-                                <TextBlock x:Name="RbEntertainmentTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </RadioButton>
-                            <RadioButton x:Name="RbPerformance" Style="{StaticResource SelectionCardStyle}" GroupName="PowerMode" Checked="PowerMode_Checked" Margin="0" Padding="10,8">
-                                <TextBlock x:Name="RbPerformanceTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                            </RadioButton>
-                        </UniformGrid>
-                        <Border x:Name="FanRuleRow" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,10,0,10" />
-                        <Grid x:Name="FanRulePanel">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="FanRuleTitle" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                            <ComboBox x:Name="FanModeCombo" Grid.Column="1" Width="180" SelectionChanged="FanModeCombo_SelectionChanged" />
-                        </Grid>
+                        <ComboBox x:Name="PowerModeCombo" SelectionChanged="PowerModeCombo_SelectionChanged" />
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Column="2" Style="{StaticResource CardStyle}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <TextBlock x:Name="WinPowerTitle" Grid.Row="0" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Grid.Row="1" VerticalAlignment="Center">
+                <Border x:Name="FanRuleCard" Grid.Column="2" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="FanRuleTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="WinPowerCard" Grid.Column="4" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="150" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <ComboBox x:Name="WinPowerAcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
-                        <Grid Grid.Row="2" VerticalAlignment="Center">
+                        <Grid>
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="150" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <ComboBox x:Name="WinPowerDcCombo" Grid.Column="1" SelectionChanged="WinPowerCombo_SelectionChanged" />
                         </Grid>
-                    </Grid>
+                    </StackPanel>
                 </Border>
             </Grid>
 
