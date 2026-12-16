@@ -334,17 +334,6 @@ public sealed class OsHardwareProvider
         catch { info.GpuNames = GetGpuName(); }
         try
         {
-            if (TryGetMemoryCapacity(out _, out var totalGb)) info.MemoryTotal = $"{totalGb:0.#} GB";
-            var mem = GetMemoryHardwareInfo();
-            if (mem is not null)
-            {
-                string typeSpeed = (mem.Type.Length > 0 ? mem.Type : "RAM") + (mem.SpeedMts > 0 ? $" {mem.SpeedMts} MT/s" : string.Empty);
-                info.MemoryTotal = $"{info.MemoryTotal} · {mem.Modules}/{mem.Slots} · {typeSpeed}".Trim();
-            }
-        }
-        catch { }
-        try
-        {
             using var cv = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
             string product = cv?.GetValue("ProductName")?.ToString() ?? "Windows";
             string display = cv?.GetValue("DisplayVersion")?.ToString() ?? string.Empty;

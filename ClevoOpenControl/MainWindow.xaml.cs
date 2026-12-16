@@ -15,7 +15,8 @@ namespace ClevoOpenControl;
 public partial class MainWindow : FluentWindow
 {
     private readonly DashboardPage _dashboardPage = new();
-    private readonly FanPage _fanPage = new();
+    private readonly CoolingPage _coolingPage = new();
+    private readonly PowerPage _powerPage = new();
     private readonly LightingPage _lightingPage = new();
     private readonly BatteryPage _batteryPage = new();
     private readonly FnPage _fnPage = new();
@@ -64,7 +65,8 @@ public partial class MainWindow : FluentWindow
     {
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
-        NavFan.Visibility = caps.HasAnyCoolingOrPower ? Visibility.Visible : Visibility.Collapsed;
+        NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
+        NavPower.Visibility = caps.HasPowerControls ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         NavFn.Visibility = (caps.HasFnHotkeys || AppEnvironment.IsSafeMode) ? Visibility.Visible : Visibility.Collapsed;
@@ -74,14 +76,16 @@ public partial class MainWindow : FluentWindow
     {
         var loc = AppServices.Loc;
         NavDashboardText.Text = loc["Nav.Dashboard"];
-        NavFanText.Text = loc["Nav.Fan"];
+        NavCoolingText.Text = loc["Nav.Cooling"];
+        NavPowerText.Text = loc["Nav.Power"];
         NavLightingText.Text = loc["Nav.Lighting"];
         NavBatteryText.Text = loc["Nav.Battery"];
         NavFnText.Text = loc["Nav.Fn"];
         NavSettingsText.Text = loc["Nav.Settings"];
         NavAboutText.Text = loc["Nav.About"];
         NavDashboard.ToolTip = loc["Nav.Dashboard"];
-        NavFan.ToolTip = loc["Nav.Fan"];
+        NavCooling.ToolTip = loc["Nav.Cooling"];
+        NavPower.ToolTip = loc["Nav.Power"];
         NavLighting.ToolTip = loc["Nav.Lighting"];
         NavBattery.ToolTip = loc["Nav.Battery"];
         NavFn.ToolTip = loc["Nav.Fn"];
@@ -90,7 +94,8 @@ public partial class MainWindow : FluentWindow
         ModelPill.ToolTip = loc["SysInfo.Tooltip"];
         UpdateWindowStateVisuals();
         _dashboardPage.ApplyLanguage();
-        _fanPage.ApplyLanguage();
+        _coolingPage.ApplyLanguage();
+        _powerPage.ApplyLanguage();
         _lightingPage.ApplyLanguage();
         _batteryPage.ApplyLanguage();
         _fnPage.ApplyLanguage();
@@ -172,7 +177,8 @@ public partial class MainWindow : FluentWindow
         _currentTag = tag;
         UserControl page = tag switch
         {
-            "fan" => _fanPage,
+            "cooling" => _coolingPage,
+            "power" => _powerPage,
             "lighting" => _lightingPage,
             "battery" => _batteryPage,
             "fn" => _fnPage,
@@ -184,7 +190,8 @@ public partial class MainWindow : FluentWindow
         switch (page)
         {
             case DashboardPage p: p.OnNavigatedTo(); break;
-            case FanPage p: p.OnNavigatedTo(); break;
+            case CoolingPage p: p.OnNavigatedTo(); break;
+            case PowerPage p: p.OnNavigatedTo(); break;
             case LightingPage p: p.OnNavigatedTo(); break;
             case BatteryPage p: p.OnNavigatedTo(); break;
             case FnPage p: p.OnNavigatedTo(); break;

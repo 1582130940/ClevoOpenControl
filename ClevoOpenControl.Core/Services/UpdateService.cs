@@ -234,7 +234,7 @@ public sealed class UpdateService
         int index = url.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
         if (index < 0)
         {
-            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.1.2".
+            // Atom ids look like "tag:github.com,2008:Repository/123456/v0.0.1.3".
             int slash = url.LastIndexOf('/');
             if (url.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && slash >= 0 && slash + 1 < url.Length)
                 return Uri.UnescapeDataString(url[(slash + 1)..]);

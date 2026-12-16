@@ -771,15 +771,22 @@ public partial class DashboardPage : UserControl
         MemoryTempValue.Text = Temp(s.MemoryTemperatureC);
         SetRowVisible(MemoryTempLabel, s.MemoryTemperatureC.HasValue);
         SetRowVisible(MemoryCapacityLabel, s.MemoryUsedGb.HasValue && s.MemoryTotalGb.HasValue);
-        bool hasMemSpec = s.MemoryModuleCount is > 0;
-        MemorySpecValue.Text = hasMemSpec
-            ? string.Format(loc["Overview.MemorySpecValue"], s.MemoryModuleCount,
+        int memoryModules = s.MemoryModuleCount ?? 0;
+        bool hasMemSpec = memoryModules > 0;
+        if (hasMemSpec)
+        {
+            string modules = s.MemorySlotCount is > 0
+                ? $"{memoryModules}/{s.MemorySlotCount}"
+                : memoryModules.ToString();
+            MemorySpecValue.Text = string.Format(loc["Overview.MemorySpecValue"], modules,
                 string.IsNullOrWhiteSpace(s.MemoryType) ? "RAM" : s.MemoryType,
-                s.MemorySpeedMts.HasValue ? $" {s.MemorySpeedMts.Value}" : string.Empty)
-            : loc["Common.Dash"];
-        MemorySpecValue.ToolTip = s.MemorySlotCount is > 0
-            ? string.Format(loc["Overview.MemorySlots"], s.MemoryModuleCount, s.MemorySlotCount)
-            : null;
+                s.MemorySpeedMts.HasValue ? $" {s.MemorySpeedMts.Value}" : string.Empty);
+        }
+        else
+        {
+            MemorySpecValue.Text = loc["Common.Dash"];
+        }
+        MemorySpecValue.ToolTip = null;
         SetRowVisible(MemorySpecLabel, hasMemSpec);
 
         DiskUsageValue.Text = Percent(s.DiskUsagePercent);

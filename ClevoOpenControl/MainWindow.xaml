@@ -75,14 +75,24 @@
                             <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem x:Name="NavFan" Tag="fan">
+                    <ListBoxItem x:Name="NavCooling" Tag="cooling">
                         <StackPanel HorizontalAlignment="Center">
                             <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavFanIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPulse}" />
+                                    <Path x:Name="NavCoolingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPulse}" />
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock x:Name="NavFanText" Style="{StaticResource NavLabelStyle}" />
+                            <TextBlock x:Name="NavCoolingText" Style="{StaticResource NavLabelStyle}" />
+                        </StackPanel>
+                    </ListBoxItem>
+                    <ListBoxItem x:Name="NavPower" Tag="power">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="NavPowerIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPower}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="NavPowerText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
