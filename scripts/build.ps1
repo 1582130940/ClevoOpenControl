@@ -46,7 +46,8 @@ if (Test-Path $appPublish) {
 
 & $dotnet publish (Join-Path $root "src\ClevoOpenControl\ClevoOpenControl.csproj") `
     -c $Configuration -r win-x64 --self-contained false -o $appPublish `
-    -p:InformationalVersion=$informational -p:ApplicationIcon="$root\src\ClevoOpenControl\Assets\app.ico" `
+    -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
+    -p:ApplicationIcon="$root\src\ClevoOpenControl\Assets\app.ico" `
     -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
