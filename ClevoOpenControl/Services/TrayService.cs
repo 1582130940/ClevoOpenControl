@@ -42,7 +42,7 @@ public sealed class TrayService : IDisposable
     private IntPtr _hIcon;
     private bool _added;
     private bool _disposed;
-    private string _tip = AppEnvironment.AppName;
+    private string _tip = LocalizationService.Instance["App.Name"];
 
     public event EventHandler? ShowRequested;
     public event EventHandler<TrayMenuEventArgs>? MenuRequested;
@@ -118,7 +118,7 @@ public sealed class TrayService : IDisposable
     public void RefreshTexts()
     {
         if (_disposed) return;
-        _tip = $"{AppEnvironment.AppName} {AppEnvironment.VersionOnly}";
+        _tip = $"{LocalizationService.Instance["App.Name"]} {AppEnvironment.VersionOnly}";
         var data = CreateData(NifTip);
         ModifyIcon(NifTip, data);
     }

@@ -477,17 +477,31 @@ public sealed class OsHardwareProvider
 
     private double? ReadDiskTemperatureC()
     {
-        // Prefer the modern storage reliability counter (Windows 10 1809+), then SMART WMI.
+        // 1. Native NVMe SMART/health log page (IOCTL_STORAGE_QUERY_PROPERTY). This needs no
+        //    WMI permissions and works for every NVMe namespace exposed as \\.\PhysicalDriveN.
+        double? best = null;
+        for (int drive = 0; drive < 16; drive++)
+        {
+            if (TryReadNvmeTemperatureC(drive, out var nvmeTemp))
+                best = best.HasValue ? Math.Max(best.Value, nvmeTemp) : nvmeTemp;
+        }
+        if (best.HasValue) return best;
+
+        // 2. Modern storage reliability counter (Windows 10 1809+); may require admin rights.
         try
         {
             using var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT Temperature FROM MSFT_StorageReliabilityCounter");
             foreach (ManagementObject obj in searcher.Get())
             {
                 var v = obj["Temperature"];
-                if (v is not null && TryToDouble(v, out var t) && t > 0 && t < 100) return t;
+                if (v is not null && TryToDouble(v, out var t) && t > 0 && t < 100)
+                    best = best.HasValue ? Math.Max(best.Value, t) : t;
             }
+            if (best.HasValue) return best;
         }
         catch { }
+
+        // 3. Legacy SMART WMI attributes (SATA/ATA drives).
         try
         {
             using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT VendorSpecific FROM MSStorageDriver_ATAPISmartData");
@@ -499,14 +513,87 @@ public sealed class OsHardwareProvider
                     if (data[offset] == 194) // S.M.A.R.T. temperature attribute
                     {
                         int raw = data[offset + 5];
-                        if (raw > 0 && raw < 100) return raw;
+                        if (raw is > 0 and < 100)
+                            best = best.HasValue ? Math.Max(best.Value, raw) : raw;
                     }
                 }
             }
         }
         catch { }
-        return null;
+        return best;
     }
+
+    private const uint IoctlStorageQueryProperty = 0x2D1400;
+    private const uint StorageDeviceProtocolSpecificProperty = 49;
+    private const uint ProtocolTypeNvme = 3;
+    private const uint NvmeDataTypeLogPage = 2;
+    private const uint NvmeLogPageHealthInfo = 0x02;
+
+    /// <summary>Reads the NVMe composite temperature (SMART/health log page bytes 1-2, Kelvin).</summary>
+    private static bool TryReadNvmeTemperatureC(int drive, out double temperatureC)
+    {
+        temperatureC = 0;
+        IntPtr handle = InvalidHandle;
+        try
+        {
+            string path = $@"\\.\PhysicalDrive{drive}";
+            handle = CreateFileW(path, 0, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+            if (handle == IntPtr.Zero || handle == InvalidHandle) return false;
+
+            // Input: STORAGE_PROPERTY_QUERY (PropertyId + QueryType) followed immediately by
+            // STORAGE_PROTOCOL_SPECIFIC_DATA, which starts at AdditionalParameters (offset 8).
+            var input = new byte[8 + 40];
+            WriteUInt32(input, 0, StorageDeviceProtocolSpecificProperty);
+            WriteUInt32(input, 4, 0); // PropertyStandardQuery
+            WriteUInt32(input, 8, ProtocolTypeNvme);
+            WriteUInt32(input, 12, NvmeDataTypeLogPage);
+            WriteUInt32(input, 16, NvmeLogPageHealthInfo);
+            WriteUInt32(input, 20, 0);
+            WriteUInt32(input, 24, 40); // ProtocolDataOffset = sizeof(STORAGE_PROTOCOL_SPECIFIC_DATA)
+            WriteUInt32(input, 28, 512);
+
+            // Output: STORAGE_PROTOCOL_DATA_DESCRIPTOR { Version, Size, STORAGE_PROTOCOL_SPECIFIC_DATA }
+            // followed by the 512-byte SMART/health log page.
+            var output = new byte[8 + 40 + 512];
+            if (!DeviceIoControl(handle, IoctlStorageQueryProperty, input, (uint)input.Length,
+                    output, (uint)output.Length, out _, IntPtr.Zero))
+                return false;
+
+            uint dataOffset = ReadUInt32(output, 8 + 16);
+            int start = 8 + (int)dataOffset;
+            if (dataOffset is < 40 or > 552 || start + 2 >= output.Length) return false;
+            int kelvin = output[start + 1] | (output[start + 2] << 8);
+            if (kelvin is < 250 or > 400) return false;
+            temperatureC = kelvin - 273.15;
+            return temperatureC is > -10 and < 125;
+        }
+        catch { return false; }
+        finally
+        {
+            if (handle != IntPtr.Zero && handle != InvalidHandle) CloseHandle(handle);
+        }
+    }
+
+    private static void WriteUInt32(byte[] buffer, int offset, uint value) =>
+        BitConverter.GetBytes(value).CopyTo(buffer, offset);
+
+    private static uint ReadUInt32(byte[] buffer, int offset) =>
+        BitConverter.ToUInt32(buffer, offset);
+
+    private const uint FileShareRead = 0x1;
+    private const uint FileShareWrite = 0x2;
+    private const uint OpenExisting = 3;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(string lpFileName, uint dwDesiredAccess, uint dwShareMode,
+        IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(IntPtr hDevice, uint dwIoControlCode, byte[] lpInBuffer,
+        uint nInBufferSize, byte[] lpOutBuffer, uint nOutBufferSize, out uint lpBytesReturned, IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     public double? GetThermalZoneTemperatureC()
     {

@@ -22,11 +22,13 @@ public static class ThemeService
                     SystemThemeWatcher.Watch(window, WindowBackdropType.Mica, true);
                     break;
                 case ThemePreference.Dark:
-                    SystemThemeWatcher.UnWatch(window);
+                    // UnWatch throws while the window is not loaded yet (startup applies the
+                    // saved theme before the first Show).
+                    if (window.IsLoaded) SystemThemeWatcher.UnWatch(window);
                     ApplicationThemeManager.Apply(ApplicationTheme.Dark, WindowBackdropType.Mica, true);
                     break;
                 case ThemePreference.Light:
-                    SystemThemeWatcher.UnWatch(window);
+                    if (window.IsLoaded) SystemThemeWatcher.UnWatch(window);
                     ApplicationThemeManager.Apply(ApplicationTheme.Light, WindowBackdropType.Mica, true);
                     break;
             }

@@ -23,7 +23,7 @@
                 <Border Width="360" Height="360" CornerRadius="{DynamicResource PopupCornerRadius}" Background="#FF1E1E1E"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                     <Image x:Name="DonationImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"
-                           Source="pack://application:,,,/Assets/Donate/donate.png" />
+                           Source="pack://application:,,,/ClevoOpenControl;component/Assets/Donate/donate.png" />
                 </Border>
                 <TextBlock x:Name="DonationText" Style="{StaticResource SubtleTextStyle}" TextAlignment="Center"
                            TextWrapping="Wrap" MaxWidth="400" Margin="0,14,0,0" />

@@ -29,20 +29,29 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="pack://application:,,,/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
+                <Image Source="pack://application:,,,/ClevoOpenControl;component/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="11.5"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <TextBlock x:Name="TitleVersion" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            VerticalAlignment="Center" Margin="8,0,0,0" />
             </StackPanel>
 
-            <Border x:Name="ModelPill" Grid.Column="2" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="10,3" Margin="0,0,10,0"
-                    VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                    Cursor="Hand" PreviewMouseLeftButtonDown="ModelPill_PreviewMouseLeftButtonDown">
-                <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-            </Border>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
+                        Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
+                        Click="CcWarningButton_Click" FocusVisualStyle="{x:Null}" />
+                <Border x:Name="ModelPill" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="10,3" Margin="0,0,6,0"
+                        VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                        Cursor="Hand" PreviewMouseLeftButtonDown="ModelPill_PreviewMouseLeftButtonDown">
+                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                </Border>
+                <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
+                        Click="ThemeButton_Click" FocusVisualStyle="{x:Null}" />
+            </StackPanel>
 
             <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
                 <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE921;"
@@ -52,6 +61,16 @@
                 <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
                         Click="CloseButton_Click" FocusVisualStyle="{x:Null}" />
             </StackPanel>
+
+            <Popup x:Name="ThemePopup" Grid.ColumnSpan="4" PlacementTarget="{Binding ElementName=ThemeButton}"
+                   Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="None"
+                   HorizontalOffset="-112" VerticalOffset="2">
+                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource PopupCornerRadius}" Padding="6" Margin="0,0,8,8">
+                    <StackPanel x:Name="ThemeMenuPanel" MinWidth="148" />
+                </Border>
+            </Popup>
         </Grid>
 
         <Grid Grid.Row="1">

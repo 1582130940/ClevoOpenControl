@@ -55,6 +55,45 @@ public sealed class CcCleanupService
         return result.Actions.Count(a => a.StartsWith("Stopped ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Returns the names of Control Center user processes that are currently running.
+    /// Only user processes are inspected; the DCHU driver service is never treated as CC.
+    /// </summary>
+    public IReadOnlyList<string> GetRunningCcProcessNames()
+    {
+        if (AppEnvironment.IsSafeMode) return Array.Empty<string>();
+        var names = new List<string>();
+        var seen = new HashSet<int>();
+        foreach (var name in CcProcessNames)
+        {
+            try
+            {
+                foreach (var proc in Process.GetProcessesByName(name))
+                {
+                    if (seen.Add(proc.Id) && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                        names.Add(name);
+                    proc.Dispose();
+                }
+            }
+            catch { }
+        }
+        return names;
+    }
+
+    /// <summary>Disables Control Center startup hooks and scheduled tasks without touching processes.</summary>
+    public CleanupResult ApplyShieldHooks()
+    {
+        var result = new CleanupResult();
+        if (AppEnvironment.IsSafeMode)
+        {
+            result.Actions.Add("Safe mode: shield skipped");
+            return result;
+        }
+        RemoveAutoStartEntries(result);
+        DisableScheduledTasks(result);
+        return result;
+    }
+
     public CleanupResult ApplyShield()
     {
         var result = new CleanupResult();
@@ -84,8 +123,8 @@ public sealed class CcCleanupService
 
         // Control Center ships as UWP/AppX packages plus a classic installer package. Remove
         // those through their own uninstall paths first so files and services are released cleanly.
-        UninstallAppxPackages(result);
-        RemoveAppxLeftoverData(result);
+        bool appxClean = UninstallAppxPackages(result);
+        if (appxClean) RemoveAppxLeftoverData(result);
         var failedMsiProducts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         UninstallClassicPackages(result, installDirs, ref restartRecommended, failedMsiProducts);
         CleanupOrphanedMsiRegistrations(result, failedMsiProducts);
@@ -125,15 +164,16 @@ public sealed class CcCleanupService
     // ------------------------------------------------------------------
     // UWP / AppX uninstall
     // ------------------------------------------------------------------
-    private static void UninstallAppxPackages(CleanupResult result)
+    private static bool UninstallAppxPackages(CleanupResult result)
     {
         const string script =
             "$ErrorActionPreference='SilentlyContinue';" +
-            "$pkgs=@(Get-AppxPackage -AllUsers | Where-Object { $_.Name -like 'CLEVOCO.*' -or $_.Name -like 'Clevo.ControlCenter*' -or $_.Name -eq 'ControlCenter' });" +
-            "foreach($p in $pkgs){ $ok=$false; try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop; $ok=$true } catch { try { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop; $ok=$true } catch {} }; if($ok){ Write-Output ('APPX_OK|' + $p.Name) } else { Write-Output ('APPX_FAIL|' + $p.Name) } };" +
-            "$prov=@(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like 'CLEVOCO.*' -or $_.DisplayName -like 'Clevo.ControlCenter*' -or $_.DisplayName -eq 'ControlCenter' });" +
-            "foreach($p in $prov){ try { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -ErrorAction Stop | Out-Null; Write-Output ('PROV_OK|' + $p.DisplayName) } catch { Write-Output ('PROV_FAIL|' + $p.DisplayName) } }";
+            "$qOk=$true; try { $pkgs=@(Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $_.Name -like 'CLEVOCO.*' -or $_.Name -like 'Clevo.ControlCenter*' -or $_.Name -eq 'ControlCenter' }) } catch { $qOk=$false; Write-Output 'APPX_QUERY_FAIL|' };" +
+            "if($qOk){ foreach($p in $pkgs){ $ok=$false; try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop; $ok=$true } catch { try { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop; $ok=$true } catch {} }; if($ok){ Write-Output ('APPX_OK|' + $p.Name) } else { Write-Output ('APPX_FAIL|' + $p.Name) } } };" +
+            "$pOk=$true; try { $prov=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object { $_.DisplayName -like 'CLEVOCO.*' -or $_.DisplayName -like 'Clevo.ControlCenter*' -or $_.DisplayName -eq 'ControlCenter' }) } catch { $pOk=$false; Write-Output 'PROV_QUERY_FAIL|' };" +
+            "if($pOk){ foreach($p in $prov){ try { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -ErrorAction Stop | Out-Null; Write-Output ('PROV_OK|' + $p.DisplayName) } catch { Write-Output ('PROV_FAIL|' + $p.DisplayName) } } }";
         var lines = RunPowerShell(script, 180, out var error);
+        bool clean = true;
         foreach (var line in lines)
         {
             int sep = line.IndexOf('|');
@@ -143,53 +183,51 @@ public sealed class CcCleanupService
             switch (marker)
             {
                 case "APPX_OK": result.Actions.Add("Removed UWP package " + name); break;
-                case "APPX_FAIL": result.Errors.Add("UWP package " + name + " could not be removed"); break;
+                case "APPX_FAIL": result.Errors.Add("UWP package " + name + " could not be removed"); clean = false; break;
                 case "PROV_OK": result.Actions.Add("Removed provisioned package " + name); break;
-                case "PROV_FAIL": result.Errors.Add("Provisioned package " + name + " could not be removed"); break;
+                case "PROV_FAIL": result.Errors.Add("Provisioned package " + name + " could not be removed"); clean = false; break;
+                case "APPX_QUERY_FAIL":
+                case "PROV_QUERY_FAIL":
+                    AppEnvironment.Log("CC AppX package query unavailable; leftover cleanup skipped");
+                    clean = false;
+                    break;
             }
         }
         if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX uninstall: " + error);
+        return clean;
     }
 
     /// <summary>
-    /// Removes package data folders left behind after the CLEVOCO UWP packages are gone:
-    /// shared data under ProgramData\Packages and per-profile data under each user's
-    /// AppData\Local\Packages. WindowsApps and the AppRepository database are system-managed
-    /// and intentionally left untouched.
+    /// Removes this user's leftover CLEVOCO package data under AppData\Local\Packages after the
+    /// UWP packages are gone. Shared data under ProgramData\Packages and other users' profiles
+    /// are protected by ACLs and intentionally left untouched so cleanup never fails on access
+    /// denied; only the current user's own package folder is removed.
     /// </summary>
     private static void RemoveAppxLeftoverData(CleanupResult result)
     {
-        const string script =
-            "$ErrorActionPreference='Stop';" +
-            "try { $pkgs=@(Get-AppxPackage -AllUsers | Where-Object { $_.Name -like 'CLEVOCO.*' -or $_.Name -like 'Clevo.ControlCenter*' -or $_.Name -eq 'ControlCenter' }) } catch { Write-Output 'LEFTOVER_SKIP|package-check-failed'; exit };" +
-            "if($pkgs.Count -gt 0){ Write-Output ('LEFTOVER_SKIP|still-installed:' + $pkgs.Count); exit };" +
-            "$dirs=New-Object System.Collections.ArrayList;" +
-            "$common=Join-Path $env:ProgramData 'Packages';" +
-            "if(Test-Path -LiteralPath $common){ $found=@(Get-ChildItem -LiteralPath $common -Directory -Filter 'CLEVOCO.*' -ErrorAction SilentlyContinue); foreach($d in $found){ [void]$dirs.Add($d.FullName) } };" +
-            "$users=Join-Path $env:SystemDrive 'Users';" +
-            "if(Test-Path -LiteralPath $users){ $profiles=@(Get-ChildItem -LiteralPath $users -Directory -ErrorAction SilentlyContinue); foreach($u in $profiles){ $pkgDir=Join-Path $u.FullName 'AppData\\Local\\Packages'; if(Test-Path -LiteralPath $pkgDir){ $found=@(Get-ChildItem -LiteralPath $pkgDir -Directory -Filter 'CLEVOCO.*' -ErrorAction SilentlyContinue); foreach($d in $found){ [void]$dirs.Add($d.FullName) } } } };" +
-            "foreach($dir in $dirs){ try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop; Write-Output ('LEFTOVER_OK|' + $dir) } catch { Write-Output ('LEFTOVER_FAIL|' + $dir) } }";
-        var lines = RunPowerShell(script, 120, out var error);
-        foreach (var line in lines)
+        try
         {
-            int sep = line.IndexOf('|');
-            if (sep <= 0) continue;
-            string marker = line[..sep];
-            string payload = line[(sep + 1)..].Trim();
-            switch (marker)
+            string packages = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
+            if (!Directory.Exists(packages)) return;
+            foreach (var dir in Directory.EnumerateDirectories(packages, "CLEVOCO.*").ToList())
             {
-                case "LEFTOVER_OK":
-                    result.Actions.Add("Removed UWP leftover data " + payload);
-                    break;
-                case "LEFTOVER_FAIL":
-                    result.Errors.Add("UWP leftover data could not be removed: " + payload);
-                    break;
-                case "LEFTOVER_SKIP":
-                    AppEnvironment.Log("CC AppX leftover cleanup skipped: " + payload);
-                    break;
+                try
+                {
+                    Directory.Delete(dir, recursive: true);
+                    result.Actions.Add("Removed UWP leftover data " + dir);
+                }
+                catch (Exception ex)
+                {
+                    // Locked or ACL-protected leftovers are Windows-managed; skip silently.
+                    AppEnvironment.Log("CC AppX leftover skipped: " + dir + " | " + ex.Message);
+                }
             }
         }
-        if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX leftover cleanup: " + error);
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("CC AppX leftover cleanup skipped", ex);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -753,9 +791,24 @@ public sealed class CcCleanupService
             try
             {
                 using var proc = Process.GetProcessById(pid);
+                if (proc.HasExited) continue;
                 proc.Kill(entireProcessTree: true);
-                if (!fast) proc.WaitForExit(2000);
+                // A process that exits between enumeration and Kill is normal at logon; never
+                // report that race as a cleanup error. Wait briefly so the next step sees the exit.
+                if (!fast) proc.WaitForExit(500);
                 result.Actions.Add("Stopped " + name);
+            }
+            catch (ArgumentException)
+            {
+                // Process already exited.
+            }
+            catch (InvalidOperationException)
+            {
+                // Process exited while being stopped.
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 3 or 87)
+            {
+                // ERROR_PATH_NOT_FOUND / ERROR_INVALID_PARAMETER: process is already gone.
             }
             catch (Exception ex)
             {
