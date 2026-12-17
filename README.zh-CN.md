@@ -31,8 +31,8 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 | <img src="docs/screenshots/power.png" width="100%" alt="性能" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="灯光" /> |
 | **温度** | **Fn 快捷键** |
 | <img src="docs/screenshots/temperature.png" width="100%" alt="温度" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn 快捷键" /> |
-| **主题切换** | **OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="主题切换" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
+| **浅色主题** | **OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
 ## 目录
 
@@ -81,8 +81,9 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   Caps/Num/Scroll 锁定键状态行以及显示/音频控制；硬件不支持的项目自动隐藏，托盘菜单与性能模式选择共用固件声明的
   模式列表。检测到 Control Center 进程仍在运行时，概览页和标题栏会显示警示提示。
 - **温度** — 独立侧栏页面（位于性能与灯光之间）：处理器封装与各物理核心温度、显卡核心与显存温度、全部已安装内存
-  模块温度、全部内置硬盘温度以及 PCH 温度；无传感器或无法读取时显示 N/A。底部提供可开关的温度与风扇趋势图
-  （CPU/GPU 温度、CPU/GPU 风扇转速，最近 15 分钟 / 1 小时 / 3 小时）。
+  模块温度、全部内置硬盘温度以及 PCH 温度；无传感器或无法读取时显示 N/A。处理器卡片中封装温度与左侧核心数值列对齐，
+  核心按均衡双列排布（核心数为奇数或混合拓扑如 1P+4E 时左列多排一个，不留下末尾空格），数值列固定宽度对齐。底部提供
+  可开关的温度与风扇趋势图（CPU/GPU 温度、CPU/GPU 风扇转速，最近 15 分钟 / 1 小时 / 3 小时）。
 - **补充传感器（LibreHardwareMonitor）** — 仅启用 GPU 传感器组，通过 NVAPI 读取显卡显存结温（VRAM Junction，
   多数笔记本显卡通过 nvidia-smi 读不到）并作为 nvidia-smi 缺失项的回退；对显卡与其他硬件仍以本项目的 PawnIO /
   DCHU / 原生读取为主，不重复采样 CPU 与主板。
@@ -91,14 +92,15 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   “自定义”风扇模式下可编辑；**恢复默认载入内置平滑 10 点模板**（35–90°C，20–100%，参考 Clevo 上游风扇曲线优化）。
   最大 / MAX-Q 模式在 EC 忽略模式位时通过 PK04(1)/0xC1 占空比通道保证满载，并在切回自动、退出或休眠恢复时
   恢复固件自动控制。
-- **性能** — 独立侧栏页面，2×2 布局（当前功耗、CC 保存值、CPU 功耗特性、设置功耗限制）：优先显示
-  MSR 0x610/RAPL 当前生效的功耗限制、PL1/PL2 时间窗口、实时 CPU 封装功耗、GPU 功耗与 CPU + GPU 合计；再显示
-  Control Center 保存值（DCHU）与 BIOS 默认值，PL 时间按 PL1/PL2 分别显示，未配置项为 N/A；设置区可编辑 PL1/PL2
-  与 PL1 时间并写明有效范围（1–330 W，PL1 时间 1–128 秒），PL2 时间未由 DCHU 单独提供；同时提供 CPU SpeedStep、
-  Speed Shift EPP（0–100）、处理器核心解除停泊（插电时通过 Windows 电源计划将“最少不停泊核心”设为 100%）、
-  NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围来自显卡固件并直接显示在卡片说明
-  中），以及 Windows 功能卡片中的硬件加速 GPU 计划（HAGS，写入 `HwSchMode`，更改后重启生效）。底部提供可开关的
-  功耗趋势图（CPU/GPU 功耗，悬停可读取时间与各曲线数值，在图表上拖拽可框选时间范围放大，双击重置）。
+- **性能** — 独立侧栏页面，左右两列独立卡片（左列：当前功耗、CPU 功耗特性、GPU 功耗上限；右列：CC 保存值、设置
+  功耗限制、Windows 功能），每个卡片按自身内容决定高度，不会因同行卡片拉伸而留出大块空白：优先显示 MSR 0x610/RAPL
+  当前生效的功耗限制、PL1/PL2 时间窗口、实时 CPU 封装功耗、GPU 功耗与 CPU + GPU 合计；再显示 Control Center 保存值
+  （DCHU）与 BIOS 默认值，PL 时间按 PL1/PL2 分别显示，未配置项为 N/A；设置区可编辑 PL1/PL2 与 PL1 时间并写明有效范围
+  （1–330 W，PL1 时间 1–128 秒），PL2 时间未由 DCHU 单独提供；同时提供 CPU SpeedStep、Speed Shift EPP（0–100）、
+  NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围来自显卡固件并直接显示在卡片说明中）。
+  “Windows 功能”卡片集中放置系统级开关：硬件加速 GPU 计划（HAGS，写入 `HwSchMode`，更改后重启生效）与处理器核心
+  解除停泊（插电时通过 Windows 电源计划将“最少不停泊核心”设为 100%），两者按能力分别显示。底部提供可开关的功耗趋势
+  图（CPU/GPU 功耗，悬停可读取时间与各曲线数值，在图表上拖拽可框选时间范围放大，双击重置）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；硬盘温度走原生 NVMe SMART（WMI/SMART 回退）；DDR5 内存温度
   通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。采样间隔可在设置页选择 1 / 2 / 3 / 5 秒；
@@ -124,7 +126,7 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率；内存与硬盘
   温度统一在温度页显示。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 三种语言、主题（也可从标题栏切换）、遥测采样间隔（1 / 2 / 3 / 5 秒）、启动行为、关闭窗口时是否
+- **设置** — 三种语言、主题（点击标题栏主题按钮在“跟随系统 → 深色 → 浅色”之间循环切换）、遥测采样间隔（1 / 2 / 3 / 5 秒）、启动行为、关闭窗口时是否
   最小化到托盘、任意用户登录时以最高权限启动的自启动任务（描述与创建者随语言本地化）、OSD、CC 屏蔽、导入并清理旧
   Control Center 配置以及日志目录快捷入口；安装助手沿用 COC 保存的主题设置。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
@@ -147,8 +149,9 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **灯光与电池** — 键盘取色器与配置摘要所见即所得；蓝光滤镜通过显示 Gamma 校准实现，在显示设置变化、分辨率/刷新率
   切换或系统唤醒后会自动重新应用已保存的强度。电池充电阈值仅在固件支持时显示，写入后会回读校验。
 - **趋势图与 Windows 功能** — 悬停趋势图显示不透明读数卡片（时间、曲线名称与数值），不启用模糊或半透明背景以
-  节省资源；在图表上拖拽可框选时间范围放大，双击重置。硬件加速 GPU 计划（HAGS）在性能页通过写入 `HwSchMode`
-  切换，重启后生效；不会修改 Hypervisor 启动配置。安全模式下不写入任何硬件或系统设置。
+  节省资源；在图表上拖拽可框选时间范围放大，双击重置。硬件加速 GPU 计划（HAGS）与处理器核心
+  解除停泊都在性能页的“Windows 功能”卡片中；HAGS 通过写入 `HwSchMode` 切换并在重启后生效，核心解除停泊只修改 Windows
+  电源计划的交流供电值，不会修改 Hypervisor 启动配置。安全模式下不写入任何硬件或系统设置。
 - **驱动与卸载** — 需要保留原厂 `AcpiBridge` / `ACPI\CLV0001`、`ACPI\CLV0002` 与 `CCDCHUService`；卸载
   Control Center 时若一并移除，可用安装助手修复。不要与原版 Control Center 或 `Fn hotkeys and OSD` 同时运行。
 
