@@ -8,6 +8,7 @@
         <StackPanel Style="{StaticResource PageContentStyle}">
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
             <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
@@ -62,7 +63,7 @@
                                 <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
 
-                            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
 
                             <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
                             <Grid Margin="0,0,0,5">
@@ -109,7 +110,7 @@
                                 <TextBlock x:Name="DchuPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
 
-                            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
 
                             <TextBlock x:Name="FwDefaultsSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
                             <Grid Margin="0,0,0,5">
@@ -151,7 +152,7 @@
                                 </StackPanel>
                                 <ui:ToggleSwitch x:Name="SpeedStepToggle" Grid.Column="1" VerticalAlignment="Center" Click="SpeedStepToggle_Click" FocusVisualStyle="{x:Null}" />
                             </Grid>
-                            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
                             <StackPanel x:Name="SpeedShiftRow">
                                 <TextBlock x:Name="SpeedShiftTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock x:Name="SpeedShiftDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,6" />
@@ -167,7 +168,7 @@
                                     <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>
-                            <Border x:Name="CoreUnparkDivider" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,10,0,10" Visibility="Collapsed" />
+                            <Border x:Name="CoreUnparkDivider" Style="{StaticResource SectionDividerStyle}" Margin="0,10,0,10" Visibility="Collapsed" />
                             <Grid x:Name="CoreUnparkRow" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -250,6 +251,25 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+
+                    <!-- Row 2 right: Windows performance features (HAGS). -->
+                    <Border x:Name="HagsCard" Grid.Row="2" Grid.Column="2" Style="{StaticResource CardStyle}"
+                            Visibility="Collapsed" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock x:Name="HagsSectionTitle" Style="{StaticResource SectionTitleStyle}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0">
+                                    <TextBlock x:Name="HagsLabel" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
                 <!-- Toggleable live power trend -->
@@ -268,16 +288,20 @@
                             <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="3" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
                         <StackPanel x:Name="PowerTrendBody" Margin="0,8,0,0">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#8B5CF6" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="PowerTrendCpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#EC4899" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="PowerTrendGpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                        <Border Width="8" Height="8" CornerRadius="4" Background="#8B5CF6" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="PowerTrendCpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="8" Height="8" CornerRadius="4" Background="#EC4899" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="PowerTrendGpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
+                                <TextBlock x:Name="PowerTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <controls:TrendChart x:Name="PowerTrendChart" Height="190" />
                         </StackPanel>
                     </StackPanel>

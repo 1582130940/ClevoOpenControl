@@ -87,21 +87,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Windows features -->
-            <Border x:Name="WindowsFeaturesCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock x:Name="HagsLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
             <!-- CC coexistence -->
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>

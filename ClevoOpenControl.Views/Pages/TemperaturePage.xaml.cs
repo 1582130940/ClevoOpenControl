@@ -50,6 +50,7 @@ public partial class TemperaturePage : UserControl
         TemperatureTrendChart.RightFixedMin = null;
         TemperatureTrendChart.RightFixedMax = null;
         TemperatureTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+        TemperatureTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
@@ -112,26 +113,43 @@ public partial class TemperaturePage : UserControl
         _rowSignature = BuildSignature(s);
 
         CpuCorePanel.Children.Clear();
+        CpuCorePanel.ColumnDefinitions.Clear();
+        CpuCorePanel.RowDefinitions.Clear();
         _coreValues.Clear();
-        for (int i = 0; i < s.CpuCoreTemperaturesC.Count; i++)
+        // Two core columns: label | value | gap | label | value. Rightmost values line up with
+        // the package/board/memory right edge, and both columns use the same 28 px row pitch.
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        int coreCount = s.CpuCoreTemperaturesC.Count;
+        int coreRows = (coreCount + 1) / 2;
+        for (int r = 0; r < coreRows; r++)
+            CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < coreCount; i++)
         {
-            var row = new Grid { Margin = new Thickness(0, 2, 12, 2), MinHeight = 22 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            int row = i / 2;
+            int col = (i % 2) * 3;
             var label = new TextBlock
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),
                 Style = (Style)FindResource("MetricLabelStyle"),
+                Margin = new Thickness(0, 3, 0, 3),
+                MinHeight = 22,
             };
             var value = new TextBlock
             {
                 Style = (Style)FindResource("MetricValueStyle"),
-                Margin = new Thickness(8, 0, 0, 0),
+                Margin = new Thickness(8, 3, 0, 3),
+                MinHeight = 22,
             };
-            Grid.SetColumn(value, 1);
-            row.Children.Add(label);
-            row.Children.Add(value);
-            CpuCorePanel.Children.Add(row);
+            Grid.SetRow(label, row);
+            Grid.SetColumn(label, col);
+            Grid.SetRow(value, row);
+            Grid.SetColumn(value, col + 1);
+            CpuCorePanel.Children.Add(label);
+            CpuCorePanel.Children.Add(value);
             _coreValues.Add(value);
         }
 
@@ -269,6 +287,7 @@ public partial class TemperaturePage : UserControl
         TrendGpuTempLegend.Text = loc["Trend.GpuTemp"];
         TrendCpuFanLegend.Text = loc["Trend.CpuFan"];
         TrendGpuFanLegend.Text = loc["Trend.GpuFan"];
+        TemperatureTrendHint.Text = loc["Trend.DragHint"];
         TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));

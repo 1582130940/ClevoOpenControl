@@ -56,6 +56,7 @@ public partial class BatteryPage : UserControl
         BatteryTrendChart.RightFixedMin = null;
         BatteryTrendChart.RightFixedMax = null;
         BatteryTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+        BatteryTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
@@ -371,6 +372,7 @@ public partial class BatteryPage : UserControl
         TrendBatteryLevelLegend.Text = loc["Trend.BatteryLevel"];
         TrendChargeLegend.Text = loc["Trend.ChargePower"];
         TrendDischargeLegend.Text = loc["Trend.DischargePower"];
+        BatteryTrendHint.Text = loc["Trend.DragHint"];
         TrendUi.ApplyLanguage(BatteryTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));

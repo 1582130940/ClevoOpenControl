@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ClevoOpenControl.Controls;
@@ -51,6 +52,11 @@ public static class TrendUi
         return fallback;
     }
 
+    private static string FormatTemp(double v) => v.ToString("0.#", CultureInfo.CurrentCulture) + " °C";
+    private static string FormatRpm(double v) => v.ToString("0", CultureInfo.CurrentCulture) + " RPM";
+    private static string FormatWatt(double v) => v.ToString("0.#", CultureInfo.CurrentCulture) + " W";
+    private static string FormatPercent(double v) => v.ToString("0.#", CultureInfo.CurrentCulture) + "%";
+
     public static IReadOnlyList<TrendSeries> PowerSeries(LocalizationService loc) =>
     [
         new TrendSeries
@@ -58,12 +64,14 @@ public static class TrendUi
             Name = loc["Trend.CpuPower"],
             Color = PowerCpuColor,
             Value = p => p.CpuPowerW,
+            FormatValue = FormatWatt,
         },
         new TrendSeries
         {
             Name = loc["Trend.GpuPower"],
             Color = PowerGpuColor,
             Value = p => p.GpuPowerW,
+            FormatValue = FormatWatt,
         },
     ];
 
@@ -74,12 +82,14 @@ public static class TrendUi
             Name = loc["Trend.CpuTemp"],
             Color = CpuColor,
             Value = p => p.CpuTemperatureC,
+            FormatValue = FormatTemp,
         },
         new TrendSeries
         {
             Name = loc["Trend.GpuTemp"],
             Color = GpuColor,
             Value = p => p.GpuTemperatureC,
+            FormatValue = FormatTemp,
         },
         new TrendSeries
         {
@@ -87,6 +97,7 @@ public static class TrendUi
             Color = FanColor,
             RightAxis = true,
             Value = p => p.CpuFanRpm,
+            FormatValue = FormatRpm,
         },
         new TrendSeries
         {
@@ -94,6 +105,7 @@ public static class TrendUi
             Color = Fan2Color,
             RightAxis = true,
             Value = p => p.GpuFanRpm,
+            FormatValue = FormatRpm,
         },
     ];
 
@@ -104,6 +116,7 @@ public static class TrendUi
             Name = loc["Trend.BatteryLevel"],
             Color = CpuColor,
             Value = p => p.BatteryPercent,
+            FormatValue = FormatPercent,
         },
         new TrendSeries
         {
@@ -111,6 +124,7 @@ public static class TrendUi
             Color = FanColor,
             RightAxis = true,
             Value = p => p.BatteryChargeW,
+            FormatValue = FormatWatt,
         },
         new TrendSeries
         {
@@ -118,6 +132,7 @@ public static class TrendUi
             Color = GpuColor,
             RightAxis = true,
             Value = p => p.BatteryDischargeW,
+            FormatValue = FormatWatt,
         },
     ];
 }
