@@ -29,8 +29,8 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 | <img src="docs/screenshots/dashboard.png" width="100%" alt="概览" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="散热" /> |
 | **功耗** | **灯光** |
 | <img src="docs/screenshots/power.png" width="100%" alt="功耗" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="灯光" /> |
-| **Fn 快捷键** | **关于** |
-| <img src="docs/screenshots/fn.png" width="100%" alt="Fn 快捷键" /> | <img src="docs/screenshots/about.png" width="100%" alt="关于" /> |
+| **温度** | **Fn 快捷键** |
+| <img src="docs/screenshots/temperature.png" width="100%" alt="温度" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn 快捷键" /> |
 | **主题切换** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="主题切换" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -74,18 +74,21 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 
 ## 功能
 
-- **概览与控制** — 响应式 CPU、GPU、主板/电池、内存/硬盘遥测，集成性能模式（安静、省电、娱乐、性能）、联动
-  风扇规则、Windows 电源模式、显卡切换及适配器状态、Fn/Win 交换、Win/Fn 锁、独立的 Caps/Num/Scroll 锁定键状态行
-  以及显示/音频控制；硬件不支持的项目自动隐藏。检测到 Control Center 进程仍在运行时，概览页和标题栏会显示警示
-  提示。
+- **概览与控制** — 响应式 CPU（含实时电压）、GPU（含核心与显存频率）、主板/电池、内存/硬盘遥测，集成按固件能力
+  显示的性能模式、联动风扇规则、Windows 电源模式、显卡切换及适配器状态、Fn/Win 交换、Win/Fn 锁、独立的
+  Caps/Num/Scroll 锁定键状态行以及显示/音频控制；硬件不支持的项目自动隐藏，托盘菜单与性能模式选择共用固件声明的
+  模式列表。检测到 Control Center 进程仍在运行时，概览页和标题栏会显示警示提示。
+- **温度** — 独立侧栏页面（位于灯光与电池之间）：处理器封装与各物理核心温度、显卡核心与显存温度、全部已安装内存
+  模块温度、全部内置硬盘温度以及主板/PCH 温度与来源；无传感器或无法读取时显示 N/A。
 - **散热控制** — 独立侧栏页面：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线（EC 风扇表固定为 10 级，不能增加点数）。风扇转速补偿默认关闭（0%），需手动开启后才能调整。自定义曲线按性能模式与风扇分别保存，仅在
   “自定义”风扇模式下可编辑；**恢复默认载入内置平滑 10 点模板**（35–90°C，20–100%，参考 Clevo 上游风扇曲线优化）。
   最大 / MAX-Q 模式在 EC 忽略模式位时通过 PK04(1)/0xC1 占空比通道保证满载，并在切回自动、退出或休眠恢复时
   恢复固件自动控制。
 - **功耗控制** — 独立侧栏页面，2×2 布局（当前功耗、CC 保存值、CPU 功耗特性、设置功耗限制）：优先显示
-  MSR 0x610/RAPL 当前生效的功耗限制与时间窗口、实时 CPU 封装功耗、GPU 功耗与 CPU + GPU 合计；再显示
-  Control Center 保存值（DCHU）与 BIOS 默认值；PL1/PL2/PL 时间可编辑并写明有效范围（1–330 W）；CPU SpeedStep、
+  MSR 0x610/RAPL 当前生效的功耗限制、PL1/PL2 时间窗口、实时 CPU 封装功耗、GPU 功耗与 CPU + GPU 合计；再显示
+  Control Center 保存值（DCHU）与 BIOS 默认值，PL 时间按 PL1/PL2 分别显示，未配置项为 N/A；设置区可编辑 PL1/PL2
+  与 PL1 时间并写明有效范围（1–330 W，PL1 时间 1–128 秒），PL2 时间未由 DCHU 单独提供；同时提供 CPU SpeedStep、
   Speed Shift EPP（0–100），以及 NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围
   来自显卡固件）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
@@ -103,11 +106,12 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **显示与音频** — 蓝光滤镜（默认关闭）、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，
   默认 2 秒）的 OSD；概览页亮度、音量滑块实时跟随系统值变化；所有 OSD 通知均带居中的图标徽章。
 - **电池** — 大尺寸电池图标、容量详情、充放电功率、电压与充电模式（写入后回读校验）。
-- **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）、DDR5 SPD 温度（固件支持时）、
-  硬盘温度以及 Intel NPU 使用率。
+- **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率；内存与硬盘
+  温度统一在温度页显示。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
 - **设置** — 三种语言、主题（也可从标题栏切换）、启动行为、任意用户登录时以最高权限启动的自启动任务（描述与创建者
-  随语言本地化）、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录快捷入口。
+  随语言本地化）、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录快捷入口；安装助手沿用 COC 保存的
+  主题设置。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
 - **低占用优化** — 无后台服务、无遥测；原生托盘宿主不再依赖 WinForms；渲染画刷缓存；隐藏/最小化时暂停遥测轮询并
   自动回收工作集；日志自动轮转清理。
@@ -136,7 +140,7 @@ Desktop Runtime 时自动下载安装，运行安装助手（组件检查以及 
 ClevoOpenControl.slnx         解决方案（Core、UI、Views、主程序、安装助手、Probe）
 ClevoOpenControl.Core\        模型、硬件协议、遥测与系统服务（不依赖 WPF）
 ClevoOpenControl.UI\          共享 WPF 样式资源、控件、弹窗标题栏、OSD、托盘与组合服务
-ClevoOpenControl.Views\       功能页面与对话框（概览、散热、功耗、灯光、电池、Fn、设置、关于等）
+ClevoOpenControl.Views\       功能页面与对话框（概览、散热、功耗、灯光、温度、电池、Fn、设置、关于等）
 ClevoOpenControl\             WPF 主程序壳（启动入口、主窗口、运行时资源、清单）
 ClevoOpenControl.SetupHelper\ 本地化 GUI 安装助手
 ClevoOpenControl.Probe\       只读能力与遥测探测命令行工具（支持 --json）

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
@@ -24,10 +26,7 @@ public partial class App : Application
 
         try
         {
-            var theme = ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark
-                ? ApplicationTheme.Dark
-                : ApplicationTheme.Light;
-            ApplicationThemeManager.Apply(theme, WindowBackdropType.Mica, true);
+            ApplicationThemeManager.Apply(ResolveTheme(), WindowBackdropType.Mica, true);
         }
         catch { }
 
@@ -35,5 +34,38 @@ public partial class App : Application
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         window.Show();
+    }
+
+    /// <summary>Uses the theme saved by Clevo Open Control; falls back to Windows when unset.</summary>
+    internal static ApplicationTheme ResolveTheme(string? settingsFile = null)
+    {
+        try
+        {
+            settingsFile ??= Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ClevoOpenControl", "settings.json");
+            if (File.Exists(settingsFile))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(settingsFile));
+                if (doc.RootElement.TryGetProperty("Theme", out var theme))
+                {
+                    if (theme.ValueKind == JsonValueKind.String)
+                    {
+                        string? value = theme.GetString();
+                        if (string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)) return ApplicationTheme.Dark;
+                        if (string.Equals(value, "Light", StringComparison.OrdinalIgnoreCase)) return ApplicationTheme.Light;
+                    }
+                    else if (theme.ValueKind == JsonValueKind.Number && theme.TryGetInt32(out int numeric))
+                    {
+                        if (numeric == 1) return ApplicationTheme.Dark;
+                        if (numeric == 2) return ApplicationTheme.Light;
+                    }
+                }
+            }
+        }
+        catch { }
+        return ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark
+            ? ApplicationTheme.Dark
+            : ApplicationTheme.Light;
     }
 }

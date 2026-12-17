@@ -1,3 +1,13 @@
+## 0.0.2.0
+- Fixed UI elements that stayed stale after switching between light and dark themes without changing pages: dashboard system switches and lock indicators, Fn mappings, lighting zone colors, system information, tray menu, theme menu, battery progress bar, fan curve canvas, changelog document and color picker now use dynamic resource references or subscribe to theme changes.
+- The setup helper now follows the theme saved by Clevo Open Control (falling back to Windows only when unset), so it no longer opens in a light theme while COC is dark.
+- Unified the shared button template and fixed horizontal/vertical button text centering; adjusted the icon position in the main window and dialog title bars so the icon and title share one horizontal center line.
+- Unified card gutters and padding across all pages: horizontal/vertical card gaps are 12, card padding is 14×12 and page margins are consistent; shortened the Fn shortcut page note.
+- Split PL time into PL1 time and PL2 time on the Power page: live values read the two independent MSR 0x610 time windows; Control Center saved values and BIOS defaults show their stored PL1 time, while PL2 time and every unconfigured field show N/A; the editor distinguishes the DCHU-written PL1 time from the read-only N/A PL2 time.
+- Added CPU voltage (IA32_PERF_STATUS) to the dashboard CPU card and GPU memory clock (nvidia-smi) to the GPU card; removed memory and disk temperature rows from the dashboard.
+- Added a Temperature sidebar page between Lighting and Battery: CPU package and per-physical-core temperatures, GPU core and VRAM temperatures, all installed memory module temperatures, all internal disk temperatures, and mainboard/PCH temperature with source; unavailable sensors or reads show N/A and the page is capability-gated.
+- The tray menu, dashboard power-mode selector and F3 cycling now share the firmware capability packet's power mode list instead of hardcoding Quiet/Power saving entries.
+
 ## 0.0.1.9
 - Disabled Smooth curve after Restore default so the built-in template is never smoothed again; the PL time row shows two values only when both PL1 and PL2 windows are valid and differ, otherwise the single readable value; fixed the changelog justification gaps and inline-code colour.
 - Custom fan curves are now stored per power mode and per fan (matching Control Center's profile_Fan.xml layout; each mode starts from the same default template). Selecting the Custom fan mode applies the saved curve for the current mode and writes its power-mode profile ID, and the Cooling page refreshes when the power mode changes.
