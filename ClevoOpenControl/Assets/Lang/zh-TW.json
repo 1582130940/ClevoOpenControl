@@ -498,7 +498,7 @@
   "Autostart.Author": "藍天開放控制中心",
   "Autostart.Description": "藍天開放控制中心 — 任意使用者登入時自動以系統管理員權限啟動，管理風扇、功耗與燈光。",
   "Theme.MenuTitle": "佈景主題",
-  "Theme.SwitchTooltip": "佈景主題：{0}",
+  "Theme.SwitchTooltip": "主題：{0}（點擊切換）",
   "CcWarning.Title": "Control Center 仍在執行",
   "CcWarning.Running": "偵測到 Control Center 處理程序：{0}。它可能會覆寫風扇與功耗設定。",
   "CcWarning.RunningShield": "偵測到 Control Center 處理程序：{0}，CC 屏蔽正在嘗試關閉。",
