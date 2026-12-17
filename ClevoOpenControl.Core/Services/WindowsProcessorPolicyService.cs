@@ -15,10 +15,12 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid ProcThrottleMin = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
     private static readonly Guid ProcThrottleMax = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
     private static readonly Guid PerfEpp = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
+    private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
 
     private static readonly object MockGate = new();
     private static bool _mockSpeedStep = true;
     private static int _mockEpp = 50;
+    private static bool _mockCoreUnpark;
 
     public const int EppMin = 0;
     public const int EppMax = 100;
@@ -46,6 +48,10 @@ public static class WindowsProcessorPolicyService
     [DllImport("powrprof.dll")]
     private static extern uint PowerWriteDCValueIndex(IntPtr rootPowerKey, ref Guid schemeGuid, ref Guid subGroupGuid,
         ref Guid powerSettingGuid, uint dcValueIndex);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerEnumerate(IntPtr rootPowerKey, IntPtr schemeGuid, IntPtr subGroupGuid,
+        uint accessFlags, uint index, byte[] buffer, ref uint bufferSize);
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr hMem);
@@ -89,16 +95,78 @@ public static class WindowsProcessorPolicyService
     }
 
     /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
-    public static void Probe(out bool speedStep, out bool speedShift)
+    public static void Probe(out bool speedStep, out bool speedShift, out bool coreUnpark)
     {
-        speedStep = speedShift = false;
+        speedStep = speedShift = coreUnpark = false;
         if (AppEnvironment.IsSafeMode)
         {
-            speedStep = speedShift = true;
+            speedStep = speedShift = coreUnpark = true;
             return;
         }
         if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) speedStep = true;
         speedShift = TryReadPair(PerfEpp, out _, out _);
+        coreUnpark = TryReadPair(ProcMinCores, out _, out _);
+    }
+
+    /// <summary>
+    /// Reads whether all logical processors are kept unparked on AC power (minimum unparked cores = 100%).
+    /// </summary>
+    public static bool TryReadCoreUnpark(out bool enabled)
+    {
+        enabled = false;
+        if (AppEnvironment.IsSafeMode)
+        {
+            lock (MockGate) { enabled = _mockCoreUnpark; return true; }
+        }
+        if (!TryReadPair(ProcMinCores, out var ac, out _)) return false;
+        enabled = ac >= 100;
+        return true;
+    }
+
+    private static List<Guid> EnumerateSchemes()
+    {
+        var schemes = new List<Guid>();
+        try
+        {
+            for (uint index = 0; index < 64; index++)
+            {
+                var buffer = new byte[16];
+                uint size = 16;
+                if (PowerEnumerate(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 16 /* ACCESS_SCHEME */, index, buffer, ref size) != 0)
+                    break;
+                var scheme = new Guid(buffer);
+                if (scheme != Guid.Empty) schemes.Add(scheme);
+            }
+        }
+        catch { }
+        return schemes;
+    }
+
+    /// <summary>
+    /// Keeps all processor cores awake on AC power (100% minimum unparked cores) across every power
+    /// scheme, or restores the Windows default (4%). DC values are left untouched.
+    /// </summary>
+    public static bool SetCoreUnpark(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            lock (MockGate) { _mockCoreUnpark = enabled; return true; }
+        }
+        var schemes = EnumerateSchemes();
+        if (schemes.Count == 0 && TryGetActiveScheme(out var activeOnly)) schemes.Add(activeOnly);
+        bool allOk = schemes.Count > 0;
+        var sub = SubProcessor;
+        var setting = ProcMinCores;
+        uint value = enabled ? 100u : 4u;
+        foreach (var scheme in schemes)
+        {
+            var schemeCopy = scheme;
+            if (PowerWriteACValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0)
+                allOk = false;
+        }
+        if (TryGetActiveScheme(out var active))
+            PowerSetActiveScheme(IntPtr.Zero, ref active);
+        return allOk && TryReadCoreUnpark(out var actual) && actual == enabled;
     }
 
     public static bool TryReadSpeedStep(out bool enabled)

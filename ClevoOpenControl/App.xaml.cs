@@ -166,7 +166,8 @@ public partial class App : Application
         var probeWatch = System.Diagnostics.Stopwatch.StartNew();
         await AppServices.Hardware.InitializeAsync();
         AppEnvironment.Log($"Hardware probe completed in {probeWatch.ElapsedMilliseconds} ms");
-        AppServices.Telemetry = new TelemetryService(AppServices.Hardware) { Paused = true };
+        AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
+            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000)) { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
         {
@@ -214,6 +215,8 @@ public partial class App : Application
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
         _lastAirplaneState = AppEnvironment.IsSafeMode ? false : AppServices.Hardware.ReadAirplaneMode();
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        ApplySavedBlueLight();
 
         var window = new MainWindow();
         AppServices.Shell = window;
@@ -225,6 +228,7 @@ public partial class App : Application
             if (AppServices.Telemetry is null) return;
             bool active = window.IsVisible && window.WindowState != WindowState.Minimized;
             AppServices.Telemetry.Paused = !active;
+            ProcessPowerService.SetEcoQoS(!active);
             if (active) _ = AppServices.Telemetry.PollOnceAsync();
             else AppEnvironment.TrimWorkingSet();
         }
@@ -491,6 +495,7 @@ public partial class App : Application
         if (_exitRequested) return;
         _exitRequested = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+        try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
@@ -523,7 +528,26 @@ public partial class App : Application
                 }
                 catch (Exception ex) { AppEnvironment.Log("Fan resume restore failed", ex); }
             });
+            try { Dispatcher.BeginInvoke(new Action(ApplySavedBlueLight)); } catch { }
         }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        try { Dispatcher.BeginInvoke(new Action(ApplySavedBlueLight)); } catch { }
+    }
+
+    /// <summary>Re-applies the saved blue-light gamma ramp after display changes or resume.</summary>
+    private static void ApplySavedBlueLight()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        try
+        {
+            double level = AppServices.Settings.Current.BlueLightLevel;
+            if (level > 0) AppServices.Hardware.Os.TrySetBlueLightPercent(level);
+        }
+        catch (Exception ex) { AppEnvironment.Log("Blue light reapply failed", ex); }
     }
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -571,6 +595,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+        try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }

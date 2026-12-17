@@ -39,6 +39,7 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - [截图](#截图)
 - [安装教程](#安装教程)
 - [功能](#功能)
+- [各页面说明与注意事项](#各页面说明与注意事项)
 - [兼容性与范围](#兼容性与范围)
 - [下载](#下载)
 - [编译](#编译)
@@ -82,6 +83,9 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **温度** — 独立侧栏页面（位于功耗与灯光之间）：处理器封装与各物理核心温度、显卡核心与显存温度、全部已安装内存
   模块温度、全部内置硬盘温度以及 PCH 温度；无传感器或无法读取时显示 N/A。底部提供可开关的温度与风扇趋势图
   （CPU/GPU 温度、CPU/GPU 风扇转速，最近 15 分钟 / 1 小时 / 3 小时）。
+- **补充传感器（LibreHardwareMonitor）** — 仅启用 GPU 传感器组，通过 NVAPI 读取显卡显存结温（VRAM Junction，
+  多数笔记本显卡通过 nvidia-smi 读不到）并作为 nvidia-smi 缺失项的回退；对显卡与其他硬件仍以本项目的 PawnIO /
+  DCHU / 原生读取为主，不重复采样 CPU 与主板。
 - **散热控制** — 独立侧栏页面：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线（EC 风扇表固定为 10 级，不能增加点数）。风扇转速补偿默认关闭（0%），需手动开启后才能调整。自定义曲线按性能模式与风扇分别保存，仅在
   “自定义”风扇模式下可编辑；**恢复默认载入内置平滑 10 点模板**（35–90°C，20–100%，参考 Clevo 上游风扇曲线优化）。
@@ -91,11 +95,14 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   MSR 0x610/RAPL 当前生效的功耗限制、PL1/PL2 时间窗口、实时 CPU 封装功耗、GPU 功耗与 CPU + GPU 合计；再显示
   Control Center 保存值（DCHU）与 BIOS 默认值，PL 时间按 PL1/PL2 分别显示，未配置项为 N/A；设置区可编辑 PL1/PL2
   与 PL1 时间并写明有效范围（1–330 W，PL1 时间 1–128 秒），PL2 时间未由 DCHU 单独提供；同时提供 CPU SpeedStep、
-  Speed Shift EPP（0–100），以及 NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围
-  来自显卡固件并直接显示在卡片说明中）。底部提供可开关的功耗趋势图（CPU/GPU 功耗）。
+  Speed Shift EPP（0–100）、处理器核心解除停泊（插电时通过 Windows 电源计划将“最少不停泊核心”设为 100%），以及
+  NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围来自显卡固件并直接显示在卡片说明
+  中）。底部提供可开关的功耗趋势图（CPU/GPU 功耗）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；硬盘温度走原生 NVMe SMART（WMI/SMART 回退）；DDR5 内存温度
-  通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。
+  通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。采样间隔可在设置页选择 1 / 2 / 3 / 5 秒；
+  混合显卡处于 D3 休眠或已停用时通过 CfgMgr32 `DEVPKEY_Device_PowerData` 无唤醒检测，并暂停 nvidia-smi、NVAPI 与
+  自定义风扇调度的显卡温度轮询，避免周期性唤醒独显；概览页显卡卡片会标注“D3 休眠”。
 - **灯光** — 支持单键 RGB（HID PID 8910）、多区 RGB（3/4/6 区），以及旧款 DCHU 命令 103 RGB/15 色键盘
   （单区 KB 类型 1/6/22/38、三区类型 2），支持 `CLEVO_GET` WMI `SetKBLED` 回退。灯光修改即时生效；键盘与光条
   速度、亮度默认 2，带随机颜色的灯效默认随机。单键 RGB 支持逐键闪烁（自定义矩阵或每键随机颜色），波纹与淡入
@@ -115,12 +122,33 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率；内存与硬盘
   温度统一在温度页显示。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 三种语言、主题（也可从标题栏切换）、启动行为、任意用户登录时以最高权限启动的自启动任务（描述与创建者
-  随语言本地化）、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录快捷入口；安装助手沿用 COC 保存的
-  主题设置。
+- **设置** — 三种语言、主题（也可从标题栏切换）、遥测采样间隔（1 / 2 / 3 / 5 秒）、启动行为、关闭窗口时是否
+  最小化到托盘、任意用户登录时以最高权限启动的自启动任务（描述与创建者随语言本地化）、Windows 功能（硬件加速 GPU
+  计划 HAGS，更改后重启生效）、OSD、CC 屏蔽、导入并清理旧 Control Center 配置以及日志目录快捷入口；安装助手沿用
+  COC 保存的主题设置。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
-- **低占用优化** — 无后台服务、无遥测；原生托盘宿主不再依赖 WinForms；渲染画刷缓存；隐藏/最小化时暂停遥测轮询并
-  自动回收工作集；日志自动轮转清理。
+- **低占用优化** — 无后台服务、无遥测；原生托盘宿主不再依赖 WinForms；渲染画刷缓存；隐藏/最小化时暂停遥测轮询、
+  进入 Windows 效能模式（EcoQoS）并自动回收工作集；托盘菜单直接切换性能模式；日志自动轮转清理。
+
+## 各页面说明与注意事项
+
+> 以下说明吸收了社区同类工具（ColorfulToolkit、p15-control、Lenovo Legion Toolkit）的使用说明组织方式；具体行
+> 为与本项目实现保持一致，未经验证的高风险功能（自动修改 PL/GPU 功耗的进程规则、关闭 Hypervisor、NVAPI 帧率
+> 上限等）有意不实现。
+
+- **概览 / 遥测** — 实时卡片按机器实际能力与当前能否读取到数值逐行显示，隐藏行不占空白。混合显卡处于 D3 休眠
+  时不会为读取遥测而唤醒独显，显卡卡片会标注“D3 休眠”；需要独显实时数据时由系统或应用正常唤醒后恢复。
+  显卡切换（混合 / 独显直连 / 仅核显等）需要重启，应用会先确认。关闭窗口默认隐藏到托盘，可在设置中改为直接退出。
+- **功耗与温度** — PL1/PL2/PL1 时间由 DCHU 写入，PL2 时间未由 DCHU 单独保存因此显示 N/A；读取自 MSR 0x610 的
+  实时值取决于固件是否开放 RAPL 与是否被 BIOS 锁定，不可用或未配置时显示 N/A。SpeedStep、EPP 与“处理器核心解除
+  停泊”均通过 Windows 电源计划修改，不写 MSR；核心解除停泊仅修改交流供电值（100% / 恢复 4%），不改电池供电值。
+  EC 固件在高温下会无视过低的用户风扇曲线强制提速，这属于硬件保护，切换到自动风扇模式可恢复默认策略。
+- **灯光与电池** — 键盘取色器与配置摘要所见即所得；蓝光滤镜通过显示 Gamma 校准实现，在显示设置变化、分辨率/刷新率
+  切换或系统唤醒后会自动重新应用已保存的强度。电池充电阈值仅在固件支持时显示，写入后会回读校验。
+- **Windows 功能** — 硬件加速 GPU 计划（HAGS）通过写入 `HwSchMode` 切换，重启后生效；不会修改 Hypervisor 启动
+  配置。安全模式下不写入任何硬件或系统设置。
+- **驱动与卸载** — 需要保留原厂 `AcpiBridge` / `ACPI\CLV0001`、`ACPI\CLV0002` 与 `CCDCHUService`；卸载
+  Control Center 时若一并移除，可用安装助手修复。不要与原版 Control Center 或 `Fn hotkeys and OSD` 同时运行。
 
 ## 兼容性与范围
 
@@ -191,6 +219,12 @@ scripts\                      一键环境与构建脚本
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — 直接按风扇写入 PK04(1)/0xC1 占空比协议、
   恢复固件自动与风扇控制安全性研究。
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — 蓝天 ACPI/WMI 接口与灯光参考。
+- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — 混合显卡 D3 无唤醒状态检测、遥测采样间隔、
+  隐藏到托盘时进入 Windows 效能模式（EcoQoS）等思路参考；未复用其源码。
+- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — Windows 处理器核心解除停泊、HAGS 开关、蓝光滤镜在
+  显示变化后重新应用等思路参考；未复用其源码。
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 以 NuGet 库形式
+  引入 `LibreHardwareMonitorLib` 作为补充 GPU 传感器来源（MPL-2.0）。
 - **[PawnIO](https://github.com/namazso/PawnIO)** 与 **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)**
   （namazso）— 签名的 MSR/PCH 内核模块框架。
 
@@ -209,6 +243,7 @@ scripts\                      一键环境与构建脚本
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 硬件/驱动查询与 `CLEVO_GET` 回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建与引导程序 |
 | [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH/SMBus 遥测与 CPU 功耗 |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 补充 GPU 传感器（显存结温等） |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
 
 > [!NOTE]

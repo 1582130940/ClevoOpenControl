@@ -66,6 +66,13 @@ public partial class MainWindow : FluentWindow, IShellWindow
             CenterOnCurrentMonitor();
         };
         Closed += (_, _) => _ccWatchTimer.Stop();
+        if (Application.Current is { } application)
+            application.SessionEnding += (_, _) =>
+            {
+                _reallyClose = true;
+                // If another app cancels the logoff/shutdown, return to normal close behavior.
+                Dispatcher.BeginInvoke(DispatcherPriority.SystemIdle, new Action(() => _reallyClose = false));
+            };
         StateChanged += (_, _) => UpdateWindowStateVisuals();
         ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
@@ -557,10 +564,19 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         if (!_reallyClose)
         {
+            if (AppServices.Settings.Current.CloseToTray)
+            {
+                e.Cancel = true;
+                Hide();
+                AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
+                AppEnvironment.TrimWorkingSet();
+                return;
+            }
             e.Cancel = true;
-            Hide();
-            AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
-            AppEnvironment.TrimWorkingSet();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (Application.Current is App app) app.RequestExit();
+            }));
             return;
         }
         base.OnClosing(e);

@@ -29,6 +29,13 @@ public sealed class StartupOption
     public override string ToString() => Display;
 }
 
+public sealed class IntervalOption
+{
+    public int Milliseconds { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
 public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
@@ -36,6 +43,7 @@ public partial class SettingsPage : UserControl
     private readonly List<LangOption> _languages = [];
     private readonly List<ThemeOption> _themes = [];
     private readonly List<StartupOption> _startupOptions = [];
+    private readonly List<IntervalOption> _intervalOptions = [];
 
     public SettingsPage()
     {
@@ -56,9 +64,17 @@ public partial class SettingsPage : UserControl
             new StartupOption { MinimizeToTray = true },
             new StartupOption { MinimizeToTray = false },
         });
+        _intervalOptions.AddRange(new[]
+        {
+            new IntervalOption { Milliseconds = 1000 },
+            new IntervalOption { Milliseconds = 2000 },
+            new IntervalOption { Milliseconds = 3000 },
+            new IntervalOption { Milliseconds = 5000 },
+        });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
         StartupBehaviorCombo.ItemsSource = _startupOptions;
+        IntervalCombo.ItemsSource = _intervalOptions;
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; LoadFromSettings(); }
@@ -81,6 +97,21 @@ public partial class SettingsPage : UserControl
             LanguageCombo.SelectedItem = _languages.FirstOrDefault(l => l.Code == s.Language) ?? _languages[0];
             ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == s.Theme) ?? _themes[0];
             StartupBehaviorCombo.SelectedItem = _startupOptions.FirstOrDefault(o => o.MinimizeToTray == s.StartMinimized) ?? _startupOptions[0];
+            int interval = Math.Clamp(s.TelemetryIntervalMs, 1000, 5000);
+            var intervalOption = _intervalOptions.FirstOrDefault(o => o.Milliseconds == interval);
+            if (intervalOption is null)
+            {
+                intervalOption = _intervalOptions.OrderBy(o => Math.Abs(o.Milliseconds - interval)).First();
+                s.TelemetryIntervalMs = intervalOption.Milliseconds;
+                AppServices.Telemetry?.SetInterval(intervalOption.Milliseconds);
+                AppServices.Settings.Save();
+            }
+            IntervalCombo.SelectedItem = intervalOption;
+            CloseToTrayToggle.IsChecked = s.CloseToTray;
+            bool hagsSupported = WindowsGraphicsSettingsService.IsSupported;
+            WindowsFeaturesCard.Visibility = hagsSupported ? Visibility.Visible : Visibility.Collapsed;
+            if (hagsSupported)
+                HagsToggle.IsChecked = WindowsGraphicsSettingsService.TryReadHags(out var hags) && hags;
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
@@ -125,6 +156,9 @@ public partial class SettingsPage : UserControl
         _themes[2].Display = loc["Settings.Theme.Light"];
         _startupOptions[0].Display = loc["Settings.Startup.Minimized"];
         _startupOptions[1].Display = loc["Settings.Startup.ShowWindow"];
+        string intervalFormat = loc["Settings.Interval.Value"];
+        foreach (var option in _intervalOptions)
+            option.Display = string.Format(intervalFormat, option.Milliseconds / 1000);
     }
 
     private void ShowResult(bool success, string title, string message)
@@ -202,6 +236,45 @@ public partial class SettingsPage : UserControl
         if (_loading || StartupBehaviorCombo.SelectedItem is not StartupOption option) return;
         AppServices.Settings.Current.StartMinimized = option.MinimizeToTray;
         AppServices.Settings.Save();
+    }
+
+    private void IntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || IntervalCombo.SelectedItem is not IntervalOption option) return;
+        AppServices.Settings.Current.TelemetryIntervalMs = option.Milliseconds;
+        AppServices.Settings.Save();
+        AppServices.Telemetry?.SetInterval(option.Milliseconds);
+    }
+
+    private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        AppServices.Settings.Current.CloseToTray = CloseToTrayToggle.IsChecked == true;
+        AppServices.Settings.Save();
+    }
+
+    private void HagsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool desired = HagsToggle.IsChecked == true;
+        HagsToggle.IsEnabled = false;
+        bool ok;
+        try { ok = WindowsGraphicsSettingsService.SetHags(desired); }
+        finally { HagsToggle.IsEnabled = true; }
+        if (ok)
+        {
+            ShowResult(true, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.Hags.Restart"]);
+        }
+        else
+        {
+            ShowResult(false, AppServices.Loc["Common.Failed"], string.Empty);
+            if (WindowsGraphicsSettingsService.TryReadHags(out var actual))
+            {
+                _loading = true;
+                HagsToggle.IsChecked = actual;
+                _loading = false;
+            }
+        }
     }
 
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -335,6 +408,7 @@ public partial class SettingsPage : UserControl
         GeneralTitle.Text = loc["Settings.General"];
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
+        IntervalLabel.Text = loc["Settings.Interval"];
         OsdLabel.Text = loc["Settings.Osd"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
         OsdDurationLabel.Text = loc["Settings.Osd.Duration"];
@@ -342,8 +416,13 @@ public partial class SettingsPage : UserControl
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
+        CloseToTrayLabel.Text = loc["Settings.CloseToTray"];
+        CloseToTrayDesc.Text = loc["Settings.CloseToTray.Desc"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         AutoStartDesc.Text = loc["Settings.AutoStart.Desc"];
+        WindowsFeaturesTitle.Text = loc["Settings.WindowsFeatures"];
+        HagsLabel.Text = loc["Settings.Hags"];
+        HagsDesc.Text = loc["Settings.Hags.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
@@ -364,9 +443,11 @@ public partial class SettingsPage : UserControl
             var langIndex = LanguageCombo.SelectedIndex;
             var themeIndex = ThemeCombo.SelectedIndex;
             var startupIndex = StartupBehaviorCombo.SelectedIndex;
+            var intervalIndex = IntervalCombo.SelectedIndex;
             LanguageCombo.ItemsSource = null; LanguageCombo.ItemsSource = _languages; LanguageCombo.SelectedIndex = langIndex;
             ThemeCombo.ItemsSource = null; ThemeCombo.ItemsSource = _themes; ThemeCombo.SelectedIndex = themeIndex;
             StartupBehaviorCombo.ItemsSource = null; StartupBehaviorCombo.ItemsSource = _startupOptions; StartupBehaviorCombo.SelectedIndex = startupIndex;
+            IntervalCombo.ItemsSource = null; IntervalCombo.ItemsSource = _intervalOptions; IntervalCombo.SelectedIndex = intervalIndex;
         }
         finally { _loading = previous; }
     }

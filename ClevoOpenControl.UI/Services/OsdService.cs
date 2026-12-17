@@ -397,7 +397,7 @@ public sealed class OsdWindow : Window
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             int style = GetWindowLong(hwnd, GwlExStyle);
-            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000 | 0x00000080); // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000 | 0x00000080 | 0x00000020); // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT
             PositionBottomCenter();
         };
         SizeChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };

@@ -74,6 +74,15 @@ public enum KeyboardBackend
     LegacyMultiZone = 4,
 }
 
+/// <summary>Power state of the discrete NVIDIA GPU without waking it (CfgMgr32 DEVPKEY_Device_PowerData).</summary>
+public enum GpuPowerState
+{
+    Unknown,
+    Active,
+    D3Sleep,
+    Disabled,
+}
+
 public enum ThemePreference
 {
     System = 0,

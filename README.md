@@ -41,6 +41,7 @@ capability-gating every hardware feature.
 - [Screenshots](#screenshots)
 - [Installation](#installation)
 - [Features](#features)
+- [Page notes & cautions](#page-notes--cautions)
 - [Compatibility & scope](#compatibility--scope)
 - [Download](#download)
 - [Build](#build)
@@ -92,6 +93,9 @@ capability-gating every hardware feature.
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
   temperature, and PCH temperature; unavailable sensors or reads show N/A. A toggleable temperature/fan trend card
   shows CPU/GPU temperatures and CPU/GPU fan RPM over the last 15 minutes, 1 hour or 3 hours.
+- **Supplemental sensors (LibreHardwareMonitor)** — opens only the GPU sensor group to read the GPU memory junction
+  temperature (VRAM, which nvidia-smi does not expose on many laptop GPUs) via NVAPI and to fill missing nvidia-smi
+  fields; CPU, PCH, memory, disks and EC data stay on the project's own PawnIO / DCHU / native readers.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves
   (the EC fan table is fixed at 10 levels and cannot take more points). Curves are saved per power mode and per fan
@@ -103,12 +107,15 @@ capability-gating every hardware feature.
   settings): active MSR 0x610/RAPL limits, separate PL1/PL2 time windows, live CPU package power, GPU power and
   CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL times split into PL1/PL2 and N/A for
   unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W, PL1 time 1–128 s); CPU SpeedStep,
-  Speed Shift EPP (0–100), and NVIDIA GPU board power limit with live ceiling, default and Dynamic Boost headroom.
-  Valid ranges are shown inline in each card description, and a toggleable power trend card plots CPU/GPU power.
+  Speed Shift EPP (0–100), CPU core unparking (sets Windows' "minimum unparked cores" to 100% on AC power), and NVIDIA
+  GPU board power limit with live ceiling, default and Dynamic Boost headroom. Valid ranges are shown inline in each
+  card description, and a toggleable power trend card plots CPU/GPU power.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
-  where firmware requires it.
+  where firmware requires it. The sampling interval is selectable (1 / 2 / 3 / 5 s). When a hybrid discrete GPU is in
+  D3 sleep or disabled, CfgMgr32 `DEVPKEY_Device_PowerData` is queried without waking it and nvidia-smi, NVAPI and
+  fan-scheduler GPU temperature polling are paused; the Dashboard GPU card is labelled "D3 sleep".
 - **Lighting** — per-key RGB (HID PID 8910), multi-zone RGB (3/4/6 zones), and legacy DCHU command-103 RGB/15-color
   keyboards (single-zone KB types 1/6/22/38 and 3-zone type 2) with optional `CLEVO_GET` WMI `SetKBLED` fallback.
   Changes apply immediately; keyboard and light bar speed/brightness default to 2 and random-capable effects
@@ -133,12 +140,40 @@ capability-gating every hardware feature.
   memory and disk temperatures are shown on the Temperature page.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
-- **Settings** — three languages, theme (also switchable from the title bar), startup behavior, elevated auto-start
-  for any user logon with localized task metadata, OSD, CC shield, import-and-clean of old Control Center configs and
-  log folder shortcut; the setup helper follows the theme saved by COC.
+- **Settings** — three languages, theme (also switchable from the title bar), telemetry sampling interval (1 / 2 / 3
+  / 5 s), startup behavior, minimize-to-tray-on-close, elevated auto-start for any user logon with localized task
+  metadata, Windows features (hardware-accelerated GPU scheduling, restart required), OSD, CC shield, import-and-clean
+  of old Control Center configs and log folder shortcut; the setup helper follows the theme saved by COC.
 - **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
 - **Low footprint** — no background services, no telemetry, native tray host without WinForms, cached render brushes,
-  paused polling while hidden or minimized, automatic working-set trimming and automatic log rotation.
+  paused polling while hidden or minimized, Windows EcoQoS throttling while in the tray, automatic working-set trimming
+  and automatic log rotation.
+
+## Page notes & cautions
+
+> These notes follow the documentation style of community tools such as ColorfulToolkit, p15-control and Lenovo Legion
+> Toolkit. Behaviour matches this implementation; high-risk ideas (process-triggered PL/GPU power rules, disabling the
+> Windows hypervisor, NVAPI frame-rate caps) are intentionally not implemented.
+
+- **Dashboard & telemetry** — Live cards show only rows backed by the machine's capabilities and currently readable
+  values; hidden rows take no space. When a hybrid discrete GPU is in D3 sleep, telemetry never wakes it to read
+  sensors and the GPU card shows "D3 sleep"; normal data resumes once the system or an app wakes the GPU. GPU switch
+  modes require a restart and ask for confirmation first. Closing the window hides to the tray by default; this can be
+  changed in Settings.
+- **Power & temperature** — PL1 / PL2 / PL1 time are written through DCHU; PL2 time has no separate DCHU field and is
+  shown as N/A. Live MSR 0x610 values depend on firmware RAPL availability and BIOS lock bits; unavailable or
+  unconfigured fields show N/A. SpeedStep, EPP and "Unpark CPU cores" only edit Windows power-plan settings and never
+  write MSRs; core unparking changes the AC value only (100%, restored to 4%) and leaves DC untouched. EC firmware may
+  override low custom fan curves at high temperature as a hardware safety guard; switching to Automatic restores the
+  stock fan strategy.
+- **Lighting & battery** — The inline keyboard color picker and configuration summary update immediately. The blue-light
+  filter uses display gamma ramps and is re-applied after display setting changes, resolution/refresh changes or system
+  resume. Battery charge thresholds appear only when firmware exposes them and are verified by read-back.
+- **Windows features** — Hardware-accelerated GPU scheduling (HAGS) is toggled through `HwSchMode` and takes effect
+  after a restart; the Hypervisor boot setting is never modified. Safe mode writes no hardware or system settings.
+- **Drivers & uninstall** — Keep the original `AcpiBridge` (`ACPI\CLV0001`, `ACPI\CLV0002`) and `CCDCHUService`
+  components; the setup helper repairs them if the Control Center uninstaller removed them. Never run Control Center or
+  Fn hotkeys and OSD alongside COC.
 
 ## Compatibility & scope
 
@@ -212,6 +247,12 @@ Clevo Open Control would not be possible without the community projects that doc
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — direct per-fan PK04(1)/0xC1 duty protocol,
   firmware-auto restore and fan control safety research.
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI interface and lighting reference.
+- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — ideas for wake-free dGPU D3 detection,
+  selectable telemetry cadence and Windows EcoQoS while hidden in the tray; no source reused.
+- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — ideas for Windows CPU core unparking, the HAGS toggle
+  and re-applying the blue-light filter after display changes; no source reused.
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — consumed as the NuGet
+  package `LibreHardwareMonitorLib` for supplemental GPU sensors (MPL-2.0).
 - **[PawnIO](https://github.com/namazso/PawnIO)** and **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** by
   namazso — signed MSR/PCH kernel module framework.
 
@@ -231,6 +272,7 @@ Libraries are pinned to their current stable releases; full license texts are in
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI hardware/driver queries and `CLEVO_GET` fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder and bootstrapper |
 | [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH/SMBus telemetry and CPU power |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Supplemental GPU sensors (VRAM junction temperature, etc.) |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU packages](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
 
 > [!NOTE]
