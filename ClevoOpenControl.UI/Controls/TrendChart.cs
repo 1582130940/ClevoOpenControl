@@ -56,7 +56,7 @@ public sealed class TrendChart : FrameworkElement
     public double? RightFixedMin { get; set; }
     public double? RightFixedMax { get; set; }
     public string EmptyText { get; set; } = string.Empty;
-    public string ResetZoomHint { get; set; } = string.Empty;
+    public event EventHandler? ZoomChanged;
 
     public bool IsZoomed => _zoomStart.HasValue && _zoomEnd.HasValue && _zoomEnd.Value > _zoomStart.Value;
 
@@ -74,6 +74,7 @@ public sealed class TrendChart : FrameworkElement
     public void SetData(IReadOnlyList<TrendPoint> points, IReadOnlyList<TrendSeries> series, int rangeMinutes)
     {
         int clamped = Math.Clamp(rangeMinutes, 1, 180);
+        bool wasZoomed = IsZoomed;
         if (clamped != _rangeMinutes)
         {
             _zoomStart = null;
@@ -84,6 +85,7 @@ public sealed class TrendChart : FrameworkElement
         _points = points;
         _series = series;
         _rangeMinutes = clamped;
+        if (wasZoomed != IsZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -91,11 +93,13 @@ public sealed class TrendChart : FrameworkElement
     public void ResetZoom()
     {
         if (!_zoomStart.HasValue && !_zoomEnd.HasValue && !_dragging) return;
+        bool wasZoomed = IsZoomed;
         _zoomStart = null;
         _zoomEnd = null;
         _hoverTime = null;
         _dragging = false;
         if (IsMouseCaptured) ReleaseMouseCapture();
+        if (wasZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -258,12 +262,6 @@ public sealed class TrendChart : FrameworkElement
         }
         dc.Pop();
 
-        if (IsZoomed && !string.IsNullOrWhiteSpace(ResetZoomHint))
-        {
-            DrawLabel(dc, ResetZoomHint, plot.Right - 4, plot.Top + 2, secondary, typeface, 10.5, dpi,
-                TextAlignment.Right, plot.Right - 4);
-        }
-
         if (!_dragging && _hoverTime.HasValue && _hasPlot)
             DrawHover(dc, plot, typeface, boldTypeface, secondary, dpi, leftMin, leftMax, rightMin, rightMax);
     }
@@ -402,6 +400,7 @@ public sealed class TrendChart : FrameworkElement
         if (!_dragging) return;
         _dragging = false;
         if (IsMouseCaptured) ReleaseMouseCapture();
+        bool wasZoomed = IsZoomed;
         DateTime from = _dragStart <= _dragEnd ? _dragStart : _dragEnd;
         DateTime to = _dragStart <= _dragEnd ? _dragEnd : _dragStart;
         if ((to - from).TotalSeconds >= 1)
@@ -417,6 +416,7 @@ public sealed class TrendChart : FrameworkElement
             }
         }
         _hoverTime = null;
+        if (wasZoomed != IsZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
         InvalidateVisual();
     }
