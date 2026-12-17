@@ -127,6 +127,9 @@ public sealed class TelemetrySnapshot
     public string? PchTemperatureSource { get; set; }
     public string BatteryStatus { get; set; } = "—";
     public double? BatteryPercent { get; set; }
+    public double? BatteryChargeW { get; set; }
+    public double? BatteryDischargeW { get; set; }
+    public double? BatteryVoltageV { get; set; }
 
     public double? MemoryUsagePercent { get; set; }
     public double? MemoryUsedGb { get; set; }

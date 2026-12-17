@@ -160,6 +160,9 @@ public sealed class TelemetryService : IDisposable
                     {
                         snap.BatteryPercent = battery.Percent;
                         snap.BatteryStatus = battery.StatusText;
+                        snap.BatteryChargeW = battery.ChargeRateW;
+                        snap.BatteryDischargeW = battery.DischargeRateW;
+                        snap.BatteryVoltageV = battery.VoltageV;
                     }
                 }
                 snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
@@ -242,6 +245,9 @@ public sealed class TelemetryService : IDisposable
         snap.SystemFanRpm = null;
         snap.BatteryPercent = 69;
         snap.BatteryStatus = "OnAc";
+        snap.BatteryChargeW = 0;
+        snap.BatteryDischargeW = 12.5;
+        snap.BatteryVoltageV = 15.18;
         snap.MemoryUsagePercent = 38.4;
         snap.MemoryUsedGb = 12.3;
         snap.MemoryTotalGb = 32;

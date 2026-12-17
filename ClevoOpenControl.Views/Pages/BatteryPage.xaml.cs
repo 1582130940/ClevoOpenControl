@@ -12,17 +12,83 @@ public partial class BatteryPage : UserControl
     private bool _loading = true;
     private bool _initialized;
     private bool _chargeReadFailed;
+    private bool _trendRangeInitializing;
 
     public BatteryPage()
     {
         InitializeComponent();
+        TrendUi.InitializeRangeCombo(BatteryTrendRangeCombo);
+        _trendRangeInitializing = true;
+        TrendUi.ApplyLanguage(BatteryTrendRangeCombo, AppServices.Loc);
+        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        BatteryTrendToggle.IsChecked = AppServices.Settings.Current.ShowBatteryTrend;
+        BatteryTrendBody.Visibility = BatteryTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ConfigureTrendChart();
         Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
+            AppServices.Trends.Updated -= OnTrendsUpdated;
+            AppServices.Trends.Updated += OnTrendsUpdated;
+            UpdateTrend();
             if (!_initialized) { _initialized = true; _ = RefreshPageAsync(); }
         };
-        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+        Unloaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            AppServices.Trends.Updated -= OnTrendsUpdated;
+        };
+    }
+
+    // -----------------------------------------------------------------
+    // Live battery trend chart
+    // -----------------------------------------------------------------
+    private void ConfigureTrendChart()
+    {
+        if (BatteryTrendChart is null) return;
+        BatteryTrendChart.LeftUnit = "%";
+        BatteryTrendChart.RightUnit = " W";
+        BatteryTrendChart.LeftZeroBased = true;
+        BatteryTrendChart.RightZeroBased = true;
+        BatteryTrendChart.LeftFixedMin = 0;
+        BatteryTrendChart.LeftFixedMax = 100;
+        BatteryTrendChart.RightFixedMin = null;
+        BatteryTrendChart.RightFixedMax = null;
+        BatteryTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+    }
+
+    private void OnTrendsUpdated(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateTrend); return; }
+        UpdateTrend();
+    }
+
+    private void UpdateTrend()
+    {
+        if (BatteryTrendChart is null) return;
+        if (BatteryTrendBody.Visibility != Visibility.Visible) return;
+        int range = TrendUi.GetSelectedRange(BatteryTrendRangeCombo, 60);
+        var points = AppServices.Trends.GetPoints(range);
+        BatteryTrendChart.SetData(points, TrendUi.BatterySeries(AppServices.Loc), range);
+    }
+
+    private void TrendToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = BatteryTrendToggle.IsChecked == true;
+        AppServices.Settings.Current.ShowBatteryTrend = show;
+        AppServices.Settings.Save();
+        BatteryTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdateTrend();
+    }
+
+    private void TrendRangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_trendRangeInitializing || BatteryTrendRangeCombo.SelectedItem is null) return;
+        int range = TrendUi.GetSelectedRange(BatteryTrendRangeCombo, 60);
+        AppServices.Settings.Current.TrendRangeMinutes = range;
+        AppServices.Settings.Save();
+        UpdateTrend();
     }
 
     private void OnThemeApplied(object? sender, EventArgs e)
@@ -39,6 +105,10 @@ public partial class BatteryPage : UserControl
     public void OnNavigatedTo()
     {
         if (!_initialized) _initialized = true;
+        _trendRangeInitializing = true;
+        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        UpdateTrend();
         _ = RefreshPageAsync();
     }
 
@@ -296,6 +366,17 @@ public partial class BatteryPage : UserControl
         CustomStartLabel.Text = loc["Battery.CustomStart"];
         CustomStopLabel.Text = loc["Battery.CustomStop"];
         ChargeApplyButton.Content = loc["Battery.Apply"];
+        BatteryTrendTitle.Text = loc["Trend.TitleBattery"];
+        BatteryTrendToggleLabel.Text = loc["Trend.Show"];
+        TrendBatteryLevelLegend.Text = loc["Trend.BatteryLevel"];
+        TrendChargeLegend.Text = loc["Trend.ChargePower"];
+        TrendDischargeLegend.Text = loc["Trend.DischargePower"];
+        TrendUi.ApplyLanguage(BatteryTrendRangeCombo, loc);
+        _trendRangeInitializing = true;
+        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        ConfigureTrendChart();
         RenderBattery(_batteryInfo);
+        UpdateTrend();
     }
 }

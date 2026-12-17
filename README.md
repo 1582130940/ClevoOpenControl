@@ -54,12 +54,15 @@ capability-gating every hardware feature.
 ## Installation
 
 > [!WARNING]
-> **Uninstall the original Clevo Control Center before installing Clevo Open Control (COC).** Both programs drive the
-> same EC/ACPI/DCHU interfaces and must not run at the same time. The Control Center uninstaller can also remove its
-> AcpiBridge/DCHU driver components, so COC performs a component check on first install and repairs anything missing.
+> **Uninstall the original Clevo Control Center and its companion Fn hotkeys and OSD (FnKeyPack) before installing
+> Clevo Open Control (COC).** They drive the same EC/ACPI/DCHU interfaces and must not run at the same time. The
+> original uninstaller can also remove AcpiBridge/DCHU driver components, so COC performs a component check on first
+> install and repairs anything missing.
 
-1. Uninstall **Control Center** (and its UWP components) from Windows Settings → Apps. Restart Windows if the
-   uninstaller or Windows asks. Keep `ClevoXxx`/BIOS firmware utilities you still need.
+1. Uninstall **Control Center** (and its UWP components) and **Fn hotkeys and OSD** (package
+   `CLEVOCO.FnhotkeysandOSD`, also known as FnKeyPack) from Windows Settings → Apps. COC replaces both Control Center
+   and the Fn hotkey/OSD functionality. Restart Windows if the uninstaller or Windows asks. Keep `ClevoXxx`/BIOS
+   firmware utilities you still need.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
    and run it. FluentSetup downloads the .NET 11 Desktop Runtime when missing and then launches the localized setup
    helper.
@@ -87,7 +90,8 @@ capability-gating every hardware feature.
   and may override hardware settings.
 - **Temperature** — dedicated sidebar page between Power and Lighting: CPU package and per-physical-core
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
-  temperature, and mainboard/PCH temperature with source; unavailable sensors or reads show N/A.
+  temperature, and PCH temperature; unavailable sensors or reads show N/A. A toggleable temperature/fan trend card
+  shows CPU/GPU temperatures and CPU/GPU fan RPM over the last 15 minutes, 1 hour or 3 hours.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves
   (the EC fan table is fixed at 10 levels and cannot take more points). Curves are saved per power mode and per fan
@@ -100,6 +104,7 @@ capability-gating every hardware feature.
   CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL times split into PL1/PL2 and N/A for
   unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W, PL1 time 1–128 s); CPU SpeedStep,
   Speed Shift EPP (0–100), and NVIDIA GPU board power limit with live ceiling, default and Dynamic Boost headroom.
+  Valid ranges are shown inline in each card description, and a toggleable power trend card plots CPU/GPU power.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
@@ -110,16 +115,20 @@ capability-gating every hardware feature.
   default to random colors. Per-key RGB supports per-key Blink (custom matrix or random per-LED colors), with
   Ripple and FadeInOut driven through a low-level keyboard hook. Previews mirror the hardware blink frames and
   pause while the keyboard/light bar is asleep or the window is minimized; the light bar follows the keyboard
-  sleep timer. Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**; zone
-  colors have per-zone pickers. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and
-  OSD follow Windows animation settings.
-- **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the
-  EC version and Fn-lock state from firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
+  sleep timer. Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**. The
+  keyboard color picker is embedded directly in the page (HSV spectrum, hue strip, preset palette and R/G/B/HEX
+  inputs); selecting a zone swatch edits that zone in the same inline picker without opening a dialog. A live
+  configuration summary below each preview lists the current effect, brightness, speed and color or zone count. The
+  light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow Windows animation settings.
+- **Keyboard hardware** — replaces the Fn hotkey and OSD features of the original Fn hotkeys and OSD app; Fn lock,
+  Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the EC version and Fn-lock state from
+  firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
   Firmware Fn hotkey events are observed and mirrored in the OSD (performance mode, touchpad, Fn lock and keyboard
   backlight); brightness, volume, mute and airplane mode use the native Windows OSD instead of a duplicate overlay.
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s); every OSD notification has a centered icon badge.
-- **Battery** — large battery gauge, capacity details, charge/discharge power, voltage and charging modes with read-back.
+- **Battery** — large battery gauge, capacity details, charge/discharge power, voltage and charging modes with
+  read-back; a toggleable battery trend card plots battery level and charge/discharge power.
 - **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s) and Intel NPU usage;
   memory and disk temperatures are shown on the Temperature page.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
@@ -143,8 +152,8 @@ intentionally not implemented.
 
 [![Download](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
-Download the latest installer from GitHub Releases. Uninstall the original Control Center first, then run the
-installer. FluentSetup downloads the .NET 11 Desktop Runtime when missing, runs the setup helper (component check plus
+Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
+first, then run the installer. FluentSetup downloads the .NET 11 Desktop Runtime when missing, runs the setup helper (component check plus
 PawnIO and AcpiBridge install/update/skip), and registers the elevated logon task.
 
 ## Build
@@ -237,8 +246,9 @@ Logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\app.log` and `setup-he
 (512 KB / 256 KB with one `.1` backup), duplicates within 5 seconds are dropped, and logs older than 30 days are
 removed. Settings → **Open log folder** opens the directory.
 
-Import-and-clean removes Control Center through its own uninstall paths first: UWP/AppX packages (`CLEVOCO.*`),
-classic MSI/InstallShield packages, leftover services such as `HKClipSvc` (keeping `CCDCHUService` in the driver
+Import-and-clean removes Control Center and Fn hotkeys and OSD through their own uninstall paths first: UWP/AppX
+packages (`CLEVOCO.*`, including `CLEVOCO.FnhotkeysandOSD`), classic MSI/InstallShield packages, leftover services
+such as `HKClipSvc` (keeping `CCDCHUService` in the driver
 store), the installation folder, shortcuts, `%ProgramFiles(x86)%\Hotkey`, `clevomof.dll`, startup hooks and
 unsupported Flexikey/CPU OC/GPU OC settings. Orphaned MSI registrations after exit codes 1605/1612 are removed, and
 leftover CLEVOCO UWP data folders in the current user's `AppData\Local\Packages` are removed once no package
@@ -249,7 +259,7 @@ database are ACL- or system-managed and intentionally left to Windows so cleanup
 
 - EC/ACPI/MSR writes can destabilize a laptop. Use only features shown on hardware you own; fan curves, fan offset,
   power limits, GPU power limits, GPU switching, charging thresholds and driver updates are applied at your own risk.
-- Uninstall the original Control Center before installing COC and do not run both at the same time.
+- Uninstall the original Control Center and Fn hotkeys and OSD before installing COC and do not run them at the same time.
 - Uninstalling Control Center may remove its AcpiBridge/DCHU driver components. The setup helper checks and restores
   them on first install and on demand; `CCDCHUService` belongs to the AcpiBridge driver package in the driver store.
 - GPU switching, driver setup and cleanup may require a restart. Nothing restarts without confirmation.

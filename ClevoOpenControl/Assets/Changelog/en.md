@@ -1,3 +1,10 @@
+## 0.0.2.2
+- Merged the valid-range text for the GPU power limit and PL limits into each card's description instead of showing a separate range line below the controls.
+- Embedded the keyboard color picker directly in the Lighting page (HSV spectrum, hue strip, preset palette, R/G/B and HEX inputs) so no separate color dialog is needed; multi-zone and legacy zone keyboards now select a swatch and edit that zone in the same inline picker.
+- Added a live current-configuration summary below the keyboard and light bar previews (effect, brightness, speed and color or zone count).
+- Added toggleable trend cards to Power, Temperature and Battery: power trend (CPU/GPU power), temperature and fan trend (CPU/GPU temperatures and CPU/GPU fan RPM), and battery trend (level and charge/discharge power), with 15 minute / 1 hour / 3 hour range selection. The choice is saved, and history stays in memory for at most three hours.
+- Confirmed the companion package to Control Center is Fn hotkeys and OSD (package CLEVOCO.FnhotkeysandOSD, FnKeyPack); README installation, uninstall and cleanup notes now state that COC replaces both Control Center and Fn hotkeys and OSD, and cleanup matches the related uninstall entries and shortcuts.
+
 ## 0.0.2.1
 - Redrew the Temperature navigation icon as a standard Fluent line thermometer so its stroke weight and visual size match the other navigation icons.
 - Reworked the Temperature page into two independent vertical stacks so every card sizes to its actual readable rows instead of stretching to match a neighbour; GPU and CPU card heights are no longer forced to align.

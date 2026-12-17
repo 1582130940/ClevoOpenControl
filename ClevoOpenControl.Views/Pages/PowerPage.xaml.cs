@@ -15,11 +15,20 @@ public partial class PowerPage : UserControl
     private bool _initialized;
     private GpuPowerLimitInfo? _gpuInfo;
     private bool _gpuLoading;
+    private bool _trendRangeInitializing;
     private readonly DispatcherTimer _livePowerTimer;
 
     public PowerPage()
     {
         InitializeComponent();
+        TrendUi.InitializeRangeCombo(PowerTrendRangeCombo);
+        _trendRangeInitializing = true;
+        TrendUi.ApplyLanguage(PowerTrendRangeCombo, AppServices.Loc);
+        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        PowerTrendToggle.IsChecked = AppServices.Settings.Current.ShowPowerTrend;
+        PowerTrendBody.Visibility = PowerTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ConfigurePowerTrendChart();
         _livePowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _livePowerTimer.Tick += (_, _) =>
         {
@@ -29,9 +38,16 @@ public partial class PowerPage : UserControl
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; ReloadAll(); }
+            AppServices.Trends.Updated -= OnTrendsUpdated;
+            AppServices.Trends.Updated += OnTrendsUpdated;
+            UpdatePowerTrend();
             _livePowerTimer.Start();
         };
-        Unloaded += (_, _) => _livePowerTimer.Stop();
+        Unloaded += (_, _) =>
+        {
+            _livePowerTimer.Stop();
+            AppServices.Trends.Updated -= OnTrendsUpdated;
+        };
     }
 
     public void OnNavigatedTo()
@@ -44,6 +60,9 @@ public partial class PowerPage : UserControl
     private void ReloadAll()
     {
         var cap = AppServices.Hardware.Capabilities;
+        _trendRangeInitializing = true;
+        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
         _loading = true;
         try
         {
@@ -60,8 +79,56 @@ public partial class PowerPage : UserControl
             ReloadCpuFeatures();
             ReloadGpuLimit();
             UpdateLivePowerReadout();
+            UpdatePowerTrend();
         }
         finally { _loading = false; }
+    }
+
+    // -----------------------------------------------------------------
+    // Live trend chart (CPU / GPU power)
+    // -----------------------------------------------------------------
+    private void ConfigurePowerTrendChart()
+    {
+        if (PowerTrendChart is null) return;
+        PowerTrendChart.LeftUnit = " W";
+        PowerTrendChart.RightUnit = string.Empty;
+        PowerTrendChart.LeftZeroBased = true;
+        PowerTrendChart.LeftFixedMin = null;
+        PowerTrendChart.LeftFixedMax = null;
+        PowerTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+    }
+
+    private void OnTrendsUpdated(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdatePowerTrend); return; }
+        UpdatePowerTrend();
+    }
+
+    private void UpdatePowerTrend()
+    {
+        if (PowerTrendChart is null) return;
+        if (PowerTrendBody.Visibility != Visibility.Visible) return;
+        int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
+        var points = AppServices.Trends.GetPoints(range);
+        PowerTrendChart.SetData(points, TrendUi.PowerSeries(AppServices.Loc), range);
+    }
+
+    private void PowerTrendToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = PowerTrendToggle.IsChecked == true;
+        AppServices.Settings.Current.ShowPowerTrend = show;
+        AppServices.Settings.Save();
+        PowerTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdatePowerTrend();
+    }
+
+    private void TrendRangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_trendRangeInitializing || PowerTrendRangeCombo.SelectedItem is null) return;
+        int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
+        AppServices.Settings.Current.TrendRangeMinutes = range;
+        AppServices.Settings.Save();
+        UpdatePowerTrend();
     }
 
     // -----------------------------------------------------------------
@@ -388,7 +455,7 @@ public partial class PowerPage : UserControl
             double current = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuLimitSlider.Value = current;
             GpuLimitBox.Text = $"{current:0.#}";
-            GpuRangeText.Text = string.Format(AppServices.Loc["Power.GpuRange"], _gpuInfo.MinW, _gpuInfo.MaxW);
+            GpuLimitDesc.Text = string.Format(AppServices.Loc["Power.GpuLimitDesc"], _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuCurrentLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
             GpuDefaultLimitValue.Text = $"{_gpuInfo.DefaultW:0.#} W";
             double boost = _gpuInfo.DynamicBoostW;
@@ -475,7 +542,7 @@ public partial class PowerPage : UserControl
         PlRefreshButton.Content = loc["Common.Refresh"];
 
         PlTitle.Text = loc["Power.Title"];
-        PlDesc.Text = loc["Power.PlDesc"];
+        PlDesc.Text = string.Format(loc["Power.PlDesc"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
         DchuCurrentTitle.ToolTip = loc["Power.DchuCurrentTip"];
         PowerSavedCard.ToolTip = loc["Power.DchuCurrentTip"];
@@ -504,7 +571,6 @@ public partial class PowerPage : UserControl
         Pl2TimeLabel.Text = loc["Power.Pl2Time"];
         Pl2TimeBox.Text = loc["Common.NotAvailable"];
         Pl2TimeBox.ToolTip = loc["Power.Pl2TimeFixedTip"];
-        PlRangeHint.Text = string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
 
         CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
@@ -515,12 +581,23 @@ public partial class PowerPage : UserControl
         EppApplyButton.Content = loc["Common.Apply"];
 
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
-        GpuLimitDesc.Text = loc["Power.GpuLimitDesc"];
+        GpuLimitDesc.Text = _gpuInfo is { } gpuInfo
+            ? string.Format(loc["Power.GpuLimitDesc"], gpuInfo.MinW, gpuInfo.MaxW)
+            : string.Empty;
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
         GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
         GpuDynamicLabel.Text = loc["Power.GpuDynamicHeadroom"];
         GpuApplyButton.Content = loc["Common.Apply"];
         GpuDefaultButton.Content = loc["Power.GpuDefault"];
+        PowerTrendTitle.Text = loc["Trend.TitlePower"];
+        PowerTrendToggleLabel.Text = loc["Trend.Show"];
+        PowerTrendCpuLegend.Text = loc["Trend.CpuPower"];
+        PowerTrendGpuLegend.Text = loc["Trend.GpuPower"];
+        TrendUi.ApplyLanguage(PowerTrendRangeCombo, loc);
+        _trendRangeInitializing = true;
+        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        ConfigurePowerTrendChart();
 
         if (!_initialized) return;
         ReloadAll();
