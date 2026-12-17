@@ -1,3 +1,27 @@
+## 0.0.1.9
+- Disabled Smooth curve after Restore default so the built-in template is never smoothed again; the PL time row shows two values only when both PL1 and PL2 windows are valid and differ, otherwise the single readable value; fixed the changelog justification gaps and inline-code colour.
+- Custom fan curves are now stored per power mode and per fan (matching Control Center's profile_Fan.xml layout; each mode starts from the same default template). Selecting the Custom fan mode applies the saved curve for the current mode and writes its power-mode profile ID, and the Cooling page refreshes when the power mode changes.
+- Replaced the default custom fan curve with a built-in smooth 10-point template (35–90°C, 20→100%): a 20% floor keeps quiet continuous airflow, the middle ramp climbs gently and reaches 100% at 90°C; Restore default now loads this template (the firmware 10-level table is fixed and cannot take more points).
+- Split the WPF application further into `ClevoOpenControl.UI` (shared theme resources, controls, dialog chrome, OSD, tray and composition services) and `ClevoOpenControl.Views` (feature pages and dialogs), leaving `ClevoOpenControl` as the startup entry, main window and runtime assets; shared styles, resource dictionaries, icons and `DialogTitleBar` stay single-sourced and are reused by the setup helper too.
+- Fixed the rectangular focus ring WPF-UI drew around a toggle switch when it received keyboard focus; the pill track outline and fill stay visible.
+- Restored the compact vertical sidebar (icon above label) and removed the pane background and divider border that were too visible, correcting the previous horizontal layout change.
+- Fixed F3 performance mode cycling: modes now cycle in the firmware-declared order from capability page 7[17] (Quiet, Performance, Entertainment, Power Saving, skipping undeclared modes); the mode is written and read back before switching, and switching a mode now also sets the fan mode back to Auto and releases the custom fan scheduler and manual duty override so each EC power mode's fan profile actually takes effect, keeping the UI and OSD in sync.
+- Fixed F9 touchpad toggling showing no feedback: when the system status key is unreadable the accepted system hotkey now counts as applied, keeps the OSD and refreshes the UI state.
+- Unified airplane mode on the Windows system OSD: removed the custom OSD from both F11 and the Dashboard airplane switch.
+- Strengthened Fn hotkey delivery: listen directly on the ACPI event device first and fall back to the OutLog observer when the OEM DCHUService holds the device.
+
+## 0.0.1.8
+- Unified parentheses in the Simplified and Traditional Chinese UI strings to full-width forms without extra spaces and fixed one inconsistent Chinese quote style.
+- Restored native Fn hotkey monitoring (OutLog Arg001): F3 performance mode, F6 mute, F9 touchpad, F11 airplane mode and Fn lock, each with its OSD and icon; F1/F2 brightness and volume use the Windows native OSD instead of a duplicate overlay.
+- Dashboard brightness and volume sliders now follow system values in real time after Fn keys or system changes.
+- Fn page shortcut descriptions now match the actual definitions (F6 mute etc.).
+- Sidebar redesigned as an expanded navigation pane; unified description punctuation: card subtitles and hints have no trailing period, multi-sentence English hints use semicolons, and full-sentence info bars and dialogs keep their periods.
+- Main window height is now calculated from the features actually supported by the machine and the Dashboard content instead of a fixed 900 height, so machines with fewer supported features get a shorter window; width stays 1080 with a 1020 minimum and height is clamped to the work area. Cooling, Lighting and Settings spacing was tightened further so every page still fits without scrollbars at the default height.
+- Added a first-run safety notice: on first launch it explains the risks of direct ACPI/EC and hardware writes, the lack of affiliation with vendors and the GPL-3.0 disclaimer, and offers a way to support the author; confirmation must be checked before Agree and continue is enabled, while Disagree and exit or closing the window exits the app without touching hardware.
+- Fixed the OSD appearance when a feature is turned off: the icon badge turns gray with a slash overlay, and the touchpad now uses a vector touchpad outline (including the bottom button divider) instead of the font touch-pointer glyph.
+- Improved animation and interaction smoothness: keyboard lighting previews now sync to compositor frames with time-based phase updates and cached key geometry and theme state; Control Center process polling and the Power page GPU power-limit read run on background threads to avoid periodic dropped frames and page-switch stalls.
+- The main window now restores its default size and centres itself on the first open after each launch or update instead of keeping the previous position or maximized state.
+
 ## 0.0.1.7
 - Restored the Power page GPU power-limit card to half width with compact inline stats; the slider and input no longer stretch across the card.
 - Removed repeated words from Power page labels (the duplicated "live MSR / live / default" prefixes/suffixes in the PL, live power and BIOS default rows) and corrected the DCHU tip to match the actual side-by-side layout.

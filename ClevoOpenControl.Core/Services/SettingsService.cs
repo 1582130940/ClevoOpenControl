@@ -38,8 +38,6 @@ public sealed class SettingsService
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded is not null)
                 {
-                    if (loaded.CustomFanCurves.Count == 0)
-                        loaded.CustomFanCurves = AppSettings.CreateDefaultFanCurves();
                     // Schema 2 marker (0.0.0.9).
                     if (loaded.SettingsSchema < 2)
                         loaded.SettingsSchema = 2;
@@ -77,6 +75,34 @@ public sealed class SettingsService
                         loaded.FanOffsetPercent = 0;
                         loaded.SettingsSchema = 7;
                     }
+                    // Schema 8 (0.0.1.9): custom fan curves are stored per power mode, matching
+                    // Control Center's profile_Fan.xml. The previous single fan-indexed set is
+                    // copied into every mode; untouched CC default tables are upgraded to the
+                    // built-in smooth template while user-edited curves are preserved.
+                    if (loaded.SettingsSchema < 8)
+                    {
+                        if (loaded.LegacyCustomFanCurves is { Count: > 0 } legacy)
+                        {
+                            foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+                            {
+                                var curves = new Dictionary<int, FanCurve>();
+                                foreach (var (index, curve) in legacy)
+                                {
+                                    if (index is < 0 or > 3 || curve is null) continue;
+                                    if (curve.Points.Count != FanCurve.PointCount) { curves[index] = new FanCurve(); continue; }
+                                    curves[index] = curve.IsControlCenterDefault() ? new FanCurve() : curve.Clone();
+                                }
+                                if (curves.Count > 0) loaded.CustomFanCurvesByMode[mode] = curves;
+                            }
+                        }
+                        loaded.LegacyCustomFanCurves = null;
+                        loaded.SettingsSchema = 8;
+                    }
+                    loaded.LegacyCustomFanCurves = null;
+                    if (loaded.CustomFanCurvesByMode is null || loaded.CustomFanCurvesByMode.Count == 0)
+                        loaded.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
+                    foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+                        _ = loaded.GetFanCurves(mode);
                     return loaded;
                 }
             }

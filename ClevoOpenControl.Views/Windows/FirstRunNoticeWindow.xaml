@@ -1,0 +1,98 @@
+<ui:FluentWindow x:Class="ClevoOpenControl.Views.FirstRunNoticeWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
+                 Title="Clevo Open Control"
+                 Width="620" SizeToContent="Height" MaxHeight="760"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterScreen"
+                 ShowInTaskbar="False"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 WindowCornerPreference="Round"
+                 FontFamily="{StaticResource AppFontFamily}"
+                 Background="{DynamicResource ApplicationBackgroundBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                    <Border Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
+                            Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFontFamily}" FontSize="22"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock x:Name="RiskTitleText" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="RiskBullet1" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="RiskText1" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="RiskBullet2" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="RiskText2" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="RiskBullet3" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="RiskText3" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="RiskBullet4" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="RiskText4" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="SupportTitleText" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="SupportText" Style="{StaticResource SubtleTextStyle}" />
+                        </StackPanel>
+                        <ui:Button x:Name="DonateButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
+                                   VerticalAlignment="Center" Click="DonateButton_Click" />
+                    </Grid>
+                </Border>
+
+                <CheckBox x:Name="AgreeCheck" Margin="2,14,0,0" FontSize="12.5"
+                          Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                          Checked="AgreeCheck_Changed" Unchecked="AgreeCheck_Changed" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+                Background="{DynamicResource LayerFillColorDefaultBrush}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
+                <ui:Button x:Name="DeclineButton" Style="{StaticResource AppButtonStyle}" Click="DeclineButton_Click" Margin="0,0,8,0" />
+                <ui:Button x:Name="AgreeButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                           Click="AgreeButton_Click" IsEnabled="False" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

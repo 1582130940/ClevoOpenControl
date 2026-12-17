@@ -25,6 +25,9 @@ public partial class App : Application
     private bool _ownsMutex;
     private bool _exitRequested;
     private bool _forceShow;
+    private DateTime _lastModeCycleUtc = DateTime.MinValue;
+    private DateTime _lastTouchpadUtc = DateTime.MinValue;
+    private bool? _lastAirplaneState;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -85,6 +88,33 @@ public partial class App : Application
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
 
+        // Fresh installations must acknowledge the safety notice before any hardware access.
+        // Declining exits immediately without touching hardware or marking first run complete.
+        bool firstRun = !settings.FirstRunCompleted;
+        if (firstRun && !AppEnvironment.IsSafeMode)
+        {
+            try
+            {
+                var notice = new FirstRunNoticeWindow();
+                ThemeService.Apply(settings.Theme, notice);
+                if (notice.ShowDialog() != true)
+                {
+                    AppEnvironment.Log("First-run safety notice declined; exiting");
+                    Shutdown(0);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppEnvironment.Log("First-run safety notice failed", ex);
+                Shutdown(0);
+                return;
+            }
+            settings.FirstRunCompleted = true;
+            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
+            AppServices.Settings.Save();
+        }
+
         // Import existing Control Center settings once (read-only).
         if (!settings.CcConfigImported && !AppEnvironment.IsSafeMode)
         {
@@ -143,8 +173,9 @@ public partial class App : Application
             try
             {
                 var startupFanMode = AppServices.Hardware.GetFanMode();
+                var startupPowerMode = AppServices.Hardware.GetPowerMode();
                 if (startupFanMode == FanMode.Custom && settings.ActiveFanControl)
-                    AppServices.FanController.Activate(settings.CustomFanCurves);
+                    AppServices.FanController.Activate(settings.GetFanCurves(startupPowerMode));
                 else if (startupFanMode != FanMode.Custom)
                     // Re-apply the saved mode: releases any stale C1 duty and, for Max/MaxQ,
                     // engages the 100% manual fallback on ECs that ignore the D7 mode command.
@@ -181,10 +212,11 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("Keyboard effect startup apply failed", ex); }
         }
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
+        _lastAirplaneState = AppEnvironment.IsSafeMode ? false : AppServices.Hardware.ReadAirplaneMode();
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
 
         var window = new MainWindow();
-        AppServices.MainWindow = window;
+        AppServices.Shell = window;
         MainWindow = window;
         window.Initialize();
 
@@ -213,6 +245,16 @@ public partial class App : Application
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
 
+        // Clevo Fn hotkeys are delivered through DCHUService's OutLog Arg001 events. Handle the
+        // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
+        // and keep the dashboard in sync; brightness/volume keys are handled by Windows itself.
+        AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
+        if (!AppEnvironment.IsSafeMode)
+        {
+            try { AppServices.FnHotkeys.Start(); }
+            catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener start failed", ex); }
+        }
+
         // Sync autostart preference with Task Scheduler in the background (skipped in safe mode).
         // SetEnabled skips re-registration when the existing task already matches.
         if (!AppEnvironment.IsSafeMode)
@@ -227,7 +269,6 @@ public partial class App : Application
         // First launch after installation, or the first manual launch after an update, always
         // shows the main window even if the saved startup preference is "minimize to tray".
         // Autostart launches keep honoring the saved preference.
-        bool firstRun = !settings.FirstRunCompleted;
         string currentVersion = AppEnvironment.VersionOnly;
         bool versionChanged = !string.IsNullOrWhiteSpace(settings.LastNotifiedVersion) &&
             !settings.LastNotifiedVersion.Equals(currentVersion, StringComparison.OrdinalIgnoreCase);
@@ -238,7 +279,7 @@ public partial class App : Application
 
         if (shouldShow)
         {
-            window.ShowFromTray();
+            window.ShowFromTray(resetPlacement: firstRun || versionChanged);
         }
         else
         {
@@ -272,10 +313,138 @@ public partial class App : Application
             ShowTrayMenu(520, 520);
     }
 
+    private void OnFnHotkey(object? sender, FnHotkeyEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnFnHotkey(sender, e)));
+            return;
+        }
+        _ = HandleFnHotkeyAsync(e);
+    }
+
+    private async Task HandleFnHotkeyAsync(FnHotkeyEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        try
+        {
+            switch (e.Code)
+            {
+                case 89: // F3: cycle performance mode
+                {
+                    if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
+                    _lastModeCycleUtc = DateTime.UtcNow;
+                    bool ok = false;
+                    PowerMode before = AppServices.Hardware.GetPowerMode();
+                    PowerMode mode = PowerMode.Entertainment;
+                    PowerMode actual = before;
+                    AppServices.FanController?.Deactivate();
+                    await Task.Run(() =>
+                    {
+                        ok = AppServices.Hardware.CyclePowerMode(out mode);
+                        actual = AppServices.Hardware.GetPowerMode();
+                    });
+                    AppEnvironment.Log($"Fn F3: power mode cycle {before} -> {mode} (actual={actual}, ok={ok})");
+                    if (!ok && actual == before) return;
+                    if (!ok) mode = actual;
+                    var settings = AppServices.Settings.Current;
+                    settings.LastPowerMode = mode;
+                    AppServices.Settings.Save();
+                    AppServices.SyncFanController(FanMode.Auto);
+                    AppServices.Osd.Show(loc["Controls.PowerMode"], loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
+                    AppServices.Shell?.OnPowerModeChangedExternally(mode);
+                    break;
+                }
+                case 133: // F11: airplane mode
+                {
+                    // Firmware may also deliver the airplane key to Windows, which toggles the radio
+                    // state and shows the native system OSD. Wait briefly and only toggle ourselves
+                    // when the state did not change; feedback stays on the Windows system OSD.
+                    bool before = _lastAirplaneState ?? AppServices.Hardware.ReadAirplaneMode();
+                    await Task.Delay(250);
+                    bool enabled;
+                    bool current = AppServices.Hardware.ReadAirplaneMode();
+                    if (current != before)
+                    {
+                        enabled = current;
+                    }
+                    else
+                    {
+                        bool toggled = false;
+                        bool ok = await Task.Run(() => AppServices.Hardware.ToggleAirplaneMode(out toggled));
+                        if (!ok) break;
+                        enabled = toggled;
+                    }
+                    _lastAirplaneState = enabled;
+                    AppEnvironment.Log($"Fn F11: airplane mode -> {(enabled ? "on" : "off")}");
+                    AppServices.Shell?.RefreshSystemState();
+                    break;
+                }
+                case 252:
+                case 253: // F9: touchpad toggle
+                {
+                    if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
+                    _lastTouchpadUtc = DateTime.UtcNow;
+                    bool enabled = false;
+                    bool ok = await Task.Run(() => AppServices.Hardware.ToggleTouchpad(out enabled));
+                    AppEnvironment.Log($"Fn F9: touchpad toggle -> {(enabled ? "on" : "off")} (ok={ok})");
+                    if (ok)
+                    {
+                        AppServices.Osd.Show(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !enabled);
+                        AppServices.Shell?.RefreshSystemState();
+                    }
+                    break;
+                }
+                case 38: // F6: system mute; send the media key so Windows shows its own OSD
+                    AppServices.Hardware.SendMediaKey(0xAD);
+                    break;
+                case 37: // Fn lock toggle
+                {
+                    var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
+                    bool target = !fnLock;
+                    bool ok = await Task.Run(() => AppServices.Hardware.WriteKeyboardSettings(winLock, swap, target));
+                    if (ok)
+                    {
+                        AppServices.Osd.Show(loc["Osd.FnLock"], loc[target ? "Osd.Locked" : "Osd.Unlocked"],
+                            target ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !target);
+                        AppServices.Shell?.RefreshSystemState();
+                    }
+                    break;
+                }
+                case 32:
+                case 129: // keyboard backlight down
+                case 33:
+                case 130: // keyboard backlight up
+                {
+                    int delta = e.Code is 32 or 129 ? -1 : 1;
+                    int level = 0;
+                    bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level));
+                    if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
+                    break;
+                }
+                case 78: // F1: brightness down
+                case 79: // F2: brightness up
+                    // Windows already applies the brightness and shows its own OSD; just mirror the value.
+                    AppServices.Shell?.RefreshSystemState();
+                    break;
+                case 149: // open main window
+                    ShowMainWindow();
+                    break;
+                default:
+                    AppEnvironment.Log($"Fn hotkey: unhandled Arg001^{e.Raw}");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log($"Fn hotkey {e.Code} failed", ex);
+        }
+    }
+
     public void ShowMainWindow()
     {
-        if (AppServices.MainWindow is null) return;
-        AppServices.MainWindow.ShowFromTray();
+        if (AppServices.Shell is null) return;
+        AppServices.Shell.ShowFromTray();
     }
 
     private void ShowTrayMenu(int screenX, int screenY)
@@ -311,7 +480,7 @@ public partial class App : Application
         AppServices.Settings.Save();
         AppServices.SyncFanController(appliedFan);
         AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
-        _ = Dispatcher.BeginInvoke(() => AppServices.MainWindow?.OnPowerModeChangedExternally(mode));
+        _ = Dispatcher.BeginInvoke(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
         if (!ok) AppEnvironment.Log($"Tray power mode change failed: {mode}");
     }
 
@@ -322,6 +491,7 @@ public partial class App : Application
         if (_exitRequested) return;
         _exitRequested = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+        try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
@@ -329,7 +499,7 @@ public partial class App : Application
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Hardware.Dispose(); } catch { }
         try { AppServices.Settings.Save(); } catch { }
-        try { AppServices.MainWindow?.PrepareExit(); } catch { }
+        try { AppServices.Shell?.PrepareExit(); } catch { }
         Shutdown(0);
     }
 
@@ -403,6 +573,7 @@ public partial class App : Application
     {
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
+        try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }

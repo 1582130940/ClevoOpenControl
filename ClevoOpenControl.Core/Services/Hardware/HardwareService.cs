@@ -398,6 +398,12 @@ public sealed class HardwareService : IDisposable
         // readings are only a capability fallback.
         bool hasFanOffset = hasDchu && DchuProtocol.TryReadApp(4, 7, 1, out _);
         bool hasTurboSwitch = hasDchu && DchuProtocol.TryReadApp(4, 8, 1, out _);
+        bool hasPowerSaving = hasDchu;
+        if (hasDchu && DchuProtocol.TryReadAppLinear(7 * 256 + 17, 1, out var modeCaps))
+        {
+            int modeBits = modeCaps[0] & 0x0F;
+            if (modeBits != 0) hasPowerSaving = (modeBits & (1 << PowerMode.PowerSaving.ToHardware())) != 0;
+        }
         bool cpuTempAvailable = msrCpuTemp || thermalTemp.HasValue || ecCpuTemp.HasValue;
         bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
 
@@ -421,7 +427,7 @@ public sealed class HardwareService : IDisposable
             HasCcdchuService = hasCcdchuService,
             HasPawnIo = hasPawnIo,
             HasPowerModes = hasDchu,
-            HasPowerSavingMode = hasDchu,
+            HasPowerSavingMode = hasPowerSaving,
             HasSpeedStepControl = speedStep,
             HasSpeedShiftControl = speedShift,
             HasGpuPowerLimit = gpuPowerLimit,
@@ -512,8 +518,11 @@ public sealed class HardwareService : IDisposable
     {
         if (AppEnvironment.IsSafeMode) { _mockMode = mode; return true; }
         byte value = mode.ToHardware();
-        bool ok = DchuProtocol.WriteAppByte(1, 1, value);
-        ok |= DchuProtocol.WriteAppByte(1, 16, value);
+        // Page 1 offset 1 is the saved/current mode read back by GetPowerMode; page 1 offset 16
+        // is the AC preference. Both must be persisted before the immediate cmd121/sub25 switch.
+        bool saved = DchuProtocol.WriteAppByte(1, 1, value);
+        if (!saved && DchuProtocol.TryReadApp(1, 1, 1, out var check) && check[0] == value) saved = true;
+        DchuProtocol.WriteAppByte(1, 16, value);
         uint payload = value;
         if (mode == PowerMode.Performance)
         {
@@ -521,8 +530,12 @@ public sealed class HardwareService : IDisposable
             if (DchuProtocol.TryReadAppLinear(288, 1, out var x288) && x288[0] == 1) payload |= 0x80;
             if (DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
         }
-        bool ok2 = DchuProtocol.SetSubCommand(121, 25, payload);
-        return ok || ok2;
+        bool command = DchuProtocol.SetSubCommand(121, 25, payload);
+        if (!saved)
+            AppEnvironment.Log($"Power mode {mode}: page1[1] save failed");
+        if (!command)
+            AppEnvironment.Log($"Power mode {mode}: cmd121/sub25 failed");
+        return saved && command;
     }
 
     private static int FanSlotAddress(PowerMode mode) => mode switch
@@ -575,14 +588,27 @@ public sealed class HardwareService : IDisposable
         return ok;
     }
 
-    /// <summary>Switches power mode and applies the fan mode linked to that power mode.</summary>
+    /// <summary>
+    /// Switches the EC power mode together with the automatic fan mode. Each power mode has its
+    /// own firmware fan profile, so a leftover Custom/Max/Silent rule would mask the mode change.
+    /// </summary>
     public bool SetPowerModeWithLinkedFan(PowerMode mode, out FanMode appliedFan)
     {
-        appliedFan = GetLinkedFanMode(mode);
-        bool ok = SetPowerMode(mode);
-        if (ok || AppEnvironment.IsSafeMode)
-            ok &= SetFanMode(appliedFan);
-        return ok;
+        appliedFan = FanMode.Auto;
+        bool modeOk = SetPowerMode(mode);
+        if (!modeOk) return false;
+        // SetFanMode(Auto) releases any manual PK04/C1 override and hands the channels back to
+        // firmware control; the mode's remembered fan rule is also reset to Auto.
+        if (SetFanModeForPowerMode(mode, FanMode.Auto))
+        {
+            _settings.Current.FanModeByPowerMode.Set(mode, FanMode.Auto);
+        }
+        else
+        {
+            // A rejected fan command must not turn a completed mode switch into a failure.
+            AppEnvironment.Log($"Power mode {mode}: automatic fan mode was not applied");
+        }
+        return true;
     }
 
     // ---------------------------------------------------------------------
@@ -1006,7 +1032,7 @@ public sealed class HardwareService : IDisposable
                 int dutyRpm = (t.Bytes[42 + j * 2] << 8) | t.Bytes[43 + j * 2];
                 if (temp == 0 && dutyRpm == 0)
                 {
-                    curve.Points[j] = FanCurve.CreateDefaultPoints()[j];
+                    curve.Points[j] = FanCurve.CreateControlCenterDefaultPoints()[j];
                     continue;
                 }
                 curve.Points[j] = new FanCurvePoint
@@ -1043,11 +1069,15 @@ public sealed class HardwareService : IDisposable
         var raw = ReadFanTablesRaw();
         if (raw is null) return false;
         var tables = new byte[4][];
+        byte powerModeId = GetPowerMode().ToHardware();
         for (int i = 0; i < 4; i++)
         {
             tables[i] = raw[i]?.Bytes.ToArray() ?? new byte[112];
             if (!curves.TryGetValue(i, out var curve)) continue;
             if (tables[i][0] == 0) continue; // not present on this device
+            // Fan-key layout: table[0] identifies the fan channel and the active power mode
+            // profile (128 + fanIndex * 16 + hardwarePowerMode).
+            tables[i][0] = (byte)(128 + i * 16 + powerModeId);
             // Max RPM lives at [10..11]; [8..9] is the idle RPM and must not be used here.
             int max = (tables[i][10] << 8) | tables[i][11];
             if (max <= 0) max = 4000;
@@ -1347,12 +1377,24 @@ public sealed class HardwareService : IDisposable
         if (AppEnvironment.IsSafeMode) { _mockTouchpad = enabled; return true; }
         if (!SendTouchpadToggle()) return false;
         bool verified = false;
+        bool registryAvailable = false;
         for (int i = 0; i < 40; i++)
         {
-            if (ReadTouchpadRegistry(out var current) && current == enabled) { verified = true; break; }
+            if (ReadTouchpadRegistry(out var current))
+            {
+                registryAvailable = true;
+                if (current == enabled) { verified = true; break; }
+            }
+            else if (i >= 3)
+            {
+                // Without the PrecisionTouchPad status key there is nothing to read back; the
+                // system hotkey was accepted, so treat the toggle as applied instead of leaving
+                // the UI and OSD without feedback.
+                break;
+            }
             Thread.Sleep(50);
         }
-        if (!verified) return false;
+        if (registryAvailable && !verified) return false;
         // Persist the Clevo preference byte; the Windows registry is only read, never written.
         DchuProtocol.WriteAppLinearByte(266, enabled ? (byte)1 : (byte)0);
         return true;
@@ -1363,6 +1405,7 @@ public sealed class HardwareService : IDisposable
         enabled = !ReadTouchpad();
         bool ok = SetTouchpad(enabled);
         if (!ok) enabled = !enabled;
+        else if (ReadTouchpadRegistry(out var current)) enabled = current;
         return ok;
     }
 
@@ -1444,18 +1487,45 @@ public sealed class HardwareService : IDisposable
         return Os.TryToggleMicrophoneMute(out muted);
     }
 
-    /// <summary>Cycles the EC power mode in Control Center order, including Power Saving when supported.</summary>
+    /// <summary>Modes the firmware declares on capability page 7 offset 17, in FnKey cycle order.</summary>
+    public IReadOnlyList<PowerMode> GetAvailablePowerModes()
+    {
+        // FnKey cycles Quiet -> Performance -> Entertainment -> Power Saving and skips modes the
+        // firmware does not declare in page7[17] low nibble (hardware codes 0/1/2/3).
+        PowerMode[] order = [PowerMode.Quiet, PowerMode.Performance, PowerMode.Entertainment, PowerMode.PowerSaving];
+        int bits = 0;
+        if (!AppEnvironment.IsSafeMode && DchuProtocol.TryReadAppLinear(7 * 256 + 17, 1, out var caps))
+            bits = caps[0] & 0x0F;
+        var available = new List<PowerMode>();
+        if (bits != 0)
+        {
+            foreach (var candidate in order)
+            {
+                if (candidate == PowerMode.PowerSaving && !Capabilities.HasPowerSavingMode) continue;
+                if ((bits & (1 << candidate.ToHardware())) != 0) available.Add(candidate);
+            }
+        }
+        if (available.Count == 0)
+        {
+            foreach (var candidate in order)
+            {
+                if (candidate == PowerMode.PowerSaving && !Capabilities.HasPowerSavingMode) continue;
+                available.Add(candidate);
+            }
+        }
+        return available;
+    }
+
+    /// <summary>Cycles the EC power mode in FnKey order (Quiet, Performance, Entertainment, Power Saving).</summary>
     public bool CyclePowerMode(out PowerMode mode)
     {
         var current = GetPowerMode();
-        bool hasSaving = Capabilities.HasPowerSavingMode;
-        mode = current switch
-        {
-            PowerMode.Quiet => hasSaving ? PowerMode.PowerSaving : PowerMode.Performance,
-            PowerMode.PowerSaving => PowerMode.Performance,
-            PowerMode.Performance => PowerMode.Entertainment,
-            _ => PowerMode.Quiet,
-        };
+        var available = GetAvailablePowerModes();
+        if (available.Count == 0) { mode = current; return false; }
+        int index = -1;
+        for (int i = 0; i < available.Count; i++)
+            if (available[i] == current) { index = i; break; }
+        mode = available[(index + 1) % available.Count];
         return SetPowerModeWithLinkedFan(mode, out _);
     }
 
@@ -1508,6 +1578,19 @@ public sealed class HardwareService : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    /// <summary>
+    /// Sends a media key (for example VK_VOLUME_MUTE) through the system input queue so Windows
+    /// performs the action and shows its own native OSD instead of a duplicated custom overlay.
+    /// </summary>
+    public bool SendMediaKey(ushort virtualKey)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        var inputs = new INPUT[2];
+        inputs[0] = new INPUT { type = 1, ki = new KEYBDINPUT { wVk = virtualKey } };
+        inputs[1] = new INPUT { type = 1, ki = new KEYBDINPUT { wVk = virtualKey, dwFlags = 0x0002u } };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+    }
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);

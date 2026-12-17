@@ -71,7 +71,10 @@ capability-gating every hardware feature.
    - **PawnIO** — installed when missing, updated when older, skipped when current (bundled signed `IntelMSR`,
      `IntelPCHThermal`, `IntelOOBMSM` and `SmbusI801` modules).
    Restart Windows if the helper reports that a restart is required.
-4. Open the app. If any required component is still missing, the Dashboard shows a warning banner and
+4. On first launch the app shows a safety notice explaining the risks of direct ACPI/EC and hardware writes and
+   offering a way to support the author. Check the confirmation box and click **Agree and continue** to enter the
+   app; **Disagree and exit** or closing the window exits without starting the hardware controls.
+5. If any required component is still missing, the Dashboard shows a warning banner and
    **Settings → Drivers** lists the missing items; click **Run Setup Helper** to repair them.
 
 ## Features
@@ -82,9 +85,10 @@ capability-gating every hardware feature.
   Everything unsupported is hidden. A warning banner (and title-bar warning icon) appears when Control Center
   processes are still running and may override hardware settings.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
-  opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves.
-  The curve editor is only editable in Custom fan mode, and **Restore default loads Control Center's built-in
-  default fan table** (the same default points are shared by all fans). Maximum / MAX-Q modes force full duty
+  opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves
+  (the EC fan table is fixed at 10 levels and cannot take more points). Curves are saved per power mode and per fan
+  and are only editable in Custom fan mode; **Restore default loads the built-in smooth 10-point template**
+  (35–90°C, 20–100%, based on the upstream Clevo fan curve). Maximum / MAX-Q modes force full duty
   through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
   switching back, exit or resume from sleep.
 - **Power** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
@@ -107,6 +111,8 @@ capability-gating every hardware feature.
   OSD follow Windows animation settings.
 - **Keyboard hardware** — Fn lock, Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the
   EC version and Fn-lock state from firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
+  Firmware Fn hotkey events are observed and mirrored in the OSD (performance mode, touchpad, Fn lock and keyboard
+  backlight); brightness, volume, mute and airplane mode use the native Windows OSD instead of a duplicate overlay.
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s); every OSD notification has a centered icon badge.
 - **Battery** — large battery gauge, capacity details, charge/discharge power, voltage and charging modes with read-back.
@@ -143,9 +149,11 @@ All build tools are portable and placed inside `.tools\` in the workspace; nothi
 driver payloads are included in `drivers\`, so no manual downloads are required.
 
 ```text
-ClevoOpenControl.slnx         solution (Core, WPF app, SetupHelper, Probe)
+ClevoOpenControl.slnx         solution (Core, UI, Views, WPF app, SetupHelper, Probe)
 ClevoOpenControl.Core\        models, hardware protocols, telemetry and OS services (no UI dependencies)
-ClevoOpenControl\             WPF application (views, controls, dialogs, tray, OSD)
+ClevoOpenControl.UI\          shared WPF theme resources, controls, dialog chrome, OSD, tray and composition services
+ClevoOpenControl.Views\       feature pages and dialogs (dashboard, cooling, power, lighting, battery, Fn, settings, about)
+ClevoOpenControl\             WPF application shell (startup entry, main window, runtime assets, manifest)
 ClevoOpenControl.SetupHelper\ localized GUI setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe CLI (--json supported)
 drivers\                      PawnIO installer, AcpiBridge/AcpiBridge1 packages, private InsydeDCHU.dll
@@ -246,7 +254,7 @@ database are ACL- or system-managed and intentionally left to Windows so cleanup
 
 If Clevo Open Control has been helpful, scan the QR code below to support the author:
 
-![Donation QR code](ClevoOpenControl/Assets/Donate/donate.png)
+![Donation QR code](ClevoOpenControl.Views/Assets/Donate/donate.png)
 
 - Bug reports and hardware capability dumps via GitHub Issues are welcome.
 
