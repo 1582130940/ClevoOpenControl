@@ -7,7 +7,7 @@ using Microsoft.Win32;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Control Center shielding/cleanup. Shield stops CC processes and removes its auto-start hooks;
+/// Control Center / Fn hotkeys and OSD shielding/cleanup. Shield stops CC processes and removes its auto-start hooks;
 /// deep clean uninstalls CC UWP/AppX packages and its classic installer package first, then
 /// cleans remaining services, files and old configs. The CCDCHUService driver package lives in
 /// the Windows driver store; the app carries its own DCHU\InsydeDCHU.dll, so no file inside the
@@ -290,6 +290,8 @@ public sealed class CcCleanupService
     {
         if (display.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
         if (display.Contains("Killer", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Rivet", StringComparison.OrdinalIgnoreCase)) return false;
+        if (display.Contains("Fn hotkeys", StringComparison.OrdinalIgnoreCase) ||
+            display.Contains("FnKeyPack", StringComparison.OrdinalIgnoreCase)) return true;
         if (display.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase)) return true;
         return display.Contains("Control Center", StringComparison.OrdinalIgnoreCase) &&
                (publisher.Contains("Control Center", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Clevo", StringComparison.OrdinalIgnoreCase));
@@ -360,7 +362,9 @@ public sealed class CcCleanupService
         if (name.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
         if (name.Contains("Killer", StringComparison.OrdinalIgnoreCase)) return false;
         return name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Control Center", StringComparison.OrdinalIgnoreCase);
+               name.Contains("Control Center", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Fn hotkeys", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("FnKeyPack", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -496,7 +500,7 @@ public sealed class CcCleanupService
     /// <summary>Removes Start Menu / desktop shortcuts that launch Control Center.</summary>
     private static void RemoveCcShortcuts(CleanupResult result)
     {
-        string[] needles = ["ControlCenter", "Control Center", "Clevo Control Center", "CC30", "CC40", "Flexikey", "FanSpeedSetting", "LedKeyboardSetting", "BatteryPackUtility", "EnergySaveUtility"];
+        string[] needles = ["ControlCenter", "Control Center", "Clevo Control Center", "CC30", "CC40", "Flexikey", "FanSpeedSetting", "LedKeyboardSetting", "BatteryPackUtility", "EnergySaveUtility", "Fn hotkeys", "FnKeyPack"];
         var roots = new[]
         {
             Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),

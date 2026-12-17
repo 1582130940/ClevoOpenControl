@@ -16,6 +16,10 @@ public sealed class AppSettings
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CcShieldEnabled { get; set; } = true;
+    public bool ShowPowerTrend { get; set; } = true;
+    public bool ShowTemperatureTrend { get; set; } = true;
+    public bool ShowBatteryTrend { get; set; } = true;
+    public int TrendRangeMinutes { get; set; } = 60;
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.GitHubRelease;
 
     public PowerMode LastPowerMode { get; set; } = PowerMode.Entertainment;

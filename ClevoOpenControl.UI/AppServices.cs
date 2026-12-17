@@ -10,7 +10,17 @@ public static class AppServices
     public static LocalizationService Loc => LocalizationService.Instance;
     public static SettingsService Settings { get; } = new();
     public static HardwareService Hardware { get; } = new(Settings);
-    public static TelemetryService Telemetry { get; set; } = null!;
+    private static TelemetryService? _telemetry;
+    public static TrendHistoryService Trends { get; } = new();
+    public static TelemetryService Telemetry
+    {
+        get => _telemetry!;
+        set
+        {
+            _telemetry = value;
+            if (value is not null) Trends.Attach(value);
+        }
+    }
     public static FanController FanController { get; set; } = null!;
     public static OsdService Osd { get; set; } = null!;
     public static FnHotkeyService FnHotkeys { get; } = new();

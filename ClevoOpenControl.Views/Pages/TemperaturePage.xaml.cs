@@ -9,6 +9,7 @@ public partial class TemperaturePage : UserControl
 {
     private TelemetrySnapshot _snapshot = new();
     private string _rowSignature = string.Empty;
+    private bool _trendRangeInitializing;
     private readonly List<TextBlock> _coreValues = [];
     private readonly List<TextBlock> _memoryValues = [];
     private readonly List<TextBlock> _diskValues = [];
@@ -16,7 +17,72 @@ public partial class TemperaturePage : UserControl
     public TemperaturePage()
     {
         InitializeComponent();
-        Loaded += (_, _) => UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
+        TrendUi.InitializeRangeCombo(TemperatureTrendRangeCombo);
+        _trendRangeInitializing = true;
+        TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, AppServices.Loc);
+        TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        TemperatureTrendToggle.IsChecked = AppServices.Settings.Current.ShowTemperatureTrend;
+        TemperatureTrendBody.Visibility = TemperatureTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ConfigureTrendChart();
+        Loaded += (_, _) =>
+        {
+            UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
+            AppServices.Trends.Updated -= OnTrendsUpdated;
+            AppServices.Trends.Updated += OnTrendsUpdated;
+            UpdateTrend();
+        };
+        Unloaded += (_, _) => AppServices.Trends.Updated -= OnTrendsUpdated;
+    }
+
+    // -----------------------------------------------------------------
+    // Live temperature / fan trend chart
+    // -----------------------------------------------------------------
+    private void ConfigureTrendChart()
+    {
+        if (TemperatureTrendChart is null) return;
+        TemperatureTrendChart.LeftUnit = "°C";
+        TemperatureTrendChart.RightUnit = " RPM";
+        TemperatureTrendChart.LeftZeroBased = false;
+        TemperatureTrendChart.RightZeroBased = true;
+        TemperatureTrendChart.LeftFixedMin = null;
+        TemperatureTrendChart.LeftFixedMax = null;
+        TemperatureTrendChart.RightFixedMin = null;
+        TemperatureTrendChart.RightFixedMax = null;
+        TemperatureTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+    }
+
+    private void OnTrendsUpdated(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateTrend); return; }
+        UpdateTrend();
+    }
+
+    private void UpdateTrend()
+    {
+        if (TemperatureTrendChart is null) return;
+        if (TemperatureTrendBody.Visibility != Visibility.Visible) return;
+        int range = TrendUi.GetSelectedRange(TemperatureTrendRangeCombo, 60);
+        var points = AppServices.Trends.GetPoints(range);
+        TemperatureTrendChart.SetData(points, TrendUi.TemperatureSeries(AppServices.Loc), range);
+    }
+
+    private void TrendToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = TemperatureTrendToggle.IsChecked == true;
+        AppServices.Settings.Current.ShowTemperatureTrend = show;
+        AppServices.Settings.Save();
+        TemperatureTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdateTrend();
+    }
+
+    private void TrendRangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_trendRangeInitializing || TemperatureTrendRangeCombo.SelectedItem is null) return;
+        int range = TrendUi.GetSelectedRange(TemperatureTrendRangeCombo, 60);
+        AppServices.Settings.Current.TrendRangeMinutes = range;
+        AppServices.Settings.Save();
+        UpdateTrend();
     }
 
     public void OnNavigatedTo()
@@ -186,8 +252,20 @@ public partial class TemperaturePage : UserControl
         StorageTitle.Text = loc["Temperature.Storage"];
         BoardTitle.Text = loc["Temperature.Mainboard"];
         BoardTempLabel.Text = loc["Temperature.MainboardTemp"];
+        TemperatureTrendTitle.Text = loc["Trend.TitleTemperature"];
+        TemperatureTrendToggleLabel.Text = loc["Trend.Show"];
+        TrendCpuTempLegend.Text = loc["Trend.CpuTemp"];
+        TrendGpuTempLegend.Text = loc["Trend.GpuTemp"];
+        TrendCpuFanLegend.Text = loc["Trend.CpuFan"];
+        TrendGpuFanLegend.Text = loc["Trend.GpuFan"];
+        TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, loc);
+        _trendRangeInitializing = true;
+        TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        _trendRangeInitializing = false;
+        ConfigureTrendChart();
         _rowSignature = string.Empty;
         RebuildRows(_snapshot);
         UpdateValues(_snapshot);
+        UpdateTrend();
     }
 }

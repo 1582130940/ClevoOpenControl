@@ -1,7 +1,8 @@
 <UserControl x:Class="ClevoOpenControl.Views.TemperaturePage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
@@ -79,6 +80,45 @@
                     </Border>
                 </StackPanel>
             </Grid>
+
+            <!-- Toggleable temperature / fan RPM trend -->
+            <Border x:Name="TemperatureTrendCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TemperatureTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TemperatureTrendToggleLabel" Grid.Column="1" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="TemperatureTrendRangeCombo" Grid.Column="2" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
+                        <ui:ToggleSwitch x:Name="TemperatureTrendToggle" Grid.Column="3" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
+                    </Grid>
+                    <StackPanel x:Name="TemperatureTrendBody" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#2B7FFF" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="TrendCpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#F97316" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="TrendGpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#10B981" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="TrendCpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="#06B6D4" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="TrendGpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                        <controls:TrendChart x:Name="TemperatureTrendChart" Height="200" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
