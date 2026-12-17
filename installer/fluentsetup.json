@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.2.9",
+    "Version": "0.0.2.10",
     "PawnIOVersion": "2.2.0.0"
   },
   "app": {
@@ -96,6 +96,28 @@
     }
   ],
   "actions": [
+    {
+      "id": "hardware-check",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.SetupHelper.exe",
+      "arguments": [
+        "--check-acpi"
+      ],
+      "fallbackArguments": [
+        "--check-acpi",
+        "--prompt"
+      ],
+      "timeoutSeconds": 30,
+      "successExitCodes": [
+        0
+      ],
+      "onFailure": "fail",
+      "name": {
+        "en-US": "Verify Clevo Insyde ACPI hardware",
+        "zh-CN": "检查 Clevo Insyde ACPI 硬件",
+        "zh-TW": "檢查 Clevo Insyde ACPI 硬體"
+      }
+    },
     {
       "id": "setuphelper",
       "when": "afterInstall",

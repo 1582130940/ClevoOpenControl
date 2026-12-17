@@ -8,6 +8,8 @@ public sealed class SetupOptions
     public bool Silent { get; init; }
     public bool Interactive { get; init; }
     public bool DryRun { get; init; }
+    public bool CheckAcpi { get; init; }
+    public bool Prompt { get; init; }
     public string? Language { get; init; }
 
     public static SetupOptions Parse(string[] args)
@@ -30,6 +32,8 @@ public sealed class SetupOptions
             Silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase)),
             Interactive = args.Any(a => a.Equals("--interactive", StringComparison.OrdinalIgnoreCase)),
             DryRun = args.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase)),
+            CheckAcpi = args.Any(a => a.Equals("--check-acpi", StringComparison.OrdinalIgnoreCase)),
+            Prompt = args.Any(a => a.Equals("--prompt", StringComparison.OrdinalIgnoreCase)),
             Language = language,
         };
     }

@@ -33,9 +33,15 @@ fails, setup stops and shows the official .NET download page (`helpUrl`) so the 
 and setup rerun. The setup helper (`afterInstall`) runs on both first install and updates to verify and repair the
 driver and DCHU components.
 
+Before any driver action runs, setup calls `ClevoOpenControl.SetupHelper.exe --check-acpi`. The helper reads the
+hardware IDs from the bundled `AcpiBridge.Inf` and `AcpiBridge1.Inf`, requires both `ACPI\CLV0001` and `ACPI\CLV0002`
+in the PnP registry, and otherwise shows an unsupported-hardware notice, fails the action and makes FluentSetup roll
+back the installed files, shortcuts and registration. The check itself writes no logs or user data files.
+
 ## Installer actions
 
 - Installs the app, setup helper and dependencies into `%ProgramFiles%\Clevo Open Control`.
+- Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` first; missing ACPI hardware cancels and rolls back the install.
 - Runs `ClevoOpenControl.SetupHelper.exe --silent` to check `InsydeDCHU.dll`, the `ACPI\CLV0001` and `ACPI\CLV0002`
   devices and their drivers, `CCDCHUService` and PawnIO.
 - Installs PawnIO when missing, updates it when older and skips it when current.
