@@ -32,7 +32,9 @@ public sealed class FanController : IDisposable
     private DateTime _lastGpuPollUtc = DateTime.MinValue;
     private DateTime _lastModeCheckUtc = DateTime.MinValue;
     private double? _cachedGpuTemp;
-    private int _missedSensorReads;
+    private bool _gpuAwake;
+    private int _missedCpuReads;
+    private int _consecutiveWriteFailures;
 
     public double CurrentDuty => _currentDuty;
     public double? LastCpuTemperatureC { get; private set; }
@@ -51,8 +53,14 @@ public sealed class FanController : IDisposable
     {
         lock (_curveLock)
         {
-            _cpuCurve = curves.TryGetValue(0, out var cpu) ? cpu.Clone() : new FanCurve();
-            _gpuCurve = curves.TryGetValue(1, out var gpu) ? gpu.Clone() : _cpuCurve.Clone();
+            var cpu = curves.TryGetValue(0, out var cpuCurve) && cpuCurve is not null
+                ? cpuCurve.Normalized()
+                : new FanCurve().Normalized();
+            var gpu = curves.TryGetValue(1, out var gpuCurve) && gpuCurve is not null
+                ? gpuCurve.Normalized()
+                : cpu.Clone();
+            _cpuCurve = cpu;
+            _gpuCurve = gpu;
         }
     }
 
@@ -64,7 +72,9 @@ public sealed class FanController : IDisposable
         SetCurves(curves);
         _currentDuty = -1;
         _lastWrittenDuty = -1;
-        _missedSensorReads = 0;
+        _missedCpuReads = 0;
+        _gpuAwake = false;
+        _consecutiveWriteFailures = 0;
         _lastTickUtc = DateTime.UtcNow;
         _lastModeCheckUtc = DateTime.MinValue;
         _stopRequested = false;
@@ -105,8 +115,12 @@ public sealed class FanController : IDisposable
         _lastWrittenDuty = -1;
         _currentDuties = [];
         _lastWrittenDuties = [];
-        try { _hardware.RestoreFirmwareFanAuto(); } catch { }
-        AppEnvironment.Log("Active fan scheduler stopped; fan auto restored");
+        _consecutiveWriteFailures = 0;
+        bool restored = false;
+        try { restored = _hardware.RestoreFirmwareFanAuto(); } catch { }
+        AppEnvironment.Log(restored
+            ? "Active fan scheduler stopped; fan auto restored"
+            : "Active fan scheduler stopped; fan auto restore failed");
     }
 
     private void Tick()
@@ -115,7 +129,7 @@ public sealed class FanController : IDisposable
         if (Interlocked.Exchange(ref _inTick, 1) != 0) return;
         try
         {
-            _gate.Wait();
+            if (!_gate.Wait(500)) return;
             try
             {
                 if (_active && !_stopRequested) TickCore();
@@ -150,6 +164,7 @@ public sealed class FanController : IDisposable
             }
         }
 
+        var caps = _hardware.Capabilities;
         // PawnIO IntelMSR first; never poll the EC telemetry package from the 500 ms scheduler.
         double? cpuTemp = _hardware.TryReadCpuTemperature(out var msrCpuTemp) ? msrCpuTemp : null;
         if (cpuTemp is null) cpuTemp = _hardware.Os.GetThermalZoneTemperatureC();
@@ -158,9 +173,13 @@ public sealed class FanController : IDisposable
         if ((now - _lastGpuPollUtc).TotalMilliseconds >= 2000)
         {
             _lastGpuPollUtc = now;
-            bool gpuAsleep = _hardware.Capabilities.HasDiscreteGpu &&
-                             _dgpu.GetState() is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
-            if (gpuAsleep)
+            var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;
+            bool gpuAsleep = caps.HasDiscreteGpu &&
+                             gpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+            // Treat an unknown dGPU state as awake: if its temperature cannot be read, the GPU
+            // fan must fail towards cooling rather than assuming the GPU is asleep.
+            _gpuAwake = caps.HasDiscreteGpu && !gpuAsleep;
+            if (gpuAsleep || !caps.HasDiscreteGpu)
             {
                 // Never wake a sleeping hybrid dGPU just to read its temperature.
                 _cachedGpuTemp = null;
@@ -176,28 +195,30 @@ public sealed class FanController : IDisposable
             }
         }
 
-        if (cpuTemp is null && _cachedGpuTemp is null)
+        // Without a trustworthy CPU reading the curve must not drive any fan from a guessed
+        // value; keep the last output for a short grace period, then hand control back to EC.
+        if (cpuTemp is null)
         {
-            _missedSensorReads++;
-            // Give WMI a short grace period at startup; if sensors stay unavailable, fall back
-            // to the EC-owned custom fan table instead of keeping a stale manual duty.
-            if (_missedSensorReads >= 8)
+            _missedCpuReads++;
+            if (_missedCpuReads >= 4)
             {
-                AppEnvironment.Log("Fan scheduler stopped: no temperature sensor available");
+                AppEnvironment.Log("Fan scheduler stopped: CPU temperature unavailable");
                 DeactivateLocked();
             }
             return;
         }
-        _missedSensorReads = 0;
+        _missedCpuReads = 0;
         LastCpuTemperatureC = cpuTemp;
 
         double cpuDuty;
         double gpuDuty;
         lock (_curveLock)
         {
-            cpuDuty = cpuTemp.HasValue ? _cpuCurve.Evaluate(cpuTemp.Value) : 0;
+            cpuDuty = _cpuCurve.Evaluate(cpuTemp.Value);
             gpuDuty = _cachedGpuTemp.HasValue ? _gpuCurve.Evaluate(_cachedGpuTemp.Value) : 0;
         }
+        // An awake dGPU whose temperature cannot be read must not receive a low duty.
+        if (caps.HasGpuFan && _gpuAwake && !_cachedGpuTemp.HasValue) gpuDuty = 100;
         double target = Math.Max(cpuDuty, gpuDuty);
 
         // Hard thermal guard in case a user curve is too low.
@@ -207,7 +228,6 @@ public sealed class FanController : IDisposable
 
         double dt = Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.1, 1.5);
         _lastTickUtc = now;
-        var caps = _hardware.Capabilities;
         int count = Math.Clamp(caps.FanCount, 1, 4);
         double[] targets = new double[count];
         for (int i = 0; i < count; i++) targets[i] = target;
@@ -234,15 +254,32 @@ public sealed class FanController : IDisposable
         bool changed = false;
         for (int i = 0; i < count; i++)
         {
-            rounded[i] = (int)Math.Round(_currentDuties[i]);
+            double value = _currentDuties[i];
+            if (!double.IsFinite(value)) value = 100;
+            rounded[i] = Math.Clamp((int)Math.Round(value), FanCurve.MinDutyPercent, 100);
             if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 1.0) changed = true;
         }
         _currentDuty = _currentDuties.Length > 0 ? _currentDuties.Max() : 0;
         if (!_active || _stopRequested) return;
-        if (changed && _hardware.ApplyManualFanDuties(rounded))
+        if (changed)
         {
-            for (int i = 0; i < count; i++) _lastWrittenDuties[i] = rounded[i];
-            _lastWrittenDuty = rounded.Max();
+            if (_hardware.ApplyManualFanDuties(rounded))
+            {
+                _consecutiveWriteFailures = 0;
+                for (int i = 0; i < count; i++) _lastWrittenDuties[i] = rounded[i];
+                _lastWrittenDuty = rounded.Max();
+            }
+            else
+            {
+                _consecutiveWriteFailures++;
+                if (_consecutiveWriteFailures == 1 || _consecutiveWriteFailures % 4 == 0)
+                    AppEnvironment.Log($"Fan scheduler write failed ({_consecutiveWriteFailures} consecutive)");
+                if (_consecutiveWriteFailures >= 4)
+                {
+                    AppEnvironment.Log("Fan scheduler stopped: repeated fan duty write failures");
+                    DeactivateLocked();
+                }
+            }
         }
     }
 

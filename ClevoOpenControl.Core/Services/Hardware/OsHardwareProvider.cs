@@ -910,6 +910,7 @@ public sealed class OsHardwareProvider
     /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
     public bool SetNvidiaPowerLimit(double watts)
     {
+        if (!double.IsFinite(watts) || watts <= 0 || watts > 1000) return false;
         try
         {
             var nvidiaSmi = ResolveNvidiaSmi();
@@ -1469,6 +1470,7 @@ public sealed class OsHardwareProvider
 
     public bool TrySetBlueLightPercent(double percent)
     {
+        if (!double.IsFinite(percent)) return false;
         percent = Math.Clamp(percent, 0, 100);
         try
         {

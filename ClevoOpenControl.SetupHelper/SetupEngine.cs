@@ -44,6 +44,24 @@ public static class SetupEngine
         emit?.Invoke(line);
     }
 
+    /// <summary>
+    /// Installer hardware gate: requires every ACPI device declared by the bundled AcpiBridge INF
+    /// files. Runs before driver installation and does not write any log or user data files.
+    /// </summary>
+    public static int CheckAcpiHardwareOnly(string baseDir, bool prompt)
+    {
+        var missing = HardwareGate.GetMissing(baseDir);
+        if (missing.Count == 0) return 0;
+        if (prompt)
+        {
+            string separator = SetupText.Language == "en" ? ", " : "、";
+            string message = SetupText.T("AcpiGateMessage", string.Join(separator, missing));
+            MessageBoxW(IntPtr.Zero, message, SetupText.T("AcpiGateTitle"),
+                0x00000010u | 0x00010000u | 0x00040000u);
+        }
+        return 1;
+    }
+
     public static int Run(SetupOptions options, Action<SetupReport>? report)
     {
         string baseDir = AppContext.BaseDirectory;
@@ -175,19 +193,18 @@ public static class SetupEngine
         string dchuPath = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
         if (!File.Exists(dchuPath)) missing.Add("DCHU\\InsydeDCHU.dll");
 
-        var presentDevices = AcpiTargets.Where(t => DeviceExists(t.DeviceId)).Select(t => t.DeviceId).ToList();
-        bool driverMissing = false;
-        if (presentDevices.Count == 0)
+        var requiredAcpiIds = HardwareGate.GetRequiredIds(baseDir);
+        var presentAcpiIds = requiredAcpiIds.Where(HardwareGate.DeviceExists).ToList();
+        foreach (var id in requiredAcpiIds)
         {
-            missing.Add("ACPI\\CLV0001 / ACPI\\CLV0002 device");
+            if (!presentAcpiIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                missing.Add(id);
         }
-        else
+        bool driverMissing = false;
+        foreach (var deviceId in presentAcpiIds)
         {
-            foreach (var deviceId in presentDevices)
-            {
-                bool bound = ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId));
-                if (!bound) { missing.Add(deviceId + " driver"); driverMissing = true; }
-            }
+            bool bound = ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId));
+            if (!bound) { missing.Add(deviceId + " driver"); driverMissing = true; }
         }
 
         bool serviceExists = ServiceKeyExists("CCDCHUService");
@@ -199,7 +216,7 @@ public static class SetupEngine
             // A device may remain after the original Control Center uninstaller removed the driver.
             foreach (var target in AcpiTargets)
             {
-                if (!presentDevices.Contains(target.DeviceId)) continue;
+                if (!presentAcpiIds.Contains(target.DeviceId, StringComparer.OrdinalIgnoreCase)) continue;
                 string infPath = Path.Combine(baseDir, "drivers", target.PackageDir, target.InfName);
                 if (!File.Exists(infPath)) continue;
                 log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
@@ -216,7 +233,7 @@ public static class SetupEngine
             }
         }
 
-        if (!ServiceKeyExists("CCDCHUService") && presentDevices.Contains(@"ACPI\CLV0002"))
+        if (!ServiceKeyExists("CCDCHUService") && presentAcpiIds.Contains(@"ACPI\CLV0002", StringComparer.OrdinalIgnoreCase))
         {
             string infPath = Path.Combine(baseDir, "drivers", "AcpiBridge1", "AcpiBridge1.Inf");
             if (File.Exists(infPath))
@@ -627,4 +644,7 @@ public static class SetupEngine
 
     private static string Truncate(string text, int max) =>
         text.Length <= max ? text : text[..max] + "…";
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }

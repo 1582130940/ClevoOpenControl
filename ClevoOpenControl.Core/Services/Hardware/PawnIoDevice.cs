@@ -53,6 +53,13 @@ internal sealed class PawnIoDevice : IDisposable
         var blobPtr = IntPtr.Zero;
         try
         {
+            var moduleInfo = new FileInfo(modulePath);
+            if (!moduleInfo.Exists || moduleInfo.Length <= 0 || moduleInfo.Length > 16 * 1024 * 1024)
+            {
+                error = $"{moduleFileName} has an invalid size";
+                CloseHandle(handle);
+                return null;
+            }
             var blob = File.ReadAllBytes(modulePath);
             blobPtr = Marshal.AllocHGlobal(blob.Length);
             Marshal.Copy(blob, 0, blobPtr, blob.Length);
@@ -104,14 +111,20 @@ internal sealed class PawnIoDevice : IDisposable
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>Executes a module function. Input and output cells are 64-bit little-endian values.</summary>
+    /// <summary>Executes a read-only module function. Input and output cells are 64-bit little-endian values.</summary>
     public bool TryExecute(string name, ulong[]? input, int outputLength, out ulong[] output)
     {
-        output = new ulong[outputLength];
+        output = new ulong[Math.Max(0, outputLength)];
         if (_handle == IntPtr.Zero || _handle == InvalidHandle) return false;
+        // All bundled modules are read-only. Bound the marshalled payload so an accidental or
+        // corrupted call cannot overflow the IOCTL buffer.
+        if (string.IsNullOrEmpty(name) || name.Length > 31) return false;
+        if (input is not null && input.Length > 32) return false;
+        if (outputLength is < 0 or > 64) return false;
+        if (!name.All(c => c is >= (char)0x20 and <= (char)0x7E)) return false;
 
         var nameBytes = new byte[32];
-        Encoding.ASCII.GetBytes(name, 0, Math.Min(name.Length, 31), nameBytes, 0);
+        Encoding.ASCII.GetBytes(name, 0, name.Length, nameBytes, 0);
         int inputBytes = 32 + (input?.Length ?? 0) * 8;
         var inBuf = new byte[inputBytes];
         Array.Copy(nameBytes, inBuf, 32);

@@ -30,6 +30,8 @@ public sealed class HardwareCapabilities
 
     public bool HasFanControl { get; set; }
     public int FanCount { get; set; } = 2;
+    /// <summary>Present fan channel mask from cmd13[50] (bit 0 slot 1 .. bit 3 slot 4). 0 = use slots 1..FanCount.</summary>
+    public int FanChannelMask { get; set; }
     public bool HasCpuFan { get; set; } = true;
     public bool HasGpuFan { get; set; }
     public bool HasSystemFan { get; set; }

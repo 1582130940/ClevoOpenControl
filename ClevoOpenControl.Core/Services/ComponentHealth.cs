@@ -15,7 +15,9 @@ public static class ComponentHealth
         var missing = new List<string>();
         if (AppEnvironment.IsSafeMode) return missing;
 
-        if (caps.AcpiDevices.Count == 0 ||
+        var presentAcpiIds = caps.AcpiDevices.Select(d => d.DeviceId);
+        bool acpiDeviceMissing = ClevoHardware.GetMissingCoreAcpiIds(presentAcpiIds).Count > 0;
+        if (acpiDeviceMissing ||
             caps.AcpiDevices.Any(d => d.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
                                       !d.Status.Equals("OK", StringComparison.OrdinalIgnoreCase)))
         {

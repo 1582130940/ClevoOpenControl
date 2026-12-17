@@ -284,6 +284,11 @@ public partial class PowerPage : UserControl
             FluentDialog.Warn(string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts));
             return;
         }
+        if (pl1 > pl2)
+        {
+            FluentDialog.Warn(loc["Power.PlOrder"]);
+            return;
+        }
         if (!TryParseNumber(Pl1TimeBox.Text, out var secs) || secs < 1 || secs > 128)
         {
             FluentDialog.Warn(loc["Power.PlTimeRange"]);

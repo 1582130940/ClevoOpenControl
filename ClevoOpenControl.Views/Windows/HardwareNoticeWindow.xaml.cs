@@ -1,0 +1,31 @@
+using System.Windows;
+using ClevoOpenControl.Services;
+
+using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+
+namespace ClevoOpenControl.Views;
+
+/// <summary>
+/// Startup hardware notice shown when the Clevo Insyde ACPI bridge is missing or the detected
+/// model/board differs from the previous run. Dismissing it keeps the app in capability-gated mode.
+/// </summary>
+public partial class HardwareNoticeWindow : FluentWindow
+{
+    public HardwareNoticeWindow(string title, string heading, string subtitle, string body, string detail)
+    {
+        InitializeComponent();
+        Title = DialogTitleBar.Title = title;
+        HeadingText.Text = heading;
+        SubtitleText.Text = subtitle;
+        BodyText.Text = body;
+        DetailText.Text = detail;
+        DetailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        OkButton.Content = AppServices.Loc["Common.OK"];
+    }
+
+    private void OkButton_Click(object sender, RoutedEventArgs e)
+    {
+        DialogResult = true;
+        Close();
+    }
+}

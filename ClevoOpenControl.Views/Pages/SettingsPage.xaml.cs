@@ -149,20 +149,88 @@ public partial class SettingsPage : UserControl
     {
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
-        var devices = caps.AcpiDevices;
         ComponentsStatusLabel.Text = loc["Settings.ComponentsStatus"];
+        AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
         var missing = ComponentHealth.GetMissing(caps);
-        ComponentsStatusText.Text = missing.Count == 0
+        bool ready = missing.Count == 0;
+        ComponentsStatusGlyph.Text = ready ? "\uE73E" : "\uE7BA";
+        ComponentsStatusGlyph.SetResourceReference(TextBlock.ForegroundProperty,
+            ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+        ComponentsStatusText.Text = ready
             ? loc["Components.StatusOk"]
             : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
-        AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
-        if (devices.Count == 0)
+        AcpiDevicePanel.Children.Clear();
+        foreach (var deviceId in ClevoHardware.CoreAcpiIds)
         {
-            AcpiStatusText.Text = loc["Settings.AcpiNone"];
-            return;
+            var device = caps.AcpiDevices.FirstOrDefault(d =>
+                string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            AcpiDevicePanel.Children.Add(BuildAcpiDeviceRow(deviceId, device, loc));
         }
-        AcpiStatusText.Text = string.Join(Environment.NewLine, devices.Select(d =>
-            $"{d.DeviceId}  |  {d.Name}  |  v{d.DriverVersion}  |  {d.Status}"));
+    }
+
+    private UIElement BuildAcpiDeviceRow(string deviceId, AcpiBridgeDevice? device, LocalizationService loc)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var idText = new TextBlock { Text = deviceId, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        idText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        var nameText = new TextBlock
+        {
+            Text = device?.Name ?? loc["Settings.AcpiMissing"],
+            Style = (Style)FindResource("CaptionTextStyle"),
+            Margin = new Thickness(0, 1, 0, 0),
+        };
+        var namePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        namePanel.Children.Add(idText);
+        namePanel.Children.Add(nameText);
+        grid.Children.Add(namePanel);
+
+        bool present = device is not null;
+        string version = present && !string.IsNullOrWhiteSpace(device!.DriverVersion) &&
+                         !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            ? $"v{device.DriverVersion}"
+            : loc["Common.NotAvailable"];
+        var versionText = new TextBlock
+        {
+            Text = version,
+            Style = (Style)FindResource("MetricLabelStyle"),
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        Grid.SetColumn(versionText, 1);
+        grid.Children.Add(versionText);
+
+        bool ok = present && device!.Status.Equals("OK", StringComparison.OrdinalIgnoreCase) &&
+                  !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase);
+        string statusText = ok ? loc["Settings.AcpiReady"]
+            : present ? loc["Settings.AcpiUnavailable"]
+            : loc["Settings.AcpiMissing"];
+        var glyph = new TextBlock
+        {
+            Text = ok ? "\uE73E" : "\uE7BA",
+            FontFamily = (FontFamily)FindResource("IconFontFamily"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 5, 0),
+        };
+        glyph.SetResourceReference(TextBlock.ForegroundProperty,
+            ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+        var status = new TextBlock { Text = statusText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        status.SetResourceReference(TextBlock.ForegroundProperty,
+            ok ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
+        var statusPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        statusPanel.Children.Add(glyph);
+        statusPanel.Children.Add(status);
+        Grid.SetColumn(statusPanel, 2);
+        grid.Children.Add(statusPanel);
+        return grid;
     }
 
     private void BuildOptionDisplays()
@@ -456,6 +524,7 @@ public partial class SettingsPage : UserControl
         ImportCleanDesc.Text = loc["Settings.ImportClean.Desc"];
         ImportCleanButton.Content = loc["Settings.ImportClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
+        DriversDesc.Text = loc["Settings.Drivers.Desc"];
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];

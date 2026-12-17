@@ -159,9 +159,9 @@ public sealed class PerKeyHidService : IDisposable
     }
 
     /// <summary>Applies a full 120-LED static color map and brightness/speed state.</summary>
-    public bool ApplyStatic(IReadOnlyList<int> colors, int brightness, int speedIndex, bool enabled)
+    public bool ApplyStatic(IReadOnlyList<int>? colors, int brightness, int speedIndex, bool enabled)
     {
-        if (colors.Count < 120) return false;
+        if (colors is null || colors.Count < 120) return false;
         brightness = Math.Clamp(brightness, 0, 4);
         speedIndex = Math.Clamp(speedIndex, 0, 2);
         if (enabled)

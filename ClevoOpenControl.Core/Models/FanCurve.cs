@@ -16,6 +16,11 @@ public sealed class FanCurvePoint
 public sealed class FanCurve
 {
     public const int PointCount = 10;
+    /// <summary>Firmware editing floor (20%): keeps both fans turning at the lowest level.</summary>
+    public const int MinDutyPercent = 20;
+    public const int MaxTemperatureC = 100;
+    /// <summary>At and above this temperature the curve is pinned to 100% duty.</summary>
+    public const int ThermalFullDutyC = 90;
 
     public List<FanCurvePoint> Points { get; set; } = CreateDefaultPoints();
 
@@ -76,18 +81,30 @@ public sealed class FanCurve
         Points = Points.Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList(),
     };
 
-    /// <summary>Returns a sanitized copy: clamped values and strictly increasing temperatures.</summary>
+    /// <summary>
+    /// Returns a sanitized copy following the firmware edit rules: temperatures 0–100°C and
+    /// strictly increasing, duty 20–100% and non-decreasing, the final stage at 100%, and every
+    /// stage at or above 90°C pinned to 100% so the EC table keeps a full-speed thermal guard.
+    /// </summary>
     public FanCurve Normalized()
     {
         var copy = Clone();
-        int prev = -1;
-        for (int i = 0; i < copy.Points.Count; i++)
+        int count = copy.Points.Count;
+        int prevTemp = -1;
+        int prevDuty = MinDutyPercent;
+        for (int i = 0; i < count; i++)
         {
             var p = copy.Points[i];
-            p.Temperature = Math.Clamp(p.Temperature, 0, 110);
-            p.Duty = Math.Clamp(p.Duty, 0, 100);
-            if (i > 0 && p.Temperature <= prev) p.Temperature = Math.Min(110, prev + 1);
-            prev = p.Temperature;
+            // Keep room for all remaining stages so ten strictly increasing values fit in 0–100°C.
+            int maxAllowed = MaxTemperatureC - (count - 1 - i);
+            int minAllowed = i == 0 ? 0 : prevTemp + 1;
+            p.Temperature = Math.Clamp(p.Temperature, minAllowed, Math.Max(minAllowed, maxAllowed));
+            prevTemp = p.Temperature;
+            int duty = Math.Clamp(p.Duty, MinDutyPercent, 100);
+            if (duty < prevDuty) duty = prevDuty;
+            if (p.Temperature >= ThermalFullDutyC || i == count - 1) duty = 100;
+            p.Duty = duty;
+            prevDuty = duty;
         }
         return copy;
     }
@@ -107,20 +124,21 @@ public sealed class FanCurve
             {
                 double smoothed = original[i - 1] * 0.25 + original[i] * 0.5 + original[i + 1] * 0.25;
                 Points[i].Duty = (int)Math.Round(smoothed);
-                Points[i].Duty = Math.Clamp(Points[i].Duty, 0, 100);
+                Points[i].Duty = Math.Clamp(Points[i].Duty, MinDutyPercent, 100);
             }
         }
     }
 
     /// <summary>
     /// Evaluates the smooth monotone curve at a temperature in °C. Uses PCHIP tangents so the
-    /// result never overshoots the edited points and never runs below 0 or above 100 %.
+    /// result never overshoots the edited points, and applies the 20–100% floor plus a hard
+    /// thermal guard (80% at 86°C, 100% at 90°C) regardless of the stored curve values.
     /// </summary>
     public double Evaluate(double temperatureC)
     {
         var ordered = Points
             .Where(p => p is not null)
-            .Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = Math.Clamp(p.Duty, 0, 100) })
+            .Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = Math.Clamp(p.Duty, MinDutyPercent, 100) })
             .OrderBy(p => p.Temperature)
             .ToList();
 
@@ -133,10 +151,10 @@ public sealed class FanCurve
             else
                 unique.Add(p);
         }
-        if (unique.Count == 0) return 0;
-        if (unique.Count == 1) return Math.Clamp(unique[0].Duty, 0, 100);
-        if (temperatureC <= unique[0].Temperature) return Math.Clamp(unique[0].Duty, 0, 100);
-        if (temperatureC >= unique[^1].Temperature) return Math.Clamp(unique[^1].Duty, 0, 100);
+        if (unique.Count == 0) return ApplyThermalGuard(temperatureC, MinDutyPercent);
+        if (unique.Count == 1) return ApplyThermalGuard(temperatureC, unique[0].Duty);
+        if (temperatureC <= unique[0].Temperature) return ApplyThermalGuard(temperatureC, unique[0].Duty);
+        if (temperatureC >= unique[^1].Temperature) return ApplyThermalGuard(temperatureC, unique[^1].Duty);
 
         int n = unique.Count;
         double[] x = new double[n];
@@ -185,7 +203,15 @@ public sealed class FanCurve
         double h01 = -2 * t3 + 3 * t2;
         double h11 = t3 - t2;
         double value = h00 * y[k] + h10 * h[k] * m[k] + h01 * y[k + 1] + h11 * h[k] * m[k + 1];
-        return Math.Clamp(value, 0, 100);
+        return ApplyThermalGuard(temperatureC, value);
+    }
+
+    private static double ApplyThermalGuard(double temperatureC, double duty)
+    {
+        duty = Math.Clamp(duty, MinDutyPercent, 100);
+        if (temperatureC >= ThermalFullDutyC) return 100;
+        if (temperatureC >= 86) duty = Math.Max(duty, 80);
+        return Math.Clamp(duty, MinDutyPercent, 100);
     }
 
     private static double EndpointSlope(double h0, double h1, double d0, double d1)

@@ -103,6 +103,12 @@ public sealed class SettingsService
                     {
                         loaded.SettingsSchema = 9;
                     }
+                    // Schema 10 (0.0.2.10): remember the last detected model and ACPI devices
+                    // so startup can warn when hardware has changed or the ACPI bridge disappeared.
+                    if (loaded.SettingsSchema < 10)
+                    {
+                        loaded.SettingsSchema = 10;
+                    }
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
                     loaded.LegacyCustomFanCurves = null;
