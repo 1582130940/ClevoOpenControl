@@ -7,8 +7,7 @@ any other OEM or ODM. All product names and trademarks belong to their respectiv
 The following third-party components are used or bundled:
 
 - **[WPF UI](https://github.com/lepoco/wpfui)** 4.3.0 — MIT License.
-- **Fluent System Icons** — MIT License. Embedded by WPF UI for `SymbolIcon` glyphs. **Segoe Fluent Icons** is a
-  Microsoft Windows system font referenced by name when installed and is not distributed with this application.
+- **Fluent System Icons** — MIT License. Embedded by WPF UI for `SymbolIcon` glyphs.
 - **[NAudio.Wasapi](https://github.com/naudio/NAudio)** 22.0.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
@@ -21,7 +20,7 @@ The following third-party components are used or bundled:
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules
   `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin` and `SmbusI801.bin` are distributed in
   `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
-- **[.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Acquired by FluentSetup
+- **[.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** — GPL-3.0-or-later. The keycap
   geometry and 120-LED layout facts in `Controls/PerKeyLayout.cs` and related protocol notes were derived from this

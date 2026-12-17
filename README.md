@@ -86,7 +86,7 @@ showing any hardware feature.
   every disk, and PCH temperature; unreadable sensors show N/A. Core columns adjust to the card width and the package
   value aligns with the value column. The trend chart switches between 15 minutes, 1 hour and 3 hours.
 - **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
-  low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table has a fixed 10 levels, and curves
+  low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Maximum and MAX-Q modes force full duty through the
   PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
@@ -111,7 +111,7 @@ showing any hardware feature.
   definitions; Fn keys cannot be remapped. Power mode, touchpad, Fn lock and keyboard backlight use the app OSD,
   while brightness, volume, mute and airplane mode use the native Windows OSD.
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity defaults
-  to 50% and duration is selectable from 1 to 5 seconds, default 2 s; every notification has a centered icon badge.
+  to 50% and duration to 2 seconds, selectable from 1 to 5 seconds; every prompt has a centered icon badge.
 - **Battery** — battery gauge, capacity details, charge and discharge power, voltage and charging modes, verified
   again after applying a mode, plus a battery and power trend chart.
 - **Memory and NPU** — memory slot usage, type and speed, and Intel NPU usage.
@@ -119,7 +119,7 @@ showing any hardware feature.
   ACPI bridge information.
 - **Settings** — three languages, theme switching, sampling interval, a dedicated OSD card, startup behavior,
   minimize to tray on close, auto-start task, Control Center shield, import and cleanup of old settings, log
-  retention (3 days by default, or 7, 15 or 30 days) and a log folder shortcut.
+  retention and a log folder shortcut.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
   EcoQoS is enabled in the tray and the working set is trimmed. Logs rotate automatically.
@@ -149,8 +149,8 @@ showing any hardware feature.
 
 ## Compatibility
 
-Clevo Open Control targets Clevo laptops and, in theory, machines providing `ACPI\CLV0001` and `ACPI\CLV0002` ACPI
-bridges. Older models exposing only the `CLEVO_GET` ACPI WMI interface are detected as a fallback. Capability
+Clevo Open Control targets Clevo laptops and other machines exposing the `ACPI\CLV0001` and `ACPI\CLV0002` ACPI
+bridges. Older models with only the `CLEVO_GET` ACPI WMI interface are detected as a fallback. Capability
 probing decides which pages, switches, fan modes, performance controls and lighting backends are available;
 unconfirmed items are hidden. Flexikey macros and overclocking are not implemented.
 
@@ -239,7 +239,7 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | MSR, PCH and SMBus telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Supplemental GPU sensors |
-| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) / Segoe Fluent Icons | — | MIT / Windows system font | WPF UI icon font; Segoe Fluent Icons uses the system font and is not redistributed |
+| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI icon font |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or
@@ -250,8 +250,7 @@ GPL license. No ownership is claimed over any vendor binary, driver, firmware or
 
 Logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\`, including `app.log` and `setup-helper.log`. Logging is
 event-driven, duplicate messages are merged, logs rotate at a size limit with one backup, and entries older than the
-configured retention period are removed (3 days by default; 7, 15 or 30 days available). **Open log folder** in
-Settings opens the directory.
+configured retention period are removed; the default is 3 days. **Open log folder** in Settings opens the folder.
 
 Import and cleanup prefers the Control Center and Fn hotkeys and OSD uninstall paths, removing UWP and MSI packages,
 leftover services, install folders, shortcuts, startup entries and unsupported configuration files while keeping

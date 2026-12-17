@@ -1,6 +1,6 @@
 ## 0.0.2.9
-- Install and updates now check for missing components: when the .NET 11 Desktop Runtime is missing, the installer downloads it from Microsoft and installs it, with a manual download link if that fails; the setup helper keeps checking and repairing AcpiBridge, DCHU and PawnIO components.
-- Split OSD settings into their own card and added a log retention setting (3 / 7 / 15 / 30 days, default 3 days).
+- Installation and updates now check for missing components: when the .NET 11 Desktop Runtime is missing, the installer downloads and installs it from Microsoft, with a manual download link if that fails; the setup helper keeps checking and repairing AcpiBridge, DCHU and PawnIO components.
+- Split OSD settings into their own card and added a log retention setting with a 3-day default.
 - Duplicate log lines are merged and directory scans reduced; expired logs follow the retention setting.
 - Fixed the tray menu opening on the wrong monitor after switching displays and made the menu narrower.
 
