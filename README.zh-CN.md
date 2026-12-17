@@ -16,11 +16,11 @@
 </div>
 
 > [!IMPORTANT]
-> Clevo Open Control（简称 COC）是一个独立的社区项目，与蓝天（Clevo）、Insyde、Intel、NVIDIA 或任何笔记本 OEM
+> Clevo Open Control（简称 COC）是一个独立的社区项目，与 Clevo、Insyde、Intel、NVIDIA 或任何笔记本 OEM
 > 厂商均无关联，也未获得其认可、赞助或授权。所有产品名称、商标、驱动与二进制载荷均归各自所有者所有，使用风险自负。
 
-Clevo Open Control（蓝天开放控制中心）是面向蓝天笔记本的开源控制面板，使用 .NET 11 与 WPF UI 构建。它通过原版
-Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均先探测当前机型的能力，不支持的项目自动隐藏。
+Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 11 与 WPF UI 构建。它通过原版 Control Center
+使用的 EC、ACPI 与 DCHU 接口控制硬件；所有功能都会先检测当前机型是否支持，不支持的项目自动隐藏。
 
 ## 截图
 
@@ -60,9 +60,10 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
    `CLEVOCO.FnhotkeysandOSD`。COC 会接管两者的硬件控制与 Fn 热键功能。按提示重启电脑；BIOS 与 `ClevoXxx`
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
-   缺少 .NET 11 Desktop Runtime 时安装包会从微软官方下载并自动安装；如果下载或安装失败，会显示微软官方下载链接，可手动安装后重新运行安装包。
+   缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方下载并安装；失败时会给出官方下载链接，手动安装后可
+   重新运行安装包。
 3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失项：AcpiBridge 与 AcpiBridge1 驱动、设备
-   `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`、应用私有的 `InsydeDCHU.dll`，以及 PawnIO 与签名模块
+   `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`、应用自带的 `InsydeDCHU.dll`，以及 PawnIO 与签名模块
    `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`。按提示重启 Windows。
 4. 首次启动会显示使用须知，说明直接读写 ACPI、EC 与硬件设置的风险。确认后进入主界面；若组件仍有缺失，概览页
    会显示警告，可在“设置 → 驱动与依赖”中运行安装助手修复。
@@ -73,14 +74,14 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
   Fn 与 Win 锁、Caps/Num/Scroll 状态和显示与音频控制。不支持的项目自动隐藏，托盘菜单与界面共用固件声明的
   性能模式列表。检测到 Control Center 进程仍在运行时显示警告。
 - **自适应布局** — 各页面使用统一的响应式卡片布局，卡片保持自然高度，窗口变宽或最大化时自动增加列数并利用横向
-  空间，不会把单张卡片拉成长条。概览页在默认宽度下保持紧凑双列，最大化后显卡切换并入上方一行。
+  空间，不会把单张卡片拉成长条。概览页在默认宽度下保持原布局，最大化后显卡切换并入上方一行。
 - **温度** — 显示处理器封装与各核心温度、显卡核心与显存温度、全部内存模块温度、硬盘温度与 PCH 温度；无法读取时
-  显示 N/A。核心随卡片宽度自动分栏，封装温度与数值列对齐。底部趋势图可切换 15 分钟、1 小时或 3 小时。
+  显示 N/A。核心随卡片宽度自动分栏，封装温度与数值列对齐。底部趋势图可切换最近 15 分钟、1 小时或 3 小时。
 - **散热控制** — 按性能模式保存风扇策略，支持寂静模式、涡轮风扇、风扇转速补偿与低延迟主动控制，以及 10 点
   PCHIP 风扇曲线。EC 风扇表固定为 10 级，自定义曲线按性能模式与风扇分别保存，仅在“自定义”模式下可编辑；
   “恢复默认”载入内置平滑模板，范围为 35–90°C、20–100%。最大与 MAX-Q 模式在 EC 忽略模式位时通过
   PK04(1)/0xC1 占空比通道强制满载，切回自动、退出或休眠恢复时还原固件控制。
-- **性能** — 显示 MSR 0x610 与 RAPL 当前限制、PL1 与 PL2 及时间窗、实时 CPU 封装功耗、GPU 功耗与合计、
+- **性能** — 显示 MSR 0x610 与 RAPL 当前功耗限制、PL1 与 PL2 及时间窗、实时 CPU 封装功耗、GPU 功耗及两者合计、
   Control Center 保存值及 BIOS 默认值。可设置 PL1、PL2 与 PL1 时间，有效范围为 1–330 W、1–128 秒；PL2 时间
   未由 DCHU 单独保存，显示 N/A。提供 SpeedStep、Speed Shift EPP、NVIDIA 显卡功耗上限与 Dynamic Boost 余量。
   “Windows 功能”卡片包含硬件加速 GPU 计划（HAGS）与处理器核心解除停泊，底部为功耗趋势图。
@@ -92,16 +93,16 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
   单键 RGB 支持逐键闪烁，按键波纹与淡入淡出通过键盘钩子驱动。预览跟随硬件并遵循 Windows 显示动画设置。
   取色器内嵌在页面中，包含色域、色相条、16 色预设与 R/G/B/HEX 输入；当前效果不支持自定义颜色时自动置灰。
   预览下方显示当前效果、亮度、速度与颜色或分区数的配置摘要。
-- **Fn 快捷键** — 接管原版 Fn hotkeys and OSD 的功能，支持 Fn 锁、Win 锁、Fn 与 Win 交换以及 Caps、Num、Scroll
+- **Fn 快捷键** — 取代原版 Fn hotkeys and OSD 的功能，支持 Fn 锁、Win 锁、Fn 与 Win 交换以及 Caps、Num、Scroll
   状态。Fn 页面显示固件读取的 EC 版本、Fn 锁状态和当前机型的快捷键定义；Fn 键无法重映射。性能模式、触摸板、
   Fn 锁与键盘背光使用应用 OSD，亮度、音量、静音与飞行模式使用 Windows 原生 OSD。
-- **显示与音频** — 蓝光滤镜默认关闭，提供亮度、音量与静音控制。OSD 可调透明度，默认 50%，显示时长可选 1–5 秒，
-  默认 2 秒，所有通知带居中图标徽章。
+- **显示与音频** — 蓝光滤镜默认关闭，提供亮度、音量与静音控制。OSD 透明度默认 50%，显示时长可选 1–5 秒并默认
+  2 秒，所有提示都带有居中图标徽章。
 - **电池** — 显示电池图标、容量详情、充放电功率、电压与充电模式，设置后会重新读取确认；底部为电池与充放电功率趋势图。
 - **内存与 NPU** — 显示插槽占用、内存类型与频率以及 Intel NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 提供三语界面、主题切换、采样间隔、独立的屏幕显示（OSD）卡片、启动行为、关闭时最小化到托盘、
-  自启动任务、Control Center 屏蔽、导入并清理旧配置、日志保留时间（默认 3 天，可选 7、15、30 天）以及日志目录入口。
+- **设置** — 界面支持简体中文、繁体中文与英文，提供主题切换、采样间隔、独立的屏幕显示（OSD）卡片、启动行为、
+  关闭时最小化到托盘、自启动任务、Control Center 屏蔽、导入并清理旧配置、日志保留时间以及日志目录入口。
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
 - **资源占用** — 无常驻服务，也不上传遥测。窗口隐藏或最小化时暂停遥测轮询，启用 Windows EcoQoS 并回收工作集；
   日志自动轮转清理。
@@ -115,9 +116,9 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
   的实时值取决于固件是否开放 RAPL 及 BIOS 锁定状态，不可用或未配置的项目显示 N/A。SpeedStep、EPP 与核心解除
   停泊只修改 Windows 电源计划，不写 MSR；核心解除停泊仅修改交流供电，恢复值为 4%。EC 固件在高温下可能忽略过低
   的自定义风扇曲线，这是硬件保护，切回自动模式即可恢复默认策略。
-- **灯光与电池** — 取色器与配置摘要即时更新。蓝光滤镜通过显示 Gamma 校准实现，显示设置变化、分辨率或刷新率
+- **灯光与电池** — 取色器与配置摘要即时更新。蓝光滤镜通过显示 Gamma 校准实现，在显示设置变化、分辨率或刷新率
   切换、系统唤醒后会自动重新应用。电池充电阈值仅在固件支持时显示。
-- **趋势图** — 悬停显示时间、曲线名称与数值。在图表上拖拽可框选时间范围放大，点击“重置缩放”按钮或双击图表
+- **趋势图** — 悬停图表时显示时间、曲线名称与数值。在图表上拖拽可框选时间范围放大，点击“重置缩放”按钮或双击图表
   恢复完整范围。历史数据按所选范围保存在本地，过期样本自动清理，卸载时随用户数据删除，不会上传。应用重启、
   最小化或睡眠恢复后若采样中断，只保留最新连续曲线。
 - **驱动与卸载** — 首次安装和每次更新都会运行安装助手，检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、
@@ -126,18 +127,17 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
 
 ## 兼容性
 
-Clevo Open Control 面向蓝天笔记本，理论上适用于提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的机型；仅提供
-`CLEVO_GET` ACPI WMI 接口的旧款机型会在存在时作为回退被探测。页面、开关、风扇模式、性能控制与灯光后端都由能力
-探测决定，无法确认的项目一律隐藏。Flexikey 宏与超频功能不实现。
+Clevo Open Control 面向 Clevo 笔记本，也适用于提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的机型；仅提供
+`CLEVO_GET` ACPI WMI 接口的旧款机型会通过回退方式探测。页面、开关、风扇模式、性能控制与灯光后端都由能力探测
+决定，无法确认的项目一律隐藏。Flexikey 宏与超频功能不实现。
 
 ## 下载
 
 [![下载](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
 从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。缺少
-.NET 11 Desktop Runtime 时安装包会自动从微软官方下载安装，失败时给出官方下载链接；随后调用安装助手完成组件
-检查与驱动修复。覆盖安装会保留
-`%LOCALAPPDATA%\ClevoOpenControl` 中的设置与趋势历史，卸载时一并移除。
+.NET 11 Desktop Runtime 时，安装包会从微软官方下载并安装，失败时给出官方下载链接；随后调用安装助手完成组件
+检查与驱动修复。覆盖安装会保留 `%LOCALAPPDATA%\ClevoOpenControl` 中的设置与趋势历史，卸载时一并移除。
 
 ## 编译
 
@@ -189,7 +189,7 @@ PowerShell 5.1 或更高版本。
   涡轮标志参考。
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — PK04(1)/0xC1 占空比协议与风扇控制
   安全性研究参考。
-- **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — 蓝天 ACPI 与 WMI 接口参考。
+- **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI 与 WMI 接口参考。
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — 混合显卡 D3 无唤醒检测、采样间隔与
   EcoQoS 思路参考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 核心解除停泊、HAGS 开关与蓝光滤镜恢复思路参考。
@@ -210,7 +210,7 @@ PowerShell 5.1 或更高版本。
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | MSR、PCH 与 SMBus 遥测 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 补充 GPU 传感器 |
-| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) / Segoe Fluent Icons | — | MIT / Windows 系统字体 | WPF UI 图标字体；Segoe Fluent Icons 直接使用系统字体，不随软件分发 |
+| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 图标字体 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 是原样分发的厂商或上游
@@ -220,8 +220,8 @@ PowerShell 5.1 或更高版本。
 ## 日志与清理
 
 日志位于 `%LOCALAPPDATA%\ClevoOpenControl\logs\`，包括 `app.log` 与 `setup-helper.log`。日志只在发生事件或
-错误时写入，重复消息会自动合并；超过大小上限后自动轮转并保留一个备份，过期日志按设置中的保留时间清理（默认
-3 天，可选 7、15、30 天）。设置页的“打开日志目录”可直接打开该目录。
+错误时写入，重复消息会自动合并；超过大小上限后自动轮转并保留一个备份，过期日志按设置中的保留时间清理，默认
+保留 3 天。设置页的“打开日志目录”可直接打开该文件夹。
 
 “导入并清理”优先调用 Control Center 与 Fn hotkeys and OSD 的卸载路径，清除 UWP 与 MSI 包、残留服务、安装目录、
 快捷方式、启动项及不支持的配置文件，并保留驱动库中的 `CCDCHUService`。其他用户配置、`WindowsApps` 与系统管理
