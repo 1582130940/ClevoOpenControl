@@ -54,7 +54,7 @@ public static class SetupEngine
         if (missing.Count == 0) return 0;
         if (prompt)
         {
-            string separator = SetupText.Language == "en" ? ", " : "、";
+            string separator = SetupText.T("ListSeparator");
             string message = SetupText.T("AcpiGateMessage", string.Join(separator, missing));
             MessageBoxW(IntPtr.Zero, message, SetupText.T("AcpiGateTitle"),
                 0x00000010u | 0x00010000u | 0x00040000u);
@@ -116,7 +116,7 @@ public static class SetupEngine
         }
         catch (Exception ex)
         {
-            Log("Fatal: " + ex, AddLog);
+            Log(SetupText.T("LogFatal", ex), AddLog);
             exit = 1;
         }
         finally
@@ -171,7 +171,7 @@ public static class SetupEngine
         }
         if (dryRun)
         {
-            log(SetupText.T("DryRunSkipped") + @" (DCHU\InsydeDCHU.dll)");
+            log(SetupText.T("DryRunSkippedItem", @"DCHU\InsydeDCHU.dll"));
             return;
         }
         try
@@ -190,8 +190,9 @@ public static class SetupEngine
     {
         setStatus(SetupText.T("ComponentsChecking"), null);
         var missing = new List<string>();
+        var missingDrivers = new List<string>();
         string dchuPath = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
-        if (!File.Exists(dchuPath)) missing.Add("DCHU\\InsydeDCHU.dll");
+        if (!File.Exists(dchuPath)) missing.Add(@"DCHU\InsydeDCHU.dll");
 
         var requiredAcpiIds = HardwareGate.GetRequiredIds(baseDir);
         var presentAcpiIds = requiredAcpiIds.Where(HardwareGate.DeviceExists).ToList();
@@ -200,18 +201,17 @@ public static class SetupEngine
             if (!presentAcpiIds.Contains(id, StringComparer.OrdinalIgnoreCase))
                 missing.Add(id);
         }
-        bool driverMissing = false;
         foreach (var deviceId in presentAcpiIds)
         {
             bool bound = ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId));
-            if (!bound) { missing.Add(deviceId + " driver"); driverMissing = true; }
+            if (!bound) missingDrivers.Add(deviceId);
         }
 
         bool serviceExists = ServiceKeyExists("CCDCHUService");
         if (!serviceExists) missing.Add("CCDCHUService");
-        if (dryRun) return ReportComponents(missing, dryRun, setStatus, log);
+        if (dryRun) return ReportComponents(BuildMissingList(missing, missingDrivers), dryRun, setStatus, log);
 
-        if (driverMissing)
+        if (missingDrivers.Count > 0)
         {
             // A device may remain after the original Control Center uninstaller removed the driver.
             foreach (var target in AcpiTargets)
@@ -224,13 +224,8 @@ public static class SetupEngine
             }
             RunProcess("pnputil.exe", "/scan-devices", out _);
             Thread.Sleep(1500);
-            for (int i = missing.Count - 1; i >= 0; i--)
-            {
-                if (!missing[i].EndsWith(" driver", StringComparison.Ordinal)) continue;
-                string deviceId = missing[i][..^" driver".Length];
-                if (ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId)))
-                    missing.RemoveAt(i);
-            }
+            missingDrivers.RemoveAll(deviceId =>
+                ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId)));
         }
 
         if (!ServiceKeyExists("CCDCHUService") && presentAcpiIds.Contains(@"ACPI\CLV0002", StringComparer.OrdinalIgnoreCase))
@@ -249,7 +244,7 @@ public static class SetupEngine
             {
                 RunProcess("sc.exe", "start CCDCHUService", out _);
                 Thread.Sleep(1500);
-                if (!ServiceRunning("CCDCHUService")) missing.Add("CCDCHUService (not running)");
+                if (!ServiceRunning("CCDCHUService")) missing.Add(SetupText.T("ServiceNotRunning", "CCDCHUService"));
             }
         }
 
@@ -257,7 +252,15 @@ public static class SetupEngine
         {
             if (!missing.Any(m => m == "PawnIO")) missing.Add("PawnIO");
         }
-        return ReportComponents(missing, dryRun, setStatus, log);
+        return ReportComponents(BuildMissingList(missing, missingDrivers), dryRun, setStatus, log);
+    }
+
+    private static List<string> BuildMissingList(List<string> missing, List<string> missingDrivers)
+    {
+        var result = new List<string>(missing);
+        foreach (var deviceId in missingDrivers)
+            result.Add(SetupText.T("MissingDriver", deviceId));
+        return result;
     }
 
     private static int ReportComponents(List<string> missing, bool dryRun, Action<string, bool?> setStatus, Action<string> log)
@@ -268,7 +271,7 @@ public static class SetupEngine
             log(SetupText.T("LogComponentsReady"));
             return 0;
         }
-        string list = string.Join(", ", missing);
+        string list = string.Join(SetupText.T("ListSeparator"), missing);
         setStatus(SetupText.T("ComponentsMissing", list), false);
         log(SetupText.T("ComponentsMissing", list));
         return dryRun ? 0 : 1;
@@ -330,7 +333,7 @@ public static class SetupEngine
         setStatus(SetupText.T("PawnChecking"), null);
         Version expected = ReadPawnIoExpectedVersion(baseDir, setup);
         Version? installed = ReadPawnIoInstalledVersion();
-        log(SetupText.T("LogPawnIo", expected, installed?.ToString() ?? "none"));
+        log(SetupText.T("LogPawnIo", expected, installed?.ToString() ?? SetupText.T("NotInstalled")));
         if (installed is not null && installed >= expected)
         {
             setStatus(SetupText.T("PawnUpToDate", expected), true);
@@ -427,7 +430,7 @@ public static class SetupEngine
             log(SetupText.T("AcpiNoDevice"));
             return 0;
         }
-        log(SetupText.T("LogAcpi", string.Join(", ", presentDevices)));
+        log(SetupText.T("LogAcpi", string.Join(SetupText.T("ListSeparator"), presentDevices)));
 
         foreach (var target in AcpiTargets)
         {
@@ -468,7 +471,7 @@ public static class SetupEngine
                 log(SetupText.T("LogWarn", target.DeviceId, SetupText.T("DryRunSkipped")));
                 continue;
             }
-            setStatus(SetupText.T("AcpiUpdating", installed?.ToString() ?? "none", bundled), null);
+            setStatus(SetupText.T("AcpiUpdating", installed?.ToString() ?? SetupText.T("NotInstalled"), bundled), null);
             log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
             int code = RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out var output);
             log(SetupText.T("LogExit", "pnputil add-driver", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
@@ -619,10 +622,10 @@ public static class SetupEngine
                 CreateNoWindow = true,
             };
             using var proc = Process.Start(psi);
-            if (proc is null) { output = "Failed to start"; return -1; }
+            if (proc is null) { output = SetupText.T("ProcessFailedToStart"); return -1; }
             string stdout = proc.StandardOutput.ReadToEnd();
             string stderr = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(180_000)) { try { proc.Kill(true); } catch { } output = "Timeout"; return -2; }
+            if (!proc.WaitForExit(180_000)) { try { proc.Kill(true); } catch { } output = SetupText.T("ProcessTimeout"); return -2; }
             output = (stdout + " " + stderr).Trim();
             return proc.ExitCode;
         }

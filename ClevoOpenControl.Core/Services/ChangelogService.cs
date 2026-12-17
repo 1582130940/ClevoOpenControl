@@ -9,11 +9,18 @@ public static class ChangelogService
     {
         try
         {
-            var lang = string.IsNullOrWhiteSpace(language) ? LocalizationService.Instance.CurrentLanguage : language;
+            var loc = LocalizationService.Instance;
             var dir = Path.Combine(AppEnvironment.BaseDirectory, "Changelog");
-            var path = Path.Combine(dir, $"{lang}.md");
-            if (!File.Exists(path)) path = Path.Combine(dir, "en.md");
-            if (File.Exists(path)) return File.ReadAllText(path);
+            string[] candidates =
+            [
+                loc.GetChangelogFile(language),
+                loc.GetChangelogFile(loc.DefaultLanguage),
+            ];
+            foreach (string file in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string path = Path.Combine(dir, file);
+                if (File.Exists(path)) return File.ReadAllText(path);
+            }
         }
         catch (Exception ex) { AppEnvironment.Log("Load built-in changelog failed", ex); }
         return string.Empty;

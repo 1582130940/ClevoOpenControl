@@ -173,9 +173,9 @@ public partial class BatteryPage : UserControl
         var loc = AppServices.Loc;
         if (info is null)
         {
-            PercentText.Text = "—";
+            PercentText.Text = loc["Common.Dash"];
             StatusText.Text = loc["Battery.Unknown"];
-            LevelValue.Text = "—";
+            LevelValue.Text = loc["Common.Dash"];
             LevelBar.Value = 0;
             BatteryGauge.Level = 0;
             BatteryGauge.Charging = false;

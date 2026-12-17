@@ -5,7 +5,7 @@ namespace ClevoOpenControl.Models;
 /// <summary>Persistent user configuration stored in %LOCALAPPDATA%\ClevoOpenControl\settings.json.</summary>
 public sealed class AppSettings
 {
-    public string Language { get; set; } = "auto"; // auto | en | zh-CN | zh-TW
+    public string Language { get; set; } = "auto"; // auto | a code declared in Assets/Lang/languages.json
     public ThemePreference Theme { get; set; } = ThemePreference.System;
 
     public bool OsdEnabled { get; set; } = true;

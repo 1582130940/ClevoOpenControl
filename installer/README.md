@@ -52,7 +52,8 @@ back the installed files, shortcuts and registration. The check itself writes no
 - Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`; in-place updates keep settings and trend history.
 
 The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
-Settings, with component and driver status, progress, log copy and re-check.
+Settings, with component and driver status, progress, log copy and re-check. It reads the same `Assets\Lang\*.json`
+resources and language manifest as the main app.
 
 ## Scripts
 
