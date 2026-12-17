@@ -83,7 +83,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
         if (_initialized) return;
         _initialized = true;
         ApplyCapabilities();
-        BuildThemeMenu();
         ApplyLanguage();
         UpdateWindowStateVisuals();
         TitleVersion.Text = AppEnvironment.VersionDisplay;
@@ -107,7 +106,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
-        NavPower.Visibility = (caps.HasPowerControls || WindowsGraphicsSettingsService.IsSupported) ? Visibility.Visible : Visibility.Collapsed;
+        NavPower.Visibility = (caps.HasPowerControls || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl) ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         bool hasTemperatures = caps.HasCpuTemperature || caps.HasGpuTemperature || caps.HasPchTemperature ||
                                caps.HasMemoryTemperature || caps.HasDiskTemperature ||
@@ -124,7 +123,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
         TitleVersion.Text = AppEnvironment.VersionDisplay;
         Title = $"{loc["App.Name"]} {AppEnvironment.VersionDisplay}";
         CcWarningButton.ToolTip = loc["CcWarning.Tip"];
-        BuildThemeMenu();
         UpdateThemeVisuals();
         NavDashboardText.Text = loc["Nav.Dashboard"];
         NavCoolingText.Text = loc["Nav.Cooling"];
@@ -197,73 +195,20 @@ public partial class MainWindow : FluentWindow, IShellWindow
     // -----------------------------------------------------------------
     // Theme switch (title bar) and Control Center warning indicator
     // -----------------------------------------------------------------
-    private void BuildThemeMenu()
+    /// <summary>Cycles System -> Dark -> Light -> System on each click.</summary>
+    private static ThemePreference NextTheme(ThemePreference current) => current switch
     {
-        if (ThemeMenuPanel is null) return;
-        var loc = AppServices.Loc;
-        ThemeMenuPanel.Children.Clear();
-        var iconFont = (FontFamily)FindResource("IconFontFamily");
-        foreach (var pref in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light })
-        {
-            string label = pref switch
-            {
-                ThemePreference.Dark => loc["Settings.Theme.Dark"],
-                ThemePreference.Light => loc["Settings.Theme.Light"],
-                _ => loc["Settings.Theme.System"],
-            };
-            bool selected = AppServices.Settings.Current.Theme == pref;
-            var content = new Grid();
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var labelText = new TextBlock
-            {
-                Text = label,
-                FontFamily = (FontFamily)FindResource("AppFontFamily"),
-                FontSize = 12.5,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            labelText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            content.Children.Add(labelText);
-            if (selected)
-            {
-                var check = new TextBlock
-                {
-                    Text = "\uE73E",
-                    FontFamily = iconFont,
-                    FontSize = 12,
-                    Margin = new Thickness(12, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                check.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-                Grid.SetColumn(check, 1);
-                content.Children.Add(check);
-            }
-            var item = new System.Windows.Controls.Button
-            {
-                Style = (Style)FindResource("MenuItemButtonStyle"),
-                Margin = new Thickness(0, 1, 0, 1),
-                Content = content,
-                Tag = pref,
-            };
-            item.Click += ThemeMenuItem_Click;
-            ThemeMenuPanel.Children.Add(item);
-        }
-    }
+        ThemePreference.System => ThemePreference.Dark,
+        ThemePreference.Dark => ThemePreference.Light,
+        _ => ThemePreference.System,
+    };
 
     private void ThemeButton_Click(object sender, RoutedEventArgs e)
     {
-        BuildThemeMenu();
-        ThemePopup.IsOpen = !ThemePopup.IsOpen;
-    }
-
-    private void ThemeMenuItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: ThemePreference pref }) return;
-        ThemePopup.IsOpen = false;
-        AppServices.Settings.Current.Theme = pref;
+        var next = NextTheme(AppServices.Settings.Current.Theme);
+        AppServices.Settings.Current.Theme = next;
         AppServices.Settings.Save();
-        ThemeService.Apply(pref, this);
-        BuildThemeMenu();
+        ThemeService.Apply(next, this);
         UpdateThemeVisuals();
     }
 

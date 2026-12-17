@@ -75,6 +75,7 @@ public partial class SettingsPage : UserControl
         ThemeCombo.ItemsSource = _themes;
         StartupBehaviorCombo.ItemsSource = _startupOptions;
         IntervalCombo.ItemsSource = _intervalOptions;
+        ThemeService.ThemeApplied += (_, _) => SyncThemeSelection();
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; LoadFromSettings(); }
@@ -155,6 +156,18 @@ public partial class SettingsPage : UserControl
         string intervalFormat = loc["Settings.Interval.Value"];
         foreach (var option in _intervalOptions)
             option.Display = string.Format(intervalFormat, option.Milliseconds / 1000);
+    }
+
+    private void SyncThemeSelection()
+    {
+        if (!_initialized) return;
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == AppServices.Settings.Current.Theme) ?? _themes[0];
+        }
+        finally { _loading = previous; }
     }
 
     private void ShowResult(bool success, string title, string message)

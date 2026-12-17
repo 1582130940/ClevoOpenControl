@@ -33,8 +33,8 @@ capability-gating every hardware feature.
 | <img src="docs/screenshots/power.png" width="100%" alt="Performance" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
 | **Temperature** | **Fn keys** |
 | <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> |
-| **Theme switch** | **OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="Theme switch" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
+| **Light theme** | **OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
 ## Table of Contents
 
@@ -91,8 +91,11 @@ capability-gating every hardware feature.
   and may override hardware settings.
 - **Temperature** — dedicated sidebar page between Performance and Lighting: CPU package and per-physical-core
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
-  temperature, and PCH temperature; unavailable sensors or reads show N/A. A toggleable temperature/fan trend card
-  shows CPU/GPU temperatures and CPU/GPU fan RPM over the last 15 minutes, 1 hour or 3 hours.
+  temperature, and PCH temperature; unavailable sensors or reads show N/A. In the CPU card the package value aligns
+  with the left core value column, and cores are split into balanced columns (odd counts and hybrid topologies such
+  as 1P+4E place the extra core in the left column instead of leaving an empty trailing cell) with fixed-width value
+  columns. A toggleable temperature/fan trend card shows CPU/GPU temperatures and CPU/GPU fan RPM over the last
+  15 minutes, 1 hour or 3 hours.
 - **Supplemental sensors (LibreHardwareMonitor)** — opens only the GPU sensor group to read the GPU memory junction
   temperature (VRAM, which nvidia-smi does not expose on many laptop GPUs) via NVAPI and to fill missing nvidia-smi
   fields; CPU, PCH, memory, disks and EC data stay on the project's own PawnIO / DCHU / native readers.
@@ -103,14 +106,16 @@ capability-gating every hardware feature.
   (35–90°C, 20–100%, based on the upstream Clevo fan curve). Maximum / MAX-Q modes force full duty
   through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
   switching back, exit or resume from sleep.
-- **Performance** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
-  settings): active MSR 0x610/RAPL limits, separate PL1/PL2 time windows, live CPU package power, GPU power and
-  CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL times split into PL1/PL2 and N/A for
-  unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W, PL1 time 1–128 s); CPU SpeedStep,
-  Speed Shift EPP (0–100), CPU core unparking (sets Windows' "minimum unparked cores" to 100% on AC power), NVIDIA
-  GPU board power limit with live ceiling, default and Dynamic Boost headroom, and a Windows features card for
-  hardware-accelerated GPU scheduling (HAGS, `HwSchMode`, restart required). Valid ranges are shown inline in each
-  card description, and a toggleable power trend card plots CPU/GPU power with hover readouts and drag-to-zoom.
+- **Performance** — dedicated sidebar page with two independent card columns (left: live power, CPU power features,
+  GPU power limit; right: CC saved values, PL settings, Windows features), so every card keeps its natural height
+  without stretched neighbours or large blank areas: active MSR 0x610/RAPL limits, separate PL1/PL2 time windows,
+  live CPU package power, GPU power and CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL
+  times split into PL1/PL2 and N/A for unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W,
+  PL1 time 1–128 s); CPU SpeedStep, Speed Shift EPP (0–100), NVIDIA GPU board power limit with live ceiling, default
+  and Dynamic Boost headroom. The Windows features card groups system-level switches: hardware-accelerated GPU
+  scheduling (HAGS, `HwSchMode`, restart required) and CPU core unparking (sets Windows' "minimum unparked cores" to
+  100% on AC power), each shown only when supported. Valid ranges are shown inline in each card description, and a
+  toggleable power trend card plots CPU/GPU power with hover readouts and drag-to-zoom.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
@@ -144,7 +149,7 @@ capability-gating every hardware feature.
   memory and disk temperatures are shown on the Temperature page.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
-- **Settings** — three languages, theme (also switchable from the title bar), telemetry sampling interval (1 / 2 / 3
+- **Settings** — three languages, theme (the title-bar theme button cycles System → Dark → Light on click), telemetry sampling interval (1 / 2 / 3
   / 5 s), startup behavior, minimize-to-tray-on-close, elevated auto-start for any user logon with localized task
   metadata, OSD, CC shield, import-and-clean of old Control Center configs and log folder shortcut; the setup helper
   follows the theme saved by COC.
@@ -175,8 +180,9 @@ capability-gating every hardware feature.
   resume. Battery charge thresholds appear only when firmware exposes them and are verified by read-back.
 - **Trends & Windows features** — Hovering a trend chart shows an opaque readout card (time, series names and
   values) without blur or translucent backgrounds to save resources; drag on the chart to zoom to a selected time
-  range and double-click to reset. Hardware-accelerated GPU scheduling (HAGS) is toggled on the Performance page
-  through `HwSchMode` and takes effect after a restart; the Hypervisor boot setting is never modified. Safe mode
+  range and double-click to reset. Hardware-accelerated GPU scheduling (HAGS) and CPU core unparking
+  live together in the Performance page's Windows features card; HAGS is toggled through `HwSchMode` and takes effect after
+  a restart, while core unparking only edits the AC value of Windows power plans; the Hypervisor boot setting is never modified. Safe mode
   writes no hardware or system settings.
 - **Drivers & uninstall** — Keep the original `AcpiBridge` (`ACPI\CLV0001`, `ACPI\CLV0002`) and `CCDCHUService`
   components; the setup helper repairs them if the Control Center uninstaller removed them. Never run Control Center or

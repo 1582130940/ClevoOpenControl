@@ -498,7 +498,7 @@
   "Autostart.Author": "Clevo Open Control",
   "Autostart.Description": "Clevo Open Control — starts elevated when any user logs on to manage fans, power and lighting.",
   "Theme.MenuTitle": "Theme",
-  "Theme.SwitchTooltip": "Theme: {0}",
+  "Theme.SwitchTooltip": "Theme: {0} (click to switch)",
   "CcWarning.Title": "Control Center is still running",
   "CcWarning.Running": "Control Center processes are still running: {0}. They may override fan and power settings.",
   "CcWarning.RunningShield": "Control Center processes are running: {0}. The CC shield is trying to stop them.",
