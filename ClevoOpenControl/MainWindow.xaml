@@ -113,16 +113,6 @@
                             <TextBlock x:Name="NavPowerText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem x:Name="NavLighting" Tag="lighting">
-                        <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavLightingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconLightbulb}" />
-                                </Canvas>
-                            </Viewbox>
-                            <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
-                        </StackPanel>
-                    </ListBoxItem>
                     <ListBoxItem x:Name="NavTemperature" Tag="temperature">
                         <StackPanel HorizontalAlignment="Center">
                             <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -131,6 +121,16 @@
                                 </Canvas>
                             </Viewbox>
                             <TextBlock x:Name="NavTemperatureText" Style="{StaticResource NavLabelStyle}" />
+                        </StackPanel>
+                    </ListBoxItem>
+                    <ListBoxItem x:Name="NavLighting" Tag="lighting">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="NavLightingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconLightbulb}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
