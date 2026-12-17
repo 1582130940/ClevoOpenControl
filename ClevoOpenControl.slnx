@@ -1,6 +1,8 @@
 <Solution>
   <Project Path="ClevoOpenControl.Core/ClevoOpenControl.Core.csproj" />
-  <Project Path="ClevoOpenControl.Probe/ClevoOpenControl.Probe.csproj" />
+  <Project Path="ClevoOpenControl.UI/ClevoOpenControl.UI.csproj" />
+  <Project Path="ClevoOpenControl.Views/ClevoOpenControl.Views.csproj" />
   <Project Path="ClevoOpenControl.SetupHelper/ClevoOpenControl.SetupHelper.csproj" />
+  <Project Path="ClevoOpenControl.Probe/ClevoOpenControl.Probe.csproj" />
   <Project Path="ClevoOpenControl/ClevoOpenControl.csproj" />
 </Solution>
