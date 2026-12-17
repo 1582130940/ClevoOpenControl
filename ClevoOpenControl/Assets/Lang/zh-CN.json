@@ -537,6 +537,5 @@
   "Temperature.Disk": "硬盘 {0}",
   "Temperature.DiskTemperature": "硬盘温度",
   "Temperature.Mainboard": "主板",
-  "Temperature.MainboardTemp": "主板 / PCH 温度",
-  "Temperature.Source": "来源：{0}"
+  "Temperature.MainboardTemp": "PCH 温度"
 }

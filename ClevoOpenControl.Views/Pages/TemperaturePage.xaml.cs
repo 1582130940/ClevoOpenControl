@@ -159,15 +159,6 @@ public partial class TemperaturePage : UserControl
         }
 
         BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
-        if (!string.IsNullOrWhiteSpace(s.PchTemperatureSource))
-        {
-            BoardSourceText.Text = string.Format(loc["Temperature.Source"], s.PchTemperatureSource);
-            BoardSourceText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            BoardSourceText.Visibility = Visibility.Collapsed;
-        }
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
         GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
