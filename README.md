@@ -85,7 +85,7 @@ capability-gating every hardware feature.
   controls. Everything unsupported is hidden, and the tray menu and power-mode selector share the firmware-declared
   mode list. A warning banner (and title-bar warning icon) appears when Control Center processes are still running
   and may override hardware settings.
-- **Temperature** — dedicated sidebar page between Lighting and Battery: CPU package and per-physical-core
+- **Temperature** — dedicated sidebar page between Power and Lighting: CPU package and per-physical-core
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
   temperature, and mainboard/PCH temperature with source; unavailable sensors or reads show N/A.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,

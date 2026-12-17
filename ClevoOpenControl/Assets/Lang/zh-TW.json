@@ -537,6 +537,5 @@
   "Temperature.Disk": "硬碟 {0}",
   "Temperature.DiskTemperature": "硬碟溫度",
   "Temperature.Mainboard": "主機板",
-  "Temperature.MainboardTemp": "主機板 / PCH 溫度",
-  "Temperature.Source": "來源：{0}"
+  "Temperature.MainboardTemp": "PCH 溫度"
 }
