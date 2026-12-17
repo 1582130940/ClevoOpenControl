@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using ClevoOpenControl.Models;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
@@ -10,6 +11,32 @@ public static class ThemeService
 {
     /// <summary>Raised after the application theme changes so custom-drawn controls can repaint.</summary>
     public static event EventHandler? ThemeApplied;
+
+    static ThemeService()
+    {
+        try { ApplicationThemeManager.Changed += OnApplicationThemeChanged; } catch { }
+    }
+
+    private static void OnApplicationThemeChanged(ApplicationTheme theme, Color accent)
+    {
+        UpdateOpenWindows(theme);
+    }
+
+    /// <summary>
+    /// Re-applies Mica and the immersive dark-mode window attribute to every open FluentWindow.
+    /// WPF-UI only updates Application.Current.MainWindow, which leaves non-modal dialogs with
+    /// a stale title bar/backdrop after switching between light and dark themes.
+    /// </summary>
+    private static void UpdateOpenWindows(ApplicationTheme theme)
+    {
+        if (Application.Current is null) return;
+        foreach (Window window in Application.Current.Windows)
+        {
+            if (window is not FluentWindow) continue;
+            try { WindowBackgroundManager.UpdateBackground(window, theme, WindowBackdropType.Mica); }
+            catch (Exception ex) { AppEnvironment.Log("Window theme update failed", ex); }
+        }
+    }
 
     public static void Apply(ThemePreference preference, Window window)
     {

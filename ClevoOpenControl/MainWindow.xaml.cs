@@ -107,7 +107,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
-        NavPower.Visibility = caps.HasPowerControls ? Visibility.Visible : Visibility.Collapsed;
+        NavPower.Visibility = (caps.HasPowerControls || WindowsGraphicsSettingsService.IsSupported) ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         bool hasTemperatures = caps.HasCpuTemperature || caps.HasGpuTemperature || caps.HasPchTemperature ||
                                caps.HasMemoryTemperature || caps.HasDiskTemperature ||

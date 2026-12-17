@@ -81,7 +81,7 @@
                             <TextBlock Grid.Row="2" x:Name="NpuUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="NpuUsageValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
-                        <Border x:Name="BatteryDivider" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
+                        <Border x:Name="BatteryDivider" Style="{StaticResource SectionDividerStyle}" Margin="0,8,0,8" />
                         <TextBlock x:Name="BatterySectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -108,7 +108,7 @@
                             <TextBlock Grid.Row="2" x:Name="MemorySpecLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="MemorySpecValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
-                        <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8,0,8" />
                         <TextBlock x:Name="DiskSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -192,7 +192,7 @@
                                 <ui:Button x:Name="GpuApplyButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                            Appearance="Primary" Click="GpuApplyButton_Click" />
                             </Grid>
-                            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,9,0,7" />
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,9,0,7" />
                             <Grid x:Name="GpuStatusGrid">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
