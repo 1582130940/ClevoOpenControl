@@ -118,14 +118,26 @@
             <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Border Style="{StaticResource PillStyle}" Margin="0,0,0,8" Padding="10,6">
-                        <StackPanel>
-                            <TextBlock x:Name="ComponentsStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,2" />
-                            <TextBlock x:Name="ComponentsStatusText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,0,6" />
-                            <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,2" />
-                            <TextBlock x:Name="AcpiStatusText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="DriversDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ComponentsStatusGlyph" FontFamily="{StaticResource IconFontFamily}" FontSize="14"
+                                   VerticalAlignment="Top" Margin="0,1,8,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="ComponentsStatusLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="ComponentsStatusText" Style="{StaticResource SubtleTextStyle}"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,2,0,0" />
                         </StackPanel>
-                    </Border>
+                    </Grid>
+
+                    <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
+                    <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,6" />
+                    <StackPanel x:Name="AcpiDevicePanel" Margin="0,0,0,10" />
+
                     <StackPanel Orientation="Horizontal">
                         <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
                         <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />

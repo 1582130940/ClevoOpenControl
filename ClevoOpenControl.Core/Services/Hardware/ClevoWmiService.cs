@@ -12,6 +12,11 @@ namespace ClevoOpenControl.Services.Hardware;
 public static class ClevoWmiService
 {
     private static readonly object Gate = new();
+    private const int MaxWmiWritesPerWindow = 30;
+    private const long WmiWindowMs = 10_000;
+    private static readonly Queue<long> WmiWriteTicks = new();
+    private static long _wmiWriteBlockedUntil;
+    private static long _lastWmiWriteLog;
     private static bool _checked;
     private static string? _instancePath;
 
@@ -69,9 +74,55 @@ public static class ClevoWmiService
         }
     }
 
+    private static bool AllowWmiWriteLocked()
+    {
+        long now = Environment.TickCount64;
+        if (now < _wmiWriteBlockedUntil)
+        {
+            if (now - _lastWmiWriteLog >= 1_000)
+            {
+                _lastWmiWriteLog = now;
+                AppEnvironment.Log("EC fence: CLEVO_GET WMI write cooling down");
+            }
+            return false;
+        }
+        while (WmiWriteTicks.Count > 0 && now - WmiWriteTicks.Peek() >= WmiWindowMs)
+            WmiWriteTicks.Dequeue();
+        if (WmiWriteTicks.Count >= MaxWmiWritesPerWindow)
+        {
+            _wmiWriteBlockedUntil = now + 2_000;
+            if (now - _lastWmiWriteLog >= 1_000)
+            {
+                _lastWmiWriteLog = now;
+                AppEnvironment.Log($"EC fence: CLEVO_GET WMI writes exceeded {MaxWmiWritesPerWindow} in {WmiWindowMs / 1000} s; blocking 2 s");
+            }
+            return false;
+        }
+        WmiWriteTicks.Enqueue(now);
+        return true;
+    }
+
+    private static bool IsAllowedLegacyPacket(uint packet)
+    {
+        byte sub = (byte)((packet >> 24) & 0xFF);
+        return sub is 0xE0 or 0xF0 or 0xF1 or 0xF2 or 0xF4 or 0x70 or 0x10 or 0x33 or 0xB0 or 0x80 or 0xA0;
+    }
+
     /// <summary>Sends a raw 32-bit SetKBLED packet (same layout as SetDCHU_Data(103, ...)).</summary>
-    public static bool TrySendKbLed(uint packet) =>
-        TryInvoke("SetKBLED", packet, out _) || TryInvoke("SetKBLED", null, out _);
+    public static bool TrySendKbLed(uint packet)
+    {
+        if (!IsAllowedLegacyPacket(packet))
+        {
+            AppEnvironment.Log($"EC fence: CLEVO_GET SetKBLED packet 0x{packet:X8} rejected");
+            return false;
+        }
+        if (AppEnvironment.IsSafeMode || !IsAvailable()) return false;
+        lock (Gate)
+        {
+            if (!AllowWmiWriteLocked()) return false;
+        }
+        return TryInvoke("SetKBLED", packet, out _);
+    }
 
     /// <summary>Reads fan telemetry through Fan1Info/Fan2Info/GetFan12RPM (read-only).</summary>
     public static bool TryReadFanTelemetry(out byte[] buffer)

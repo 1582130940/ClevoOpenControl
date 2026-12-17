@@ -197,7 +197,7 @@ public static class WindowsProcessorPolicyService
         uint max = ProcessorStateMax;
         bool a = TryWritePair(ProcThrottleMin, min, min);
         bool b = TryWritePair(ProcThrottleMax, max, max);
-        return a && b;
+        return a && b && TryReadSpeedStep(out var actual) && actual == enabled;
     }
 
     public static bool TryReadSpeedShiftEpp(out int ac, out int dc)
@@ -221,6 +221,7 @@ public static class WindowsProcessorPolicyService
         {
             lock (MockGate) { _mockEpp = value; return true; }
         }
-        return TryWritePair(PerfEpp, (uint)value, (uint)value);
+        if (!TryWritePair(PerfEpp, (uint)value, (uint)value)) return false;
+        return TryReadPair(PerfEpp, out var ac, out var dc) && ac == (uint)value && dc == (uint)value;
     }
 }

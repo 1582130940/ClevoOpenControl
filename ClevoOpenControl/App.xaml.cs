@@ -171,6 +171,17 @@ public partial class App : Application
         var probeWatch = System.Diagnostics.Stopwatch.StartNew();
         await AppServices.Hardware.InitializeAsync();
         AppEnvironment.Log($"Hardware probe completed in {probeWatch.ElapsedMilliseconds} ms");
+        if (!AppEnvironment.IsSafeMode)
+        {
+            var caps = AppServices.Hardware.Capabilities;
+            var hardwareReport = HardwareEnvironment.Evaluate(caps,
+                settings.LastHardwareModel, settings.LastHardwareBoard, settings.LastHardwareAcpi);
+            ShowHardwareNoticeIfNeeded(hardwareReport, settings);
+            settings.LastHardwareModel = caps.Model ?? string.Empty;
+            settings.LastHardwareBoard = caps.BoardName ?? string.Empty;
+            settings.LastHardwareAcpi = ClevoHardware.BuildSignature(hardwareReport.CurrentAcpiIds);
+            AppServices.Settings.Save();
+        }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000)) { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
@@ -180,15 +191,27 @@ public partial class App : Application
             {
                 var startupFanMode = AppServices.Hardware.GetFanMode();
                 var startupPowerMode = AppServices.Hardware.GetPowerMode();
-                if (startupFanMode == FanMode.Custom && settings.ActiveFanControl)
-                    AppServices.FanController.Activate(settings.GetFanCurves(startupPowerMode));
-                else if (startupFanMode != FanMode.Custom)
-                    // Re-apply the saved mode: releases any stale C1 duty and, for Max/MaxQ,
-                    // engages the 100% manual fallback on ECs that ignore the D7 mode command.
-                    AppServices.Hardware.SetFanMode(startupFanMode);
+                if (startupFanMode == FanMode.Custom)
+                {
+                    // The EC custom table resets on reboot; restore the saved per-mode curve
+                    // before handing control to the active scheduler or back to firmware.
+                    try
+                    {
+                        if (!AppServices.Hardware.WriteFanCurves(settings.GetFanCurves(startupPowerMode)))
+                            AppEnvironment.Log("Fan curve startup restore failed");
+                    }
+                    catch (Exception ex) { AppEnvironment.Log("Fan curve startup restore failed", ex); }
+                    if (settings.ActiveFanControl)
+                        AppServices.FanController.Activate(settings.GetFanCurves(startupPowerMode));
+                    else
+                        AppServices.Hardware.RestoreFirmwareFanAuto();
+                }
                 else
-                    // Custom table without the active scheduler: hand channels back to firmware.
-                    AppServices.Hardware.RestoreFirmwareFanAuto();
+                {
+                    // Re-apply the saved mode: releases any stale C1 duty and, for Max/MaxQ,
+                    // engages the 100% fallback only when the EC ignores the D7 mode command.
+                    AppServices.Hardware.SetFanMode(startupFanMode);
+                }
             }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
@@ -337,6 +360,67 @@ public partial class App : Application
 
         if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
             ShowTrayMenu(520, 520);
+    }
+
+    private static string JoinHardwareIds(IEnumerable<string> ids)
+    {
+        string separator = AppServices.Loc.CurrentLanguage == "en" ? ", " : "、";
+        return string.Join(separator, ids);
+    }
+
+    private static void ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings)
+    {
+        bool missing = report.MissingAcpiIds.Count > 0;
+        bool changed = report.ModelChanged || report.BoardChanged;
+        if (!missing && !changed) return;
+        var loc = AppServices.Loc;
+        var caps = AppServices.Hardware.Capabilities;
+        string title = loc["HardwareNotice.Title"];
+        string heading;
+        string subtitle;
+        string body;
+        if (missing && report.PreviouslyComplete)
+        {
+            heading = loc["HardwareNotice.Heading.Missing"];
+            subtitle = loc["HardwareNotice.Subtitle.Missing"];
+            body = string.Format(loc["HardwareNotice.Body.Missing"],
+                JoinHardwareIds(report.PreviousAcpiIds), JoinHardwareIds(report.MissingAcpiIds));
+        }
+        else if (missing)
+        {
+            heading = loc["HardwareNotice.Heading.Unsupported"];
+            subtitle = loc["HardwareNotice.Subtitle.Unsupported"];
+            body = string.Format(loc["HardwareNotice.Body.Unsupported"], JoinHardwareIds(report.MissingAcpiIds));
+        }
+        else
+        {
+            heading = loc["HardwareNotice.Heading.Changed"];
+            subtitle = loc["HardwareNotice.Subtitle.Changed"];
+            body = string.Format(loc["HardwareNotice.Body.Changed"],
+                string.IsNullOrWhiteSpace(settings.LastHardwareModel) && string.IsNullOrWhiteSpace(settings.LastHardwareBoard)
+                    ? loc["Common.Dash"]
+                    : $"{settings.LastHardwareModel} / {settings.LastHardwareBoard}");
+        }
+
+        string currentModel = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Dash"] : caps.Model;
+        string currentBoard = string.IsNullOrWhiteSpace(caps.BoardName) ? loc["Common.Dash"] : caps.BoardName;
+        string detail = string.Format(loc["HardwareNotice.Current"], currentModel, currentBoard);
+        if (report.HadPreviousSnapshot)
+        {
+            string previousModel = string.IsNullOrWhiteSpace(settings.LastHardwareModel) ? loc["Common.Dash"] : settings.LastHardwareModel;
+            string previousBoard = string.IsNullOrWhiteSpace(settings.LastHardwareBoard) ? loc["Common.Dash"] : settings.LastHardwareBoard;
+            detail += Environment.NewLine + string.Format(loc["HardwareNotice.Previous"], previousModel, previousBoard);
+        }
+        AppEnvironment.Log(missing
+            ? $"Hardware notice: missing ACPI devices [{JoinHardwareIds(report.MissingAcpiIds)}], previous [{JoinHardwareIds(report.PreviousAcpiIds)}], model={currentModel}, board={currentBoard}"
+            : $"Hardware notice: model/board changed, model={currentModel}, board={currentBoard}");
+        try
+        {
+            var notice = new HardwareNoticeWindow(title, heading, subtitle, body, detail);
+            ThemeService.Apply(settings.Theme, notice);
+            notice.ShowDialog();
+        }
+        catch (Exception ex) { AppEnvironment.Log("Hardware notice failed", ex); }
     }
 
     private void OnFnHotkey(object? sender, FnHotkeyEventArgs e)

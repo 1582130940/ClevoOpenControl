@@ -32,6 +32,8 @@ public sealed class LightBarService : IDisposable
     private IntPtr _handle = InvalidHandle;
     private bool _initialized;
     private bool _available;
+    private string _lastSignature = string.Empty;
+    private long _lastApplyTick;
 
     public bool IsAvailable
     {
@@ -213,6 +215,9 @@ public sealed class LightBarService : IDisposable
                 brightness = Math.Clamp(brightness, 0, 4);
                 speed = Math.Clamp(speed, 1, 3);
                 colorId = Math.Clamp(colorId, 1, 7);
+                string signature = $"{firmwareMode}:{brightness}:{speed}:{colorId}";
+                long now = Environment.TickCount64;
+                if (signature == _lastSignature && now - _lastApplyTick < 150) return true;
 
                 var state = new byte[19];
                 if (DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var existing))
@@ -247,6 +252,11 @@ public sealed class LightBarService : IDisposable
                 if (!sent) return false;
 
                 bool saved = DchuProtocol.WriteAppLinearBytes(AppLightBarStateAddress, state);
+                if (saved)
+                {
+                    _lastSignature = signature;
+                    _lastApplyTick = Environment.TickCount64;
+                }
                 AppEnvironment.Log($"Light bar applied: mode={firmwareMode} brightness={brightness} speed={speed} color={colorId} saved={saved}");
                 return saved;
             }

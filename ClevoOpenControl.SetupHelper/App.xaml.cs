@@ -14,6 +14,13 @@ public partial class App : Application
         var options = SetupOptions.Parse(e.Args);
         SetupText.Language = SetupText.ResolveLanguage(options.Language);
 
+        if (options.CheckAcpi)
+        {
+            int exit = SetupEngine.CheckAcpiHardwareOnly(AppContext.BaseDirectory, options.Prompt);
+            Shutdown(exit);
+            return;
+        }
+
         if (options.Silent)
         {
             int exit = SetupEngine.Run(options, report: null);

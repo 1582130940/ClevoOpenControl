@@ -300,6 +300,7 @@ public sealed class PerKeyEffectEngine : IDisposable
     {
         bool on = true;
         bool pausedBySleep = false;
+        int consecutiveFailures = 0;
         while (!token.IsCancellationRequested)
         {
             if (IsAsleep())
@@ -328,6 +329,7 @@ public sealed class PerKeyEffectEngine : IDisposable
                             bool wakeOk = SendMatrix(_hid, frame);
                             wakeOk &= _hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
                             _blinkOn = wakeOk;
+                            if (wakeOk) consecutiveFailures = 0;
                         }
                     }
                     catch (Exception ex) { AppEnvironment.Log("Per-key blink wake failed", ex); }
@@ -343,27 +345,44 @@ public sealed class PerKeyEffectEngine : IDisposable
                 if (!_running || _hid is null) break;
                 try
                 {
+                    bool ok = true;
                     if (!_enabled || _brightness <= 0)
                     {
                         _blinkOn = false;
-                        _hid.TrySend(9, 0, 0, 0, 0);
+                        ok = _hid.TrySend(9, 0, 0, 0, 0);
                     }
                     else if (on)
                     {
                         var frame = PrepareBlinkFrame(_blinkRandom);
-                        SendMatrix(_hid, frame);
-                        _hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
-                        _blinkOn = true;
+                        ok = SendMatrix(_hid, frame);
+                        ok &= _hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
+                        _blinkOn = ok;
                     }
                     else
                     {
-                        _hid.TrySend(9, 0, 0, 0, 0);
+                        ok = _hid.TrySend(9, 0, 0, 0, 0);
                         _blinkOn = false;
                     }
+                    if (!ok)
+                    {
+                        consecutiveFailures++;
+                        if (consecutiveFailures >= 5)
+                        {
+                            AppEnvironment.Log("Per-key blink stopped after repeated HID write failures");
+                            _running = false;
+                            break;
+                        }
+                    }
+                    else consecutiveFailures = 0;
                 }
                 catch (Exception ex)
                 {
                     AppEnvironment.Log("Per-key blink tick failed", ex);
+                    if (++consecutiveFailures >= 5)
+                    {
+                        _running = false;
+                        break;
+                    }
                 }
             }
         }
@@ -428,6 +447,7 @@ public sealed class PerKeyEffectEngine : IDisposable
     {
         var events = _events;
         if (events is null) return;
+        int consecutiveFailures = 0;
         try
         {
             foreach (byte key in events.GetConsumingEnumerable(token))
@@ -446,7 +466,17 @@ public sealed class PerKeyEffectEngine : IDisposable
                     {
                         ok = _hid.TrySend(cmd, 0xFF, key, 0, 0);
                     }
-                    if (!ok) AppEnvironment.Log($"Per-key {_effect} event send failed (key=0x{key:X2})");
+                    if (!ok)
+                    {
+                        AppEnvironment.Log($"Per-key {_effect} event send failed (key=0x{key:X2})");
+                        if (++consecutiveFailures >= 5)
+                        {
+                            AppEnvironment.Log($"Per-key {_effect} stopped after repeated HID write failures");
+                            _running = false;
+                            break;
+                        }
+                    }
+                    else consecutiveFailures = 0;
                 }
             }
         }

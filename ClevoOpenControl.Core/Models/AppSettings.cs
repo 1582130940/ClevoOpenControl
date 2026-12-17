@@ -12,7 +12,7 @@ public sealed class AppSettings
     public int OsdOpacity { get; set; } = 50; // 20..100 percent
     public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 9;
+    public int SettingsSchema { get; set; } = 10;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
@@ -52,6 +52,9 @@ public sealed class AppSettings
     public int Volume { get; set; } = 50;
     public bool Muted { get; set; }
 
+    public string LastHardwareModel { get; set; } = string.Empty;
+    public string LastHardwareBoard { get; set; } = string.Empty;
+    public string LastHardwareAcpi { get; set; } = string.Empty;
     public string LastNotifiedVersion { get; set; } = string.Empty;
     public bool CcConfigImported { get; set; }
     public bool UnsupportedConfigsCleaned { get; set; }

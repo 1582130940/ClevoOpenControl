@@ -155,6 +155,9 @@ public partial class LightingPage : UserControl
             else
             {
                 _selectedEffect = Enum.IsDefined(typeof(KeyboardEffect), _state.Effect) ? _state.Effect : KeyboardEffect.Wave;
+                if (caps.KeyboardBackend == KeyboardBackend.MultiZone &&
+                    _selectedEffect is KeyboardEffect.Blink or KeyboardEffect.Fn or KeyboardEffect.FadeInOut)
+                    _selectedEffect = KeyboardEffect.Custom;
             }
             if (EffectPanel.Children.Count == 0) BuildEffectRadios();
             SelectEffectRadio(_selectedEffect);
@@ -404,6 +407,14 @@ public partial class LightingPage : UserControl
                     ? [KeyboardEffect.Custom, KeyboardEffect.Breathe, KeyboardEffect.Wave, KeyboardEffect.Random,
                        KeyboardEffect.FadeInOut, KeyboardEffect.Scan, KeyboardEffect.Blink]
                     : [KeyboardEffect.Custom];
+            }
+            else if (AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
+            {
+                effects =
+                [
+                    KeyboardEffect.Wave, KeyboardEffect.Breathe, KeyboardEffect.Scan,
+                    KeyboardEffect.Random, KeyboardEffect.Ripple, KeyboardEffect.Snake, KeyboardEffect.Custom,
+                ];
             }
             else
             {
@@ -694,15 +705,12 @@ public partial class LightingPage : UserControl
         BrightnessValue.Text = e.NewValue.ToString("0");
         if (_loading) return;
         int b = (int)Math.Round(e.NewValue);
-        bool ok = AppServices.Hardware.SetKeyboardBrightness(b);
         _state.Brightness = b;
         _state.Enabled = b > 0;
-        AppServices.Settings.Current.Keyboard.Brightness = b;
-        AppServices.Settings.Save();
         UpdateKeyboardPreview();
-        if (IsLegacyBackend || AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.PerKey)
-            ScheduleKeyboardApply();
-        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        // Coalesce slider drags through the existing 160 ms debounce so a drag does not
+        // flood EC/AppSettings/HID with one write per pixel.
+        ScheduleKeyboardApply();
     }
 
     private void SpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -711,14 +719,9 @@ public partial class LightingPage : UserControl
         SpeedValue.Text = e.NewValue.ToString("0");
         if (_loading) return;
         int s = (int)Math.Round(e.NewValue);
-        bool ok = AppServices.Hardware.SetKeyboardSpeed(s);
         _state.Speed = s;
-        AppServices.Settings.Current.Keyboard.Speed = s;
-        AppServices.Settings.Save();
         UpdateKeyboardPreview();
-        if (IsLegacyBackend || AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.PerKey)
-            ScheduleKeyboardApply();
-        if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        ScheduleKeyboardApply();
     }
 
     private void ScheduleKeyboardApply()
