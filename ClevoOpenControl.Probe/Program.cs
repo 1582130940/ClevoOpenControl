@@ -77,14 +77,18 @@ internal static class Program
         };
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
+        Console.WriteLine($"  power mode mask       0x{caps.PowerModeMask:X} ({string.Join(", ", hardware.GetAvailablePowerModes())})");
 
         if (telemetry is not null)
         {
             Console.WriteLine("Telemetry:");
-            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, fan {telemetry.CpuFanRpm} RPM");
-            Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB");
+            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
+            Console.WriteLine($"  CPU cores: {string.Join(", ", telemetry.CpuCoreTemperaturesC.Select(t => t.HasValue ? $"{t:0.#}" : "N/A"))}");
+            Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB, clock {telemetry.GpuClockMhz:0}/{telemetry.GpuMemoryClockMhz:0} MHz, VRAM temp {telemetry.GpuMemoryTemperatureC:0.#}");
             Console.WriteLine($"  PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}), NPU: {telemetry.NpuUsagePercent:0.#}%");
             Console.WriteLine($"  Battery: {telemetry.BatteryPercent}% {telemetry.BatteryStatus} | Memory: {telemetry.MemoryUsedGb:0.0}/{telemetry.MemoryTotalGb:0.0} GB");
+            Console.WriteLine($"  DIMMs: {string.Join("; ", telemetry.MemoryModules.Select(m => $"{m.Locator}: {(m.TemperatureC.HasValue ? $"{m.TemperatureC:0.#} C" : "N/A")}"))}");
+            Console.WriteLine($"  Disks: {string.Join("; ", telemetry.Disks.Select(d => $"{d.Model}: {(d.TemperatureC.HasValue ? $"{d.TemperatureC:0.#} C" : "N/A")}"))}");
         }
         return 0;
     }

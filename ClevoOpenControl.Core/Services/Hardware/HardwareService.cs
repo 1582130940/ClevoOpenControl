@@ -54,6 +54,7 @@ public sealed class HardwareService : IDisposable
     private PerKeyEffectEngine? _perKeyEngine;
     private DateTime _memoryTempCheckedUtc = DateTime.MinValue;
     private double? _memoryTempCached;
+    private List<MemoryTemperatureReading>? _memoryTempListCached;
     private string _memoryTempSource = string.Empty;
     public HardwareCapabilities Capabilities { get; private set; } = new();
     public bool IsInitialized { get; private set; }
@@ -124,6 +125,7 @@ public sealed class HardwareService : IDisposable
                 HasPawnIo = true,
                 HasPowerModes = true,
                 HasPowerSavingMode = true,
+                PowerModeMask = 0x0F,
                 HasSpeedStepControl = true,
                 HasSpeedShiftControl = true,
                 HasGpuPowerLimit = true,
@@ -208,7 +210,7 @@ public sealed class HardwareService : IDisposable
             bool wireless = Os.HasWirelessAdapter();
             double? disk = Os.GetDiskTemperatureC();
             double? thermal = Os.GetThermalZoneTemperatureC();
-            bool nv = Os.TryGetNvidiaTelemetry(out _, out _, out var gpuT, out var gpuP, out _, out _);
+            bool nv = Os.TryGetNvidiaTelemetry(out _, out _, out var gpuT, out var gpuP, out _, out _, out _, out _);
             double? npuUsage = Os.TryGetNpuUsagePercent();
             bool gpuLimit = Os.TryGetNvidiaPowerLimits(out _);
             bool clevoWmi = ClevoWmiService.IsAvailable();
@@ -233,9 +235,9 @@ public sealed class HardwareService : IDisposable
             bool msrPower = msr && Msr.TryProbePackageEnergy();
             bool paired = PawnIoDevice.IsPresent();
             bool ccdchu = ComponentHealth.HasCcdchuService();
-            double? memTemp = null;
-            if (MemoryTemp.TryRead(out var mt, out _)) memTemp = mt;
-            return (pchP, pchM, msrTemp, msrPower, paired, ccdchu, memTemp);
+            List<MemoryTemperatureReading> memReadings = [];
+            MemoryTemp.TryReadAll(out memReadings);
+            return (pchP, pchM, msrTemp, msrPower, paired, ccdchu, memReadings);
         });
         var policyTask = Task.Run(() =>
         {
@@ -283,7 +285,8 @@ public sealed class HardwareService : IDisposable
         bool msrCpuPower = pawnIo.Item4;
         bool hasPawnIo = pawnIo.Item5;
         bool hasCcdchuService = pawnIo.Item6;
-        double? memoryTemp = pawnIo.Item7;
+        var memoryReadings = pawnIo.Item7;
+        double? memoryTemp = memoryReadings.Count > 0 ? memoryReadings.Max(r => r.TemperatureC) : null;
 
         // Fan telemetry package 12: CPU temp at [18], GPU1 at [21], GPU2 at [24], SYS at [40].
         double? ecCpuTemp = PlausibleTemp(buf12[18]);
@@ -398,12 +401,30 @@ public sealed class HardwareService : IDisposable
         // readings are only a capability fallback.
         bool hasFanOffset = hasDchu && DchuProtocol.TryReadApp(4, 7, 1, out _);
         bool hasTurboSwitch = hasDchu && DchuProtocol.TryReadApp(4, 8, 1, out _);
-        bool hasPowerSaving = hasDchu;
-        if (hasDchu && DchuProtocol.TryReadAppLinear(7 * 256 + 17, 1, out var modeCaps))
+        // Power mode support comes from the live BIOS capability packet (never the stale page-7
+        // cache): byte 17 low nibble is a bitmask for hardware modes 0-3. When a v1.0 packet has
+        // no explicit mask, WMI16 bit0 declares the base four modes (upstream DCHU contract).
+        int powerModeMask = hasDchu ? 0x0F : 0;
+        if (hasDchu && cap is not null && cap.Length > 17)
         {
-            int modeBits = modeCaps[0] & 0x0F;
-            if (modeBits != 0) hasPowerSaving = (modeBits & (1 << PowerMode.PowerSaving.ToHardware())) != 0;
+            int modeBits = cap[17] & 0x0F;
+            if (modeBits != 0)
+            {
+                powerModeMask = modeBits;
+            }
+            else if (cap[0] == 1 && cap[1] == 0)
+            {
+                uint wmi82 = BitConverter.ToUInt32(cap, 2);
+                uint wmi122 = BitConverter.ToUInt32(cap, 6);
+                uint wmi96 = BitConverter.ToUInt16(cap, 10);
+                uint wmi16 = BitConverter.ToUInt16(cap, 13);
+                if (wmi82 + wmi122 + wmi96 + wmi16 != 0)
+                    powerModeMask = (wmi16 & 1) != 0 ? 0x0F : 0;
+                else if (DchuProtocol.TryGetInteger(16, out var legacy16))
+                    powerModeMask = (legacy16 & 1) != 0 ? 0x0F : 0;
+            }
         }
+        bool hasPowerSaving = (powerModeMask & (1 << PowerMode.PowerSaving.ToHardware())) != 0;
         bool cpuTempAvailable = msrCpuTemp || thermalTemp.HasValue || ecCpuTemp.HasValue;
         bool gpuTempAvailable = nvidia && gpuTemp.HasValue || ecGpuTemp.HasValue;
 
@@ -416,6 +437,8 @@ public sealed class HardwareService : IDisposable
             lock (_memoryTempGate)
             {
                 _memoryTempCached = memoryTemp;
+                _memoryTempListCached = memoryReadings;
+                _memoryTempSource = $"PawnIO SMBus (SPD5118 ×{memoryReadings.Count})";
                 _memoryTempCheckedUtc = DateTime.UtcNow;
             }
         }
@@ -428,6 +451,7 @@ public sealed class HardwareService : IDisposable
             HasPawnIo = hasPawnIo,
             HasPowerModes = hasDchu,
             HasPowerSavingMode = hasPowerSaving,
+            PowerModeMask = powerModeMask,
             HasSpeedStepControl = speedStep,
             HasSpeedShiftControl = speedShift,
             HasGpuPowerLimit = gpuPowerLimit,
@@ -922,44 +946,54 @@ public sealed class HardwareService : IDisposable
     }
 
     /// <summary>
-    /// Reads DDR5 SPD5118 DIMM temperature through PawnIO SMBus (cached for 10 seconds so
-    /// telemetry polling does not hammer the SMBus).
+    /// Reads DDR5 SPD5118 DIMM temperatures through PawnIO SMBus (cached for 10 seconds so
+    /// telemetry polling does not hammer the SMBus). One reading per installed temperature hub.
     /// </summary>
-    public bool TryReadMemoryTemperature(out double temperatureC, out string source)
+    public bool TryReadMemoryTemperatures(out List<MemoryTemperatureReading> readings)
     {
-        temperatureC = 0;
-        source = string.Empty;
+        readings = [];
         if (AppEnvironment.IsSafeMode)
         {
-            temperatureC = 43;
-            source = "Safe mode";
+            readings = [new MemoryTemperatureReading { SmbusAddress = 0x50, TemperatureC = 43 },
+                        new MemoryTemperatureReading { SmbusAddress = 0x51, TemperatureC = 41 }];
             return true;
         }
         lock (_memoryTempGate)
         {
             if ((DateTime.UtcNow - _memoryTempCheckedUtc).TotalSeconds < 10)
             {
-                if (_memoryTempCached.HasValue)
+                if (_memoryTempListCached is { Count: > 0 })
                 {
-                    temperatureC = _memoryTempCached.Value;
-                    source = _memoryTempSource;
+                    readings = new List<MemoryTemperatureReading>(_memoryTempListCached);
                     return true;
                 }
                 return false;
             }
             _memoryTempCheckedUtc = DateTime.UtcNow;
-            if (MemoryTemp.TryRead(out var temp, out var sourceText))
+            if (MemoryTemp.TryReadAll(out var found) && found.Count > 0)
             {
-                _memoryTempCached = temp;
-                _memoryTempSource = sourceText;
-                temperatureC = temp;
-                source = sourceText;
+                _memoryTempListCached = found;
+                _memoryTempCached = found.Max(r => r.TemperatureC);
+                _memoryTempSource = $"PawnIO SMBus (SPD5118 ×{found.Count})";
+                readings = new List<MemoryTemperatureReading>(found);
                 return true;
             }
+            _memoryTempListCached = null;
             _memoryTempCached = null;
             _memoryTempSource = string.Empty;
             return false;
         }
+    }
+
+    /// <summary>Reads the highest DDR5 SPD5118 DIMM temperature (kept for capability probes).</summary>
+    public bool TryReadMemoryTemperature(out double temperatureC, out string source)
+    {
+        temperatureC = 0;
+        source = string.Empty;
+        if (!TryReadMemoryTemperatures(out var readings) || readings.Count == 0) return false;
+        temperatureC = readings.Max(r => r.TemperatureC);
+        source = $"PawnIO SMBus (SPD5118 ×{readings.Count})";
+        return true;
     }
 
     /// <summary>Reads the EC firmware version through the InsydeDCHU package channel (FnKey protocol).</summary>
@@ -990,6 +1024,26 @@ public sealed class HardwareService : IDisposable
             return true;
         }
         return false;
+    }
+
+    /// <summary>Reads per-physical-core CPU temperatures from Intel thermal MSRs; NaN marks N/A cores.</summary>
+    public bool TryReadCpuCoreTemperatures(out double[] temperatures)
+    {
+        temperatures = [];
+        if (AppEnvironment.IsSafeMode)
+        {
+            temperatures = [52, 54, 53, 55, 51, 56, 58, 54];
+            return true;
+        }
+        return Msr.TryReadCpuCoreTemperatures(out temperatures);
+    }
+
+    /// <summary>Reads the current CPU core voltage from IA32_PERF_STATUS through PawnIO IntelMSR.</summary>
+    public bool TryReadCpuVoltage(out double volts)
+    {
+        volts = 0;
+        if (AppEnvironment.IsSafeMode) { volts = 1.235; return true; }
+        return Msr.TryReadCpuVoltage(out volts);
     }
 
     /// <summary>Reads CPU package power from the RAPL energy counter through PawnIO IntelMSR.</summary>
@@ -1133,17 +1187,19 @@ public sealed class HardwareService : IDisposable
     /// <summary>
     /// Reads the PL values saved by Control Center in DCHU AppSettings page 6. A saved
     /// value of 0 means Control Center has never stored that field; it is not an error.
+    /// DCHU stores a single PL time field (page 6 offset 41) which the firmware applies to
+    /// the PL1 time window; no separate PL2 time window is stored (pl2TimeSet is false).
     /// </summary>
-    public bool TryReadDchuPowerState(out int pl1, out int pl2, out float plTime,
-        out bool pl1Set, out bool pl2Set, out bool plTimeSet)
+    public bool TryReadDchuPowerState(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
+        out bool pl1Set, out bool pl2Set, out bool pl1TimeSet, out bool pl2TimeSet)
     {
         pl1 = pl2 = 0;
-        plTime = 0;
-        pl1Set = pl2Set = plTimeSet = false;
+        pl1Time = pl2Time = 0;
+        pl1Set = pl2Set = pl1TimeSet = pl2TimeSet = false;
         if (AppEnvironment.IsSafeMode)
         {
-            pl1 = 55; pl2 = 90; plTime = 28;
-            pl1Set = pl2Set = plTimeSet = true;
+            pl1 = 55; pl2 = 90; pl1Time = 28;
+            pl1Set = pl2Set = pl1TimeSet = true;
             return true;
         }
         if (!DchuProtocol.TryReadApp(6, 33, 4, out var b1) ||
@@ -1154,19 +1210,22 @@ public sealed class HardwareService : IDisposable
         float t = BitConverter.ToSingle(b3, 0);
         if (a is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl1 = a; pl1Set = true; }
         if (b is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl2 = b; pl2Set = true; }
-        if (!float.IsNaN(t) && !float.IsInfinity(t) && t is >= 1 and <= 128) { plTime = t; plTimeSet = true; }
+        if (!float.IsNaN(t) && !float.IsInfinity(t) && t is >= 1 and <= 128) { pl1Time = t; pl1TimeSet = true; }
         return true;
     }
 
     /// <summary>
     /// Reads the firmware default PL values from DCHU package 18: u32 LE at [8..11] and
-    /// [12..15] auto-scaled from uW/mW/W, and the default PL time window u16 LE at [219..220].
+    /// [12..15] auto-scaled from uW/mW/W, and the default PL1 time window u16 LE at [219..220].
+    /// No separate PL2 time window is present in the package (pl2TimeSet is false).
     /// </summary>
-    public bool TryReadDchuPowerDefaults(out int pl1, out int pl2, out float plTime)
+    public bool TryReadDchuPowerDefaults(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
+        out bool pl1TimeSet, out bool pl2TimeSet)
     {
         pl1 = pl2 = 0;
-        plTime = 0;
-        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; plTime = 28; return true; }
+        pl1Time = pl2Time = 0;
+        pl1TimeSet = pl2TimeSet = false;
+        if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; pl1Time = 28; pl1TimeSet = true; return true; }
         if (!DchuProtocol.TryGetBuffer(18, out var pkg) || pkg.Length < 221) return false;
         static double Scale(uint raw) => raw > 1_000_000 ? raw / 1_000_000.0 : raw > 1_000 ? raw / 1_000.0 : raw;
         int d1 = (int)Math.Round(Scale(BitConverter.ToUInt32(pkg, 8)));
@@ -1174,8 +1233,8 @@ public sealed class HardwareService : IDisposable
         if (d1 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl1 = d1;
         if (d2 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl2 = d2;
         int t = BitConverter.ToUInt16(pkg, 219);
-        if (t is >= 1 and <= 128) plTime = t;
-        return pl1 > 0 || pl2 > 0 || plTime > 0;
+        if (t is >= 1 and <= 128) { pl1Time = t; pl1TimeSet = true; }
+        return pl1 > 0 || pl2 > 0 || pl1TimeSet;
     }
 
     /// <summary>
@@ -1487,31 +1546,23 @@ public sealed class HardwareService : IDisposable
         return Os.TryToggleMicrophoneMute(out muted);
     }
 
-    /// <summary>Modes the firmware declares on capability page 7 offset 17, in FnKey cycle order.</summary>
+    /// <summary>Modes the firmware declares in the live capability packet, in FnKey cycle order.</summary>
     public IReadOnlyList<PowerMode> GetAvailablePowerModes()
     {
         // FnKey cycles Quiet -> Performance -> Entertainment -> Power Saving and skips modes the
-        // firmware does not declare in page7[17] low nibble (hardware codes 0/1/2/3).
+        // firmware does not declare in capability page 7 offset 17 low nibble (codes 0/1/2/3).
         PowerMode[] order = [PowerMode.Quiet, PowerMode.Performance, PowerMode.Entertainment, PowerMode.PowerSaving];
-        int bits = 0;
-        if (!AppEnvironment.IsSafeMode && DchuProtocol.TryReadAppLinear(7 * 256 + 17, 1, out var caps))
-            bits = caps[0] & 0x0F;
+        int bits = Capabilities.PowerModeMask;
         var available = new List<PowerMode>();
         if (bits != 0)
         {
             foreach (var candidate in order)
-            {
-                if (candidate == PowerMode.PowerSaving && !Capabilities.HasPowerSavingMode) continue;
                 if ((bits & (1 << candidate.ToHardware())) != 0) available.Add(candidate);
-            }
         }
         if (available.Count == 0)
         {
-            foreach (var candidate in order)
-            {
-                if (candidate == PowerMode.PowerSaving && !Capabilities.HasPowerSavingMode) continue;
-                available.Add(candidate);
-            }
+            // No explicit mask (older firmware / unavailable capability packet): fall back to all modes.
+            foreach (var candidate in order) available.Add(candidate);
         }
         return available;
     }

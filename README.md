@@ -31,8 +31,8 @@ capability-gating every hardware feature.
 | <img src="docs/screenshots/dashboard.png" width="100%" alt="Dashboard" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="Cooling" /> |
 | **Power** | **Lighting** |
 | <img src="docs/screenshots/power.png" width="100%" alt="Power" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
-| **Fn keys** | **About** |
-| <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> | <img src="docs/screenshots/about.png" width="100%" alt="About" /> |
+| **Temperature** | **Fn keys** |
+| <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> |
 | **Theme switch** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="Theme switch" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -79,11 +79,15 @@ capability-gating every hardware feature.
 
 ## Features
 
-- **Dashboard & controls** — responsive CPU, GPU, mainboard/battery and memory/disk telemetry combined with power
-  modes (Quiet, Power saving, Entertainment, Performance), linked fan rule, Windows power mode, GPU switch with
-  adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio controls.
-  Everything unsupported is hidden. A warning banner (and title-bar warning icon) appears when Control Center
-  processes are still running and may override hardware settings.
+- **Dashboard & controls** — responsive CPU (with live voltage), GPU (with core and memory clocks), mainboard/battery
+  and memory/disk telemetry combined with firmware-gated power modes, linked fan rule, Windows power mode, GPU
+  switch with adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio
+  controls. Everything unsupported is hidden, and the tray menu and power-mode selector share the firmware-declared
+  mode list. A warning banner (and title-bar warning icon) appears when Control Center processes are still running
+  and may override hardware settings.
+- **Temperature** — dedicated sidebar page between Lighting and Battery: CPU package and per-physical-core
+  temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
+  temperature, and mainboard/PCH temperature with source; unavailable sensors or reads show N/A.
 - **Cooling** — dedicated sidebar page: per-power-mode fan modes, Noiseless mode, Turbo fan switch,
   opt-in fan speed offset (off by default, 0%), optional low-latency active scheduler, and 10-point PCHIP fan curves
   (the EC fan table is fixed at 10 levels and cannot take more points). Curves are saved per power mode and per fan
@@ -92,10 +96,10 @@ capability-gating every hardware feature.
   through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
   switching back, exit or resume from sleep.
 - **Power** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
-  settings): active MSR 0x610/RAPL limits and time windows, live CPU package power, GPU power and CPU + GPU
-  total, Control Center saved values (DCHU) and BIOS defaults, PL1/PL2/PL time inputs with valid range (1–330 W),
-  CPU SpeedStep, Speed Shift EPP (0–100), and NVIDIA GPU board power limit with live ceiling, default and Dynamic
-  Boost headroom.
+  settings): active MSR 0x610/RAPL limits, separate PL1/PL2 time windows, live CPU package power, GPU power and
+  CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL times split into PL1/PL2 and N/A for
+  unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W, PL1 time 1–128 s); CPU SpeedStep,
+  Speed Shift EPP (0–100), and NVIDIA GPU board power limit with live ceiling, default and Dynamic Boost headroom.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
@@ -116,13 +120,13 @@ capability-gating every hardware feature.
 - **Display & audio** — blue-light filter (off by default), brightness, volume, mute and OSD with opacity (default
   50%) and duration (1–5 s, default 2 s); every OSD notification has a centered icon badge.
 - **Battery** — large battery gauge, capacity details, charge/discharge power, voltage and charging modes with read-back.
-- **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s), DDR5 SPD temperature
-  when exposed, disk temperature, and Intel NPU usage.
+- **Memory & NPU** — installed/total slots (for example 2/4), type (DDR4/DDR5), speed (MT/s) and Intel NPU usage;
+  memory and disk temperatures are shown on the Temperature page.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
 - **Settings** — three languages, theme (also switchable from the title bar), startup behavior, elevated auto-start
   for any user logon with localized task metadata, OSD, CC shield, import-and-clean of old Control Center configs and
-  log folder shortcut.
+  log folder shortcut; the setup helper follows the theme saved by COC.
 - **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
 - **Low footprint** — no background services, no telemetry, native tray host without WinForms, cached render brushes,
   paused polling while hidden or minimized, automatic working-set trimming and automatic log rotation.
@@ -152,7 +156,7 @@ driver payloads are included in `drivers\`, so no manual downloads are required.
 ClevoOpenControl.slnx         solution (Core, UI, Views, WPF app, SetupHelper, Probe)
 ClevoOpenControl.Core\        models, hardware protocols, telemetry and OS services (no UI dependencies)
 ClevoOpenControl.UI\          shared WPF theme resources, controls, dialog chrome, OSD, tray and composition services
-ClevoOpenControl.Views\       feature pages and dialogs (dashboard, cooling, power, lighting, battery, Fn, settings, about)
+ClevoOpenControl.Views\       feature pages and dialogs (dashboard, cooling, power, lighting, temperature, battery, Fn, settings, about)
 ClevoOpenControl\             WPF application shell (startup entry, main window, runtime assets, manifest)
 ClevoOpenControl.SetupHelper\ localized GUI setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe CLI (--json supported)

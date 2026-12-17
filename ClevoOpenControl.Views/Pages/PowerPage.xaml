@@ -8,7 +8,7 @@
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,10">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
@@ -17,7 +17,7 @@
                 <Grid x:Name="PlGrid">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="300" />
-                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="*" MinWidth="300" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
@@ -28,7 +28,7 @@
 
                     <!-- Row 1 left: live limits, live power draw and battery power. -->
                     <Border x:Name="PowerStatusCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardStyle}"
-                            Visibility="Collapsed" Margin="0,0,0,10">
+                            Visibility="Collapsed" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
@@ -50,10 +50,15 @@
                                 <TextBlock x:Name="LivePl2Label" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="LivePl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LivePl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="LivePl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="LivePlTimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="LivePlTimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
 
                             <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
@@ -79,7 +84,7 @@
 
                     <!-- Row 1 right: values saved by Control Center in DCHU plus firmware defaults. -->
                     <Border x:Name="PowerSavedCard" Grid.Row="0" Grid.Column="2" Style="{StaticResource CardStyle}"
-                            Visibility="Collapsed" Margin="0,0,0,10">
+                            Visibility="Collapsed" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock x:Name="DchuCurrentTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
                             <Grid Margin="0,0,0,5">
@@ -92,10 +97,15 @@
                                 <TextBlock x:Name="DchuPl2Label" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="DchuPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DchuPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="DchuPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="DchuPlTimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="DchuPlTimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="DchuPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="DchuPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
 
                             <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,0,0,10" />
@@ -111,17 +121,22 @@
                                 <TextBlock x:Name="FwDefaultPl2Label" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="FwDefaultPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FwDefaultPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="FwDefaultPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="FwDefaultPlTimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="FwDefaultPlTimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="FwDefaultPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="FwDefaultPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- Row 2 left: CPU feature switches. -->
                     <Border x:Name="CpuFeatureCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource CardStyle}"
-                            Visibility="Collapsed" Margin="0,0,0,10">
+                            Visibility="Collapsed" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
                             <Grid x:Name="SpeedStepRow" Margin="0,2,0,10">
@@ -156,24 +171,30 @@
 
                     <!-- Row 2 right: editable PL limits. -->
                     <Border x:Name="PlCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource CardStyle}"
-                            Visibility="Collapsed" Margin="0,0,0,10">
+                            Visibility="Collapsed" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                            <!-- Fixed-width fields keep the three values compact instead of stretching the row. -->
+                            <!-- Fixed-width fields keep the values compact instead of stretching the row. -->
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,8">
-                                <StackPanel Width="96" Margin="0,0,12,0">
+                                <StackPanel Width="84" Margin="0,0,8,0">
                                     <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
                                     <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
-                                <StackPanel Width="96" Margin="0,0,12,0">
+                                <StackPanel Width="84" Margin="0,0,8,0">
                                     <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
                                     <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
-                                <StackPanel Width="104">
-                                    <TextBlock x:Name="PlTimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                    <TextBox x:Name="PlTimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
+                                <StackPanel Width="92" Margin="0,0,8,0">
+                                    <TextBlock x:Name="Pl1TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                    <TextBox x:Name="Pl1TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
+                                </StackPanel>
+                                <StackPanel Width="92">
+                                    <TextBlock x:Name="Pl2TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                    <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch"
+                                             IsReadOnly="True" IsTabStop="False" Focusable="False" Text="N/A"
+                                             Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                             </StackPanel>
                             <TextBlock x:Name="PlRangeHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
@@ -182,7 +203,7 @@
                     </Border>
                     <!-- Row 3 left: NVIDIA GPU power limit (compact, same width as the cards above). -->
                     <Border x:Name="GpuLimitCard" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardStyle}"
-                            Visibility="Collapsed" Margin="0,0,0,10">
+                            Visibility="Collapsed" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock x:Name="GpuLimitDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />

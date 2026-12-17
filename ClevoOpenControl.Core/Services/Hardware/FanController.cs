@@ -157,7 +157,7 @@ public sealed class FanController : IDisposable
         if ((now - _lastGpuPollUtc).TotalMilliseconds >= 2000)
         {
             _lastGpuPollUtc = now;
-            if (_hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _) &&
+            if (_hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
                 gpuTemp is >= 15 and <= 115)
             {
                 _cachedGpuTemp = gpuTemp;

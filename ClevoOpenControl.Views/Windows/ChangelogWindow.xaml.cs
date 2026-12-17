@@ -13,8 +13,22 @@ public partial class ChangelogWindow : FluentWindow
         InitializeComponent();
         Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
-        ChangelogViewer.Document = MarkdownRenderer.Render(ChangelogService.LoadBuiltIn());
+        RenderDocument();
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+        };
+        Closed += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RenderDocument); return; }
+        RenderDocument();
+    }
+
+    private void RenderDocument() => ChangelogViewer.Document = MarkdownRenderer.Render(ChangelogService.LoadBuiltIn());
 
     public void ShowForOwner(Window? owner)
     {

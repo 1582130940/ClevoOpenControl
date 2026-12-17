@@ -32,9 +32,14 @@ public partial class CoolingPage : UserControl
         FanPointsItems.ItemsSource = _fanRows;
         Loaded += (_, _) =>
         {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
             if (!_initialized) { _initialized = true; ReloadAll(); }
         };
+        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => UpdateFanCurvePreview();
 
     public void OnNavigatedTo()
     {

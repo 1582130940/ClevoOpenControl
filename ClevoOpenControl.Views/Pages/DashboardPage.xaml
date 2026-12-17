@@ -21,7 +21,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
+                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="CpuTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CpuTempValue" Style="{StaticResource MetricValueStyle}" />
@@ -29,10 +29,12 @@
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="CpuUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="2" x:Name="CpuFreqLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="CpuFreqValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="3" x:Name="CpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="CpuFanValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="4" x:Name="CpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="CpuPowerValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="3" x:Name="CpuVoltageLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="CpuVoltageValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="4" x:Name="CpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="CpuFanValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="5" x:Name="CpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="CpuPowerValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -45,7 +47,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
+                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="GpuTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuTempValue" Style="{StaticResource MetricValueStyle}" />
@@ -53,12 +55,14 @@
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="GpuUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="2" x:Name="GpuClockLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuClockValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="3" x:Name="GpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuFanValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="4" x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="GpuPowerValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="5" x:Name="GpuVramLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="3" x:Name="GpuMemClockLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuMemClockValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="4" x:Name="GpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="GpuFanValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="5" x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="GpuPowerValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="6" x:Name="GpuVramLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -96,27 +100,23 @@
                         <TextBlock x:Name="MemorySectionTitle" Style="{StaticResource SectionTitleStyle}" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="MemoryUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="MemoryUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="MemoryCapacityLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="MemoryCapacityValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="2" x:Name="MemorySpecLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="MemorySpecValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="3" x:Name="MemoryTempLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="MemoryTempValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                         <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,8,0,8" />
                         <TextBlock x:Name="DiskSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="DiskUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DiskUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="DiskCapacityLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DiskCapacityValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="2" x:Name="DiskTempLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DiskTempValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -124,7 +124,7 @@
 
             <!-- Power mode + Windows power mode -->
             <!-- Power mode, default fan rule and Windows power mode: three equal-width drop-down cards -->
-            <Grid x:Name="PowerRow" Margin="0,0,0,10">
+            <Grid x:Name="PowerRow" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="PowerCol" Width="*" />
                     <ColumnDefinition x:Name="PowerGap1" Width="12" />
@@ -180,7 +180,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel x:Name="LeftControlColumn" Grid.Column="0" VerticalAlignment="Stretch">
-                    <Border x:Name="GpuSwitchCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10" Visibility="Collapsed">
+                    <Border x:Name="GpuSwitchCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Visibility="Collapsed">
                         <StackPanel>
                             <TextBlock x:Name="GpuSwitchTitle" Style="{StaticResource SectionTitleStyle}" />
                             <Grid>
@@ -247,7 +247,7 @@
                     </Border>
 
                     <!-- Lock keys: status-only indicators on their own row under System switches -->
-                    <Border x:Name="LockKeysCard" Style="{StaticResource CardStyle}" Margin="0,10,0,0">
+                    <Border x:Name="LockKeysCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock x:Name="LockKeysTitle" Style="{StaticResource SectionTitleStyle}" />
                             <UniformGrid x:Name="LockKeyPanel" Columns="3" Margin="0,2,0,0" />

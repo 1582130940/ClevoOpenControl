@@ -75,19 +75,24 @@ public partial class PowerPage : UserControl
         try
         {
             var loc = AppServices.Loc;
+            string na = loc["Common.NotAvailable"];
             var s = AppServices.Settings.Current;
-            AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2, out var savedTime,
-                out var pl1Saved, out var pl2Saved, out var timeSaved);
-            DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : loc["Power.NotSet"];
-            DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : loc["Power.NotSet"];
-            DchuPlTimeValue.Text = timeSaved ? $"{savedTime:0.#} s" : loc["Power.NotSet"];
+            AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2,
+                out var savedTime1, out var savedTime2,
+                out var pl1Saved, out var pl2Saved, out var time1Saved, out var time2Saved);
+            DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : na;
+            DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : na;
+            DchuPl1TimeValue.Text = time1Saved ? $"{savedTime1:0.#} s" : na;
+            DchuPl2TimeValue.Text = time2Saved ? $"{savedTime2:0.#} s" : na;
 
             bool liveOk = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
             ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2);
-            AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2, out var defTime);
-            FwDefaultPl1Value.Text = defPl1 > 0 ? $"{defPl1} W" : loc["Common.Dash"];
-            FwDefaultPl2Value.Text = defPl2 > 0 ? $"{defPl2} W" : loc["Common.Dash"];
-            FwDefaultPlTimeValue.Text = defTime > 0 ? $"{defTime:0.#} s" : loc["Common.Dash"];
+            AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2,
+                out var defTime1, out var defTime2, out var defTime1Set, out var defTime2Set);
+            FwDefaultPl1Value.Text = defPl1 > 0 ? $"{defPl1} W" : na;
+            FwDefaultPl2Value.Text = defPl2 > 0 ? $"{defPl2} W" : na;
+            FwDefaultPl1TimeValue.Text = defTime1Set ? $"{defTime1:0.#} s" : na;
+            FwDefaultPl2TimeValue.Text = defTime2Set ? $"{defTime2:0.#} s" : na;
 
             int shownPl1 = pl1Saved ? savedPl1
                 : liveOk ? (int)Math.Round(live1)
@@ -97,13 +102,14 @@ public partial class PowerPage : UserControl
                 : liveOk ? (int)Math.Round(live2)
                 : defPl2 > 0 ? defPl2
                 : Math.Max(0, s.Pl2Watts);
-            float shownTime = timeSaved ? savedTime
-                : defTime > 0 ? defTime
+            float shownTime = time1Saved ? savedTime1
+                : defTime1Set ? defTime1
                 : 28f;
 
             Pl1Box.Text = shownPl1 > 0 ? shownPl1.ToString(CultureInfo.InvariantCulture) : string.Empty;
             Pl2Box.Text = shownPl2 > 0 ? shownPl2.ToString(CultureInfo.InvariantCulture) : string.Empty;
-            PlTimeBox.Text = $"{shownTime:0.##}";
+            Pl1TimeBox.Text = $"{shownTime:0.##}";
+            Pl2TimeBox.Text = na;
         }
         finally { _loading = previous; }
     }
@@ -112,11 +118,14 @@ public partial class PowerPage : UserControl
     private void RefreshPowerStatus()
     {
         var loc = AppServices.Loc;
-        AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2, out var savedTime,
-            out var pl1Saved, out var pl2Saved, out var timeSaved);
-        DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : loc["Power.NotSet"];
-        DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : loc["Power.NotSet"];
-        DchuPlTimeValue.Text = timeSaved ? $"{savedTime:0.#} s" : loc["Power.NotSet"];
+        string na = loc["Common.NotAvailable"];
+        AppServices.Hardware.TryReadDchuPowerState(out var savedPl1, out var savedPl2,
+            out var savedTime1, out var savedTime2,
+            out var pl1Saved, out var pl2Saved, out var time1Saved, out var time2Saved);
+        DchuPl1Value.Text = pl1Saved ? $"{savedPl1} W" : na;
+        DchuPl2Value.Text = pl2Saved ? $"{savedPl2} W" : na;
+        DchuPl1TimeValue.Text = time1Saved ? $"{savedTime1:0.#} s" : na;
+        DchuPl2TimeValue.Text = time2Saved ? $"{savedTime2:0.#} s" : na;
         UpdateLivePowerReadout();
     }
 
@@ -151,45 +160,26 @@ public partial class PowerPage : UserControl
     private void ApplyLivePowerReadout(bool ok, double pl1, double pl2, double plTime1, double plTime2)
     {
         if (LivePl1Value is null) return;
+        string na = AppServices.Loc["Common.NotAvailable"];
         if (!ok)
         {
-            LivePl1Value.Text = AppServices.Loc["Common.Dash"];
-            LivePl2Value.Text = AppServices.Loc["Common.Dash"];
-            LivePlTimeValue.Text = AppServices.Loc["Common.Dash"];
-            LivePlTimeValue.ToolTip = null;
+            LivePl1Value.Text = na;
+            LivePl2Value.Text = na;
+            LivePl1TimeValue.Text = na;
+            LivePl2TimeValue.Text = na;
             return;
         }
         LivePl1Value.Text = $"{pl1:0.#} W";
         LivePl2Value.Text = $"{pl2:0.#} W";
-        string dash = AppServices.Loc["Common.Dash"];
-        string t1 = FormatWindow(plTime1);
-        string t2 = FormatWindow(plTime2);
-        bool has1 = t1 != dash;
-        bool has2 = t2 != dash;
-        // Only show the PL1 / PL2 split when both windows are valid and differ; otherwise
-        // show the single readable window (some firmware leaves the PL2 window unset).
-        LivePlTimeValue.Text = (has1, has2) switch
-        {
-            (true, true) when t1 == t2 => t1,
-            (true, true) => $"{t1} / {t2}",
-            (true, false) => t1,
-            (false, true) => t2,
-            _ => dash,
-        };
-        LivePlTimeValue.ToolTip = (has1, has2) switch
-        {
-            (true, true) => "PL1 / PL2",
-            (true, false) => "PL1",
-            (false, true) => "PL2",
-            _ => null,
-        };
+        LivePl1TimeValue.Text = FormatWindow(plTime1);
+        LivePl2TimeValue.Text = FormatWindow(plTime2);
     }
 
-    /// <summary>Formats a RAPL time window; unknown or implausible values are shown as a dash.</summary>
+    /// <summary>Formats a RAPL time window; unset or implausible values are shown as N/A.</summary>
     private string FormatWindow(double seconds)
     {
         if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 1 || seconds > 128)
-            return AppServices.Loc["Common.Dash"];
+            return AppServices.Loc["Common.NotAvailable"];
         return $"{seconds:0.#} s";
     }
 
@@ -210,7 +200,7 @@ public partial class PowerPage : UserControl
             FluentDialog.Warn(string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts));
             return;
         }
-        if (!TryParseNumber(PlTimeBox.Text, out var secs) || secs < 1 || secs > 128)
+        if (!TryParseNumber(Pl1TimeBox.Text, out var secs) || secs < 1 || secs > 128)
         {
             FluentDialog.Warn(loc["Power.PlTimeRange"]);
             return;
@@ -491,11 +481,13 @@ public partial class PowerPage : UserControl
         PowerSavedCard.ToolTip = loc["Power.DchuCurrentTip"];
         DchuPl1Label.Text = loc["Power.DchuPl1"];
         DchuPl2Label.Text = loc["Power.DchuPl2"];
-        DchuPlTimeLabel.Text = loc["Power.DchuPlTime"];
+        DchuPl1TimeLabel.Text = loc["Power.DchuPl1Time"];
+        DchuPl2TimeLabel.Text = loc["Power.DchuPl2Time"];
         LiveCurrentTitle.Text = loc["Power.LiveCurrent"];
         LivePl1Label.Text = loc["Power.LivePl1"];
         LivePl2Label.Text = loc["Power.LivePl2"];
-        LivePlTimeLabel.Text = loc["Power.LivePlTime"];
+        LivePl1TimeLabel.Text = loc["Power.LivePl1Time"];
+        LivePl2TimeLabel.Text = loc["Power.LivePl2Time"];
         PkgPowerLabel.Text = loc["Power.PkgPower"];
         LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
         GpuPowerLabel.Text = loc["Power.GpuPower"];
@@ -504,10 +496,14 @@ public partial class PowerPage : UserControl
         FwDefaultsSectionTitle.ToolTip = loc["Power.FirmwareDefaultsTip"];
         FwDefaultPl1Label.Text = loc["Power.DefaultPl1"];
         FwDefaultPl2Label.Text = loc["Power.DefaultPl2"];
-        FwDefaultPlTimeLabel.Text = loc["Power.DefaultPlTime"];
+        FwDefaultPl1TimeLabel.Text = loc["Power.DefaultPl1Time"];
+        FwDefaultPl2TimeLabel.Text = loc["Power.DefaultPl2Time"];
         Pl1Label.Text = loc["Power.Pl1Input"];
         Pl2Label.Text = loc["Power.Pl2Input"];
-        PlTimeLabel.Text = loc["Power.PlTime"];
+        Pl1TimeLabel.Text = loc["Power.Pl1Time"];
+        Pl2TimeLabel.Text = loc["Power.Pl2Time"];
+        Pl2TimeBox.Text = loc["Common.NotAvailable"];
+        Pl2TimeBox.ToolTip = loc["Power.Pl2TimeFixedTip"];
         PlRangeHint.Text = string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
 

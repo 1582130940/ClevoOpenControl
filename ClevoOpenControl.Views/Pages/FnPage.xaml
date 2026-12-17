@@ -7,7 +7,7 @@
         <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>

@@ -464,63 +464,144 @@ public sealed class OsHardwareProvider
 
     private DateTime _diskTempCheckedUtc = DateTime.MinValue;
     private double? _diskTempCached;
+    private readonly object _diskTempGate = new();
+    private List<DiskTelemetry>? _diskListCached;
+    private Dictionary<int, double?> _diskTemps = new();
 
     public double? GetDiskTemperatureC()
     {
-        // WMI SMART queries are slow; refresh at most every 15 seconds.
-        var now = DateTime.UtcNow;
-        if ((now - _diskTempCheckedUtc).TotalSeconds < 15) return _diskTempCached;
-        _diskTempCheckedUtc = now;
-        _diskTempCached = ReadDiskTemperatureC();
-        return _diskTempCached;
+        RefreshDiskTemperaturesIfDue();
+        lock (_diskTempGate) return _diskTempCached;
     }
 
-    private double? ReadDiskTemperatureC()
+    /// <summary>Returns every internal fixed disk with its temperature when readable (null otherwise).</summary>
+    public List<DiskTelemetry> GetDiskTelemetry()
     {
-        // 1. Native NVMe SMART/health log page (IOCTL_STORAGE_QUERY_PROPERTY). This needs no
-        //    WMI permissions and works for every NVMe namespace exposed as \\.\PhysicalDriveN.
-        double? best = null;
-        for (int drive = 0; drive < 16; drive++)
+        RefreshDiskTemperaturesIfDue();
+        lock (_diskTempGate)
         {
-            if (TryReadNvmeTemperatureC(drive, out var nvmeTemp))
-                best = best.HasValue ? Math.Max(best.Value, nvmeTemp) : nvmeTemp;
+            var source = _diskListCached ?? new List<DiskTelemetry>();
+            return source.Select(d => new DiskTelemetry
+            {
+                Index = d.Index,
+                Model = d.Model,
+                Interface = d.Interface,
+                SizeGb = d.SizeGb,
+                TemperatureC = _diskTemps.TryGetValue(d.Index, out var temp) ? temp : null,
+            }).ToList();
         }
-        if (best.HasValue) return best;
+    }
 
-        // 2. Modern storage reliability counter (Windows 10 1809+); may require admin rights.
+    private List<DiskTelemetry> GetDiskListCached()
+    {
+        if (_diskListCached is not null) return _diskListCached;
+        var list = new List<DiskTelemetry>();
         try
         {
-            using var searcher = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT Temperature FROM MSFT_StorageReliabilityCounter");
+            using var searcher = new ManagementObjectSearcher(
+                "SELECT Index, Model, InterfaceType, MediaType, Size FROM Win32_DiskDrive");
             foreach (ManagementObject obj in searcher.Get())
             {
-                var v = obj["Temperature"];
-                if (v is not null && TryToDouble(v, out var t) && t > 0 && t < 100)
-                    best = best.HasValue ? Math.Max(best.Value, t) : t;
+                string media = (obj["MediaType"] as string ?? string.Empty).Trim();
+                string iface = (obj["InterfaceType"] as string ?? string.Empty).Trim();
+                // Internal fixed disks only; skip card readers, SD cards and USB drives.
+                if (!media.Contains("Fixed", StringComparison.OrdinalIgnoreCase) && media.Length > 0) continue;
+                if (iface.Equals("USB", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!TryToDouble(obj["Index"], out var indexValue)) continue;
+                int index = (int)Math.Round(indexValue);
+                if (index < 0) continue;
+                double? sizeGb = null;
+                if (TryToDouble(obj["Size"], out var bytes) && bytes > 0)
+                    sizeGb = bytes / (1024.0 * 1024.0 * 1024.0);
+                string model = (obj["Model"] as string ?? string.Empty).Trim();
+                if (model.Length == 0) model = $"Disk {index}";
+                list.Add(new DiskTelemetry { Index = index, Model = model, Interface = iface, SizeGb = sizeGb });
             }
-            if (best.HasValue) return best;
         }
         catch { }
-
-        // 3. Legacy SMART WMI attributes (SATA/ATA drives).
-        try
+        if (list.Count == 0)
         {
-            using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT VendorSpecific FROM MSStorageDriver_ATAPISmartData");
-            foreach (ManagementObject obj in searcher.Get())
+            // WMI unavailable: keep NVMe drives that answer the SMART log page directly.
+            for (int drive = 0; drive < 16; drive++)
+                if (TryReadNvmeTemperatureC(drive, out _))
+                    list.Add(new DiskTelemetry { Index = drive, Model = $"Disk {drive}", Interface = "NVMe" });
+        }
+        _diskListCached = list.OrderBy(d => d.Index).ToList();
+        return _diskListCached;
+    }
+
+    private void RefreshDiskTemperaturesIfDue()
+    {
+        lock (_diskTempGate)
+        {
+            var now = DateTime.UtcNow;
+            if ((now - _diskTempCheckedUtc).TotalSeconds < 15) return;
+            _diskTempCheckedUtc = now;
+            var disks = GetDiskListCached();
+            var temps = new Dictionary<int, double?>();
+            // 1. Native NVMe SMART/health log page per PhysicalDrive index.
+            foreach (var disk in disks)
+                if (TryReadNvmeTemperatureC(disk.Index, out var nvmeTemp)) temps[disk.Index] = nvmeTemp;
+
+            // 2. Modern storage reliability counter keyed by disk number.
+            if (disks.Any(d => !temps.ContainsKey(d.Index)))
             {
-                if (obj["VendorSpecific"] is not byte[] data) continue;
-                for (int offset = 2; offset + 12 <= data.Length; offset += 12)
+                try
                 {
-                    if (data[offset] == 194) // S.M.A.R.T. temperature attribute
+                    using var searcher = new ManagementObjectSearcher(
+                        @"root\Microsoft\Windows\Storage", "SELECT DeviceId, Temperature FROM MSFT_StorageReliabilityCounter");
+                    foreach (ManagementObject obj in searcher.Get())
                     {
-                        int raw = data[offset + 5];
-                        if (raw is > 0 and < 100)
-                            best = best.HasValue ? Math.Max(best.Value, raw) : raw;
+                        string id = (obj["DeviceId"]?.ToString() ?? string.Empty).Trim()
+                            .Replace("PhysicalDrive", string.Empty, StringComparison.OrdinalIgnoreCase);
+                        if (!int.TryParse(id, out int index) || temps.ContainsKey(index)) continue;
+                        if (obj["Temperature"] is not null && TryToDouble(obj["Temperature"], out var t) && t > 0 && t < 100)
+                            temps[index] = t;
                     }
                 }
+                catch { }
             }
+
+            // 3. Legacy SMART attributes (SATA/ATA drives).
+            if (disks.Any(d => !temps.ContainsKey(d.Index)))
+            {
+                try
+                {
+                    using var searcher = new ManagementObjectSearcher(@"root\wmi",
+                        "SELECT VendorSpecific FROM MSStorageDriver_ATAPISmartData");
+                    var legacyTemps = new List<double>();
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        if (obj["VendorSpecific"] is not byte[] data) continue;
+                        double? found = null;
+                        for (int offset = 2; offset + 12 <= data.Length; offset += 12)
+                        {
+                            byte attr = data[offset];
+                            if (attr is not (194 or 190)) continue; // temperature / airflow temperature
+                            int raw = attr == 194 ? data[offset + 5] : data[offset + 5] & 0x7F;
+                            if (raw is > 0 and < 100) found = raw;
+                        }
+                        if (found.HasValue) legacyTemps.Add(found.Value);
+                    }
+                    if (legacyTemps.Count == disks.Count && disks.Count > 0)
+                    {
+                        for (int i = 0; i < disks.Count; i++)
+                            if (!temps.ContainsKey(disks[i].Index)) temps[disks[i].Index] = legacyTemps[i];
+                    }
+                    else if (legacyTemps.Count == 1 && disks.Count == 1 && !temps.ContainsKey(disks[0].Index))
+                    {
+                        temps[disks[0].Index] = legacyTemps[0];
+                    }
+                }
+                catch { }
+            }
+
+            foreach (var disk in disks)
+                if (!temps.ContainsKey(disk.Index)) temps[disk.Index] = null;
+            _diskTemps = temps;
+            var values = temps.Values.Where(v => v.HasValue).Select(v => v!.Value).ToList();
+            _diskTempCached = values.Count > 0 ? values.Max() : null;
         }
-        catch { }
-        return best;
     }
 
     private const uint IoctlStorageQueryProperty = 0x2D1400;
@@ -640,38 +721,64 @@ public sealed class OsHardwareProvider
         return _nvidiaSmiPath;
     }
 
-    public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW, out double? memUsedMb, out double? memTotalMb)
+    public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
+        out double? memUsedMb, out double? memTotalMb, out double? memClockMhz, out double? memTempC)
     {
-        usage = clockMhz = tempC = powerW = memUsedMb = memTotalMb = null;
+        usage = clockMhz = tempC = powerW = memUsedMb = memTotalMb = memClockMhz = memTempC = null;
         try
         {
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return false;
 
-            var psi = new ProcessStartInfo(nvidiaSmi,
-                "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits")
+            if (TryRunNvidiaTelemetry(nvidiaSmi,
+                    "--query-gpu=utilization.gpu,clocks.current.graphics,clocks.current.memory,temperature.gpu,temperature.memory,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
+                    out var parts) && parts.Length >= 8)
             {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            var line = proc.StandardOutput.ReadLine();
-            if (!proc.WaitForExit(1500)) { try { proc.Kill(true); } catch { } return false; }
-            if (string.IsNullOrWhiteSpace(line)) return false;
-            var parts = line.Split(',', StringSplitOptions.TrimEntries);
-            if (parts.Length < 6) return false;
-            usage = ParseDoubleOrNull(parts[0]);
-            clockMhz = ParseDoubleOrNull(parts[1]);
-            tempC = ParseDoubleOrNull(parts[2]);
-            powerW = ParseDoubleOrNull(parts[3]);
-            memUsedMb = ParseDoubleOrNull(parts[4]);
-            memTotalMb = ParseDoubleOrNull(parts[5]);
-            return true;
+                usage = ParseDoubleOrNull(parts[0]);
+                clockMhz = ParseDoubleOrNull(parts[1]);
+                memClockMhz = ParseDoubleOrNull(parts[2]);
+                tempC = ParseDoubleOrNull(parts[3]);
+                memTempC = ParseDoubleOrNull(parts[4]);
+                powerW = ParseDoubleOrNull(parts[5]);
+                memUsedMb = ParseDoubleOrNull(parts[6]);
+                memTotalMb = ParseDoubleOrNull(parts[7]);
+                return true;
+            }
+            // Older drivers without memory clock/temperature fields: fall back to the 6-field query.
+            if (TryRunNvidiaTelemetry(nvidiaSmi,
+                    "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
+                    out parts) && parts.Length >= 6)
+            {
+                usage = ParseDoubleOrNull(parts[0]);
+                clockMhz = ParseDoubleOrNull(parts[1]);
+                tempC = ParseDoubleOrNull(parts[2]);
+                powerW = ParseDoubleOrNull(parts[3]);
+                memUsedMb = ParseDoubleOrNull(parts[4]);
+                memTotalMb = ParseDoubleOrNull(parts[5]);
+                return true;
+            }
+            return false;
         }
         catch { return false; }
+    }
+
+    private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string[] parts)
+    {
+        parts = [];
+        var psi = new ProcessStartInfo(nvidiaSmi, arguments)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var proc = Process.Start(psi);
+        if (proc is null) return false;
+        var line = proc.StandardOutput.ReadLine();
+        if (!proc.WaitForExit(1500)) { try { proc.Kill(true); } catch { } return false; }
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        parts = line.Split(',', StringSplitOptions.TrimEntries);
+        return parts.Length > 0;
     }
 
     /// <summary>
@@ -1008,17 +1115,42 @@ public sealed class OsHardwareProvider
             int count = 0, speedMax = 0;
             double totalGb = 0;
             int typeCode = 0;
-            using (var searcher = new ManagementObjectSearcher("SELECT Capacity, SMBIOSMemoryType, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
+            using (var searcher = new ManagementObjectSearcher(
+                "SELECT DeviceLocator, BankLabel, Manufacturer, PartNumber, Capacity, SMBIOSMemoryType, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
             {
                 foreach (ManagementObject obj in searcher.Get())
                 {
                     count++;
-                    if (TryToDouble(obj["Capacity"], out var capacity) && capacity > 0) totalGb += capacity / (1024.0 * 1024.0 * 1024.0);
-                    if (TryToDouble(obj["ConfiguredClockSpeed"], out var clock) && clock > 0) speedMax = Math.Max(speedMax, (int)Math.Round(clock));
-                    if (TryToDouble(obj["Speed"], out var speed) && speed > speedMax) speedMax = (int)Math.Round(speed);
+                    double? capacityGb = null;
+                    if (TryToDouble(obj["Capacity"], out var capacity) && capacity > 0)
+                    {
+                        capacityGb = capacity / (1024.0 * 1024.0 * 1024.0);
+                        totalGb += capacityGb.Value;
+                    }
+                    int? configured = null;
+                    if (TryToDouble(obj["ConfiguredClockSpeed"], out var clock) && clock > 0)
+                    {
+                        configured = (int)Math.Round(clock);
+                        speedMax = Math.Max(speedMax, configured.Value);
+                    }
+                    int? rated = null;
+                    if (TryToDouble(obj["Speed"], out var speed) && speed > 0)
+                    {
+                        rated = (int)Math.Round(speed);
+                        if (rated > speedMax) speedMax = rated.Value;
+                    }
                     int type = 0;
                     if (obj["SMBIOSMemoryType"] is not null) int.TryParse(obj["SMBIOSMemoryType"]!.ToString(), out type);
                     if (type != 0) typeCode = type;
+                    info.ModuleDetails.Add(new MemoryModuleInfo
+                    {
+                        Locator = (obj["DeviceLocator"] as string ?? string.Empty).Trim(),
+                        BankLabel = (obj["BankLabel"] as string ?? string.Empty).Trim(),
+                        Manufacturer = (obj["Manufacturer"] as string ?? string.Empty).Trim(),
+                        PartNumber = (obj["PartNumber"] as string ?? string.Empty).Trim(),
+                        CapacityGb = capacityGb,
+                        SpeedMts = configured ?? rated,
+                    });
                 }
             }
             if (count == 0) return _memoryInfo = null;
@@ -1067,7 +1199,7 @@ public sealed class OsHardwareProvider
     {
         try
         {
-            if (TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total) && total.HasValue) return total;
+            if (TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total, out _, out _) && total.HasValue) return total;
         }
         catch { }
         try

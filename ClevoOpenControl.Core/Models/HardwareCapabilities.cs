@@ -21,6 +21,8 @@ public sealed class HardwareCapabilities
     public bool HasPawnIo { get; set; }
     public bool HasPowerModes { get; set; }
     public bool HasPowerSavingMode { get; set; }
+    /// <summary>Firmware-declared power mode mask (bit 0 Quiet, 1 PowerSaving, 2 Performance, 3 Entertainment).</summary>
+    public int PowerModeMask { get; set; } = 0x0F;
     public bool HasSpeedStepControl { get; set; }
     public bool HasSpeedShiftControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
@@ -104,12 +106,16 @@ public sealed class TelemetrySnapshot
     public int? SystemFanRpm { get; set; }
     public double? CpuTemperatureC { get; set; }
     public double? CpuPowerW { get; set; }
+    public double? CpuVoltageV { get; set; }
+    public List<double?> CpuCoreTemperaturesC { get; set; } = [];
 
     public string GpuName { get; set; } = "—";
     public double? GpuUsagePercent { get; set; }
     public double? GpuClockMhz { get; set; }
+    public double? GpuMemoryClockMhz { get; set; }
     public int? GpuFanRpm { get; set; }
     public double? GpuTemperatureC { get; set; }
+    public double? GpuMemoryTemperatureC { get; set; }
     public double? GpuPowerW { get; set; }
     public double? GpuMemoryUsedMb { get; set; }
     public double? GpuMemoryTotalMb { get; set; }
@@ -130,11 +136,31 @@ public sealed class TelemetrySnapshot
     public string? MemoryType { get; set; }
     public int? MemorySpeedMts { get; set; }
     public double? MemoryTemperatureC { get; set; }
+    public List<MemoryModuleTelemetry> MemoryModules { get; set; } = [];
     public double? DiskUsagePercent { get; set; }
     public double? DiskUsedGb { get; set; }
     public double? DiskTotalGb { get; set; }
     public double? DiskTemperatureC { get; set; }
+    public List<DiskTelemetry> Disks { get; set; } = [];
     public DateTime Timestamp { get; set; } = DateTime.Now;
+}
+
+public sealed class MemoryModuleTelemetry
+{
+    public string Locator { get; set; } = string.Empty;
+    public string BankLabel { get; set; } = string.Empty;
+    public double? CapacityGb { get; set; }
+    public int? SpeedMts { get; set; }
+    public double? TemperatureC { get; set; }
+}
+
+public sealed class DiskTelemetry
+{
+    public int Index { get; set; }
+    public string Model { get; set; } = string.Empty;
+    public string Interface { get; set; } = string.Empty;
+    public double? SizeGb { get; set; }
+    public double? TemperatureC { get; set; }
 }
 
 public sealed class FanStatus
@@ -278,4 +304,15 @@ public sealed class MemoryHardwareInfo
     public string Type { get; set; } = string.Empty;
     public int SpeedMts { get; set; }
     public double TotalGb { get; set; }
+    public List<MemoryModuleInfo> ModuleDetails { get; set; } = [];
+}
+
+public sealed class MemoryModuleInfo
+{
+    public string Locator { get; set; } = string.Empty;
+    public string BankLabel { get; set; } = string.Empty;
+    public string Manufacturer { get; set; } = string.Empty;
+    public string PartNumber { get; set; } = string.Empty;
+    public double? CapacityGb { get; set; }
+    public int? SpeedMts { get; set; }
 }

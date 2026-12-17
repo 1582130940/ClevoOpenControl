@@ -66,9 +66,10 @@ public partial class TrayMenuWindow : Window
     private void BuildModeRows()
     {
         ModePanel.Children.Clear();
-        var modes = new List<PowerMode> { PowerMode.Performance, PowerMode.Entertainment };
-        if (AppServices.Hardware.Capabilities.HasPowerSavingMode) modes.Add(PowerMode.PowerSaving);
-        modes.Add(PowerMode.Quiet);
+        // Only list the power modes the firmware actually exposes (same list as F3 and the
+        // dashboard selector); append the current mode if the capability packet is unreadable.
+        var modes = AppServices.Hardware.GetAvailablePowerModes().ToList();
+        if (modes.Count == 0 || !modes.Contains(_mode)) modes.Add(_mode);
         foreach (var mode in modes)
         {
             var captured = mode;
@@ -92,17 +93,17 @@ public partial class TrayMenuWindow : Window
             Text = "\uE73E",
             FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
             FontSize = 11,
-            Foreground = (Brush)FindResource("AccentTextFillColorPrimaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
             Opacity = selected ? 1 : 0,
         };
+        check.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
         var label = new TextBlock
         {
             Text = text,
             FontSize = 12.5,
-            Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         Grid.SetColumn(label, 1);
         grid.Children.Add(check);
         grid.Children.Add(label);

@@ -9,7 +9,7 @@
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
             <!-- General -->
-            <Border Style="{StaticResource CardStyle}" Padding="13,10" Margin="0,0,0,8">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,6">
@@ -55,7 +55,7 @@
             </Border>
 
             <!-- Window & startup -->
-            <Border Style="{StaticResource CardStyle}" Padding="13,10" Margin="0,0,0,8">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,6">
@@ -73,7 +73,7 @@
             </Border>
 
             <!-- CC coexistence -->
-            <Border Style="{StaticResource CardStyle}" Padding="13,10" Margin="0,0,0,8">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,10">
@@ -91,7 +91,7 @@
             </Border>
 
             <!-- Drivers -->
-            <Border Style="{StaticResource CardStyle}" Padding="13,10">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Border Style="{StaticResource PillStyle}" Margin="0,0,0,8" Padding="10,6">

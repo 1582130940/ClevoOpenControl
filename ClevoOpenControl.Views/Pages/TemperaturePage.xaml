@@ -1,0 +1,85 @@
+<UserControl x:Class="ClevoOpenControl.Views.TemperaturePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
+                  Focusable="False" FocusVisualStyle="{x:Null}">
+        <StackPanel Style="{StaticResource PageContentStyle}">
+            <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+
+            <Grid x:Name="CardsGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- CPU: package + per-core temperatures -->
+                <Border x:Name="CpuCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CpuPackageLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="CpuPackageValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <UniformGrid x:Name="CpuCorePanel" Columns="2" />
+                    </StackPanel>
+                </Border>
+
+                <!-- GPU: core + VRAM temperatures -->
+                <Border x:Name="GpuCard" Grid.Row="0" Grid.Column="2" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="GpuCoreTempLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="GpuCoreTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="GpuMemoryTempLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="GpuMemoryTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Installed memory modules -->
+                <Border x:Name="MemoryCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="MemoryTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel x:Name="MemoryRowsPanel" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Installed disks -->
+                <Border x:Name="StorageCard" Grid.Row="1" Grid.Column="2" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="StorageTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel x:Name="DiskRowsPanel" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Mainboard / PCH temperature -->
+                <Border x:Name="BoardCard" Grid.Row="2" Grid.Column="0" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="BoardTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="BoardTempLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="BoardTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <TextBlock x:Name="BoardSourceText" Style="{StaticResource CaptionTextStyle}" Margin="0,4,0,0" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -401,8 +401,6 @@ public partial class LightingPage : UserControl
         ZoneEditPanel.Visibility = zones > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (zones <= 0) return;
         ZoneEditTitle.Text = string.Format(AppServices.Loc["Lighting.Zones"], zones);
-        var borderBrush = TryFindResource("ControlStrokeColorDefaultBrush") as Brush ?? Brushes.Gray;
-        var textBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
         var radius = TryFindResource("ControlCornerRadius") is CornerRadius r ? r : new CornerRadius(4);
         for (int i = 0; i < zones; i++)
         {
@@ -413,22 +411,23 @@ public partial class LightingPage : UserControl
                 Width = 26,
                 Height = 26,
                 CornerRadius = radius,
-                BorderBrush = borderBrush,
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = AppServices.Loc["Lighting.Color.Pick"],
             };
+            swatch.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
             SetColorPreview(swatch, _state.ZoneColors.ElementAtOrDefault(captured));
             swatch.MouseLeftButtonDown += (_, e) => { PickZoneColor(captured); e.Handled = true; };
             panel.Children.Add(swatch);
-            panel.Children.Add(new TextBlock
+            var label = new TextBlock
             {
                 Text = $"{AppServices.Loc["Lighting.Zone"]} {captured + 1}",
                 Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 11.5,
-                Foreground = textBrush,
-            });
+            };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            panel.Children.Add(label);
             ZoneSwatchesPanel.Children.Add(panel);
         }
     }

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace ClevoOpenControl.Services.Hardware;
 
@@ -9,6 +11,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 public sealed class PawnIoIntelMsr : IDisposable
 {
+    private const uint MsrPerfStatus = 0x198;
     private const uint MsrThermStatus = 0x19C;
     private const uint MsrTempTarget = 0x1A2;
     private const uint MsrPackageThermStatus = 0x1B1;
@@ -98,6 +101,142 @@ public sealed class PawnIoIntelMsr : IDisposable
             return true;
         }
     }
+
+    /// <summary>
+    /// Reads the current CPU core voltage from IA32_PERF_STATUS (bits 47:32, 1/8192 V units).
+    /// </summary>
+    public bool TryReadCpuVoltage(out double volts)
+    {
+        volts = 0;
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+            if (!TryReadMsrLocked(MsrPerfStatus, out var perf)) return false;
+            uint vid = (uint)((perf >> 32) & 0xFFFF);
+            if (vid == 0) return false;
+            double value = vid / 8192.0;
+            if (value is < 0.3 or > 2.5) return false;
+            volts = value;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Reads the per-physical-core digital temperature readout (MSR 0x19C) by pinning the
+    /// calling thread to one logical CPU per physical core. NaN marks a core whose readout
+    /// was unavailable. Returns false when no core could be read.
+    /// </summary>
+    public bool TryReadCpuCoreTemperatures(out double[] coreTemperatures)
+    {
+        coreTemperatures = [];
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+
+            int target = 100;
+            if (TryReadMsrLocked(MsrTempTarget, out var targetMsr))
+            {
+                int t = (int)((targetMsr >> 16) & 0xFF);
+                if (t is >= 60 and <= 125) target = t;
+            }
+
+            var masks = GetPhysicalCoreMasks();
+            if (masks.Count == 0) masks.Add(0); // single fallback read on the current CPU
+            var temps = new double[masks.Count];
+            int valid = 0;
+            IntPtr thread = GetCurrentThread();
+            for (int i = 0; i < masks.Count; i++)
+            {
+                temps[i] = double.NaN;
+                IntPtr previous = IntPtr.Zero;
+                bool pinned = false;
+                if (masks[i] != 0)
+                {
+                    ulong mask = unchecked((ulong)masks[i]);
+                    int bit = BitOperations.TrailingZeroCount(mask);
+                    if (bit >= 0 && bit < 64)
+                    {
+                        previous = SetThreadAffinityMask(thread, new IntPtr(unchecked((long)(1UL << bit))));
+                        pinned = previous != IntPtr.Zero;
+                    }
+                }
+                try
+                {
+                    if (TryReadMsrLocked(MsrThermStatus, out var therm) && (therm & (1UL << 31)) != 0)
+                    {
+                        int readout = (int)((therm >> 16) & 0xFF);
+                        if (readout > 0)
+                        {
+                            double temp = target - readout;
+                            if (temp is >= 5 and <= 115)
+                            {
+                                temps[i] = temp;
+                                valid++;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    if (pinned) SetThreadAffinityMask(thread, previous);
+                }
+            }
+            if (valid == 0) return false;
+            coreTemperatures = temps;
+            return true;
+        }
+    }
+
+    private static List<long> GetPhysicalCoreMasks()
+    {
+        var result = new List<long>();
+        try
+        {
+            uint length = 0;
+            GetLogicalProcessorInformation(IntPtr.Zero, ref length);
+            if (length == 0) return result;
+            IntPtr buffer = Marshal.AllocHGlobal((int)length);
+            try
+            {
+                if (!GetLogicalProcessorInformation(buffer, ref length)) return result;
+                int size = Marshal.SizeOf<SystemLogicalProcessorInformation>();
+                int count = (int)(length / (uint)size);
+                for (int i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<SystemLogicalProcessorInformation>(
+                        IntPtr.Add(buffer, i * size));
+                    if (info.Relationship != 0) continue; // RelationProcessorCore
+                    ulong mask = info.ProcessorMask.ToUInt64();
+                    if (mask != 0) result.Add(unchecked((long)mask));
+                }
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        catch { }
+        return result;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemLogicalProcessorInformation
+    {
+        public UIntPtr ProcessorMask;
+        public int Relationship;
+        public IntPtr Union1;
+        public IntPtr Union2;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetLogicalProcessorInformation(IntPtr buffer, ref uint returnedLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr SetThreadAffinityMask(IntPtr thread, IntPtr affinityMask);
 
     private bool TryReadEnergyLocked(out double joules, out double unit)
     {

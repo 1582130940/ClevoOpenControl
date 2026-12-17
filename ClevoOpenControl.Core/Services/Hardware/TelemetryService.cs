@@ -76,11 +76,14 @@ public sealed class TelemetryService : IDisposable
             {
                 // NVIDIA's read-only SMI interface gives temp/power/VRAM when present.
                 double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
-                if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal))
+                double? gpuMemClock = null, gpuMemTemp = null;
+                if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
                 {
                     snap.GpuUsagePercent = gpuUsage;
                     snap.GpuClockMhz = gpuClock;
+                    snap.GpuMemoryClockMhz = gpuMemClock;
                     snap.GpuTemperatureC = gpuTemp;
+                    snap.GpuMemoryTemperatureC = gpuMemTemp;
                     snap.GpuPowerW = gpuPower;
                     snap.GpuMemoryUsedMb = gpuUsed;
                     snap.GpuMemoryTotalMb = gpuTotal;
@@ -112,9 +115,14 @@ public sealed class TelemetryService : IDisposable
                     snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
                 }
 
-                // CPU temperature and package power are PawnIO-first (IntelMSR / RAPL).
+                // CPU temperature, per-core readings, voltage and package power are PawnIO-first.
                 if (caps.HasCpuTemperature)
                     snap.CpuTemperatureC = _hardware.TryReadCpuTemperature(out var cpuTemp) ? cpuTemp : null;
+                if (caps.HasCpuTemperature && _hardware.TryReadCpuCoreTemperatures(out var coreTemps))
+                    snap.CpuCoreTemperaturesC = coreTemps.Select(t => double.IsNaN(t) ? (double?)null : t).ToList();
+                else
+                    snap.CpuCoreTemperaturesC = [];
+                snap.CpuVoltageV = _hardware.TryReadCpuVoltage(out var cpuVolts) ? cpuVolts : null;
                 if (caps.HasCpuPower)
                     snap.CpuPowerW = _hardware.TryReadCpuPower(out var cpuPower) ? cpuPower : null;
                 if (caps.HasGpuTemperature && snap.GpuTemperatureC is null && _cachedFans.GpuTemperatureC is { } ecGpuTemp)
@@ -123,6 +131,9 @@ public sealed class TelemetryService : IDisposable
                 {
                     // Integrated-only systems share system memory and do not expose dGPU telemetry.
                     snap.GpuClockMhz = null;
+                    snap.GpuMemoryClockMhz = null;
+                    snap.GpuTemperatureC = caps.HasGpuTemperature ? snap.GpuTemperatureC : null;
+                    snap.GpuMemoryTemperatureC = null;
                     snap.GpuPowerW = null;
                     snap.GpuMemoryUsedMb = null;
                     snap.GpuMemoryTotalMb = null;
@@ -171,9 +182,35 @@ public sealed class TelemetryService : IDisposable
                     snap.DiskUsedGb = diskUsed;
                     snap.DiskTotalGb = diskTotal;
                 }
-                if (caps.HasDiskTemperature) snap.DiskTemperatureC = os.GetDiskTemperatureC();
-                if (caps.HasMemoryTemperature)
-                    snap.MemoryTemperatureC = _hardware.TryReadMemoryTemperature(out var memTemp, out _) ? memTemp : null;
+                snap.Disks = os.GetDiskTelemetry();
+                snap.DiskTemperatureC = caps.HasDiskTemperature ? os.GetDiskTemperatureC() : null;
+
+                // Per-DIMM temperatures: WMI module list paired with SPD5118 readings (same order).
+                List<MemoryTemperatureReading> memReadings = [];
+                bool memOk = _hardware.TryReadMemoryTemperatures(out memReadings);
+                var memoryModules = new List<MemoryModuleTelemetry>();
+                var details = memInfo?.ModuleDetails ?? [];
+                if (details.Count > 0)
+                {
+                    for (int i = 0; i < details.Count; i++)
+                    {
+                        memoryModules.Add(new MemoryModuleTelemetry
+                        {
+                            Locator = details[i].Locator,
+                            BankLabel = details[i].BankLabel,
+                            CapacityGb = details[i].CapacityGb,
+                            SpeedMts = details[i].SpeedMts,
+                            TemperatureC = memOk && i < memReadings.Count ? memReadings[i].TemperatureC : null,
+                        });
+                    }
+                }
+                else if (memOk)
+                {
+                    for (int i = 0; i < memReadings.Count; i++)
+                        memoryModules.Add(new MemoryModuleTelemetry { TemperatureC = memReadings[i].TemperatureC });
+                }
+                snap.MemoryModules = memoryModules;
+                snap.MemoryTemperatureC = memOk && memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
 
             Updated?.Invoke(this, snap);
@@ -190,9 +227,13 @@ public sealed class TelemetryService : IDisposable
         snap.CpuFrequencyMhz = 4680;
         snap.CpuTemperatureC = 54;
         snap.CpuPowerW = 42;
+        snap.CpuVoltageV = 1.235;
+        snap.CpuCoreTemperaturesC = [52, 54, 53, 55, 51, 56, 58, 54];
         snap.GpuUsagePercent = 17;
         snap.GpuClockMhz = 2100;
+        snap.GpuMemoryClockMhz = 14001;
         snap.GpuTemperatureC = 46;
+        snap.GpuMemoryTemperatureC = 58;
         snap.GpuPowerW = 28;
         snap.GpuMemoryUsedMb = 1536;
         snap.GpuMemoryTotalMb = 24576;
@@ -209,10 +250,20 @@ public sealed class TelemetryService : IDisposable
         snap.MemoryType = "DDR5";
         snap.MemorySpeedMts = 4800;
         snap.MemoryTemperatureC = 43;
+        snap.MemoryModules =
+        [
+            new MemoryModuleTelemetry { Locator = "Controller0-ChannelA-DIMM1", BankLabel = "BANK 0", CapacityGb = 24, SpeedMts = 5600, TemperatureC = 43 },
+            new MemoryModuleTelemetry { Locator = "Controller0-ChannelB-DIMM1", BankLabel = "BANK 1", CapacityGb = 24, SpeedMts = 5600, TemperatureC = 41 },
+        ];
         snap.DiskUsagePercent = 61.2;
         snap.DiskUsedGb = 610.4;
         snap.DiskTotalGb = 1000;
         snap.DiskTemperatureC = 39;
+        snap.Disks =
+        [
+            new DiskTelemetry { Index = 1, Model = "NVMe SSD 1 (safe mode)", Interface = "NVMe", SizeGb = 1024, TemperatureC = 39 },
+            new DiskTelemetry { Index = 2, Model = "NVMe SSD 2 (safe mode)", Interface = "NVMe", SizeGb = 2048, TemperatureC = 36 },
+        ];
     }
 
     private async Task PollAsync()
