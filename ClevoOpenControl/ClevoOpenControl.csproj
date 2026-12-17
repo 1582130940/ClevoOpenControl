@@ -22,6 +22,8 @@
   <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
+    <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
+    <ProjectReference Include="..\ClevoOpenControl.Views\ClevoOpenControl.Views.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="Assets\Lang\*.json" CopyToOutputDirectory="PreserveNewest" />
