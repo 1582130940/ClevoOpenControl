@@ -4,6 +4,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -16,6 +17,14 @@ public sealed class ColorSpectrum : FrameworkElement
     private bool _dragging;
 
     public event EventHandler? ColorChanged;
+
+    public ColorSpectrum()
+    {
+        Loaded += (_, _) => ThemeService.ThemeApplied += OnThemeApplied;
+        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
 
     public double Hue
     {

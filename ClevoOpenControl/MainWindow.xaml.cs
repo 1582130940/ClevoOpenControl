@@ -24,6 +24,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private readonly CoolingPage _coolingPage = new();
     private readonly PowerPage _powerPage = new();
     private readonly LightingPage _lightingPage = new();
+    private readonly TemperaturePage _temperaturePage = new();
     private readonly BatteryPage _batteryPage = new();
     private readonly FnPage _fnPage = new();
     private readonly SettingsPage _settingsPage = new();
@@ -104,6 +105,10 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
         NavPower.Visibility = caps.HasPowerControls ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
+        bool hasTemperatures = caps.HasCpuTemperature || caps.HasGpuTemperature || caps.HasPchTemperature ||
+                               caps.HasMemoryTemperature || caps.HasDiskTemperature ||
+                               caps.HasDiscreteGpu || caps.HasIntegratedGpu;
+        NavTemperature.Visibility = hasTemperatures ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -121,6 +126,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavCoolingText.Text = loc["Nav.Cooling"];
         NavPowerText.Text = loc["Nav.Power"];
         NavLightingText.Text = loc["Nav.Lighting"];
+        NavTemperatureText.Text = loc["Nav.Temperature"];
         NavBatteryText.Text = loc["Nav.Battery"];
         NavFnText.Text = loc["Nav.Fn"];
         NavSettingsText.Text = loc["Nav.Settings"];
@@ -129,6 +135,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavCooling.ToolTip = loc["Nav.Cooling"];
         NavPower.ToolTip = loc["Nav.Power"];
         NavLighting.ToolTip = loc["Nav.Lighting"];
+        NavTemperature.ToolTip = loc["Nav.Temperature"];
         NavBattery.ToolTip = loc["Nav.Battery"];
         NavFn.ToolTip = loc["Nav.Fn"];
         NavSettings.ToolTip = loc["Nav.Settings"];
@@ -139,6 +146,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         _coolingPage.ApplyLanguage();
         _powerPage.ApplyLanguage();
         _lightingPage.ApplyLanguage();
+        _temperaturePage.ApplyLanguage();
         _batteryPage.ApplyLanguage();
         _fnPage.ApplyLanguage();
         _settingsPage.ApplyLanguage();
@@ -190,7 +198,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
         if (ThemeMenuPanel is null) return;
         var loc = AppServices.Loc;
         ThemeMenuPanel.Children.Clear();
-        var primary = (Brush)FindResource("TextFillColorPrimaryBrush");
         var iconFont = (FontFamily)FindResource("IconFontFamily");
         foreach (var pref in new[] { ThemePreference.System, ThemePreference.Dark, ThemePreference.Light })
         {
@@ -204,14 +211,15 @@ public partial class MainWindow : FluentWindow, IShellWindow
             var content = new Grid();
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            content.Children.Add(new TextBlock
+            var labelText = new TextBlock
             {
                 Text = label,
                 FontFamily = (FontFamily)FindResource("AppFontFamily"),
                 FontSize = 12.5,
-                Foreground = primary,
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            };
+            labelText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            content.Children.Add(labelText);
             if (selected)
             {
                 var check = new TextBlock
@@ -219,10 +227,10 @@ public partial class MainWindow : FluentWindow, IShellWindow
                     Text = "\uE73E",
                     FontFamily = iconFont,
                     FontSize = 12,
-                    Foreground = primary,
                     Margin = new Thickness(12, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                 };
+                check.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
                 Grid.SetColumn(check, 1);
                 content.Children.Add(check);
             }
@@ -349,6 +357,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
             "cooling" => _coolingPage,
             "power" => _powerPage,
             "lighting" => _lightingPage,
+            "temperature" => _temperaturePage,
             "battery" => _batteryPage,
             "fn" => _fnPage,
             "settings" => _settingsPage,
@@ -362,6 +371,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
             case CoolingPage p: p.OnNavigatedTo(); break;
             case PowerPage p: p.OnNavigatedTo(); break;
             case LightingPage p: p.OnNavigatedTo(); break;
+            case TemperaturePage p: p.OnNavigatedTo(); break;
             case BatteryPage p: p.OnNavigatedTo(); break;
             case FnPage p: p.OnNavigatedTo(); break;
             case SettingsPage p: p.OnNavigatedTo(); break;
@@ -378,6 +388,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         Dispatcher.BeginInvoke(() =>
         {
             _dashboardPage.UpdateTelemetry(snapshot);
+            _temperaturePage.UpdateTelemetry(snapshot);
             if (_telemetryFitted || snapshot.CpuUsagePercent is null && snapshot.MemoryUsagePercent is null) return;
             _telemetryFitted = true;
             RefreshContentHeight();
