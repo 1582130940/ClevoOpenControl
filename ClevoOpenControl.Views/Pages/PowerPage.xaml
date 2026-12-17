@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
-    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
 
@@ -16,258 +16,241 @@
 
 
             <StackPanel x:Name="PowerPanel">
-                <!-- Two independent card columns: every card keeps its natural height. -->
-                <Grid x:Name="PlGrid">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="300" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="*" MinWidth="300" />
-                    </Grid.ColumnDefinitions>
+                <!-- Responsive card layout: column count follows the available width. -->
+                <controls:AdaptiveCardPanel x:Name="PlGrid" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4" Margin="{StaticResource CardGap}">
+                <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PowerStatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            <ui:Button x:Name="PlRefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="PlRefreshButton_Click" />
+                        </Grid>
 
-                    <!-- Left column: live power, CPU features, GPU limit. -->
-                    <StackPanel Grid.Column="0">
-                            <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="PowerStatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                                        <ui:Button x:Name="PlRefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="PlRefreshButton_Click" />
-                                    </Grid>
+                        <TextBlock x:Name="LiveCurrentTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LivePl1Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="LivePl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LivePl2Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="LivePl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LivePl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="LivePl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
 
-                                    <TextBlock x:Name="LiveCurrentTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="LivePl1Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="LivePl2Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="LivePl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
 
-                                    <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
-
-                                    <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="PkgPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="PkgPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid x:Name="GpuPowerRow" Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="GpuPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid x:Name="TotalPowerRow">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="TotalPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="TotalPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
-                                    <Grid x:Name="SpeedStepRow" Margin="0,2,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,12,0">
-                                            <TextBlock x:Name="SpeedStepTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <TextBlock x:Name="SpeedStepDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                        <ui:ToggleSwitch x:Name="SpeedStepToggle" Grid.Column="1" VerticalAlignment="Center" Click="SpeedStepToggle_Click" FocusVisualStyle="{x:Null}" />
-                                    </Grid>
-                                    <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
-                                    <StackPanel x:Name="SpeedShiftRow">
-                                        <TextBlock x:Name="SpeedShiftTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                        <TextBlock x:Name="SpeedShiftDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,6" />
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
-                                            <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="56" Margin="8,0,0,0" MaxLength="3"
-                                                     LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
-                                            <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
-                                        </Grid>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock x:Name="GpuLimitDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
-                                            <TextBlock x:Name="GpuCurrentLimitLabel" Style="{StaticResource MetricLabelStyle}" />
-                                            <TextBlock x:Name="GpuCurrentLimitValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
-                                            <TextBlock x:Name="GpuDefaultLimitLabel" Style="{StaticResource MetricLabelStyle}" />
-                                            <TextBlock x:Name="GpuDefaultLimitValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
-                                        </StackPanel>
-                                        <StackPanel x:Name="GpuDynamicRow" Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock x:Name="GpuDynamicLabel" Style="{StaticResource MetricLabelStyle}" />
-                                            <TextBlock x:Name="GpuDynamicValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
-                                        </StackPanel>
-                                    </WrapPanel>
-                                    <Grid Margin="0,0,0,4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Slider x:Name="GpuLimitSlider" Grid.Column="0" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
-                                        <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="64" Margin="8,0,0,0" MaxLength="6"
-                                                 LostFocus="GpuLimitBox_LostFocus" KeyDown="GpuLimitBox_KeyDown" />
-                                        <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
-                                    </Grid>
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:Button x:Name="GpuApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" Margin="0,0,8,0" />
-                                        <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource AppButtonStyle}" Click="GpuDefaultButton_Click" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
+                        <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PkgPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="PkgPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid x:Name="GpuPowerRow" Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="GpuPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid x:Name="TotalPowerRow">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TotalPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="TotalPowerValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
                     </StackPanel>
+                </Border>
+                <Border x:Name="PowerSavedCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="DchuCurrentTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DchuPl1Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="DchuPl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DchuPl2Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="DchuPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DchuPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="DchuPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DchuPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="DchuPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
 
-                    <!-- Right column: saved values, PL settings, Windows features. -->
-                    <StackPanel Grid.Column="2">
-                            <Border x:Name="PowerSavedCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock x:Name="DchuCurrentTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="DchuPl1Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="DchuPl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="DchuPl2Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="DchuPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="DchuPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="DchuPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="DchuPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="DchuPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
 
-                                    <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
-
-                                    <TextBlock x:Name="FwDefaultsSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="FwDefaultPl1Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="FwDefaultPl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="FwDefaultPl2Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="FwDefaultPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="FwDefaultPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="FwDefaultPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="FwDefaultPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="FwDefaultPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="PlCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
-
-                                    <!-- Fixed-width fields keep the values compact instead of stretching the row. -->
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,8">
-                                        <StackPanel Width="84" Margin="0,0,8,0">
-                                            <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                            <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
-                                        </StackPanel>
-                                        <StackPanel Width="84" Margin="0,0,8,0">
-                                            <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                            <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
-                                        </StackPanel>
-                                        <StackPanel Width="92" Margin="0,0,8,0">
-                                            <TextBlock x:Name="Pl1TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                            <TextBox x:Name="Pl1TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
-                                        </StackPanel>
-                                        <StackPanel Width="92">
-                                            <TextBlock x:Name="Pl2TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                            <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch"
-                                                     IsReadOnly="True" IsTabStop="False" Focusable="False" Text="N/A"
-                                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                    <ui:Button x:Name="PlApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="PlApplyButton_Click" HorizontalAlignment="Left" />
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="WindowsFeaturesCard" Style="{StaticResource CardStyle}"
-                                    Visibility="Collapsed" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" />
-                                    <Grid x:Name="HagsRow">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,16,0">
-                                            <TextBlock x:Name="HagsLabel" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                        <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}" />
-                                    </Grid>
-                                    <Border x:Name="WindowsFeaturesDivider" Style="{StaticResource SectionDividerStyle}" Margin="0,10,0,10" Visibility="Collapsed" />
-                                    <Grid x:Name="CoreUnparkRow" Visibility="Collapsed">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,16,0">
-                                            <TextBlock x:Name="CoreUnparkTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <TextBlock x:Name="CoreUnparkDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                        <ui:ToggleSwitch x:Name="CoreUnparkToggle" Grid.Column="1" VerticalAlignment="Center" Click="CoreUnparkToggle_Click" FocusVisualStyle="{x:Null}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
+                        <TextBlock x:Name="FwDefaultsSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FwDefaultPl1Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="FwDefaultPl1Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FwDefaultPl2Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="FwDefaultPl2Value" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FwDefaultPl1TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="FwDefaultPl1TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FwDefaultPl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock x:Name="FwDefaultPl2TimeValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                        </Grid>
                     </StackPanel>
-                </Grid>
+                </Border>
+                <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid x:Name="SpeedStepRow" Margin="0,2,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock x:Name="SpeedStepTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="SpeedStepDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ui:ToggleSwitch x:Name="SpeedStepToggle" Grid.Column="1" VerticalAlignment="Center" Click="SpeedStepToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
+                        <StackPanel x:Name="SpeedShiftRow">
+                            <TextBlock x:Name="SpeedShiftTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="SpeedShiftDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
+                                <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="56" Margin="8,0,0,0" MaxLength="3"
+                                         LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
+                                <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="PlCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                        <!-- Fixed-width fields keep the values compact instead of stretching the row. -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,8">
+                            <StackPanel Width="84" Margin="0,0,8,0">
+                                <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Width="84" Margin="0,0,8,0">
+                                <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Width="92" Margin="0,0,8,0">
+                                <TextBlock x:Name="Pl1TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                <TextBox x:Name="Pl1TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
+                            </StackPanel>
+                            <StackPanel Width="92">
+                                <TextBlock x:Name="Pl2TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
+                                <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch"
+                                         IsReadOnly="True" IsTabStop="False" Focusable="False" Text="N/A"
+                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <ui:Button x:Name="PlApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="PlApplyButton_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Border>
+                <Border x:Name="WindowsFeaturesCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid x:Name="HagsRow">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock x:Name="HagsLabel" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                        <Border x:Name="WindowsFeaturesDivider" Style="{StaticResource SectionDividerStyle}" Margin="0,10,0,10" Visibility="Collapsed" />
+                        <Grid x:Name="CoreUnparkRow" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock x:Name="CoreUnparkTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="CoreUnparkDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <ui:ToggleSwitch x:Name="CoreUnparkToggle" Grid.Column="1" VerticalAlignment="Center" Click="CoreUnparkToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock x:Name="GpuLimitDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <WrapPanel Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
+                                <TextBlock x:Name="GpuCurrentLimitLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="GpuCurrentLimitValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
+                                <TextBlock x:Name="GpuDefaultLimitLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="GpuDefaultLimitValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
+                            </StackPanel>
+                            <StackPanel x:Name="GpuDynamicRow" Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock x:Name="GpuDynamicLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="GpuDynamicValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Slider x:Name="GpuLimitSlider" Grid.Column="0" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
+                            <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="64" Margin="8,0,0,0" MaxLength="6"
+                                     LostFocus="GpuLimitBox_LostFocus" KeyDown="GpuLimitBox_KeyDown" />
+                            <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button x:Name="GpuApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" Margin="0,0,8,0" />
+                            <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource AppButtonStyle}" Click="GpuDefaultButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                </controls:AdaptiveCardPanel>
 
                 <!-- Toggleable live power trend -->
                 <Border x:Name="PowerTrendCard" Style="{StaticResource CardStyle}">
@@ -278,11 +261,13 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="PowerTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="1" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <ComboBox x:Name="PowerTrendRangeCombo" Grid.Column="2" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
-                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="3" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}" />
+                            <ui:Button x:Name="PowerTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="PowerTrendResetButton_Click" />
+                            <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="PowerTrendRangeCombo" Grid.Column="3" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
+                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
                         <StackPanel x:Name="PowerTrendBody" Margin="0,8,0,0">
                             <Grid Margin="0,0,0,4">

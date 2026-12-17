@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -49,7 +50,7 @@ public partial class DashboardPage : UserControl
     private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private readonly DispatcherTimer _statePollTimer;
     private int _statePolling;
-    private int _telemetryColumns;
+    private bool? _dashboardWide;
 
     private readonly List<PowerModeOption> _powerModeOptions =
     [
@@ -80,8 +81,8 @@ public partial class DashboardPage : UserControl
         {
             _lockTimer.Start();
             _statePollTimer.Start();
-            UpdateTelemetryLayout(ActualWidth);
             if (!_initialized) { _initialized = true; ReloadAll(); }
+            UpdateDashboardLayout(ActualWidth, force: true);
         };
         Unloaded += (_, _) => { _lockTimer.Stop(); _statePollTimer.Stop(); };
     }
@@ -97,11 +98,86 @@ public partial class DashboardPage : UserControl
     {
         if (!_initialized) _initialized = true;
         ReloadAll();
-        UpdateTelemetryLayout(ActualWidth);
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
     }
 
-    private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTelemetryLayout(e.NewSize.Width);
+    private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        UpdateDashboardLayout(e.NewSize.Width);
+
+    /// <summary>
+    /// Keeps the default two-column control layout untouched; only on wide/maximized windows the
+    /// GPU switch joins the power-mode row (four cards) and Display, System switches and Lock keys
+    /// share the row below as three independent cards.
+    /// </summary>
+    private void UpdateDashboardLayout(double pageWidth, bool force = false)
+    {
+        if (PowerRow is null || ControlRow is null || WideControlPanel is null) return;
+        double contentWidth = Math.Max(0, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right);
+        bool wide = contentWidth >= 1180;
+        if (!force && _dashboardWide == wide) return;
+        _dashboardWide = wide;
+        if (wide)
+        {
+            PowerRow.MaxColumns = 4;
+            MoveToPanel(PowerRow, GpuSwitchCard);
+            GpuSwitchCard.Margin = new Thickness(0);
+            MoveToPanel(WideControlPanel, DisplayCard);
+            MoveToPanel(WideControlPanel, SystemCard);
+            MoveToPanel(WideControlPanel, LockKeysCard);
+            DisplayCard.Margin = new Thickness(0);
+            SystemCard.Margin = new Thickness(0);
+            LockKeysCard.Margin = new Thickness(0);
+            WideControlPanel.Visibility = Visibility.Visible;
+            ControlRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        PowerRow.MaxColumns = 3;
+        MoveToPanel(LeftControlColumn, GpuSwitchCard, 0);
+        MoveToPanel(LeftControlColumn, DisplayCard, 1);
+        MoveToPanel(RightControlColumn, SystemCard, 0);
+        MoveToPanel(RightControlColumn, LockKeysCard, 1);
+        GpuSwitchCard.Margin = new Thickness(0, 0, 0, 12);
+        DisplayCard.Margin = new Thickness(0);
+        SystemCard.Margin = new Thickness(0);
+        LockKeysCard.Margin = new Thickness(0, 12, 0, 0);
+        WideControlPanel.Visibility = Visibility.Collapsed;
+        ControlRow.Visibility = Visibility.Visible;
+
+        bool leftVisible = GpuSwitchCard.Visibility == Visibility.Visible || DisplayCard.Visibility == Visibility.Visible;
+        LeftControlColumn.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (leftVisible)
+        {
+            Grid.SetColumn(RightControlColumn, 2);
+            Grid.SetColumnSpan(RightControlColumn, 1);
+        }
+        else
+        {
+            Grid.SetColumn(RightControlColumn, 0);
+            Grid.SetColumnSpan(RightControlColumn, 3);
+        }
+    }
+
+    private static void MoveToPanel(Panel target, FrameworkElement child, int index = -1)
+    {
+        if (child.Parent is Panel current)
+        {
+            if (ReferenceEquals(current, target))
+            {
+                int existing = target.Children.IndexOf(child);
+                if (index >= 0 && existing >= 0 && existing != index && index < target.Children.Count)
+                    target.Children.RemoveAt(existing);
+                else
+                    return;
+            }
+            else
+            {
+                current.Children.Remove(child);
+            }
+        }
+        if (index < 0 || index >= target.Children.Count) target.Children.Add(child);
+        else target.Children.Insert(index, child);
+    }
 
     /// <summary>Measures the unconstrained content height for a given page width (window auto-fit).</summary>
     public double MeasureNaturalHeight(double pageWidth)
@@ -112,33 +188,6 @@ public partial class DashboardPage : UserControl
         double height = content.DesiredSize.Height + PageScroll.Padding.Top + PageScroll.Padding.Bottom;
         content.InvalidateMeasure();
         return height;
-    }
-
-    /// <summary>Reflows the 4 telemetry cards into 4, 2 or 1 columns based on available width.</summary>
-    private void UpdateTelemetryLayout(double viewportWidth)
-    {
-        if (TelemetryGrid is null || viewportWidth <= 0) return;
-        double contentWidth = Math.Max(0, viewportWidth - 40);
-        int columns = contentWidth >= 760 ? 4 : contentWidth >= 560 ? 2 : 1;
-        if (columns == _telemetryColumns && TelemetryGrid.ColumnDefinitions.Count == columns) return;
-        _telemetryColumns = columns;
-
-        TelemetryGrid.ColumnDefinitions.Clear();
-        TelemetryGrid.RowDefinitions.Clear();
-        for (int c = 0; c < columns; c++)
-            TelemetryGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Border[] cards = [CpuCard, GpuCard, MainboardCard, StorageCard];
-        int rows = (cards.Length + columns - 1) / columns;
-        for (int r = 0; r < rows; r++)
-            TelemetryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        for (int i = 0; i < cards.Length; i++)
-        {
-            int col = i % columns;
-            int row = i / columns;
-            Grid.SetColumn(cards[i], col);
-            Grid.SetRow(cards[i], row);
-            cards[i].Margin = new Thickness(0, 0, col == columns - 1 ? 0 : 12, 12);
-        }
     }
 
     // -----------------------------------------------------------------
@@ -153,6 +202,7 @@ public partial class DashboardPage : UserControl
             UpdatePowerRowLayout(cap.HasFanControl);
             SystemCard.Visibility = Visibility.Visible;
             DisplayCard.Visibility = (cap.HasBrightness || cap.HasBlueLightFilter || cap.HasVolume) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateDashboardLayout(ActualWidth, force: true);
 
             _powerMode = AppServices.Hardware.GetPowerMode();
             ReloadPowerModeOptions();
@@ -161,7 +211,6 @@ public partial class DashboardPage : UserControl
             ReloadGpuSwitch();
             RefreshGpuStatus();
             BuildSystemToggles();
-            UpdateControlLayout();
 
             _suppressSliderWrites = true;
             if (cap.HasBlueLightFilter && AppServices.Hardware.Os.TryGetBlueLightPercent(out var blue))
@@ -243,30 +292,12 @@ public partial class DashboardPage : UserControl
         }
     }
 
-    private void UpdateControlLayout()
-    {
-        bool leftVisible = GpuSwitchCard.Visibility == Visibility.Visible || DisplayCard.Visibility == Visibility.Visible;
-        LeftControlColumn.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed;
-        if (leftVisible)
-        {
-            Grid.SetColumn(RightControlColumn, 2);
-            Grid.SetColumnSpan(RightControlColumn, 1);
-        }
-        else
-        {
-            Grid.SetColumn(RightControlColumn, 0);
-            Grid.SetColumnSpan(RightControlColumn, 3);
-        }
-    }
-
     // -----------------------------------------------------------------
     // Power mode + default fan rule
     // -----------------------------------------------------------------
     private void UpdatePowerRowLayout(bool hasFanControl)
     {
         FanRuleCard.Visibility = hasFanControl ? Visibility.Visible : Visibility.Collapsed;
-        FanRuleCol.Width = hasFanControl ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        PowerGap2.Width = hasFanControl ? new GridLength(12) : new GridLength(0);
     }
 
     private void ReloadPowerModeOptions()
@@ -405,6 +436,7 @@ public partial class DashboardPage : UserControl
         bool show = _gpuInfo is not null &&
                     (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
         GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDashboardLayout(ActualWidth, force: true);
         if (show) BuildGpuOptions();
     }
 
@@ -624,6 +656,7 @@ public partial class DashboardPage : UserControl
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13,
+            Margin = new Thickness(0, 0, 6, 0),
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var status = new TextBlock

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -25,6 +26,8 @@ public partial class BatteryPage : UserControl
         BatteryTrendToggle.IsChecked = AppServices.Settings.Current.ShowBatteryTrend;
         BatteryTrendBody.Visibility = BatteryTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ConfigureTrendChart();
+        BatteryTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
+        BatteryTrendChart.ZoomChanged += (_, _) => BatteryTrendResetButton.IsEnabled = BatteryTrendChart.IsZoomed;
         Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
@@ -56,8 +59,9 @@ public partial class BatteryPage : UserControl
         BatteryTrendChart.RightFixedMin = null;
         BatteryTrendChart.RightFixedMax = null;
         BatteryTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
-        BatteryTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
+
+    private void BatteryTrendResetButton_Click(object sender, RoutedEventArgs e) => BatteryTrendChart.ResetZoom();
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
@@ -123,6 +127,7 @@ public partial class BatteryPage : UserControl
                 UnsupportedCard.Visibility = Visibility.Visible;
                 OverviewCard.Visibility = Visibility.Collapsed;
                 ChargeCard.Visibility = Visibility.Collapsed;
+                AdaptiveCardPanel.SetSpan(BatteryTrendCard, 2);
                 return;
             }
             UnsupportedCard.Visibility = Visibility.Collapsed;
@@ -232,9 +237,11 @@ public partial class BatteryPage : UserControl
             if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode)
             {
                 ChargeCard.Visibility = Visibility.Collapsed;
+                AdaptiveCardPanel.SetSpan(BatteryTrendCard, 2);
                 return;
             }
             ChargeCard.Visibility = Visibility.Visible;
+            AdaptiveCardPanel.SetSpan(BatteryTrendCard, 1);
             if (info is null)
             {
                 ChargeOptionsPanel.Visibility = Visibility.Collapsed;
@@ -373,6 +380,8 @@ public partial class BatteryPage : UserControl
         TrendChargeLegend.Text = loc["Trend.ChargePower"];
         TrendDischargeLegend.Text = loc["Trend.DischargePower"];
         BatteryTrendHint.Text = loc["Trend.DragHint"];
+        BatteryTrendResetButton.Content = loc["Trend.ResetZoom"];
+        BatteryTrendResetButton.IsEnabled = BatteryTrendChart.IsZoomed;
         TrendUi.ApplyLanguage(BatteryTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
