@@ -14,8 +14,9 @@ using FluentWindow = Wpf.Ui.Controls.FluentWindow;
 
 namespace ClevoOpenControl;
 
-public partial class MainWindow : FluentWindow
+public partial class MainWindow : FluentWindow, IShellWindow
 {
+    public Window OwnerWindow => this;
     private readonly DashboardPage _dashboardPage = new();
     private readonly CoolingPage _coolingPage = new();
     private readonly PowerPage _powerPage = new();
@@ -31,17 +32,34 @@ public partial class MainWindow : FluentWindow
     private string _lastCcWarningKey = string.Empty;
 
     private bool _initialCentered;
+    private bool _placementRestored;
+    private bool _fittedOnLoad;
+    private double _preferredHeight = 900;
+    private const double DefaultWidth = 1080;
+    private const double TitleBarHeight = 48;
+    private const double MinimumContentHeight = 560;
 
     public MainWindow()
     {
         InitializeComponent();
+        // Keep the minimum size fitted to the current work area (small laptop panels may be
+        // shorter than the default minimum); on normal desktops it stays at the XAML bounds.
         var workArea = SystemParameters.WorkArea;
-        Width = Math.Min(Width, Math.Max(MinWidth, workArea.Width - 24));
-        Height = Math.Min(Height, Math.Max(MinHeight, workArea.Height - 24));
+        double maxWidth = Math.Max(640, workArea.Width - 24);
+        double maxHeight = Math.Max(480, workArea.Height - 24);
+        MinWidth = Math.Min(MinWidth, maxWidth);
+        MinHeight = Math.Min(MinHeight, maxHeight);
+        Width = Math.Min(Width, maxWidth);
+        Height = Math.Min(Height, maxHeight);
         _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
         _ccWatchTimer.Tick += (_, _) => RefreshCcWarningState();
         Loaded += (_, _) =>
         {
+            if (!_fittedOnLoad)
+            {
+                _fittedOnLoad = true;
+                ApplyPreferredHeight(force: true);
+            }
             if (_initialCentered) return;
             _initialCentered = true;
             CenterOnCurrentMonitor();
@@ -122,6 +140,7 @@ public partial class MainWindow : FluentWindow
         _fnPage.ApplyLanguage();
         _settingsPage.ApplyLanguage();
         _aboutPage.ApplyLanguage();
+        RefreshPreferredHeightIfFitted();
     }
 
     // -----------------------------------------------------------------
@@ -253,20 +272,30 @@ public partial class MainWindow : FluentWindow
         ThemeButton.ToolTip = string.Format(loc["Theme.SwitchTooltip"], label);
     }
 
-    private void RefreshCcWarningState()
+    private bool _ccWatchRunning;
+
+    private async void RefreshCcWarningState()
     {
-        if (AppEnvironment.IsSafeMode) return;
-        IReadOnlyList<string> running;
-        try { running = AppServices.CcCleanup.GetRunningCcProcessNames(); }
-        catch { running = Array.Empty<string>(); }
-        bool shield = AppServices.Settings.Current.CcShieldEnabled;
-        string key = running.Count == 0
-            ? string.Empty
-            : string.Join(",", running.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) + "|" + shield;
-        if (key == _lastCcWarningKey) return;
-        _lastCcWarningKey = key;
-        CcWarningButton.Visibility = running.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _dashboardPage.SetCcWarning(running.Count > 0, running.ToArray(), shield);
+        if (AppEnvironment.IsSafeMode || _ccWatchRunning) return;
+        _ccWatchRunning = true;
+        try
+        {
+            // Process enumeration can take tens of milliseconds; keep it off the UI thread so
+            // animations and input stay smooth while the periodic watcher runs.
+            IReadOnlyList<string> running;
+            try { running = await Task.Run(() => AppServices.CcCleanup.GetRunningCcProcessNames()); }
+            catch { running = Array.Empty<string>(); }
+            bool shield = AppServices.Settings.Current.CcShieldEnabled;
+            string key = running.Count == 0
+                ? string.Empty
+                : string.Join(",", running.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) + "|" + shield;
+            if (key == _lastCcWarningKey) return;
+            _lastCcWarningKey = key;
+            CcWarningButton.Visibility = running.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _dashboardPage.SetCcWarning(running.Count > 0, running.ToArray(), shield);
+            RefreshContentHeight();
+        }
+        finally { _ccWatchRunning = false; }
     }
 
     private void CcWarningButton_Click(object sender, RoutedEventArgs e)
@@ -339,24 +368,115 @@ public partial class MainWindow : FluentWindow
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
     }
 
+    private bool _telemetryFitted;
+
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
-        Dispatcher.BeginInvoke(() => _dashboardPage.UpdateTelemetry(snapshot));
+        Dispatcher.BeginInvoke(() =>
+        {
+            _dashboardPage.UpdateTelemetry(snapshot);
+            if (_telemetryFitted || snapshot.CpuUsagePercent is null && snapshot.MemoryUsagePercent is null) return;
+            _telemetryFitted = true;
+            RefreshContentHeight();
+        });
     }
 
-    public void ShowFromTray()
+    public void ShowFromTray(bool resetPlacement = false)
     {
+        // The first time the main window is opened in a session, and always right after an
+        // update/install, restore the default size and centre it so no stale or off-screen
+        // placement is carried over.
+        if (resetPlacement || !_placementRestored)
+        {
+            _placementRestored = true;
+            ResetWindowPlacement();
+        }
         Show();
-        WindowState = WindowState.Normal;
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
         Activate();
         Topmost = true;
         Topmost = false;
         Focus();
     }
 
+    /// <summary>Restores the default window size and centres it on the current monitor.</summary>
+    public void ResetWindowPlacement()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ResetWindowPlacement); return; }
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        var workArea = SystemParameters.WorkArea;
+        double maxWidth = Math.Max(640, workArea.Width - 24);
+        double maxHeight = Math.Max(480, workArea.Height - 24);
+        MinWidth = Math.Min(MinWidth, maxWidth);
+        Width = Math.Clamp(DefaultWidth, MinWidth, maxWidth);
+        ApplyPreferredHeight(force: true);
+        Height = Math.Clamp(_preferredHeight, MinHeight, maxHeight);
+        Left = workArea.Left + Math.Max(0, (workArea.Width - Width) / 2);
+        Top = workArea.Top + Math.Max(0, (workArea.Height - _preferredHeight) / 2);
+        if (IsVisible) CenterOnCurrentMonitor();
+    }
+
+    // -----------------------------------------------------------------
+    // Content-fitted window height (dashboard reflects this machine's
+    // supported features, so machines with fewer controls get a shorter window)
+    // -----------------------------------------------------------------
+    private double MeasureDashboardHeight(double windowWidth)
+    {
+        double sidebar = SidebarColumn?.Width.Value ?? 220;
+        double pageWidth = Math.Max(400, windowWidth - sidebar);
+        try
+        {
+            double pageHeight = _dashboardPage.MeasureNaturalHeight(pageWidth);
+            if (double.IsFinite(pageHeight) && pageHeight >= 120)
+                return Math.Ceiling(TitleBarHeight + pageHeight);
+        }
+        catch { /* fall back to the previous height */ }
+        return _preferredHeight;
+    }
+
+    /// <summary>Fits the window to the current dashboard content and updates the minimum height.</summary>
+    public void ApplyPreferredHeight(bool force = false)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => ApplyPreferredHeight(force)); return; }
+        if (_dashboardPage is null) return;
+        double workHeight = SystemParameters.WorkArea.Height;
+        double maxHeight = Math.Max(480, workHeight - 24);
+        double width = ActualWidth > 10 ? ActualWidth : Math.Clamp(Width, 640, Math.Max(640, SystemParameters.WorkArea.Width - 24));
+        double preferred = Math.Min(MeasureDashboardHeight(width), maxHeight);
+        _preferredHeight = Math.Max(MinimumContentHeight, preferred);
+        MinHeight = Math.Min(_preferredHeight, maxHeight);
+        if (WindowState != WindowState.Normal) return;
+        if (force || Height < MinHeight || Math.Abs(Height - MinHeight) < 0.5)
+            Height = Math.Clamp(_preferredHeight, MinHeight, maxHeight);
+    }
+
+    private void RefreshPreferredHeightIfFitted()
+    {
+        if (!IsVisible || WindowState != WindowState.Normal) return;
+        if (Math.Abs(Height - MinHeight) > 1) return; // user resized larger; keep their size
+        ApplyPreferredHeight(force: true);
+    }
+
+    /// <summary>Called by pages when their header/notice bars change the dashboard height.</summary>
+    public void RefreshContentHeight()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshContentHeight); return; }
+        RefreshPreferredHeightIfFitted();
+    }
+
+    public void RefreshSystemState()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshSystemState); return; }
+        _dashboardPage.RefreshSystemState();
+    }
+
     public void OnPowerModeChangedExternally(PowerMode mode)
     {
-        Dispatcher.BeginInvoke(() => _dashboardPage.RefreshPowerModeFromHardware(mode));
+        Dispatcher.BeginInvoke(() =>
+        {
+            _dashboardPage.RefreshPowerModeFromHardware(mode);
+            _coolingPage.OnPowerModeChangedExternally();
+        });
     }
 
     /// <summary>Centers the window in the work area of the monitor it is on, clamping to fit.</summary>

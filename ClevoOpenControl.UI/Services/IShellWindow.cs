@@ -1,0 +1,17 @@
+using System.Windows;
+using ClevoOpenControl.Models;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>
+/// Host window surface shared by the UI library and the application shell.
+/// Keeps AppServices free of a direct dependency on the executable project.
+/// </summary>
+public interface IShellWindow
+{
+    Window OwnerWindow { get; }
+    void RefreshSystemState();
+    void OnPowerModeChangedExternally(PowerMode mode);
+    void ShowFromTray(bool resetPlacement = false);
+    void PrepareExit();
+}

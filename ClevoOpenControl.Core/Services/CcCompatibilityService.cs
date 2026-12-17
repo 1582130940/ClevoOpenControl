@@ -204,12 +204,14 @@ public sealed class CcCompatibilityService
         {
             foreach (var profile in s.FanProfiles)
             {
-                int fan = profile.FanId;
-                if (fan is < 0 or > 3) continue;
+                PowerMode mode = PowerModeExtensions.FromHardware((byte)Math.Clamp(profile.PowerModeId, 0, 3));
+                int fan = profile.FanId is >= 0 and <= 3 ? profile.FanId : 0;
                 foreach (var (module, arr) in profile.DutyTemp)
                 {
                     if (module is < 0 or > 3) continue;
-                    var curve = settings.GetFanCurve(module < 0 ? fan : fan);
+                    // FanModule names the physical fan (0..3) inside the power-mode profile.
+                    int fanIndex = module >= 0 ? module : fan;
+                    var curve = settings.GetFanCurve(mode, fanIndex);
                     for (int i = 0; i < FanCurve.PointCount; i++)
                     {
                         curve.Points[i].Duty = arr[i * 2];

@@ -8,14 +8,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ui:ThemesDictionary Theme="Dark" />
                 <ui:ControlsDictionary />
+                <ResourceDictionary Source="pack://application:,,,/ClevoOpenControl.UI;component/Themes/SharedResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="CardStyle" TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="{DynamicResource PopupCornerRadius}" />
-                <Setter Property="Padding" Value="14,12" />
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
