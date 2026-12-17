@@ -2,6 +2,12 @@ using System.Threading;
 
 namespace ClevoOpenControl.Services.Hardware;
 
+public sealed class MemoryTemperatureReading
+{
+    public int SmbusAddress { get; init; }
+    public double TemperatureC { get; init; }
+}
+
 /// <summary>
 /// Read-only DDR5 SPD5118 temperature reader through PawnIO and the signed SmbusI801 module.
 /// DDR5 DIMMs expose a JEDEC SPD5118 hub at SMBus addresses 0x50-0x57. The temperature
@@ -57,6 +63,16 @@ public sealed class PawnIoSmbusMemoryTemperature : IDisposable
     {
         temperatureC = 0;
         source = string.Empty;
+        if (!TryReadAll(out var readings) || readings.Count == 0) return false;
+        temperatureC = readings.Max(r => r.TemperatureC);
+        source = $"PawnIO SMBus (SPD5118 ×{readings.Count})";
+        return true;
+    }
+
+    /// <summary>Reads every DDR5 SPD5118 hub with a temperature sensor in SMBus address order.</summary>
+    public bool TryReadAll(out List<MemoryTemperatureReading> readings)
+    {
+        readings = new List<MemoryTemperatureReading>();
         if (AppEnvironment.IsSafeMode) return false;
         lock (_gate)
         {
@@ -74,22 +90,17 @@ public sealed class PawnIoSmbusMemoryTemperature : IDisposable
                 }
                 catch { mutex = null; }
 
-                double max = double.MinValue;
-                int count = 0;
                 for (int address = SpdMinAddress; address <= SpdMaxAddress; address++)
                 {
                     if (!TryReadSpd5118(address, out var temp)) continue;
-                    count++;
-                    if (temp > max) max = temp;
+                    readings.Add(new MemoryTemperatureReading { SmbusAddress = address, TemperatureC = temp });
                 }
-                if (count == 0) return false;
-                temperatureC = max;
-                source = $"PawnIO SMBus (SPD5118 ×{count})";
-                return true;
+                return readings.Count > 0;
             }
             catch (Exception ex)
             {
                 AppEnvironment.Log("Memory temperature read failed", ex);
+                readings.Clear();
                 return false;
             }
             finally

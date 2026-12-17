@@ -8,7 +8,7 @@
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
             <!-- About the app -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="40" Height="40" VerticalAlignment="Center"
@@ -29,7 +29,7 @@
             </Border>
 
             <!-- Updates -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="UpdatesTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,10">

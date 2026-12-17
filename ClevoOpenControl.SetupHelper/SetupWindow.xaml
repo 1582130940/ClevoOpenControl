@@ -89,7 +89,7 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,8">
-                            <ui:Button x:Name="CopyLogButton" DockPanel.Dock="Right" Click="CopyLogButton_Click" />
+                            <ui:Button x:Name="CopyLogButton" Style="{StaticResource AppButtonStyle}" DockPanel.Dock="Right" Click="CopyLogButton_Click" />
                             <TextBlock x:Name="LogTitle" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </DockPanel>
@@ -103,8 +103,8 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="RerunButton" Click="RerunButton_Click" Margin="0,0,8,0" />
-            <ui:Button x:Name="CloseButton" Appearance="Primary" Click="CloseButton_Click" />
+            <ui:Button x:Name="RerunButton" Style="{StaticResource AppButtonStyle}" Click="RerunButton_Click" Margin="0,0,8,0" />
+            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

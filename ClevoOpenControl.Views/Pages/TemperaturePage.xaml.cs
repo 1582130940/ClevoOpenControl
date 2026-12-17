@@ -1,0 +1,202 @@
+using System.Windows;
+using System.Windows.Controls;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
+
+namespace ClevoOpenControl.Views;
+
+public partial class TemperaturePage : UserControl
+{
+    private TelemetrySnapshot _snapshot = new();
+    private string _rowSignature = string.Empty;
+    private readonly List<TextBlock> _coreValues = [];
+    private readonly List<TextBlock> _memoryValues = [];
+    private readonly List<TextBlock> _diskValues = [];
+
+    public TemperaturePage()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
+    }
+
+    public void OnNavigatedTo()
+    {
+        ApplyLanguage();
+        UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
+        PageScroll.ScrollToTop();
+    }
+
+    public void UpdateTelemetry(TelemetrySnapshot? snapshot)
+    {
+        if (snapshot is null) return;
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => UpdateTelemetry(snapshot)); return; }
+        _snapshot = snapshot;
+        string signature = BuildSignature(snapshot);
+        if (!string.Equals(signature, _rowSignature, StringComparison.Ordinal))
+            RebuildRows(snapshot);
+        UpdateValues(snapshot);
+    }
+
+    private static string BuildSignature(TelemetrySnapshot s) =>
+        $"{s.CpuCoreTemperaturesC.Count}#{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#{string.Join("|", s.Disks.Select(d => d.Model))}";
+
+    private void RebuildRows(TelemetrySnapshot s)
+    {
+        var loc = AppServices.Loc;
+        _rowSignature = BuildSignature(s);
+
+        CpuCorePanel.Children.Clear();
+        _coreValues.Clear();
+        for (int i = 0; i < s.CpuCoreTemperaturesC.Count; i++)
+        {
+            var row = new Grid { Margin = new Thickness(0, 2, 12, 2), MinHeight = 22 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = new TextBlock
+            {
+                Text = string.Format(loc["Temperature.Core"], i + 1),
+                Style = (Style)FindResource("MetricLabelStyle"),
+            };
+            var value = new TextBlock
+            {
+                Style = (Style)FindResource("MetricValueStyle"),
+                Margin = new Thickness(8, 0, 0, 0),
+            };
+            Grid.SetColumn(value, 1);
+            row.Children.Add(label);
+            row.Children.Add(value);
+            CpuCorePanel.Children.Add(row);
+            _coreValues.Add(value);
+        }
+
+        MemoryRowsPanel.Children.Clear();
+        _memoryValues.Clear();
+        if (s.MemoryModules.Count > 0)
+        {
+            for (int i = 0; i < s.MemoryModules.Count; i++)
+            {
+                var module = s.MemoryModules[i];
+                string labelText = string.IsNullOrWhiteSpace(module.Locator)
+                    ? string.Format(loc["Temperature.MemoryModule"], i + 1)
+                    : module.Locator;
+                AddTemperatureRow(MemoryRowsPanel, _memoryValues, labelText);
+            }
+        }
+        else
+        {
+            AddTemperatureRow(MemoryRowsPanel, _memoryValues, loc["Temperature.MemoryTemperature"]);
+        }
+
+        DiskRowsPanel.Children.Clear();
+        _diskValues.Clear();
+        if (s.Disks.Count > 0)
+        {
+            for (int i = 0; i < s.Disks.Count; i++)
+            {
+                var disk = s.Disks[i];
+                string labelText = string.IsNullOrWhiteSpace(disk.Model)
+                    ? string.Format(loc["Temperature.Disk"], i + 1)
+                    : disk.Model;
+                AddTemperatureRow(DiskRowsPanel, _diskValues, labelText);
+            }
+        }
+        else
+        {
+            AddTemperatureRow(DiskRowsPanel, _diskValues, loc["Temperature.DiskTemperature"]);
+        }
+    }
+
+    private void AddTemperatureRow(Panel host, List<TextBlock> values, string label)
+    {
+        var row = new Grid { Margin = new Thickness(0, 3, 0, 3), MinHeight = 22 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var labelBlock = new TextBlock
+        {
+            Text = label,
+            Style = (Style)FindResource("MetricLabelStyle"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            ToolTip = label,
+        };
+        var value = new TextBlock
+        {
+            Style = (Style)FindResource("MetricValueStyle"),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        Grid.SetColumn(value, 1);
+        row.Children.Add(labelBlock);
+        row.Children.Add(value);
+        host.Children.Add(row);
+        values.Add(value);
+    }
+
+    private void UpdateValues(TelemetrySnapshot s)
+    {
+        var loc = AppServices.Loc;
+        var caps = AppServices.Hardware.Capabilities;
+        GpuCard.Visibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu ? Visibility.Visible : Visibility.Collapsed;
+
+        CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
+        for (int i = 0; i < _coreValues.Count; i++)
+        {
+            double? temp = i < s.CpuCoreTemperaturesC.Count ? s.CpuCoreTemperaturesC[i] : null;
+            _coreValues[i].Text = FormatTemp(temp, loc);
+        }
+
+        GpuCoreTempValue.Text = FormatTemp(s.GpuTemperatureC, loc);
+        GpuMemoryTempValue.Text = FormatTemp(s.GpuMemoryTemperatureC, loc);
+
+        for (int i = 0; i < _memoryValues.Count; i++)
+        {
+            double? temp = i < s.MemoryModules.Count ? s.MemoryModules[i].TemperatureC : null;
+            _memoryValues[i].Text = FormatTemp(temp, loc);
+        }
+
+        for (int i = 0; i < _diskValues.Count; i++)
+        {
+            double? temp = i < s.Disks.Count ? s.Disks[i].TemperatureC : null;
+            _diskValues[i].Text = FormatTemp(temp, loc);
+        }
+
+        BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
+        if (!string.IsNullOrWhiteSpace(s.PchTemperatureSource))
+        {
+            BoardSourceText.Text = string.Format(loc["Temperature.Source"], s.PchTemperatureSource);
+            BoardSourceText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BoardSourceText.Visibility = Visibility.Collapsed;
+        }
+
+        CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
+        GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+    }
+
+    private static string FormatTemp(double? temp, LocalizationService loc)
+    {
+        if (!temp.HasValue || double.IsNaN(temp.Value) || double.IsInfinity(temp.Value))
+            return loc["Common.NotAvailable"];
+        return $"{temp.Value:0.#} °C";
+    }
+
+    public void ApplyLanguage()
+    {
+        var loc = AppServices.Loc;
+        SafeModeBar.Title = loc["Common.SafeMode"];
+        SafeModeBar.Message = loc["Overview.SafeMode"];
+        SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        CpuTitle.Text = loc["Temperature.CPU"];
+        CpuPackageLabel.Text = loc["Temperature.Package"];
+        GpuTitle.Text = loc["Temperature.GPU"];
+        GpuCoreTempLabel.Text = loc["Temperature.GpuCore"];
+        GpuMemoryTempLabel.Text = loc["Temperature.GpuMemory"];
+        MemoryTitle.Text = loc["Temperature.Memory"];
+        StorageTitle.Text = loc["Temperature.Storage"];
+        BoardTitle.Text = loc["Temperature.Mainboard"];
+        BoardTempLabel.Text = loc["Temperature.MainboardTemp"];
+        _rowSignature = string.Empty;
+        RebuildRows(_snapshot);
+        UpdateValues(_snapshot);
+    }
+}

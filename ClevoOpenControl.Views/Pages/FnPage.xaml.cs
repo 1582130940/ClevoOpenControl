@@ -70,36 +70,35 @@ public partial class FnPage : UserControl
     {
         MappingPanel.Children.Clear();
         var loc = AppServices.Loc;
-        var primary = (Brush)FindResource("TextFillColorPrimaryBrush");
-        var secondary = (Brush)FindResource("TextFillColorSecondaryBrush");
         foreach (var (key, locKey) in Mapping)
         {
             var row = new Grid { Margin = new Thickness(0, 5, 0, 5) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var keyText = new TextBlock
+            {
+                Text = key,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+            };
+            keyText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             var pill = new Border
             {
                 Style = (Style)FindResource("PillStyle"),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(10, 3, 10, 3),
-                Child = new TextBlock
-                {
-                    Text = key,
-                    FontSize = 12.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = primary,
-                },
+                Child = keyText,
             };
             var text = new TextBlock
             {
                 Text = loc[locKey],
                 FontSize = 12.5,
-                Foreground = secondary,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(8, 0, 0, 0),
             };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             Grid.SetColumn(text, 1);
             row.Children.Add(pill);
             row.Children.Add(text);

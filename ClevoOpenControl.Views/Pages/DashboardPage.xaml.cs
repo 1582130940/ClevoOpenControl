@@ -137,7 +137,7 @@ public partial class DashboardPage : UserControl
             int row = i / columns;
             Grid.SetColumn(cards[i], col);
             Grid.SetRow(cards[i], row);
-            cards[i].Margin = new Thickness(0, 0, col == columns - 1 ? 0 : 10, 10);
+            cards[i].Margin = new Thickness(0, 0, col == columns - 1 ? 0 : 12, 12);
         }
     }
 
@@ -272,13 +272,19 @@ public partial class DashboardPage : UserControl
     private void ReloadPowerModeOptions()
     {
         var loc = AppServices.Loc;
-        _powerModeOptions[0].Display = loc["Mode.Quiet"];
-        _powerModeOptions[1].Display = loc["Mode.PowerSaving"];
-        _powerModeOptions[2].Display = loc["Mode.Entertainment"];
-        _powerModeOptions[3].Display = loc["Mode.Performance"];
-        // Power Saving is a Control Center EC mode offered when supported.
-        bool showPowerSaving = AppServices.Hardware.Capabilities.HasPowerSavingMode;
-        var visible = _powerModeOptions.Where(o => showPowerSaving || o.Mode != PowerMode.PowerSaving).ToList();
+        foreach (var option in _powerModeOptions)
+            option.Display = loc[$"Mode.{option.Mode}"];
+        // Only offer the power modes the firmware declares (same list as F3 and the tray menu).
+        var available = AppServices.Hardware.GetAvailablePowerModes();
+        var visible = available
+            .Select(mode => _powerModeOptions.FirstOrDefault(o => o.Mode == mode))
+            .Where(o => o is not null)
+            .Select(o => o!)
+            .ToList();
+        if (visible.Count == 0) visible = _powerModeOptions.ToList();
+        if (visible.All(o => o.Mode != _powerMode))
+            visible.Add(_powerModeOptions.FirstOrDefault(o => o.Mode == _powerMode)
+                ?? new PowerModeOption { Mode = _powerMode, Display = loc[$"Mode.{_powerMode}"] });
         bool previous = _loading;
         _loading = true;
         try
@@ -330,7 +336,9 @@ public partial class DashboardPage : UserControl
         _loading = true;
         try
         {
-            PowerModeCombo.SelectedItem = _powerModeOptions.FirstOrDefault(o => o.Mode == mode) ?? _powerModeOptions[0];
+            var options = (PowerModeCombo.ItemsSource as IEnumerable<PowerModeOption>)?.ToList() ?? _powerModeOptions;
+            PowerModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == mode)
+                ?? _powerModeOptions.FirstOrDefault(o => o.Mode == mode);
         }
         finally { _loading = false; }
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
@@ -582,8 +590,10 @@ public partial class DashboardPage : UserControl
             Margin = new Thickness(0, 4, 12, 4),
         };
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("TextFillColorPrimaryBrush") };
-        var state = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = (Brush)FindResource("TextFillColorSecondaryBrush") };
+        var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        var state = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        state.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         panel.Children.Add(dot);
         panel.Children.Add(text);
         panel.Children.Add(state);
@@ -597,9 +607,8 @@ public partial class DashboardPage : UserControl
     {
         if (indicator is not var (dot, _, state)) return;
         state.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
-        dot.Fill = (Brush)(TryFindResource(value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush")
-                   ?? TryFindResource("TextFillColorSecondaryBrush")
-                   ?? Brushes.Gray);
+        dot.SetResourceReference(Shape.FillProperty,
+            value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush");
     }
 
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter, Action<bool>? feedback = null)
@@ -615,16 +624,16 @@ public partial class DashboardPage : UserControl
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13,
-            Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
         };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var status = new TextBlock
         {
             Text = initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 11.5,
-            Foreground = (Brush)FindResource("TextFillColorSecondaryBrush"),
             Margin = new Thickness(0, 0, 8, 0),
         };
+        status.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         var toggle = new Wpf.Ui.Controls.ToggleSwitch
         {
             IsChecked = initial,
@@ -828,12 +837,14 @@ public partial class DashboardPage : UserControl
         GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
+        CpuVoltageValue.Text = s.CpuVoltageV.HasValue ? $"{s.CpuVoltageV.Value:0.000} V" : loc["Common.NotAvailable"];
         CpuFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
         CpuTempValue.Text = Temp(s.CpuTemperatureC);
         CpuPowerValue.Text = Watt(s.CpuPowerW);
 
         GpuUsageValue.Text = Percent(s.GpuUsagePercent);
         GpuClockValue.Text = s.GpuClockMhz.HasValue ? $"{s.GpuClockMhz.Value:0} MHz" : loc["Common.Dash"];
+        GpuMemClockValue.Text = s.GpuMemoryClockMhz.HasValue ? $"{s.GpuMemoryClockMhz.Value:0} MHz" : loc["Common.NotAvailable"];
         GpuFanValue.Text = s.GpuFanRpm.HasValue ? $"{s.GpuFanRpm.Value} RPM" : loc["Common.Dash"];
         GpuTempValue.Text = Temp(s.GpuTemperatureC);
         GpuPowerValue.Text = Watt(s.GpuPowerW);
@@ -846,6 +857,7 @@ public partial class DashboardPage : UserControl
         // integrated-only GPUs expose no clock/power/VRAM/fan values, and so on.
         SetRowVisible(GpuUsageLabel, s.GpuUsagePercent.HasValue);
         SetRowVisible(GpuClockLabel, s.GpuClockMhz.HasValue);
+        SetRowVisible(GpuMemClockLabel, s.GpuMemoryClockMhz.HasValue);
         SetRowVisible(GpuFanLabel, s.GpuFanRpm.HasValue);
         SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
         SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
@@ -871,8 +883,6 @@ public partial class DashboardPage : UserControl
         MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
         MemoryCapacityValue.Text = FormatCapacity(s.MemoryUsedGb, s.MemoryTotalGb, loc);
         MemoryCapacityValue.ToolTip = MemoryCapacityValue.Text;
-        MemoryTempValue.Text = Temp(s.MemoryTemperatureC);
-        SetRowVisible(MemoryTempLabel, s.MemoryTemperatureC.HasValue);
         SetRowVisible(MemoryCapacityLabel, s.MemoryUsedGb.HasValue && s.MemoryTotalGb.HasValue);
         int memoryModules = s.MemoryModuleCount ?? 0;
         bool hasMemSpec = memoryModules > 0;
@@ -895,10 +905,9 @@ public partial class DashboardPage : UserControl
         DiskUsageValue.Text = Percent(s.DiskUsagePercent);
         DiskCapacityValue.Text = FormatCapacity(s.DiskUsedGb, s.DiskTotalGb, loc);
         DiskCapacityValue.ToolTip = DiskCapacityValue.Text;
-        DiskTempValue.Text = Temp(s.DiskTemperatureC);
-        SetRowVisible(DiskTempLabel, s.DiskTemperatureC.HasValue);
         SetRowVisible(DiskCapacityLabel, s.DiskUsedGb.HasValue && s.DiskTotalGb.HasValue);
 
+        SetRowVisible(CpuVoltageLabel, s.CpuVoltageV.HasValue);
         SetRowVisible(CpuFanLabel, s.CpuFanRpm.HasValue);
         SetRowVisible(CpuTempLabel, s.CpuTemperatureC.HasValue);
         SetRowVisible(CpuPowerLabel, s.CpuPowerW.HasValue);
@@ -1022,11 +1031,13 @@ public partial class DashboardPage : UserControl
         DiskSectionTitle.Text = loc["Overview.Disk"];
         CpuUsageLabel.Text = loc["Overview.ShortUsage"];
         CpuFreqLabel.Text = loc["Overview.ShortFreq"];
+        CpuVoltageLabel.Text = loc["Overview.ShortVoltage"];
         CpuFanLabel.Text = loc["Overview.ShortFan"];
         CpuTempLabel.Text = loc["Overview.ShortTemp"];
         CpuPowerLabel.Text = loc["Overview.ShortPower"];
         GpuUsageLabel.Text = loc["Overview.ShortUsage"];
         GpuClockLabel.Text = loc["Overview.ShortClock"];
+        GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
         GpuFanLabel.Text = loc["Overview.ShortFan"];
         GpuTempLabel.Text = loc["Overview.ShortTemp"];
         GpuPowerLabel.Text = loc["Overview.ShortPower"];
@@ -1039,10 +1050,8 @@ public partial class DashboardPage : UserControl
         MemoryUsageLabel.Text = loc["Overview.ShortUsage"];
         MemoryCapacityLabel.Text = loc["Overview.ShortCapacity"];
         MemorySpecLabel.Text = loc["Overview.ShortMemorySpec"];
-        MemoryTempLabel.Text = loc["Overview.ShortTemp"];
         DiskUsageLabel.Text = loc["Overview.ShortUsage"];
         DiskCapacityLabel.Text = loc["Overview.ShortCapacity"];
-        DiskTempLabel.Text = loc["Overview.ShortTemp"];
 
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
