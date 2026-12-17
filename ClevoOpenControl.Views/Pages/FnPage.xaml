@@ -34,7 +34,7 @@
                 <StackPanel>
                     <TextBlock x:Name="MappingTitle" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock x:Name="RemapNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                    <StackPanel x:Name="MappingPanel" />
+                    <UniformGrid x:Name="MappingPanel" Columns="5" />
                 </StackPanel>
             </Border>
         </StackPanel>

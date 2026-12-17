@@ -1,22 +1,30 @@
+using System.IO;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
-/// Keeps a rolling in-memory history of safe read-only telemetry so pages can draw trends.
-/// History is capped at three hours and never persisted or uploaded.
+/// Keeps a rolling local history of safe read-only telemetry so pages can draw trends.
+/// History is capped at three hours, persisted to LocalAppData so restarts and in-place
+/// updates keep the curve, and never uploaded.
 /// </summary>
 public sealed class TrendHistoryService
 {
     public const int MaxRangeMinutes = 180;
     private const int MaxPoints = 6500;
+    private const int FileMagic = 0x54524E44; // "TRND"
+    private const int FileVersion = 1;
+    private const int SaveEverySamples = 20;
 
     private readonly object _gate = new();
     private readonly List<TrendPoint> _points = [];
     private TelemetryService? _telemetry;
     private bool _safeModeSeeded;
+    private int _samplesSinceSave;
 
     public event EventHandler? Updated;
+
+    private static string HistoryPath => Path.Combine(AppEnvironment.AppDataDir, "trend-history.bin");
 
     public void Attach(TelemetryService telemetry)
     {
@@ -66,9 +74,118 @@ public sealed class TrendHistoryService
             while (remove < _points.Count && (_points[remove].Timestamp < cutoff || _points.Count - remove > MaxPoints))
                 remove++;
             if (remove > 0) _points.RemoveRange(0, remove);
+            _samplesSinceSave++;
         }
         Updated?.Invoke(this, EventArgs.Empty);
+        if (_samplesSinceSave >= SaveEverySamples) Save();
     }
+
+    /// <summary>Restores the persisted rolling history after a restart or in-place update.</summary>
+    public void Load()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        try
+        {
+            string path = HistoryPath;
+            if (!File.Exists(path)) return;
+            var loaded = new List<TrendPoint>();
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var reader = new BinaryReader(stream))
+            {
+                if (reader.ReadInt32() != FileMagic || reader.ReadInt32() != FileVersion) return;
+                int count = reader.ReadInt32();
+                if (count < 0 || count > MaxPoints * 2) return;
+                var cutoff = DateTime.Now.AddMinutes(-MaxRangeMinutes - 2);
+                for (int i = 0; i < count; i++)
+                {
+                    DateTime timestamp = DateTime.FromBinary(reader.ReadInt64());
+                    double? cpuTemp = ReadNullable(reader.ReadDouble());
+                    double? gpuTemp = ReadNullable(reader.ReadDouble());
+                    double? cpuPower = ReadNullable(reader.ReadDouble());
+                    double? gpuPower = ReadNullable(reader.ReadDouble());
+                    int cpuFan = reader.ReadInt32();
+                    int gpuFan = reader.ReadInt32();
+                    double? batteryPercent = ReadNullable(reader.ReadDouble());
+                    double? batteryCharge = ReadNullable(reader.ReadDouble());
+                    double? batteryDischarge = ReadNullable(reader.ReadDouble());
+                    if (timestamp < cutoff) continue;
+                    loaded.Add(new TrendPoint
+                    {
+                        Timestamp = timestamp,
+                        CpuTemperatureC = cpuTemp,
+                        GpuTemperatureC = gpuTemp,
+                        CpuPowerW = cpuPower,
+                        GpuPowerW = gpuPower,
+                        CpuFanRpm = cpuFan < 0 ? null : cpuFan,
+                        GpuFanRpm = gpuFan < 0 ? null : gpuFan,
+                        BatteryPercent = batteryPercent,
+                        BatteryChargeW = batteryCharge,
+                        BatteryDischargeW = batteryDischarge,
+                    });
+                }
+            }
+            loaded.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
+            if (loaded.Count > MaxPoints) loaded.RemoveRange(0, loaded.Count - MaxPoints);
+            if (loaded.Count == 0) return;
+            lock (_gate)
+            {
+                _points.Clear();
+                _points.AddRange(loaded);
+                _samplesSinceSave = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Trend history load failed", ex);
+        }
+    }
+
+    /// <summary>Writes the rolling history (at most three hours) to LocalAppData.</summary>
+    public void Save()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        try
+        {
+            List<TrendPoint> snapshot;
+            lock (_gate)
+            {
+                _samplesSinceSave = 0;
+                snapshot = new List<TrendPoint>(_points);
+            }
+            if (snapshot.Count == 0) return;
+            Directory.CreateDirectory(AppEnvironment.AppDataDir);
+            string path = HistoryPath;
+            string tmp = path + ".tmp";
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new BinaryWriter(stream))
+            {
+                writer.Write(FileMagic);
+                writer.Write(FileVersion);
+                writer.Write(snapshot.Count);
+                foreach (var point in snapshot)
+                {
+                    writer.Write(point.Timestamp.ToBinary());
+                    writer.Write(point.CpuTemperatureC ?? double.NaN);
+                    writer.Write(point.GpuTemperatureC ?? double.NaN);
+                    writer.Write(point.CpuPowerW ?? double.NaN);
+                    writer.Write(point.GpuPowerW ?? double.NaN);
+                    writer.Write(point.CpuFanRpm ?? -1);
+                    writer.Write(point.GpuFanRpm ?? -1);
+                    writer.Write(point.BatteryPercent ?? double.NaN);
+                    writer.Write(point.BatteryChargeW ?? double.NaN);
+                    writer.Write(point.BatteryDischargeW ?? double.NaN);
+                }
+            }
+            File.Move(tmp, path, true);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Trend history save failed", ex);
+        }
+    }
+
+    private static double? ReadNullable(double value) =>
+        double.IsNaN(value) || double.IsInfinity(value) ? null : value;
 
     /// <summary>Returns samples inside the requested trailing time window, oldest first.</summary>
     public IReadOnlyList<TrendPoint> GetPoints(int minutes)

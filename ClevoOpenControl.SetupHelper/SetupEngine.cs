@@ -518,38 +518,58 @@ public static class SetupEngine
         return Version.TryParse(m.Groups[4].Value, out var v) ? v : null;
     }
 
-    private static Version? ReadInstalledDriverVersion(string instancePrefix)
+    private sealed record InstalledDriverInfo(Version? Version, string? InfName);
+
+    /// <summary>
+    /// Reads the bound driver version and INF name straight from the device's Enum key and
+    /// Control\Class driver key. This is milliseconds instead of seconds for the WMI
+    /// Win32_PnPSignedDriver query; WMI is kept only as a fallback for unusual setups.
+    /// </summary>
+    private static InstalledDriverInfo ReadInstalledDriverInfo(string instancePrefix)
     {
+        try
+        {
+            var parts = instancePrefix.Split('\\');
+            if (parts.Length < 2) return new InstalledDriverInfo(null, null);
+            using var devices = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{parts[0]}\{parts[1]}");
+            if (devices is not null)
+            {
+                foreach (var instance in devices.GetSubKeyNames())
+                {
+                    using var dev = devices.OpenSubKey(instance);
+                    if (dev?.GetValue("Driver") is not string driverKey || string.IsNullOrWhiteSpace(driverKey)) continue;
+                    using var cls = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{driverKey}");
+                    if (cls is null) continue;
+                    string? versionText = cls.GetValue("DriverVersion") as string;
+                    string? inf = cls.GetValue("InfPath") as string;
+                    if (string.IsNullOrWhiteSpace(inf)) continue;
+                    Version.TryParse(versionText, out var version);
+                    return new InstalledDriverInfo(version, Path.GetFileName(inf));
+                }
+            }
+        }
+        catch { }
         try
         {
             string escaped = instancePrefix.Replace("\\", "\\\\");
             using var searcher = new ManagementObjectSearcher(
-                $"SELECT DriverVersion FROM Win32_PnPSignedDriver WHERE DeviceID LIKE '{escaped}%'");
+                $"SELECT DriverVersion, InfName FROM Win32_PnPSignedDriver WHERE DeviceID LIKE '{escaped}%'");
             foreach (ManagementObject obj in searcher.Get())
             {
-                if (Version.TryParse(obj["DriverVersion"]?.ToString(), out var v)) return v;
+                Version.TryParse(obj["DriverVersion"]?.ToString(), out var v);
+                var inf = obj["InfName"]?.ToString();
+                return new InstalledDriverInfo(v, string.IsNullOrWhiteSpace(inf) ? null : Path.GetFileName(inf));
             }
         }
         catch { }
-        return null;
+        return new InstalledDriverInfo(null, null);
     }
 
-    private static string? ReadBoundInfName(string instancePrefix)
-    {
-        try
-        {
-            string escaped = instancePrefix.Replace("\\", "\\\\");
-            using var searcher = new ManagementObjectSearcher(
-                $"SELECT InfName FROM Win32_PnPSignedDriver WHERE DeviceID LIKE '{escaped}%'");
-            foreach (ManagementObject obj in searcher.Get())
-            {
-                var inf = obj["InfName"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(inf)) return Path.GetFileName(inf);
-            }
-        }
-        catch { }
-        return null;
-    }
+    private static Version? ReadInstalledDriverVersion(string instancePrefix) =>
+        ReadInstalledDriverInfo(instancePrefix).Version;
+
+    private static string? ReadBoundInfName(string instancePrefix) =>
+        ReadInstalledDriverInfo(instancePrefix).InfName;
 
     private sealed record DriverPackage(string PublishedName, string OriginalName, Version? Version);
 

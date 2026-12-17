@@ -43,7 +43,8 @@ a signed `.NET` download from Microsoft when missing.
   - Treats exit code 3010 / "restart required" output as success and reports that Windows must be restarted.
 - Registers the elevated `ClevoOpenControl` Task Scheduler logon task (Highest run level); no non-elevated Run-key
   fallback is used.
-- Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`.
+- Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`; in-place updates keep settings and the rolling
+trend history (at most three hours) under that folder.
 
 The setup helper also provides a localized Fluent GUI (`--interactive --lang zh-CN` or launched from Settings) with
 component/driver status, progress, log copy and re-check.
