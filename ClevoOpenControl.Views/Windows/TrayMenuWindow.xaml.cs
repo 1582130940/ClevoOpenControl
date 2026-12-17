@@ -1,7 +1,11 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -13,13 +17,35 @@ public partial class TrayMenuWindow : Window
     public event EventHandler? ShowRequested;
     public event EventHandler? ExitRequested;
 
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
     private PowerMode _mode = PowerMode.Entertainment;
+    private int _anchorX;
+    private int _anchorY;
+    private bool _placed;
+    private bool _placing;
+    private bool _closing;
 
     public TrayMenuWindow()
     {
         InitializeComponent();
         Loaded += OnLoaded;
-        Deactivated += (_, _) => Close();
+        Deactivated += OnDeactivated;
+        DpiChanged += OnDpiChanged;
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        _closing = true;
+        base.OnClosing(e);
+    }
+
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        if (!_closing) Close();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -28,20 +54,86 @@ public partial class TrayMenuWindow : Window
         RefreshState();
     }
 
+    /// <summary>
+    /// Places the popup next to the tray icon on the monitor that owns the click point and
+    /// scales it using that monitor's DPI. Using the physical cursor position avoids falling
+    /// back to the primary work area after switching displays or changing display settings.
+    /// </summary>
     public void ShowAt(double screenX, double screenY)
     {
+        _anchorX = (int)Math.Round(screenX);
+        _anchorY = (int)Math.Round(screenY);
+        // Show hidden for a frame, position on the target monitor, then reveal to avoid flashing
+        // at the previous/default location.
+        Opacity = 0;
         Show();
         UpdateLayout();
-        var dpi = VisualTreeHelper.GetDpi(this);
-        double x = screenX / dpi.DpiScaleX;
-        double y = screenY / dpi.DpiScaleY;
-        double width = ActualWidth > 0 ? ActualWidth : 296;
-        double height = ActualHeight > 0 ? ActualHeight : 300;
-        var work = SystemParameters.WorkArea;
-        Left = Math.Min(Math.Max(work.Left + 4, x - width + 12), Math.Max(work.Left + 4, work.Right - width - 4));
-        Top = Math.Min(Math.Max(work.Top + 4, y - height - 8), Math.Max(work.Top + 4, work.Bottom - height - 4));
+        PlaceAtAnchor();
+        Opacity = 1;
         Activate();
         Focus();
+    }
+
+    private void OnDpiChanged(object? sender, DpiChangedEventArgs e)
+    {
+        if (!_placed) return;
+        Dispatcher.BeginInvoke(PlaceAtAnchor, DispatcherPriority.Loaded);
+    }
+
+    private void PlaceAtAnchor()
+    {
+        if (_placing) return;
+        _placing = true;
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            var anchor = new POINT { X = _anchorX, Y = _anchorY };
+            IntPtr monitor = MonitorFromPoint(anchor, MonitorDefaultToNearest);
+            var monitorInfo = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            RECT work;
+            if (monitor != IntPtr.Zero && GetMonitorInfoW(monitor, ref monitorInfo))
+            {
+                work = monitorInfo.rcWork;
+            }
+            else
+            {
+                work = new RECT
+                {
+                    Left = 0,
+                    Top = 0,
+                    Right = (int)Math.Ceiling(SystemParameters.PrimaryScreenWidth),
+                    Bottom = (int)Math.Ceiling(SystemParameters.PrimaryScreenHeight),
+                };
+            }
+
+            double scale = 1.0;
+            if (monitor != IntPtr.Zero &&
+                GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
+                scale = dpiX / 96.0;
+
+            int widthPx = (int)Math.Ceiling(Math.Max(1, ActualWidth) * scale);
+            int heightPx = (int)Math.Ceiling(Math.Max(1, ActualHeight) * scale);
+            int offset = (int)Math.Round(12 * scale);
+            int gap = (int)Math.Round(8 * scale);
+
+            int x = _anchorX - widthPx + offset;
+            int y = _anchorY - heightPx - gap;
+            if (y < work.Top) y = _anchorY + offset;
+
+            int maxX = Math.Max(work.Left, work.Right - widthPx);
+            int maxY = Math.Max(work.Top, work.Bottom - heightPx);
+            x = Math.Clamp(x, work.Left, maxX);
+            y = Math.Clamp(y, work.Top, maxY);
+
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, widthPx, heightPx, SwpNoZOrder | SwpNoActivate);
+            _placed = true;
+        }
+        finally
+        {
+            _placing = false;
+        }
     }
 
     private void RefreshTexts()
@@ -86,7 +178,7 @@ public partial class TrayMenuWindow : Window
     private Border CreateRow(string text, bool selected)
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var check = new TextBlock
         {
@@ -111,7 +203,7 @@ public partial class TrayMenuWindow : Window
         {
             Child = grid,
             CornerRadius = this.FindResource("ControlCornerRadius") is CornerRadius radius ? radius : new CornerRadius(4),
-            Padding = new Thickness(8, 7, 8, 7),
+            Padding = new Thickness(8, 6, 8, 6),
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
             Style = (Style)FindResource("TrayRowStyle"),
@@ -134,4 +226,41 @@ public partial class TrayMenuWindow : Window
     {
         if (e.Key == Key.Escape) Close();
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }

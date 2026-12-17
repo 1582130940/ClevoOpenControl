@@ -24,20 +24,27 @@
                         <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" />
                         <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
                     </Grid>
-                    <Grid Margin="0,0,0,6">
+                    <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" />
                         <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
                     </Grid>
-                    <Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- OSD -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock x:Name="OsdTitle" Style="{StaticResource SectionTitleStyle}" />
+                    <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="OsdLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="OsdEnableLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button x:Name="OsdPreviewButton" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center" Click="OsdToggle_Click" FocusVisualStyle="{x:Null}" />
                         </StackPanel>
                     </Grid>
-                    <Grid Margin="0,8,0,0">
+                    <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="OsdOpacityLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                         <Grid Grid.Column="1">
@@ -47,7 +54,7 @@
                             <TextBlock x:Name="OsdOpacityValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
                     </Grid>
-                    <Grid Margin="0,8,0,0">
+                    <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                         <Grid Grid.Column="1">
@@ -121,9 +128,21 @@
                     </Border>
                     <StackPanel Orientation="Horizontal">
                         <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
-                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" Margin="0,0,8,0" />
-                        <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" />
+                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Logs -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock x:Name="LogsTitle" Style="{StaticResource SectionTitleStyle}" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LogRetentionLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <ComboBox x:Name="LogRetentionCombo" Grid.Column="1" SelectionChanged="LogRetentionCombo_SelectionChanged" />
+                    </Grid>
+                    <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
             </controls:AdaptiveCardPanel>

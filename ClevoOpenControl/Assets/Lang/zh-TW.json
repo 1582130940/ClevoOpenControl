@@ -574,5 +574,10 @@
   "Lighting.ColorUnsupported": "目前效果不支援自訂顏色",
   "Trend.DragHint": "在圖表上拖曳可框選時間範圍放大",
   "Trend.ResetZoom": "重設縮放",
-  "Settings.Interval.ValueDefault": "{0} 秒（預設）"
+  "Settings.Interval.ValueDefault": "{0} 秒（預設）",
+  "Settings.Osd.Enable": "啟用 OSD",
+  "Settings.Logs": "日誌",
+  "Settings.LogRetention": "保留時間",
+  "Settings.LogRetention.Value": "{0} 天",
+  "Settings.LogRetention.ValueDefault": "{0} 天（預設）"
 }

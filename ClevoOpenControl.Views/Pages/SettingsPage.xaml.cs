@@ -36,6 +36,13 @@ public sealed class IntervalOption
     public override string ToString() => Display;
 }
 
+public sealed class LogRetentionOption
+{
+    public int Days { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
 public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
@@ -44,6 +51,7 @@ public partial class SettingsPage : UserControl
     private readonly List<ThemeOption> _themes = [];
     private readonly List<StartupOption> _startupOptions = [];
     private readonly List<IntervalOption> _intervalOptions = [];
+    private readonly List<LogRetentionOption> _logRetentionOptions = [];
 
     public SettingsPage()
     {
@@ -71,10 +79,18 @@ public partial class SettingsPage : UserControl
             new IntervalOption { Milliseconds = 3000 },
             new IntervalOption { Milliseconds = 5000 },
         });
+        _logRetentionOptions.AddRange(new[]
+        {
+            new LogRetentionOption { Days = 3 },
+            new LogRetentionOption { Days = 7 },
+            new LogRetentionOption { Days = 15 },
+            new LogRetentionOption { Days = 30 },
+        });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
         StartupBehaviorCombo.ItemsSource = _startupOptions;
         IntervalCombo.ItemsSource = _intervalOptions;
+        LogRetentionCombo.ItemsSource = _logRetentionOptions;
         ThemeService.ThemeApplied += (_, _) => SyncThemeSelection();
         Loaded += (_, _) =>
         {
@@ -108,6 +124,14 @@ public partial class SettingsPage : UserControl
                 AppServices.Settings.Save();
             }
             IntervalCombo.SelectedItem = intervalOption;
+            int retention = s.LogRetentionDays is 3 or 7 or 15 or 30 ? s.LogRetentionDays : 3;
+            if (retention != s.LogRetentionDays)
+            {
+                s.LogRetentionDays = retention;
+                AppServices.Settings.Save();
+            }
+            LogRetentionCombo.SelectedItem = _logRetentionOptions.First(o => o.Days == retention);
+            AppEnvironment.LogRetentionDays = retention;
             CloseToTrayToggle.IsChecked = s.CloseToTray;
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
@@ -159,6 +183,13 @@ public partial class SettingsPage : UserControl
         {
             string format = option.Milliseconds == AppSettings.DefaultTelemetryIntervalMs ? intervalDefaultFormat : intervalFormat;
             option.Display = string.Format(format, option.Milliseconds / 1000);
+        }
+        string logFormat = loc["Settings.LogRetention.Value"];
+        string logDefaultFormat = loc["Settings.LogRetention.ValueDefault"];
+        foreach (var option in _logRetentionOptions)
+        {
+            string format = option.Days == 3 ? logDefaultFormat : logFormat;
+            option.Display = string.Format(format, option.Days);
         }
     }
 
@@ -257,6 +288,15 @@ public partial class SettingsPage : UserControl
         AppServices.Settings.Current.TelemetryIntervalMs = option.Milliseconds;
         AppServices.Settings.Save();
         AppServices.Telemetry?.SetInterval(option.Milliseconds);
+    }
+
+    private void LogRetentionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || LogRetentionCombo.SelectedItem is not LogRetentionOption option) return;
+        AppServices.Settings.Current.LogRetentionDays = option.Days;
+        AppServices.Settings.Save();
+        AppEnvironment.LogRetentionDays = option.Days;
+        AppEnvironment.ApplyLogRetention();
     }
 
     private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
@@ -398,7 +438,8 @@ public partial class SettingsPage : UserControl
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
         IntervalLabel.Text = loc["Settings.Interval"];
-        OsdLabel.Text = loc["Settings.Osd"];
+        OsdTitle.Text = loc["Settings.Osd"];
+        OsdEnableLabel.Text = loc["Settings.Osd.Enable"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
         OsdDurationLabel.Text = loc["Settings.Osd.Duration"];
         OsdDurationValue.Text = string.Format(loc["Osd.DurationValue"], OsdDurationSlider.Value);
@@ -418,6 +459,8 @@ public partial class SettingsPage : UserControl
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
+        LogsTitle.Text = loc["Settings.Logs"];
+        LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
         OpenLogsButton.ToolTip = AppEnvironment.LogDir;
 
@@ -430,10 +473,12 @@ public partial class SettingsPage : UserControl
             var themeIndex = ThemeCombo.SelectedIndex;
             var startupIndex = StartupBehaviorCombo.SelectedIndex;
             var intervalIndex = IntervalCombo.SelectedIndex;
+            var logRetentionIndex = LogRetentionCombo.SelectedIndex;
             LanguageCombo.ItemsSource = null; LanguageCombo.ItemsSource = _languages; LanguageCombo.SelectedIndex = langIndex;
             ThemeCombo.ItemsSource = null; ThemeCombo.ItemsSource = _themes; ThemeCombo.SelectedIndex = themeIndex;
             StartupBehaviorCombo.ItemsSource = null; StartupBehaviorCombo.ItemsSource = _startupOptions; StartupBehaviorCombo.SelectedIndex = startupIndex;
             IntervalCombo.ItemsSource = null; IntervalCombo.ItemsSource = _intervalOptions; IntervalCombo.SelectedIndex = intervalIndex;
+            LogRetentionCombo.ItemsSource = null; LogRetentionCombo.ItemsSource = _logRetentionOptions; LogRetentionCombo.SelectedIndex = logRetentionIndex;
         }
         finally { _loading = previous; }
     }
