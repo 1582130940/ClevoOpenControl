@@ -88,6 +88,8 @@ public partial class App : Application
 
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
+        // Drop persisted samples older than the range selected in the UI right at startup.
+        AppServices.Trends.GetPoints(Math.Clamp(settings.TrendRangeMinutes, 15, 180));
 
         // Fresh installations must acknowledge the safety notice before any hardware access.
         // Declining exits immediately without touching hardware or marking first run complete.
@@ -224,14 +226,31 @@ public partial class App : Application
         MainWindow = window;
         window.Initialize();
 
+        bool lastActivityActive = false;
         void UpdateTelemetryActivity()
         {
             if (AppServices.Telemetry is null) return;
             bool active = window.IsVisible && window.WindowState != WindowState.Minimized;
+            // StateChanged fires for maximize/restore too; only react when the active state flips.
+            if (lastActivityActive == active) return;
+            lastActivityActive = active;
             AppServices.Telemetry.Paused = !active;
             ProcessPowerService.SetEcoQoS(!active);
-            if (active) _ = AppServices.Telemetry.PollOnceAsync();
-            else AppEnvironment.TrimWorkingSet();
+            if (active)
+            {
+                // Never run hardware polling inline on the UI thread: doing so inside StateChanged
+                // froze the window during maximize/restore animations.
+                _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
+            }
+            else
+            {
+                // Let the minimize animation finish before the blocking compacting GC/trim.
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(600).ConfigureAwait(false);
+                    AppEnvironment.TrimWorkingSet();
+                });
+            }
         }
         window.IsVisibleChanged += (_, _) => UpdateTelemetryActivity();
         window.StateChanged += (_, _) => UpdateTelemetryActivity();
@@ -241,7 +260,7 @@ public partial class App : Application
         trimTimer.Tick += (_, _) =>
         {
             trimTimer.Stop();
-            AppEnvironment.TrimWorkingSet();
+            _ = Task.Run(AppEnvironment.TrimWorkingSet);
         };
         trimTimer.Start();
 

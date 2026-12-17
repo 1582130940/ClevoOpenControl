@@ -10,6 +10,7 @@ public partial class TemperaturePage : UserControl
     private TelemetrySnapshot _snapshot = new();
     private string _rowSignature = string.Empty;
     private bool _trendRangeInitializing;
+    private int _corePairs = 2;
     private readonly List<TextBlock> _coreValues = [];
     private readonly List<TextBlock> _memoryValues = [];
     private readonly List<TextBlock> _diskValues = [];
@@ -25,6 +26,8 @@ public partial class TemperaturePage : UserControl
         TemperatureTrendToggle.IsChecked = AppServices.Settings.Current.ShowTemperatureTrend;
         TemperatureTrendBody.Visibility = TemperatureTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ConfigureTrendChart();
+        TemperatureTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
+        TemperatureTrendChart.ZoomChanged += (_, _) => TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;
         Loaded += (_, _) =>
         {
             UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
@@ -50,8 +53,9 @@ public partial class TemperaturePage : UserControl
         TemperatureTrendChart.RightFixedMin = null;
         TemperatureTrendChart.RightFixedMax = null;
         TemperatureTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
-        TemperatureTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
+
+    private void TemperatureTrendResetButton_Click(object sender, RoutedEventArgs e) => TemperatureTrendChart.ResetZoom();
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
@@ -107,35 +111,61 @@ public partial class TemperaturePage : UserControl
     private static string BuildSignature(TelemetrySnapshot s) =>
         $"{s.CpuCoreTemperaturesC.Count}#{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#{string.Join("|", s.Disks.Select(d => d.Model))}";
 
+    private void CpuCard_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Wider cards use more core pairs per row, shrinking the CPU card height in maximized
+        // windows and letting the masonry panel balance the remaining cards.
+        if (_snapshot.CpuCoreTemperaturesC.Count == 0) return;
+        int wanted = ChooseCorePairs(e.NewSize.Width, _snapshot.CpuCoreTemperaturesC.Count);
+        if (wanted == _corePairs) return;
+        _rowSignature = string.Empty;
+        RebuildRows(_snapshot);
+        UpdateValues(_snapshot);
+        CardsGrid.InvalidateMeasure();
+    }
+
+    private static int ChooseCorePairs(double cardWidth, int coreCount)
+    {
+        if (coreCount <= 1) return 1;
+        int pairs = cardWidth >= 780 ? 4 : cardWidth >= 560 ? 3 : 2;
+        return Math.Clamp(pairs, 1, coreCount);
+    }
+
+    private static void ConfigurePairColumns(Grid grid, int pairs)
+    {
+        grid.ColumnDefinitions.Clear();
+        for (int p = 0; p < pairs; p++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            if (p < pairs - 1) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        }
+    }
+
     private void RebuildRows(TelemetrySnapshot s)
     {
         var loc = AppServices.Loc;
         _rowSignature = BuildSignature(s);
 
         CpuCorePanel.Children.Clear();
-        CpuCorePanel.ColumnDefinitions.Clear();
         CpuCorePanel.RowDefinitions.Clear();
         _coreValues.Clear();
-        // Same column grid as the package row above: label | 64 px value | 18 gap |
-        // label | 64 px value. The package value therefore lines up with the left core value
-        // column. Cores are split into balanced columns (left gets the extra one when the count
-        // is odd, e.g. 1P+4E = 5 cores -> 3 left / 2 right), so any topology keeps its value
-        // edges aligned without leaving an empty trailing cell.
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
         int coreCount = s.CpuCoreTemperaturesC.Count;
-        int leftCount = (coreCount + 1) / 2;
-        int coreRows = leftCount;
+        double cardWidth = CpuCard.ActualWidth > 0 ? CpuCard.ActualWidth : 460;
+        _corePairs = ChooseCorePairs(cardWidth, coreCount);
+        // The package row and every core row share the same column grid: one label/value pair
+        // per core column, separated by 18 px. The package value therefore always aligns with
+        // the first core value column, whatever the current column count.
+        ConfigurePairColumns(CpuPackageGrid, _corePairs);
+        ConfigurePairColumns(CpuCorePanel, _corePairs);
+        int coreRows = coreCount == 0 ? 0 : (coreCount + _corePairs - 1) / _corePairs;
         for (int r = 0; r < coreRows; r++)
             CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (int i = 0; i < coreCount; i++)
         {
-            bool rightSide = i >= leftCount;
-            int row = rightSide ? i - leftCount : i;
-            int col = rightSide ? 3 : 0;
+            int row = i / _corePairs;
+            int pair = i % _corePairs;
+            int col = pair * 3;
             var label = new TextBlock
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),
@@ -293,6 +323,8 @@ public partial class TemperaturePage : UserControl
         TrendCpuFanLegend.Text = loc["Trend.CpuFan"];
         TrendGpuFanLegend.Text = loc["Trend.GpuFan"];
         TemperatureTrendHint.Text = loc["Trend.DragHint"];
+        TemperatureTrendResetButton.Content = loc["Trend.ResetZoom"];
+        TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;
         TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));

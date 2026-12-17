@@ -268,7 +268,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private void MinimizeButton_Click(object sender, RoutedEventArgs e)
     {
         WindowState = WindowState.Minimized;
-        AppEnvironment.TrimWorkingSet();
     }
 
     private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
@@ -514,7 +513,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
                 e.Cancel = true;
                 Hide();
                 AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
-                AppEnvironment.TrimWorkingSet();
                 return;
             }
             e.Cancel = true;

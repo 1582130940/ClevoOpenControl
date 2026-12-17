@@ -1,6 +1,12 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:sys="clr-namespace:System;assembly=mscorlib"
                      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+            <!-- Unified page grid: 20/14 page padding and 12 px gaps between every card. -->
+            <Thickness x:Key="PagePadding">20,14,20,14</Thickness>
+            <Thickness x:Key="CardGap">0,0,0,12</Thickness>
+            <sys:Double x:Key="CardSpacing">12</sys:Double>
 
             <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
             <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
@@ -60,9 +66,8 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             </Style>
 
-            <!-- Shared page column: readable max width, centred on wide windows. -->
+            <!-- Shared page column: uses the full window width and lets each page adapt its cards. -->
             <Style x:Key="PageContentStyle" TargetType="StackPanel">
-                <Setter Property="MaxWidth" Value="1000" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
             </Style>
 

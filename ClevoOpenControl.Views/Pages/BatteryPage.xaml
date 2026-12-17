@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
 
@@ -14,7 +14,8 @@
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
-            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <controls:AdaptiveCardPanel x:Name="BatteryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="600" MaxColumns="2">
+            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
@@ -153,7 +154,7 @@
             </Border>
 
             <!-- Toggleable battery level / power trend -->
-            <Border x:Name="BatteryTrendCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+            <Border x:Name="BatteryTrendCard" Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -161,11 +162,13 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="BatteryTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        <TextBlock x:Name="BatteryTrendToggleLabel" Grid.Column="1" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="BatteryTrendRangeCombo" Grid.Column="2" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
-                        <ui:ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="3" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
+                        <ui:Button x:Name="BatteryTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="BatteryTrendResetButton_Click" />
+                        <TextBlock x:Name="BatteryTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="BatteryTrendRangeCombo" Grid.Column="3" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
+                        <ui:ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
                     </Grid>
                     <StackPanel x:Name="BatteryTrendBody" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">
@@ -190,6 +193,7 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+            </controls:AdaptiveCardPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

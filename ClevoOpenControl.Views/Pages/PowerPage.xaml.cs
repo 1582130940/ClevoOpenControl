@@ -29,6 +29,8 @@ public partial class PowerPage : UserControl
         PowerTrendToggle.IsChecked = AppServices.Settings.Current.ShowPowerTrend;
         PowerTrendBody.Visibility = PowerTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ConfigurePowerTrendChart();
+        PowerTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
+        PowerTrendChart.ZoomChanged += (_, _) => PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;
         _livePowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _livePowerTimer.Tick += (_, _) =>
         {
@@ -109,8 +111,9 @@ public partial class PowerPage : UserControl
         PowerTrendChart.LeftFixedMin = null;
         PowerTrendChart.LeftFixedMax = null;
         PowerTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
-        PowerTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
+
+    private void PowerTrendResetButton_Click(object sender, RoutedEventArgs e) => PowerTrendChart.ResetZoom();
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
@@ -667,6 +670,8 @@ public partial class PowerPage : UserControl
         PowerTrendCpuLegend.Text = loc["Trend.CpuPower"];
         PowerTrendGpuLegend.Text = loc["Trend.GpuPower"];
         PowerTrendHint.Text = loc["Trend.DragHint"];
+        PowerTrendResetButton.Content = loc["Trend.ResetZoom"];
+        PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;
         WindowsFeaturesTitle.Text = loc["Settings.WindowsFeatures"];
         HagsLabel.Text = loc["Settings.Hags"];
         HagsDesc.Text = loc["Settings.Hags.Desc"];
