@@ -90,6 +90,8 @@ public partial class App : Application
         AppServices.Loc.ApplyPreference(settings.Language);
         // Drop persisted samples older than the range selected in the UI right at startup.
         AppServices.Trends.GetPoints(Math.Clamp(settings.TrendRangeMinutes, 15, 180));
+        AppEnvironment.LogRetentionDays = settings.LogRetentionDays;
+        AppEnvironment.ApplyLogRetention();
 
         // Fresh installations must acknowledge the safety notice before any hardware access.
         // Declining exits immediately without touching hardware or marking first run complete.

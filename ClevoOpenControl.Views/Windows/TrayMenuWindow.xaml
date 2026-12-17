@@ -11,45 +11,45 @@
         Focusable="True"
         FontFamily="{StaticResource AppFontFamily}"
         PreviewKeyDown="Window_PreviewKeyDown">
-    <Border Width="272" Margin="12" CornerRadius="{DynamicResource PopupCornerRadius}"
+    <Border Width="212" Margin="10" CornerRadius="{DynamicResource PopupCornerRadius}"
             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1" Padding="8">
+            BorderThickness="1" Padding="6">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.35" />
         </Border.Effect>
         <StackPanel>
             <!-- Header -->
-            <Grid Margin="6,4,6,8">
+            <Grid Margin="6,3,6,6">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="34" />
+                    <ColumnDefinition Width="28" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="26" Height="26"
+                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="22" Height="22"
                        VerticalAlignment="Center" HorizontalAlignment="Left"
                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
-                <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="HeaderTitle" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="13" FontWeight="SemiBold" />
-                    <TextBlock x:Name="HeaderModel" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" />
+                <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeaderTitle" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" />
+                    <TextBlock x:Name="HeaderModel" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="10.5" />
                 </StackPanel>
-                <TextBlock x:Name="HeaderVersion" Grid.Column="2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" VerticalAlignment="Center" />
+                <TextBlock x:Name="HeaderVersion" Grid.Column="2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="10.5" VerticalAlignment="Center" Margin="4,0,0,0" />
             </Grid>
 
-            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,0,4,6" />
+            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,0,4,4" />
 
             <!-- Power modes -->
-            <TextBlock x:Name="ModeHeader" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11.5" Margin="8,0,0,4" />
+            <TextBlock x:Name="ModeHeader" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="6,0,0,3" />
             <StackPanel x:Name="ModePanel" Margin="0,0,0,4" />
 
-            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,6,4,6" />
+            <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="4,4,4,4" />
 
             <!-- Show / Exit -->
-            <Border x:Name="ShowRow" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="8,7" Background="Transparent" Cursor="Hand"
+            <Border x:Name="ShowRow" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="8,6" Background="Transparent" Cursor="Hand"
                     MouseLeftButtonUp="ShowRow_Click" Style="{StaticResource TrayRowStyle}">
                 <TextBlock x:Name="ShowText" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="12.5" />
             </Border>
-            <Border x:Name="ExitRow" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="8,7" Background="Transparent" Cursor="Hand"
+            <Border x:Name="ExitRow" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="8,6" Background="Transparent" Cursor="Hand"
                     MouseLeftButtonUp="ExitRow_Click" Style="{StaticResource TrayRowStyle}">
                 <TextBlock x:Name="ExitText" Foreground="{DynamicResource SystemFillColorCriticalBrush}" FontSize="12.5" />
             </Border>
