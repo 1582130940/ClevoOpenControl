@@ -297,11 +297,14 @@ public partial class PowerPage : UserControl
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl;
+        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasCoreUnparkControl;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
         SpeedStepRow.Visibility = cap.HasSpeedStepControl ? Visibility.Visible : Visibility.Collapsed;
         SpeedShiftRow.Visibility = cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
+        bool hasUnparkDivider = cap.HasCoreUnparkControl && (cap.HasSpeedStepControl || cap.HasSpeedShiftControl);
+        CoreUnparkDivider.Visibility = hasUnparkDivider ? Visibility.Visible : Visibility.Collapsed;
+        CoreUnparkRow.Visibility = cap.HasCoreUnparkControl ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
@@ -314,8 +317,34 @@ public partial class PowerPage : UserControl
                 EppSlider.Value = epp;
                 EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
             }
+            if (cap.HasCoreUnparkControl)
+                CoreUnparkToggle.IsChecked = WindowsProcessorPolicyService.TryReadCoreUnpark(out var unpark) && unpark;
         }
         finally { _loading = previous; }
+    }
+
+    private void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool enabled = CoreUnparkToggle.IsChecked == true;
+        CoreUnparkToggle.IsEnabled = false;
+        bool ok;
+        try { ok = WindowsProcessorPolicyService.SetCoreUnpark(enabled); }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Core unpark update failed", ex);
+            ok = false;
+        }
+        finally { CoreUnparkToggle.IsEnabled = true; }
+        if (ok)
+        {
+            AppServices.Osd.Show(AppServices.Loc["Power.CoreUnpark"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.Tuning, disabled: !enabled);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (WindowsProcessorPolicyService.TryReadCoreUnpark(out var actual)) CoreUnparkToggle.IsChecked = actual;
+        }
     }
 
     private void SpeedStepToggle_Click(object sender, RoutedEventArgs e)
@@ -578,6 +607,8 @@ public partial class PowerPage : UserControl
         SpeedStepDesc.Text = loc["Power.SpeedStepDesc"];
         SpeedShiftTitle.Text = loc["Power.SpeedShift"];
         SpeedShiftDesc.Text = loc["Power.SpeedShiftDesc"];
+        CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
+        CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
         EppApplyButton.Content = loc["Common.Apply"];
 
         GpuLimitTitle.Text = loc["Power.GpuLimit"];

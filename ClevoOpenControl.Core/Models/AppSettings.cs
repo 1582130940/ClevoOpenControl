@@ -15,6 +15,8 @@ public sealed class AppSettings
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
+    public bool CloseToTray { get; set; } = true;
+    public int TelemetryIntervalMs { get; set; } = 2000;
     public bool CcShieldEnabled { get; set; } = true;
     public bool ShowPowerTrend { get; set; } = true;
     public bool ShowTemperatureTrend { get; set; } = true;

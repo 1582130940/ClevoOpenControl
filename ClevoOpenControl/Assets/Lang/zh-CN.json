@@ -557,5 +557,18 @@
   "Trend.GpuFan": "GPU 风扇",
   "Trend.BatteryLevel": "电量",
   "Trend.ChargePower": "充电功率",
-  "Trend.DischargePower": "放电功率"
+  "Trend.DischargePower": "放电功率",
+  "Settings.Interval": "采样间隔",
+  "Settings.Interval.Value": "{0} 秒",
+  "Settings.CloseToTray": "关闭时最小化到托盘",
+  "Settings.CloseToTray.Desc": "关闭窗口时隐藏到托盘；选择“退出”才完全退出程序",
+  "Settings.WindowsFeatures": "Windows 功能",
+  "Settings.Hags": "硬件加速 GPU 计划（HAGS）",
+  "Settings.Hags.Desc": "Windows 图形调度功能；更改后需重启电脑生效",
+  "Settings.Hags.Restart": "已保存，重启电脑后生效",
+  "Power.CoreUnpark": "处理器核心解除停泊",
+  "Power.CoreUnparkDesc": "插电时让全部核心保持唤醒（所有 Windows 电源计划的“最少不停泊核心”设为 100%，仅交流供电）",
+  "Gpu.State.D3": "D3 休眠",
+  "Gpu.State.Disabled": "已停用",
+  "Gpu.State.PollingPausedTip": "独立显卡处于休眠状态，已暂停 NVIDIA 遥测轮询以避免唤醒显卡"
 }

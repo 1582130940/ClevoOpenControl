@@ -128,6 +128,7 @@ public sealed class HardwareService : IDisposable
                 PowerModeMask = 0x0F,
                 HasSpeedStepControl = true,
                 HasSpeedShiftControl = true,
+                HasCoreUnparkControl = true,
                 HasGpuPowerLimit = true,
                 HasFanControl = true,
                 FanCount = 2,
@@ -241,8 +242,8 @@ public sealed class HardwareService : IDisposable
         });
         var policyTask = Task.Run(() =>
         {
-            WindowsProcessorPolicyService.Probe(out var ss, out var sh);
-            return (ss, sh);
+            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark);
+            return (ss, sh, coreUnpark);
         });
         Task.WaitAll(identityTask, deviceTask, dchuRawTask, pawnIoTask, policyTask);
 
@@ -432,6 +433,7 @@ public sealed class HardwareService : IDisposable
         // GPU board limit through read-only nvidia-smi probing (both completed in parallel above).
         bool speedStep = policyTask.Result.ss;
         bool speedShift = policyTask.Result.sh;
+        bool coreUnpark = policyTask.Result.coreUnpark;
         if (memoryTemp.HasValue)
         {
             lock (_memoryTempGate)
@@ -454,6 +456,7 @@ public sealed class HardwareService : IDisposable
             PowerModeMask = powerModeMask,
             HasSpeedStepControl = speedStep,
             HasSpeedShiftControl = speedShift,
+            HasCoreUnparkControl = coreUnpark,
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,
             FanCount = Math.Clamp(fanCount, 1, 4),

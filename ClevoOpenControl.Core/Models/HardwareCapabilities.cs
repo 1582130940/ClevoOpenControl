@@ -25,6 +25,7 @@ public sealed class HardwareCapabilities
     public int PowerModeMask { get; set; } = 0x0F;
     public bool HasSpeedStepControl { get; set; }
     public bool HasSpeedShiftControl { get; set; }
+    public bool HasCoreUnparkControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 
     public bool HasFanControl { get; set; }
@@ -92,7 +93,7 @@ public sealed class HardwareCapabilities
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 
-    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasGpuPowerLimit;
+    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasCoreUnparkControl || HasGpuPowerLimit;
     public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 }
 
@@ -110,6 +111,7 @@ public sealed class TelemetrySnapshot
     public List<double?> CpuCoreTemperaturesC { get; set; } = [];
 
     public string GpuName { get; set; } = "—";
+    public GpuPowerState GpuPowerState { get; set; } = GpuPowerState.Unknown;
     public double? GpuUsagePercent { get; set; }
     public double? GpuClockMhz { get; set; }
     public double? GpuMemoryClockMhz { get; set; }

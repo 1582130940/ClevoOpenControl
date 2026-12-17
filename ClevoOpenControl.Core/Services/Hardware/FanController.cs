@@ -15,6 +15,7 @@ public sealed class FanController : IDisposable
     private readonly System.Threading.Timer _timer;
     private readonly object _curveLock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly DgpuPowerService _dgpu = new();
 
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
@@ -157,8 +158,15 @@ public sealed class FanController : IDisposable
         if ((now - _lastGpuPollUtc).TotalMilliseconds >= 2000)
         {
             _lastGpuPollUtc = now;
-            if (_hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
-                gpuTemp is >= 15 and <= 115)
+            bool gpuAsleep = _hardware.Capabilities.HasDiscreteGpu &&
+                             _dgpu.GetState() is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+            if (gpuAsleep)
+            {
+                // Never wake a sleeping hybrid dGPU just to read its temperature.
+                _cachedGpuTemp = null;
+            }
+            else if (_hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
+                     gpuTemp is >= 15 and <= 115)
             {
                 _cachedGpuTemp = gpuTemp;
             }
