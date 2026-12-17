@@ -1,6 +1,6 @@
 namespace ClevoOpenControl.Models;
 
-/// <summary>One thermal point of a Clevo fan table. 10 points per fan.</summary>
+/// <summary>One thermal point of a Clevo fan table. The EC table has exactly 10 levels per fan.</summary>
 public sealed class FanCurvePoint
 {
     public int Temperature { get; set; }
@@ -8,8 +8,10 @@ public sealed class FanCurvePoint
 }
 
 /// <summary>
-/// Editable fan curve for one fan. Evaluation uses monotone cubic Hermite interpolation
-/// (PCHIP), which produces a smooth curve without overshoot between the 10 EC breakpoints.
+/// Editable 10-point fan curve for one fan. The firmware table is fixed at 10 levels
+/// (10 up temperatures, 10 down temperatures, 10 up RPMs and 10 down RPMs), so more
+/// breakpoints cannot be written to the EC. Evaluation uses monotone cubic Hermite
+/// interpolation (PCHIP), which produces a smooth curve without overshoot between points.
 /// </summary>
 public sealed class FanCurve
 {
@@ -17,15 +19,56 @@ public sealed class FanCurve
 
     public List<FanCurvePoint> Points { get; set; } = CreateDefaultPoints();
 
+    /// <summary>
+    /// Built-in smooth template: 20% minimum keeps both fans spinning quietly and avoids the
+    /// 0→30% step of the Control Center default; the middle ramp rises gradually and reaches
+    /// 100% at 90°C so sustained loads get full airflow before the EC thermal limit.
+    /// Layout derived from the upstream Clevo fan daemon curve (30% idle up to 45°C, 100% at
+    /// 90°C) adapted to the firmware's 10 editable breakpoints.
+    /// </summary>
     public static List<FanCurvePoint> CreateDefaultPoints()
     {
-        // Control Center default fan table (FnKey._000F._0003 defaults):
-        // temperature points 35,40,45,50,60,65,70,80,90,100 °C and duty 0,30,40,45,50,60,70,80,90,100 %.
+        int[] temps = [35, 40, 45, 50, 55, 60, 65, 70, 80, 90];
+        int[] duties = [20, 22, 26, 32, 40, 50, 62, 75, 92, 100];
+        return Enumerable.Range(0, PointCount)
+            .Select(i => new FanCurvePoint { Temperature = temps[i], Duty = duties[i] })
+            .ToList();
+    }
+
+    /// <summary>The legacy Control Center default 10-point table (used only as a firmware fallback).</summary>
+    public static List<FanCurvePoint> CreateControlCenterDefaultPoints()
+    {
         int[] temps = [35, 40, 45, 50, 60, 65, 70, 80, 90, 100];
         int[] duties = [0, 30, 40, 45, 50, 60, 70, 80, 90, 100];
         return Enumerable.Range(0, PointCount)
             .Select(i => new FanCurvePoint { Temperature = temps[i], Duty = duties[i] })
             .ToList();
+    }
+
+    /// <summary>True when this curve is the built-in smooth 10-point template.</summary>
+    public bool IsBuiltInTemplate()
+    {
+        if (Points.Count != PointCount) return false;
+        var template = CreateDefaultPoints();
+        for (int i = 0; i < PointCount; i++)
+        {
+            if (Points[i] is null || Points[i].Temperature != template[i].Temperature || Points[i].Duty != template[i].Duty)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>True when this curve is still the untouched legacy Control Center default table.</summary>
+    public bool IsControlCenterDefault()
+    {
+        if (Points.Count != PointCount) return false;
+        var cc = CreateControlCenterDefaultPoints();
+        for (int i = 0; i < PointCount; i++)
+        {
+            if (Points[i] is null || Points[i].Temperature != cc[i].Temperature || Points[i].Duty != cc[i].Duty)
+                return false;
+        }
+        return true;
     }
 
     public FanCurve Clone() => new()

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ClevoOpenControl.Models;
 
 /// <summary>Persistent user configuration stored in %LOCALAPPDATA%\ClevoOpenControl\settings.json.</summary>
@@ -9,7 +11,7 @@ public sealed class AppSettings
     public bool OsdEnabled { get; set; } = true;
     public int OsdOpacity { get; set; } = 50; // 20..100 percent
     public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
-    public int SettingsSchema { get; set; } = 7;
+    public int SettingsSchema { get; set; } = 8;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
@@ -21,7 +23,13 @@ public sealed class AppSettings
     public bool ActiveFanControl { get; set; } = true;
     public bool FanOffsetEnabled { get; set; }
     public int FanOffsetPercent { get; set; }
-    public Dictionary<int, FanCurve> CustomFanCurves { get; set; } = CreateDefaultFanCurves();
+    /// <summary>Custom fan curves stored separately per power mode and per fan (CC profile_Fan.xml layout).</summary>
+    public Dictionary<PowerMode, Dictionary<int, FanCurve>> CustomFanCurvesByMode { get; set; } = CreateDefaultFanCurvesByMode();
+
+    /// <summary>Single-curve settings used before 0.0.1.9; migrated into every power mode on load.</summary>
+    [JsonPropertyName("CustomFanCurves")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, FanCurve>? LegacyCustomFanCurves { get; set; }
 
     public KeyboardState Keyboard { get; set; } = new();
     public int Pl1Watts { get; set; }
@@ -48,14 +56,58 @@ public sealed class AppSettings
         return result;
     }
 
-    public FanCurve GetFanCurve(int fanIndex)
+    public static Dictionary<PowerMode, Dictionary<int, FanCurve>> CreateDefaultFanCurvesByMode()
     {
-        if (!CustomFanCurves.TryGetValue(fanIndex, out var curve) || curve.Points.Count != FanCurve.PointCount)
+        var result = new Dictionary<PowerMode, Dictionary<int, FanCurve>>();
+        foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+            result[mode] = CreateDefaultFanCurves();
+        return result;
+    }
+
+    /// <summary>Returns all fan curves for a power mode, filling missing fans with the built-in template.</summary>
+    public Dictionary<int, FanCurve> GetFanCurves(PowerMode mode)
+    {
+        CustomFanCurvesByMode ??= CreateDefaultFanCurvesByMode();
+        if (!CustomFanCurvesByMode.TryGetValue(mode, out var curves) || curves is null)
+        {
+            curves = CreateDefaultFanCurves();
+            CustomFanCurvesByMode[mode] = curves;
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            if (!curves.TryGetValue(i, out var curve) || curve is null || curve.Points.Count != FanCurve.PointCount)
+            {
+                curve = new FanCurve();
+                curves[i] = curve;
+            }
+        }
+        return curves;
+    }
+
+    public FanCurve GetFanCurve(PowerMode mode, int fanIndex)
+    {
+        var curves = GetFanCurves(mode);
+        if (!curves.TryGetValue(fanIndex, out var curve) || curve is null || curve.Points.Count != FanCurve.PointCount)
         {
             curve = new FanCurve();
-            CustomFanCurves[fanIndex] = curve;
+            curves[fanIndex] = curve;
         }
         return curve;
+    }
+
+    /// <summary>Stores edited curves for one power mode; untouched fans keep their previous curve.</summary>
+    public void SetFanCurves(PowerMode mode, IReadOnlyDictionary<int, FanCurve> curves)
+    {
+        var existing = GetFanCurves(mode);
+        var target = new Dictionary<int, FanCurve>();
+        for (int i = 0; i < 4; i++)
+        {
+            if (curves.TryGetValue(i, out var curve) && curve is not null && curve.Points.Count == FanCurve.PointCount)
+                target[i] = curve.Clone();
+            else if (existing.TryGetValue(i, out var old) && old is not null)
+                target[i] = old.Clone();
+        }
+        CustomFanCurvesByMode[mode] = target;
     }
 
 }
