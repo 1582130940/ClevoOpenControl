@@ -537,6 +537,5 @@
   "Temperature.Disk": "Disk {0}",
   "Temperature.DiskTemperature": "Disk temperature",
   "Temperature.Mainboard": "Mainboard",
-  "Temperature.MainboardTemp": "Mainboard / PCH temperature",
-  "Temperature.Source": "Source: {0}"
+  "Temperature.MainboardTemp": "PCH temperature"
 }

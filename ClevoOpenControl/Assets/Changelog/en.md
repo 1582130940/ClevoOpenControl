@@ -1,3 +1,9 @@
+## 0.0.2.1
+- Redrew the Temperature navigation icon as a standard Fluent line thermometer so its stroke weight and visual size match the other navigation icons.
+- Reworked the Temperature page into two independent vertical stacks so every card sizes to its actual readable rows instead of stretching to match a neighbour; GPU and CPU card heights are no longer forced to align.
+- The mainboard card on the Temperature page now shows only "PCH temperature" and no longer displays the sensor source line.
+- Moved the Temperature page between Power and Lighting in the sidebar, giving the order Cooling → Power → Temperature → Lighting.
+
 ## 0.0.2.0
 - Fixed UI elements that stayed stale after switching between light and dark themes without changing pages: dashboard system switches and lock indicators, Fn mappings, lighting zone colors, system information, tray menu, theme menu, battery progress bar, fan curve canvas, changelog document and color picker now use dynamic resource references or subscribe to theme changes.
 - The setup helper now follows the theme saved by Clevo Open Control (falling back to Windows only when unset), so it no longer opens in a light theme while COC is dark.
