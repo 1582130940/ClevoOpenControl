@@ -335,7 +335,7 @@
   "SysInfo.Os": "Operating system",
   "SysInfo.Acpi": "ACPI bridges",
   "SysInfo.Dchu": "InsydeDCHU path",
-  "Fn.RemapNote": "EC version and Fn-lock state are read from firmware. The table lists the fixed Clevo EC Fn mappings; flashed EC firmware (e.g. XMG) may differ, and Fn keys cannot be remapped here.",
+  "Fn.RemapNote": "EC version and Fn-lock state are read from the current device firmware; the table lists the current device EC's Fn shortcut definitions, which cannot be remapped in this app.",
   "Fn.Mapping": "Firmware Fn shortcut definitions",
   "Fn.F1": "Brightness −",
   "Fn.F2": "Brightness +",
@@ -572,7 +572,7 @@
   "Gpu.State.Disabled": "disabled",
   "Gpu.State.PollingPausedTip": "The discrete GPU is asleep; NVIDIA telemetry polling is paused to avoid waking it",
   "Lighting.ColorUnsupported": "This effect does not support custom colors",
-  "Trend.DragHint": "Drag on the chart to select a time range; double-click to reset",
-  "Trend.ZoomReset": "Double-click to reset zoom",
+  "Trend.DragHint": "Drag on the chart to select a time range to zoom",
+  "Trend.ResetZoom": "Reset zoom",
   "Settings.Interval.ValueDefault": "{0} s (default)"
 }

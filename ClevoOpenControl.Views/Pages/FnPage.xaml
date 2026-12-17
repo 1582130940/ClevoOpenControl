@@ -1,13 +1,15 @@
 <UserControl x:Class="ClevoOpenControl.Views.FnPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                  Padding="20,14,20,14" Focusable="False" FocusVisualStyle="{x:Null}">
+                  Padding="{StaticResource PagePadding}" Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <controls:AdaptiveCardPanel x:Name="FnPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="520" MaxColumns="2">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
@@ -37,6 +39,7 @@
                     <UniformGrid x:Name="MappingPanel" Columns="5" />
                 </StackPanel>
             </Border>
+            </controls:AdaptiveCardPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

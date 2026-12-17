@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
@@ -12,15 +12,10 @@
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="2*" />
-                </Grid.ColumnDefinitions>
+            <controls:AdaptiveCardPanel x:Name="LightingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="420" MaxColumns="2">
 
                 <!-- Keyboard -->
-                <Border x:Name="KeyboardCard" Grid.Column="0" Style="{StaticResource CardStyle}" VerticalAlignment="Top">
+                <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,10">
                             <Border Style="{StaticResource PillStyle}" DockPanel.Dock="Right"><TextBlock x:Name="BackendText" Style="{StaticResource CaptionTextStyle}" /></Border>
@@ -111,7 +106,7 @@
                 </Border>
 
                 <!-- Light bar -->
-                <Border x:Name="LightBarCard" Grid.Column="2" Style="{StaticResource CardStyle}" Visibility="Collapsed" VerticalAlignment="Top">
+                <Border x:Name="LightBarCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" />
                         <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,4">
@@ -155,7 +150,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
-            </Grid>
+            </controls:AdaptiveCardPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

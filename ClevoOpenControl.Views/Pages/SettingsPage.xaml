@@ -1,15 +1,17 @@
 <UserControl x:Class="ClevoOpenControl.Views.SettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,14,20,14"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
+            <controls:AdaptiveCardPanel x:Name="SettingsPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="520" MaxColumns="3">
             <!-- General -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,6">
@@ -60,7 +62,7 @@
             </Border>
 
             <!-- Window & startup -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,6">
@@ -88,7 +90,7 @@
             </Border>
 
             <!-- CC coexistence -->
-            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                     <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />
                     <Grid Margin="0,0,0,10">
@@ -124,6 +126,7 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+            </controls:AdaptiveCardPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

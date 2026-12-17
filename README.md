@@ -87,15 +87,25 @@ capability-gating every hardware feature.
   and memory/disk telemetry combined with firmware-gated power modes, linked fan rule, Windows power mode, GPU
   switch with adapter status, Fn/Win swap, Win/Fn locks, a status-only Caps/Num/Scroll Lock row and display/audio
   controls. Everything unsupported is hidden, and the tray menu and power-mode selector share the firmware-declared
-  mode list. A warning banner (and title-bar warning icon) appears when Control Center processes are still running
-  and may override hardware settings.
+  mode list. Telemetry, power-mode and control cards reflow between one and four columns as the window width changes.
+  A warning banner (and title-bar warning icon) appears when Control Center processes are still running and may
+  override hardware settings.
+- **Responsive layout** — every feature page shares the same responsive card grid: the column count follows the window
+  width (up to four columns), main cards span two columns where useful, and other cards keep their natural height and
+  pack into the shortest column. The Dashboard keeps its default layout at normal widths (four equal-height telemetry
+  cards, three power-mode cards, GPU switch and Display & audio stacked on the left, System switches and Lock keys
+  stacked on the right); when maximized, the GPU switch joins Power mode, Default fan rule and Windows power mode in a
+  row of four, with Display & audio, System switches and Lock keys below as three equal columns. Page padding is 20/14,
+  card spacing 12 px horizontally and vertically and card padding 14/12 through shared resources; the fixed 1000 px
+  content width is gone, so maximized windows use the extra width instead of simply stretching cards.
 - **Temperature** — dedicated sidebar page between Performance and Lighting: CPU package and per-physical-core
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
-  temperature, and PCH temperature; unavailable sensors or reads show N/A. In the CPU card the package value aligns
-  with the left core value column, and cores are split into balanced columns (odd counts and hybrid topologies such
-  as 1P+4E place the extra core in the left column instead of leaving an empty trailing cell) with fixed-width value
-  columns. A toggleable temperature/fan trend card shows CPU/GPU temperatures and CPU/GPU fan RPM over the last
-  15 minutes, 1 hour or 3 hours.
+  temperature, and PCH temperature; unavailable sensors or reads show N/A. The page uses a responsive multi-column
+  card layout: the column count follows the window width (up to four columns), the CPU card spans two columns, and
+  the remaining cards pack into the shortest column at their natural height. Core pairs per row expand from 2 to 3
+  or 4 as the card widens, with the package value aligned to the first core value column; maximized windows gain
+  extra columns instead of stretching cards across the whole window. A toggleable temperature/fan trend card shows
+  CPU/GPU temperatures and CPU/GPU fan RPM over the last 15 minutes, 1 hour or 3 hours.
 - **Supplemental sensors (LibreHardwareMonitor)** — opens only the GPU sensor group to read the GPU memory junction
   temperature (VRAM, which nvidia-smi does not expose on many laptop GPUs) via NVAPI and to fill missing nvidia-smi
   fields; CPU, PCH, memory, disks and EC data stay on the project's own PawnIO / DCHU / native readers.
@@ -105,17 +115,20 @@ capability-gating every hardware feature.
   and are only editable in Custom fan mode; **Restore default loads the built-in smooth 10-point template**
   (35–90°C, 20–100%, based on the upstream Clevo fan curve). Maximum / MAX-Q modes force full duty
   through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
-  switching back, exit or resume from sleep.
-- **Performance** — dedicated sidebar page with two independent card columns (left: live power, CPU power features,
-  GPU power limit; right: CC saved values, PL settings, Windows features), so every card keeps its natural height
-  without stretched neighbours or large blank areas: active MSR 0x610/RAPL limits, separate PL1/PL2 time windows,
+  switching back, exit or resume from sleep. The page uses the same responsive card layout: the fan-curve card spans
+  two columns, while the mode and switch cards flow into the remaining columns (or into two columns underneath on
+  narrower windows) and maximized windows gain extra columns instead of stretching every card.
+- **Performance** — dedicated sidebar page with a responsive card layout (two columns at the default width, three to
+  four columns on wider and maximized windows): live power, CC saved values, CPU power features, PL settings, Windows
+  features and GPU power limit each keep their natural height and pack into the shortest column, so there are no
+  stretched neighbours or large blank areas: active MSR 0x610/RAPL limits, separate PL1/PL2 time windows,
   live CPU package power, GPU power and CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL
   times split into PL1/PL2 and N/A for unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W,
   PL1 time 1–128 s); CPU SpeedStep, Speed Shift EPP (0–100), NVIDIA GPU board power limit with live ceiling, default
   and Dynamic Boost headroom. The Windows features card groups system-level switches: hardware-accelerated GPU
   scheduling (HAGS, `HwSchMode`, restart required) and CPU core unparking (sets Windows' "minimum unparked cores" to
   100% on AC power), each shown only when supported. Valid ranges are shown inline in each card description, and a
-  toggleable power trend card plots CPU/GPU power with hover readouts and drag-to-zoom.
+  toggleable power trend card plots CPU/GPU power with hover readouts, drag-to-zoom and a Reset zoom button.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
@@ -180,9 +193,16 @@ capability-gating every hardware feature.
   resume. Battery charge thresholds appear only when firmware exposes them and are verified by read-back.
 - **Trends & Windows features** — Hovering a trend chart shows an opaque readout card (time, series names and
   values) without blur or translucent backgrounds to save resources; drag on the chart to zoom to a selected time
-  range and double-click to reset. Trend history is saved to `%LOCALAPPDATA%\ClevoOpenControl\trend-history.bin` and
-  restored after a restart or in-place update with the last three hours of data; uninstall removes it with the rest of
-  the user data and it is never uploaded. Hardware-accelerated GPU scheduling (HAGS) and CPU core unparking
+  range, then use the Reset zoom button in the trend card header (or double-click the chart) to return to the full
+  range. Trend history is rolled and trimmed to the selected range (15 minutes / 1 hour / 3 hours); expired samples
+  are removed from memory and from `%LOCALAPPDATA%\ClevoOpenControl\trend-history.bin`, and uninstall removes the
+  file with the rest of the user data; it is never uploaded. After a restart, minimize or resume from sleep, a sampling
+  gap longer than 35 seconds drops the stale earlier segment, so the chart only shows the latest continuous curve
+  instead of disconnected chunks. The history file uses an append-only record stream: new samples are batched in
+  memory and appended backstage as ~81-byte records every 15 samples or 60 seconds, never on the telemetry or UI
+  thread; the whole file is atomically compacted through a temporary file only when appended records exceed about
+  twice the current retention window, when switching to a shorter range or when repair is needed, avoiding
+  periodic whole-file rewrites and excessive disk writes. Hardware-accelerated GPU scheduling (HAGS) and CPU core unparking
   live together in the Performance page's Windows features card; HAGS is toggled through `HwSchMode` and takes effect after
   a restart, while core unparking only edits the AC value of Windows power plans; the Hypervisor boot setting is never modified. Safe mode
   writes no hardware or system settings.
@@ -205,7 +225,7 @@ intentionally not implemented.
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
 first, then run the installer. FluentSetup downloads the .NET 11 Desktop Runtime when missing, runs the setup helper (component check plus
 PawnIO and AcpiBridge install/update/skip), and registers the elevated logon task. In-place updates keep the settings
-and the last three hours of trend history under `%LOCALAPPDATA%\ClevoOpenControl`; uninstall removes them together.
+and the trend history for the selected range under `%LOCALAPPDATA%\ClevoOpenControl`; uninstall removes them together.
 
 ## Build
 
@@ -270,7 +290,8 @@ Clevo Open Control would not be possible without the community projects that doc
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — consumed as the NuGet
   package `LibreHardwareMonitorLib` for supplemental GPU sensors (MPL-2.0).
 - **[THRM](https://github.com/TIANLI0/THRM)** — interaction reference for trend hover readouts, opaque tooltip cards,
-  drag-selected time ranges and double-click reset.
+  drag-selected time ranges and zoom reset, and persistence reference for the append-only history stream with periodic
+  compaction in its `history.bin`.
 
 ## Third-party components & binary notice
 
