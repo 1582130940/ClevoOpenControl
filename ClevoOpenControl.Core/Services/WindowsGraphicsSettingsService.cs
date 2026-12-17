@@ -1,0 +1,150 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>
+/// Hardware-accelerated GPU scheduling (HAGS) state and toggle. Reads the live WDDM 2.7
+/// adapter capability through D3DKMT (falling back to HwSchMode) and writes the standard
+/// HwSchMode registry value, which takes effect after a restart.
+/// </summary>
+public static class WindowsGraphicsSettingsService
+{
+    private const string GraphicsDriversKey = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+
+    public static bool IsSupported =>
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
+
+    /// <summary>Returns the configured HAGS state from HwSchMode, or the live driver state when unset.</summary>
+    public static bool TryReadHags(out bool enabled)
+    {
+        enabled = false;
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(GraphicsDriversKey);
+            if (key?.GetValue("HwSchMode") is { } raw)
+            {
+                enabled = Convert.ToInt32(raw) == 2;
+                return true;
+            }
+        }
+        catch { }
+        bool? running = HagsRunning();
+        if (running.HasValue)
+        {
+            enabled = running.Value;
+            return true;
+        }
+        return false;
+    }
+
+    public static bool SetHags(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        try
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(GraphicsDriversKey);
+            key.SetValue("HwSchMode", enabled ? 2 : 1, RegistryValueKind.DWord);
+            using var verify = Registry.LocalMachine.OpenSubKey(GraphicsDriversKey);
+            return Convert.ToInt32(verify?.GetValue("HwSchMode") ?? 0) == (enabled ? 2 : 1);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("HAGS setting failed", ex);
+            return false;
+        }
+    }
+
+    // WDDM 2.7 caps: bit0 = hardware scheduling supported, bit1 = currently enabled.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3DKMT_ADAPTERINFO
+    {
+        public uint hAdapter;
+        public uint LuidLow;
+        public int LuidHigh;
+        public uint NumOfSources;
+        public int PresentMoveRegionsPreferred;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3DKMT_ENUMADAPTERS2
+    {
+        public uint NumAdapters;
+        public IntPtr pAdapters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3DKMT_QUERYADAPTERINFO
+    {
+        public uint hAdapter;
+        public int Type;
+        public IntPtr pPrivateDriverData;
+        public uint PrivateDriverDataSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3DKMT_CLOSEADAPTER
+    {
+        public uint hAdapter;
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern int D3DKMTEnumAdapters2(ref D3DKMT_ENUMADAPTERS2 args);
+
+    [DllImport("gdi32.dll")]
+    private static extern int D3DKMTQueryAdapterInfo(ref D3DKMT_QUERYADAPTERINFO args);
+
+    [DllImport("gdi32.dll")]
+    private static extern int D3DKMTCloseAdapter(ref D3DKMT_CLOSEADAPTER args);
+
+    private static bool? HagsRunning()
+    {
+        try
+        {
+            var args = new D3DKMT_ENUMADAPTERS2();
+            D3DKMTEnumAdapters2(ref args);
+            if (args.NumAdapters == 0) return null;
+            int size = Marshal.SizeOf<D3DKMT_ADAPTERINFO>();
+            args.pAdapters = Marshal.AllocHGlobal(size * (int)args.NumAdapters);
+            try
+            {
+                if (D3DKMTEnumAdapters2(ref args) != 0) return null;
+                bool found = false, any = false;
+                for (int i = 0; i < args.NumAdapters; i++)
+                {
+                    var adapter = Marshal.PtrToStructure<D3DKMT_ADAPTERINFO>(IntPtr.Add(args.pAdapters, i * size));
+                    IntPtr data = Marshal.AllocHGlobal(4);
+                    try
+                    {
+                        Marshal.WriteInt32(data, 0);
+                        var query = new D3DKMT_QUERYADAPTERINFO
+                        {
+                            hAdapter = adapter.hAdapter,
+                            Type = 70, // KMTQAITYPE_WDDM_2_7_CAPS
+                            pPrivateDriverData = data,
+                            PrivateDriverDataSize = 4,
+                        };
+                        if (D3DKMTQueryAdapterInfo(ref query) == 0)
+                        {
+                            int flags = Marshal.ReadInt32(data);
+                            if ((flags & 1) != 0)
+                            {
+                                found = true;
+                                if ((flags & 2) != 0) any = true;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(data);
+                        var close = new D3DKMT_CLOSEADAPTER { hAdapter = adapter.hAdapter };
+                        D3DKMTCloseAdapter(ref close);
+                    }
+                }
+                return found ? any : null;
+            }
+            finally { Marshal.FreeHGlobal(args.pAdapters); }
+        }
+        catch { return null; }
+    }
+}

@@ -227,7 +227,18 @@ public partial class TemperaturePage : UserControl
         BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
-        GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
+        {
+            string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
+            GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
+            GpuNameText.ToolTip = loc["Gpu.State.PollingPausedTip"];
+        }
+        else
+        {
+            GpuNameText.Text = gpuName;
+            GpuNameText.ToolTip = null;
+        }
     }
 
     private static string FormatTemp(double? temp, LocalizationService loc)

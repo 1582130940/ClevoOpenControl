@@ -9,21 +9,36 @@ public sealed class TelemetryService : IDisposable
     private readonly HardwareService _hardware;
     private readonly System.Threading.Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly DgpuPowerService _dgpu = new();
+    private readonly LhmSensorService _lhm = new();
+    private int _intervalMs = 2000;
     private DateTime _lastBatteryPoll = DateTime.MinValue;
     private DateTime _lastFanPoll = DateTime.MinValue;
     private FanStatus _cachedFans = new();
-    private bool _disposed;
+    private volatile bool _disposed;
+    private volatile bool _paused;
+    private int _timerPollActive;
 
     public TelemetrySnapshot Current { get; private set; } = new();
     public event EventHandler<TelemetrySnapshot>? Updated;
     /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
-    public bool Paused { get; set; }
+    public bool Paused { get => _paused; set => _paused = value; }
 
-    public TelemetryService(HardwareService hardware)
+    public TelemetryService(HardwareService hardware, int intervalMs = 2000)
     {
         _hardware = hardware;
+        _intervalMs = Math.Clamp(intervalMs, 500, 10000);
         SeedNames();
-        _timer = new System.Threading.Timer(_ => _ = PollAsync(), null, 300, 2000);
+        _timer = new System.Threading.Timer(_ => _ = TimerPollAsync(), null, 300, _intervalMs);
+    }
+
+    /// <summary>Changes the telemetry polling interval at runtime (500..10000 ms).</summary>
+    public void SetInterval(int intervalMs)
+    {
+        int value = Math.Clamp(intervalMs, 500, 10000);
+        if (value == _intervalMs || _disposed) return;
+        _intervalMs = value;
+        try { _timer.Change(300, value); } catch { }
     }
 
     private void SeedNames()
@@ -74,45 +89,85 @@ public sealed class TelemetryService : IDisposable
             }
             else
             {
-                // NVIDIA's read-only SMI interface gives temp/power/VRAM when present.
-                double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
-                double? gpuMemClock = null, gpuMemTemp = null;
-                if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
+                // Query the dGPU power state without waking it (CfgMgr32 DEVPKEY_Device_PowerData).
+                // While the dGPU is in D3 sleep or disabled, skip nvidia-smi and LHM GPU polling so
+                // the telemetry timer never wakes a sleeping hybrid GPU.
+                var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;
+                snap.GpuPowerState = gpuState;
+                bool gpuSleeping = caps.HasDiscreteGpu &&
+                                   gpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+                if (gpuSleeping)
                 {
-                    snap.GpuUsagePercent = gpuUsage;
-                    snap.GpuClockMhz = gpuClock;
-                    snap.GpuMemoryClockMhz = gpuMemClock;
-                    snap.GpuTemperatureC = gpuTemp;
-                    snap.GpuMemoryTemperatureC = gpuMemTemp;
-                    snap.GpuPowerW = gpuPower;
-                    snap.GpuMemoryUsedMb = gpuUsed;
-                    snap.GpuMemoryTotalMb = gpuTotal;
+                    snap.GpuUsagePercent = null;
+                    snap.GpuClockMhz = null;
+                    snap.GpuMemoryClockMhz = null;
+                    snap.GpuTemperatureC = null;
+                    snap.GpuMemoryTemperatureC = null;
+                    snap.GpuPowerW = null;
+                    snap.GpuMemoryUsedMb = null;
+                    snap.GpuMemoryTotalMb = null;
                 }
                 else
                 {
-                    // Windows performance counters (Task Manager data source) as fallback.
-                    try
+                    // NVIDIA's read-only SMI interface gives temp/power/VRAM when present.
+                    double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
+                    double? gpuMemClock = null, gpuMemTemp = null;
+                    if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
                     {
-                        var cat = new PerformanceCounterCategory("GPU Engine");
-                        var instances = cat.GetInstanceNames();
-                        double max = 0;
-                        bool any = false;
-                        foreach (var inst in instances)
-                        {
-                            try
-                            {
-                                using var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", inst, true);
-                                var v = pc.NextValue();
-                                if (v > max) max = v;
-                                any = true;
-                            }
-                            catch { }
-                        }
-                        snap.GpuUsagePercent = any ? max : null;
+                        snap.GpuUsagePercent = gpuUsage;
+                        snap.GpuClockMhz = gpuClock;
+                        snap.GpuMemoryClockMhz = gpuMemClock;
+                        snap.GpuTemperatureC = gpuTemp;
+                        snap.GpuMemoryTemperatureC = gpuMemTemp;
+                        snap.GpuPowerW = gpuPower;
+                        snap.GpuMemoryUsedMb = gpuUsed;
+                        snap.GpuMemoryTotalMb = gpuTotal;
                     }
-                    catch { snap.GpuUsagePercent = null; }
-                    snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
-                    snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
+                    else
+                    {
+                        // Windows performance counters (Task Manager data source) as fallback.
+                        try
+                        {
+                            var cat = new PerformanceCounterCategory("GPU Engine");
+                            var instances = cat.GetInstanceNames();
+                            double max = 0;
+                            bool any = false;
+                            foreach (var inst in instances)
+                            {
+                                try
+                                {
+                                    using var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", inst, true);
+                                    var v = pc.NextValue();
+                                    if (v > max) max = v;
+                                    any = true;
+                                }
+                                catch { }
+                            }
+                            snap.GpuUsagePercent = any ? max : null;
+                        }
+                        catch { snap.GpuUsagePercent = null; }
+                        snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
+                        snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
+                    }
+
+                    // Supplements nvidia-smi with LibreHardwareMonitorLib (NVAPI thermal sensors):
+                    // GPU memory junction temperature (VRAM) and GPU core voltage, plus fallbacks
+                    // when nvidia-smi is unavailable.
+                    if (caps.HasDiscreteGpu)
+                    {
+                        var lhm = _lhm.Sample();
+                        if (lhm is not null)
+                        {
+                            if (!snap.GpuTemperatureC.HasValue) snap.GpuTemperatureC = lhm.CoreTempC;
+                            if (!snap.GpuMemoryTemperatureC.HasValue) snap.GpuMemoryTemperatureC = lhm.MemoryTempC;
+                            if (!snap.GpuClockMhz.HasValue) snap.GpuClockMhz = lhm.CoreClockMhz;
+                            if (!snap.GpuMemoryClockMhz.HasValue) snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
+                            if (!snap.GpuPowerW.HasValue) snap.GpuPowerW = lhm.PowerW;
+                            if (!snap.GpuUsagePercent.HasValue) snap.GpuUsagePercent = lhm.UsagePercent;
+                            if (!snap.GpuMemoryUsedMb.HasValue) snap.GpuMemoryUsedMb = lhm.MemoryUsedMb;
+                            if (!snap.GpuMemoryTotalMb.HasValue) snap.GpuMemoryTotalMb = lhm.MemoryTotalMb;
+                        }
+                    }
                 }
 
                 // CPU temperature, per-core readings, voltage and package power are PawnIO-first.
@@ -226,6 +281,7 @@ public sealed class TelemetryService : IDisposable
 
     private static void ApplyMockTelemetry(TelemetrySnapshot snap)
     {
+        snap.GpuPowerState = GpuPowerState.Active;
         snap.CpuUsagePercent = 23.5;
         snap.CpuFrequencyMhz = 4680;
         snap.CpuTemperatureC = 54;
@@ -272,17 +328,34 @@ public sealed class TelemetryService : IDisposable
         ];
     }
 
-    private async Task PollAsync()
+    private async Task TimerPollAsync()
     {
+        // A slow poll (nvidia-smi/LHM) can take longer than a 1 s interval; never queue
+        // overlapping timer callbacks. Explicit PollOnceAsync calls still wait for the gate.
+        if (_disposed || _paused) return;
+        if (Interlocked.Exchange(ref _timerPollActive, 1) != 0) return;
         try { await PollOnceAsync().ConfigureAwait(false); }
         catch (Exception ex) { AppEnvironment.Log("Telemetry poll failed", ex); }
+        finally { Volatile.Write(ref _timerPollActive, 0); }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _timer.Dispose();
-        _gate.Dispose();
+        try { _timer.Dispose(); } catch { }
+        bool locked = false;
+        try { locked = _gate.Wait(5000); } catch { }
+        if (!locked) return;
+        try
+        {
+            try { _lhm.Dispose(); } catch { }
+            try { _dgpu.Dispose(); } catch { }
+        }
+        finally
+        {
+            // Keep the semaphore alive: a late timer callback may still be unwinding.
+            try { _gate.Release(); } catch { }
+        }
     }
 }

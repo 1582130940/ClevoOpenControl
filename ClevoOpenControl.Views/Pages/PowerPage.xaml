@@ -167,6 +167,18 @@
                                     <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>
+                            <Border x:Name="CoreUnparkDivider" Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,10,0,10" Visibility="Collapsed" />
+                            <Grid x:Name="CoreUnparkRow" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock x:Name="CoreUnparkTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock x:Name="CoreUnparkDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="CoreUnparkToggle" Grid.Column="1" VerticalAlignment="Center" Click="CoreUnparkToggle_Click" FocusVisualStyle="{x:Null}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 

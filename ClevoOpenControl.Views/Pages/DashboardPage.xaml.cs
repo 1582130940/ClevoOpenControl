@@ -834,7 +834,18 @@ public partial class DashboardPage : UserControl
         var caps = AppServices.Hardware.Capabilities;
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
-        GpuNameText.Text = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
+        {
+            string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
+            GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
+            GpuNameText.ToolTip = loc["Gpu.State.PollingPausedTip"];
+        }
+        else
+        {
+            GpuNameText.Text = gpuName;
+            GpuNameText.ToolTip = null;
+        }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
         CpuVoltageValue.Text = s.CpuVoltageV.HasValue ? $"{s.CpuVoltageV.Value:0.000} V" : loc["Common.NotAvailable"];
