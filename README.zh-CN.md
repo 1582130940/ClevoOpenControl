@@ -60,13 +60,15 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
    `CLEVOCO.FnhotkeysandOSD`。COC 会接管两者的硬件控制与 Fn 热键功能。按提示重启电脑；BIOS 与 `ClevoXxx`
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
-   缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方下载并安装；失败时会给出官方下载链接，手动安装后可
-   重新运行安装包。
+   安装程序会根据驱动 INF 检查 `ACPI\CLV0001` 与 `ACPI\CLV0002`，缺少任一设备时会提示不支持并取消安装，
+   回滚已复制的文件。其他机型或 Clevo AMI 机型暂不支持。缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方
+   下载并安装；失败时会给出官方下载链接，手动安装后可重新运行安装包。
 3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失项：AcpiBridge 与 AcpiBridge1 驱动、设备
    `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`、应用自带的 `InsydeDCHU.dll`，以及 PawnIO 与签名模块
    `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`。按提示重启 Windows。
-4. 首次启动会显示使用须知，说明直接读写 ACPI、EC 与硬件设置的风险。确认后进入主界面；若组件仍有缺失，概览页
-   会显示警告，可在“设置 → 驱动与依赖”中运行安装助手修复。
+4. 首次启动会显示使用须知，说明直接读写 ACPI、EC 与硬件设置的风险。确认后进入主界面；启动时会复核 ACPI 桥设备
+   与机型信息，检测到硬件变化或设备缺失时给出提示。若组件仍有缺失，概览页会显示警告，可在“设置 → 驱动与依赖”
+   中运行安装助手修复。
 
 ## 功能
 
@@ -102,7 +104,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **内存与 NPU** — 显示插槽占用、内存类型与频率以及 Intel NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
 - **设置** — 界面支持简体中文、繁体中文与英文，提供主题切换、采样间隔、独立的屏幕显示（OSD）卡片、启动行为、
-  关闭时最小化到托盘、自启动任务、Control Center 屏蔽、导入并清理旧配置、日志保留时间以及日志目录入口。
+  关闭时最小化到托盘、自启动任务、Control Center 屏蔽、导入并清理旧配置、统一的驱动与依赖状态列表、日志保留时间
+  以及日志目录入口。
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
 - **资源占用** — 无常驻服务，也不上传遥测。窗口隐藏或最小化时暂停遥测轮询，启用 Windows EcoQoS 并回收工作集；
   日志自动轮转清理。
@@ -121,23 +124,25 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **趋势图** — 悬停图表时显示时间、曲线名称与数值。在图表上拖拽可框选时间范围放大，点击“重置缩放”按钮或双击图表
   恢复完整范围。历史数据按所选范围保存在本地，过期样本自动清理，卸载时随用户数据删除，不会上传。应用重启、
   最小化或睡眠恢复后若采样中断，只保留最新连续曲线。
-- **驱动与卸载** — 首次安装和每次更新都会运行安装助手，检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、
-  DCHU 与 PawnIO。程序运行期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装助手修复。不要与
-  原版 Control Center 或 Fn hotkeys and OSD 同时运行。
+- **驱动与卸载** — 安装要求同时具备 `ACPI\CLV0001` 与 `ACPI\CLV0002`，不支持的机型会收到提示并取消安装。
+  首次安装和每次更新都会运行安装助手，检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU 与 PawnIO。
+  程序运行期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装助手修复。不要与原版 Control Center
+  或 Fn hotkeys and OSD 同时运行。
 
 ## 兼容性
 
-Clevo Open Control 面向 Clevo 笔记本，也适用于提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的机型；仅提供
-`CLEVO_GET` ACPI WMI 接口的旧款机型会通过回退方式探测。页面、开关、风扇模式、性能控制与灯光后端都由能力探测
-决定，无法确认的项目一律隐藏。Flexikey 宏与超频功能不实现。
+Clevo Open Control 面向同时提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的 Clevo Insyde 机型及其 OEM
+机型，安装程序会检查这两项并拒绝其他机型，包括 Clevo AMI 机型。页面、开关、风扇模式、性能控制与灯光后端都由
+能力探测决定，无法确认的项目一律隐藏。Flexikey 宏与超频功能不实现。
 
 ## 下载
 
 [![下载](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
-从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。缺少
-.NET 11 Desktop Runtime 时，安装包会从微软官方下载并安装，失败时给出官方下载链接；随后调用安装助手完成组件
-检查与驱动修复。覆盖安装会保留 `%LOCALAPPDATA%\ClevoOpenControl` 中的设置与趋势历史，卸载时一并移除。
+从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。安装程序会在
+安装驱动前检查 Clevo Insyde ACPI 桥硬件。缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方下载并安装，失败时
+给出官方下载链接；随后调用安装助手完成组件检查与驱动修复。设置、趋势历史与日志保存在 `%LOCALAPPDATA%\ClevoOpenControl`，
+覆盖安装会保留这些数据，卸载时一并移除。
 
 ## 编译
 
@@ -219,9 +224,9 @@ PowerShell 5.1 或更高版本。
 
 ## 日志与清理
 
-日志位于 `%LOCALAPPDATA%\ClevoOpenControl\logs\`，包括 `app.log` 与 `setup-helper.log`。日志只在发生事件或
-错误时写入，重复消息会自动合并；超过大小上限后自动轮转并保留一个备份，过期日志按设置中的保留时间清理，默认
-保留 3 天。设置页的“打开日志目录”可直接打开该文件夹。
+设置、趋势历史与日志统一存放在 `%LOCALAPPDATA%\ClevoOpenControl`，包括 `settings.json`、`trend-history.bin`
+与 `logs\` 下的 `app.log`、`setup-helper.log`。日志只在发生事件或错误时写入，重复消息会自动合并；超过大小上限后
+自动轮转并保留一个备份，过期日志按设置中的保留时间清理，默认保留 3 天。设置页的“打开日志目录”可直接打开该文件夹。
 
 “导入并清理”优先调用 Control Center 与 Fn hotkeys and OSD 的卸载路径，清除 UWP 与 MSI 包、残留服务、安装目录、
 快捷方式、启动项及不支持的配置文件，并保留驱动库中的 `CCDCHUService`。其他用户配置、`WindowsApps` 与系统管理

@@ -1,3 +1,10 @@
+## 0.0.2.10
+- Check `ACPI\CLV0001` and `ACPI\CLV0002` from the bundled driver INF files during installation and cancel with a clear notice when a device is missing.
+- Recheck ACPI bridge devices and model identity at startup and warn when hardware has changed or disappeared.
+- Redesigned the Drivers & prerequisites card with unified status rows for components and each ACPI device.
+- Added EC and DCHU write allow-lists, range checks, duplicate suppression and rate limits plus read-back verification for fan curves and power limits.
+- Show GPU switching only when a discrete GPU is present and firmware declares support.
+
 ## 0.0.2.9
 - Installation and updates now check for missing components: when the .NET 11 Desktop Runtime is missing, the installer downloads and installs it from Microsoft, with a manual download link if that fails; the setup helper keeps checking and repairing AcpiBridge, DCHU and PawnIO components.
 - Split OSD settings into their own card and added a log retention setting with a 3-day default.
