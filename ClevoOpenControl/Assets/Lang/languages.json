@@ -1,0 +1,23 @@
+{
+  "default": "en",
+  "languages": [
+    {
+      "code": "en",
+      "displayName": "English",
+      "file": "en.json",
+      "changelog": "en.md"
+    },
+    {
+      "code": "zh-CN",
+      "displayName": "简体中文",
+      "file": "zh-CN.json",
+      "changelog": "zh-CN.md"
+    },
+    {
+      "code": "zh-TW",
+      "displayName": "繁體中文",
+      "file": "zh-TW.json",
+      "changelog": "zh-TW.md"
+    }
+  ]
+}

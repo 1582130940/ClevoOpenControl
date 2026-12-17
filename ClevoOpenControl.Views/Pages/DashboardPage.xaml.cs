@@ -1025,7 +1025,7 @@ public partial class DashboardPage : UserControl
         var loc = AppServices.Loc;
         CcWarningBar.Title = loc["CcWarning.Title"];
         CcWarningBar.Message = string.Format(loc[_ccShieldEnabled ? "CcWarning.RunningShield" : "CcWarning.Running"],
-            string.Join(", ", _ccProcesses));
+            string.Join(loc["Common.ListSeparator"], _ccProcesses));
         CcWarningBar.IsOpen = _ccRunning && !AppEnvironment.IsSafeMode;
     }
 

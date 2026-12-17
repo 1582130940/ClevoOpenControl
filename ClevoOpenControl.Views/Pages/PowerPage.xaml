@@ -178,7 +178,7 @@
                             <StackPanel Width="92">
                                 <TextBlock x:Name="Pl2TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
                                 <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch"
-                                         IsReadOnly="True" IsTabStop="False" Focusable="False" Text="N/A"
+                                         IsReadOnly="True" IsTabStop="False" Focusable="False"
                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </StackPanel>

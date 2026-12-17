@@ -14,9 +14,11 @@
   <ItemGroup>
     <PackageReference Include="System.Management" Version="11.0.1" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="..\ClevoOpenControl\Assets\app.ico" Link="Assets\app.ico" />
+    <None Include="..\ClevoOpenControl\Assets\Lang\*.json" Link="Assets\Lang\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

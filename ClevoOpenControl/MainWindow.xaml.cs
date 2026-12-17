@@ -104,7 +104,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private void ApplyCapabilities()
     {
         var caps = AppServices.Hardware.Capabilities;
-        ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? "Unknown" : caps.Model;
+        ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? AppServices.Loc["Common.Unknown"] : caps.Model;
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
         NavPower.Visibility = (caps.HasPowerControls || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl) ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
@@ -118,6 +118,8 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private void ApplyLanguage()
     {
         var loc = AppServices.Loc;
+        var caps = AppServices.Hardware.Capabilities;
+        ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Unknown"] : caps.Model;
         TitleAppName.Text = loc["App.Name"];
         TitleAltName.Text = loc["Title.AltName"];
         TitleVersion.Text = AppEnvironment.VersionDisplay;

@@ -4,6 +4,7 @@
 - Redesigned the Drivers & prerequisites card with unified status rows for components and each ACPI device.
 - Added EC and DCHU write allow-lists, range checks, duplicate suppression and rate limits plus read-back verification for fan curves and power limits.
 - Show GPU switching only when a discrete GPU is present and firmware declares support.
+- Added a Traditional Chinese README and unified app and setup helper strings in shared `Assets/Lang` resources.
 
 ## 0.0.2.9
 - Installation and updates now check for missing components: when the .NET 11 Desktop Runtime is missing, the installer downloads and installs it from Microsoft, with a manual download link if that fails; the setup helper keeps checking and repairing AcpiBridge, DCHU and PawnIO components.

@@ -362,11 +362,8 @@ public partial class App : Application
             ShowTrayMenu(520, 520);
     }
 
-    private static string JoinHardwareIds(IEnumerable<string> ids)
-    {
-        string separator = AppServices.Loc.CurrentLanguage == "en" ? ", " : "、";
-        return string.Join(separator, ids);
-    }
+    private static string JoinHardwareIds(IEnumerable<string> ids) =>
+        string.Join(AppServices.Loc["Common.ListSeparator"], ids);
 
     private static void ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings)
     {

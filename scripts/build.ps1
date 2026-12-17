@@ -13,6 +13,13 @@ $localDotnet = Join-Path $localDotnetRoot "dotnet.exe"
 
 if ($FetchDeps) { & (Join-Path $PSScriptRoot "fetch-deps.ps1") }
 
+# Validate the language manifest and translation resource files before building.
+$languageCheck = Join-Path $PSScriptRoot "check-languages.ps1"
+if (Test-Path $languageCheck) {
+    & $languageCheck -Root $root
+    if ($LASTEXITCODE -ne 0) { throw "Language resource validation failed" }
+}
+
 # One-click bootstrap: download the portable .NET SDK into .tools\dotnet when missing.
 if (-not (Test-Path $localDotnet)) {
     Write-Host "Portable .NET SDK not found in .tools\dotnet; running scripts\setup-env.ps1 ..."

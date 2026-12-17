@@ -56,11 +56,9 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
-        _languages.AddRange(new[]
-        {
-            new LangOption { Code = "auto" }, new LangOption { Code = "en" },
-            new LangOption { Code = "zh-CN" }, new LangOption { Code = "zh-TW" },
-        });
+        _languages.Add(new LangOption { Code = "auto" });
+        foreach (var language in AppServices.Loc.AvailableLanguages)
+            _languages.Add(new LangOption { Code = language.Code, Display = language.DisplayName });
         _themes.AddRange(new[]
         {
             new ThemeOption { Theme = ThemePreference.System },
@@ -111,7 +109,13 @@ public partial class SettingsPage : UserControl
         {
             var s = AppServices.Settings.Current;
             BuildOptionDisplays();
-            LanguageCombo.SelectedItem = _languages.FirstOrDefault(l => l.Code == s.Language) ?? _languages[0];
+            var languageOption = _languages.FirstOrDefault(l => l.Code.Equals(s.Language, StringComparison.OrdinalIgnoreCase)) ?? _languages[0];
+            if (!languageOption.Code.Equals(s.Language, StringComparison.OrdinalIgnoreCase))
+            {
+                s.Language = languageOption.Code;
+                AppServices.Settings.Save();
+            }
+            LanguageCombo.SelectedItem = languageOption;
             ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == s.Theme) ?? _themes[0];
             StartupBehaviorCombo.SelectedItem = _startupOptions.FirstOrDefault(o => o.MinimizeToTray == s.StartMinimized) ?? _startupOptions[0];
             int interval = Math.Clamp(s.TelemetryIntervalMs, 1000, 5000);
@@ -237,9 +241,9 @@ public partial class SettingsPage : UserControl
     {
         var loc = AppServices.Loc;
         _languages[0].Display = loc["Settings.Language.Auto"];
-        _languages[1].Display = "English";
-        _languages[2].Display = "简体中文";
-        _languages[3].Display = "繁體中文";
+        var availableLanguages = loc.AvailableLanguages;
+        for (int i = 0; i < availableLanguages.Count && i + 1 < _languages.Count; i++)
+            _languages[i + 1].Display = availableLanguages[i].DisplayName;
         _themes[0].Display = loc["Settings.Theme.System"];
         _themes[1].Display = loc["Settings.Theme.Dark"];
         _themes[2].Display = loc["Settings.Theme.Light"];
