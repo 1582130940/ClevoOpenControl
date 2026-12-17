@@ -314,6 +314,22 @@ public partial class LightingPage : UserControl
         if (!IsPerKeyCustomEditing && !IsPerKeyBlinkEditing) ScheduleKeyboardApply();
     }
 
+    private bool EffectSupportsColor(KeyboardEffect effect)
+    {
+        if (IsLegacyBackend)
+            return effect is KeyboardEffect.Custom or KeyboardEffect.Breathe;
+        if (AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+        {
+            if (effect is KeyboardEffect.Wave or KeyboardEffect.Random or KeyboardEffect.Scan or KeyboardEffect.Snake)
+                return false;
+            if (EffectHasVariant(effect))
+                return RbVariantCustom.IsChecked == true;
+            return true;
+        }
+        // Multi-zone packets always carry the per-zone colours; Random ignores them.
+        return effect != KeyboardEffect.Random;
+    }
+
     private void UpdateColorEditor()
     {
         if (ColorEditorPanel is null || KeyboardColorPicker is null) return;
@@ -321,6 +337,11 @@ public partial class LightingPage : UserControl
         ColorEditorPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
         var loc = AppServices.Loc;
+        bool colorSupported = EffectSupportsColor(_selectedEffect);
+        ColorEditorPanel.IsEnabled = colorSupported;
+        ColorEditorPanel.Opacity = colorSupported ? 1.0 : 0.45;
+        ColorEditorPanel.ToolTip = colorSupported ? null : loc["Lighting.ColorUnsupported"];
+        KeyboardColorPicker.IsEnabled = colorSupported;
         if (IsZoneColorEditing)
         {
             if (_selectedZone < 0 || _selectedZone >= ZoneCount) _selectedZone = 0;
@@ -408,7 +429,7 @@ public partial class LightingPage : UserControl
                 }
                 var rb = new RadioButton
                 {
-                    Content = BuildEffectContent(EffectGlyph(effect), label),
+                    Content = BuildEffectContent(EffectSymbol(effect), label),
                     Tag = effect,
                     GroupName = "KeyboardEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
@@ -437,7 +458,7 @@ public partial class LightingPage : UserControl
             {
                 var rb = new RadioButton
                 {
-                    Content = BuildEffectContent(LightBarGlyph(effect), loc[$"Lighting.LightBarEffect.{effect}"]),
+                    Content = BuildEffectContent(LightBarSymbol(effect), loc[$"Lighting.LightBarEffect.{effect}"]),
                     Tag = effect,
                     GroupName = "LightBarEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
@@ -456,41 +477,42 @@ public partial class LightingPage : UserControl
         }
     }
 
-    private static string EffectGlyph(KeyboardEffect effect) => effect switch
+    private static Wpf.Ui.Controls.SymbolRegular EffectSymbol(KeyboardEffect effect) => effect switch
     {
-        KeyboardEffect.Wave => "\uE9D9",
-        KeyboardEffect.Breathe => "\uE74F",
-        KeyboardEffect.Blink => "\uE706",
-        KeyboardEffect.Random => "\uE945",
-        KeyboardEffect.Scan => "\uE721",
-        KeyboardEffect.Ripple => "\uE767",
-        KeyboardEffect.Snake => "\uE7C9",
-        KeyboardEffect.Fn => "\uE765",
-        KeyboardEffect.FadeInOut => "\uE709",
-        _ => "\uE790",
+        KeyboardEffect.Wave => Wpf.Ui.Controls.SymbolRegular.SoundWaveCircle24,
+        KeyboardEffect.Breathe => Wpf.Ui.Controls.SymbolRegular.HeartPulse24,
+        KeyboardEffect.Blink => Wpf.Ui.Controls.SymbolRegular.Flash24,
+        KeyboardEffect.Random => Wpf.Ui.Controls.SymbolRegular.ArrowShuffle24,
+        KeyboardEffect.Scan => Wpf.Ui.Controls.SymbolRegular.Scan24,
+        KeyboardEffect.Ripple => Wpf.Ui.Controls.SymbolRegular.Drop24,
+        KeyboardEffect.Snake => Wpf.Ui.Controls.SymbolRegular.Flow20,
+        KeyboardEffect.Fn => Wpf.Ui.Controls.SymbolRegular.Keyboard24,
+        KeyboardEffect.FadeInOut => Wpf.Ui.Controls.SymbolRegular.Blur24,
+        _ => Wpf.Ui.Controls.SymbolRegular.PaintBrush24,
     };
 
-    private static string LightBarGlyph(LightBarEffect effect) => effect switch
+    private static Wpf.Ui.Controls.SymbolRegular LightBarSymbol(LightBarEffect effect) => effect switch
     {
-        LightBarEffect.Static => "\uE706",
-        LightBarEffect.Breathe => "\uE74F",
-        LightBarEffect.Wave => "\uE9D9",
-        LightBarEffect.Random => "\uE945",
-        LightBarEffect.Scan => "\uE721",
-        _ => "\uE790",
+        LightBarEffect.Static => Wpf.Ui.Controls.SymbolRegular.PaintBucket24,
+        LightBarEffect.Breathe => Wpf.Ui.Controls.SymbolRegular.HeartPulse24,
+        LightBarEffect.Wave => Wpf.Ui.Controls.SymbolRegular.SoundWaveCircle24,
+        LightBarEffect.Random => Wpf.Ui.Controls.SymbolRegular.ArrowShuffle24,
+        LightBarEffect.Scan => Wpf.Ui.Controls.SymbolRegular.Scan24,
+        _ => Wpf.Ui.Controls.SymbolRegular.Color24,
     };
 
-    private static StackPanel BuildEffectContent(string glyph, string label)
+    private static StackPanel BuildEffectContent(Wpf.Ui.Controls.SymbolRegular symbol, string label)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        panel.Children.Add(new TextBlock
+        var icon = new Wpf.Ui.Controls.SymbolIcon
         {
-            Text = glyph,
-            FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
+            Symbol = symbol,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
-        });
+        };
+        icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        panel.Children.Add(icon);
         panel.Children.Add(new TextBlock
         {
             Text = label,
@@ -946,6 +968,7 @@ public partial class LightingPage : UserControl
             SelectEffectRadio(_selectedEffect);
             SelectLightBarRadio(_selectedLightBarEffect);
             BuildZoneEditors();
+            UpdateColorEditor();
             UpdateKeyboardPreview();
             UpdateLightBarPreview();
         }

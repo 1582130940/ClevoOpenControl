@@ -67,13 +67,25 @@ public partial class PowerPage : UserControl
         try
         {
             bool hasPower = cap.HasPowerControls;
-            PowerPanel.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
-            UnsupportedCard.Visibility = hasPower ? Visibility.Collapsed : Visibility.Visible;
+            bool hagsSupported = WindowsGraphicsSettingsService.IsSupported;
+            bool showPanel = hasPower || hagsSupported;
+            PowerPanel.Visibility = showPanel ? Visibility.Visible : Visibility.Collapsed;
+            UnsupportedCard.Visibility = showPanel ? Visibility.Collapsed : Visibility.Visible;
             PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
             PowerStatusCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
             PowerSavedCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
             GpuPowerRow.Visibility = cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
             TotalPowerRow.Visibility = cap.HasCpuPower && cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
+            PowerTrendCard.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
+            HagsCard.Visibility = hagsSupported ? Visibility.Visible : Visibility.Collapsed;
+            if (hagsSupported)
+            {
+                // Fill the free right-hand slot when a GPU limit card exists; otherwise span the row.
+                bool besideGpu = cap.HasGpuPowerLimit;
+                Grid.SetColumn(HagsCard, besideGpu ? 2 : 0);
+                Grid.SetColumnSpan(HagsCard, besideGpu ? 1 : 3);
+                HagsToggle.IsChecked = WindowsGraphicsSettingsService.TryReadHags(out var hags) && hags;
+            }
 
             if (cap.HasPl1Pl2) ReloadPowerLimits();
             ReloadCpuFeatures();
@@ -96,6 +108,7 @@ public partial class PowerPage : UserControl
         PowerTrendChart.LeftFixedMin = null;
         PowerTrendChart.LeftFixedMax = null;
         PowerTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+        PowerTrendChart.ResetZoomHint = AppServices.Loc["Trend.ZoomReset"];
     }
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
@@ -294,6 +307,39 @@ public partial class PowerPage : UserControl
     // -----------------------------------------------------------------
     // CPU power policy switches (SpeedStep / Speed Shift EPP)
     // -----------------------------------------------------------------
+    private void ShowResult(bool success, string title, string message)
+    {
+        ResultBar.Severity = success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Title = title;
+        ResultBar.Message = message;
+        ResultBar.IsOpen = true;
+    }
+
+    private void HagsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool desired = HagsToggle.IsChecked == true;
+        HagsToggle.IsEnabled = false;
+        bool ok;
+        try { ok = WindowsGraphicsSettingsService.SetHags(desired); }
+        catch (Exception ex) { AppEnvironment.Log("HAGS update failed", ex); ok = false; }
+        finally { HagsToggle.IsEnabled = true; }
+        if (ok)
+        {
+            ShowResult(true, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.Hags.Restart"]);
+        }
+        else
+        {
+            ShowResult(false, AppServices.Loc["Common.Failed"], string.Empty);
+            if (WindowsGraphicsSettingsService.TryReadHags(out var actual))
+            {
+                _loading = true;
+                HagsToggle.IsChecked = actual;
+                _loading = false;
+            }
+        }
+    }
+
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
@@ -624,6 +670,10 @@ public partial class PowerPage : UserControl
         PowerTrendToggleLabel.Text = loc["Trend.Show"];
         PowerTrendCpuLegend.Text = loc["Trend.CpuPower"];
         PowerTrendGpuLegend.Text = loc["Trend.GpuPower"];
+        PowerTrendHint.Text = loc["Trend.DragHint"];
+        HagsSectionTitle.Text = loc["Settings.WindowsFeatures"];
+        HagsLabel.Text = loc["Settings.Hags"];
+        HagsDesc.Text = loc["Settings.Hags.Desc"];
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));

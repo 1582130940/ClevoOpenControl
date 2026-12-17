@@ -29,8 +29,8 @@ capability-gating every hardware feature.
 | Dashboard | Cooling |
 | :---: | :---: |
 | <img src="docs/screenshots/dashboard.png" width="100%" alt="Dashboard" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="Cooling" /> |
-| **Power** | **Lighting** |
-| <img src="docs/screenshots/power.png" width="100%" alt="Power" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
+| **Performance** | **Lighting** |
+| <img src="docs/screenshots/power.png" width="100%" alt="Performance" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
 | **Temperature** | **Fn keys** |
 | <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> |
 | **Theme switch** | **OSD** |
@@ -89,7 +89,7 @@ capability-gating every hardware feature.
   controls. Everything unsupported is hidden, and the tray menu and power-mode selector share the firmware-declared
   mode list. A warning banner (and title-bar warning icon) appears when Control Center processes are still running
   and may override hardware settings.
-- **Temperature** — dedicated sidebar page between Power and Lighting: CPU package and per-physical-core
+- **Temperature** — dedicated sidebar page between Performance and Lighting: CPU package and per-physical-core
   temperatures, GPU core and VRAM temperatures, every installed memory module temperature, every internal disk
   temperature, and PCH temperature; unavailable sensors or reads show N/A. A toggleable temperature/fan trend card
   shows CPU/GPU temperatures and CPU/GPU fan RPM over the last 15 minutes, 1 hour or 3 hours.
@@ -103,13 +103,14 @@ capability-gating every hardware feature.
   (35–90°C, 20–100%, based on the upstream Clevo fan curve). Maximum / MAX-Q modes force full duty
   through the PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and restore firmware auto control on
   switching back, exit or resume from sleep.
-- **Power** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
+- **Performance** — dedicated sidebar page with a 2×2 layout (live power, CC saved values, CPU power features, PL
   settings): active MSR 0x610/RAPL limits, separate PL1/PL2 time windows, live CPU package power, GPU power and
   CPU + GPU total, Control Center saved values (DCHU) and BIOS defaults with PL times split into PL1/PL2 and N/A for
   unconfigured values; PL1/PL2 and PL1 time inputs with valid range (1–330 W, PL1 time 1–128 s); CPU SpeedStep,
-  Speed Shift EPP (0–100), CPU core unparking (sets Windows' "minimum unparked cores" to 100% on AC power), and NVIDIA
-  GPU board power limit with live ceiling, default and Dynamic Boost headroom. Valid ranges are shown inline in each
-  card description, and a toggleable power trend card plots CPU/GPU power.
+  Speed Shift EPP (0–100), CPU core unparking (sets Windows' "minimum unparked cores" to 100% on AC power), NVIDIA
+  GPU board power limit with live ceiling, default and Dynamic Boost headroom, and a Windows features card for
+  hardware-accelerated GPU scheduling (HAGS, `HwSchMode`, restart required). Valid ranges are shown inline in each
+  card description, and a toggleable power trend card plots CPU/GPU power with hover readouts and drag-to-zoom.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
@@ -120,13 +121,16 @@ capability-gating every hardware feature.
   keyboards (single-zone KB types 1/6/22/38 and 3-zone type 2) with optional `CLEVO_GET` WMI `SetKBLED` fallback.
   Changes apply immediately; keyboard and light bar speed/brightness default to 2 and random-capable effects
   default to random colors. Per-key RGB supports per-key Blink (custom matrix or random per-LED colors), with
-  Ripple and FadeInOut driven through a low-level keyboard hook. Previews mirror the hardware blink frames and
+  Key ripple and FadeInOut driven through a low-level keyboard hook. Previews mirror the hardware blink frames and
   pause while the keyboard/light bar is asleep or the window is minimized; the light bar follows the keyboard
-  sleep timer. Effect buttons use icons with equal sizes; keyboard and light bar have **Restore defaults**. The
-  keyboard color picker is embedded directly in the page (HSV spectrum, hue strip, preset palette and R/G/B/HEX
-  inputs); selecting a zone swatch edits that zone in the same inline picker without opening a dialog. A live
-  configuration summary below each preview lists the current effect, brightness, speed and color or zone count. The
-  light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow Windows animation settings.
+  sleep timer. Effect buttons use semantic icons that match their labels; keyboard and light bar have **Restore
+  defaults**. The keyboard color picker is embedded directly in the page (HSV spectrum, hue strip, 16-color preset
+  palette and R/G/B/HEX inputs); selecting a zone swatch edits that zone in the same inline picker without opening a
+  dialog. The inline picker is disabled and dimmed when the current effect does not support custom colors (Wave,
+  Random, Scan, Snake, the random-color variant of Breathe/Blink/Key ripple/FadeInOut, and fixed legacy effects).
+  A live configuration summary below each preview lists the current effect, brightness, speed and color or zone
+  count. The light bar has a 12-segment preview and 7 firmware preset colors. Previews and OSD follow Windows
+  animation settings.
 - **Keyboard hardware** — replaces the Fn hotkey and OSD features of the original Fn hotkeys and OSD app; Fn lock,
   Win lock, Fn/Win swap, Caps/Num/Scroll Lock status, and an Fn page that reads the EC version and Fn-lock state from
   firmware and shows the firmware Fn shortcut definitions (Fn keys cannot be remapped).
@@ -142,8 +146,8 @@ capability-gating every hardware feature.
   details.
 - **Settings** — three languages, theme (also switchable from the title bar), telemetry sampling interval (1 / 2 / 3
   / 5 s), startup behavior, minimize-to-tray-on-close, elevated auto-start for any user logon with localized task
-  metadata, Windows features (hardware-accelerated GPU scheduling, restart required), OSD, CC shield, import-and-clean
-  of old Control Center configs and log folder shortcut; the setup helper follows the theme saved by COC.
+  metadata, OSD, CC shield, import-and-clean of old Control Center configs and log folder shortcut; the setup helper
+  follows the theme saved by COC.
 - **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
 - **Low footprint** — no background services, no telemetry, native tray host without WinForms, cached render brushes,
   paused polling while hidden or minimized, Windows EcoQoS throttling while in the tray, automatic working-set trimming
@@ -160,7 +164,7 @@ capability-gating every hardware feature.
   sensors and the GPU card shows "D3 sleep"; normal data resumes once the system or an app wakes the GPU. GPU switch
   modes require a restart and ask for confirmation first. Closing the window hides to the tray by default; this can be
   changed in Settings.
-- **Power & temperature** — PL1 / PL2 / PL1 time are written through DCHU; PL2 time has no separate DCHU field and is
+- **Performance & temperature** — PL1 / PL2 / PL1 time are written through DCHU; PL2 time has no separate DCHU field and is
   shown as N/A. Live MSR 0x610 values depend on firmware RAPL availability and BIOS lock bits; unavailable or
   unconfigured fields show N/A. SpeedStep, EPP and "Unpark CPU cores" only edit Windows power-plan settings and never
   write MSRs; core unparking changes the AC value only (100%, restored to 4%) and leaves DC untouched. EC firmware may
@@ -169,8 +173,11 @@ capability-gating every hardware feature.
 - **Lighting & battery** — The inline keyboard color picker and configuration summary update immediately. The blue-light
   filter uses display gamma ramps and is re-applied after display setting changes, resolution/refresh changes or system
   resume. Battery charge thresholds appear only when firmware exposes them and are verified by read-back.
-- **Windows features** — Hardware-accelerated GPU scheduling (HAGS) is toggled through `HwSchMode` and takes effect
-  after a restart; the Hypervisor boot setting is never modified. Safe mode writes no hardware or system settings.
+- **Trends & Windows features** — Hovering a trend chart shows an opaque readout card (time, series names and
+  values) without blur or translucent backgrounds to save resources; drag on the chart to zoom to a selected time
+  range and double-click to reset. Hardware-accelerated GPU scheduling (HAGS) is toggled on the Performance page
+  through `HwSchMode` and takes effect after a restart; the Hypervisor boot setting is never modified. Safe mode
+  writes no hardware or system settings.
 - **Drivers & uninstall** — Keep the original `AcpiBridge` (`ACPI\CLV0001`, `ACPI\CLV0002`) and `CCDCHUService`
   components; the setup helper repairs them if the Control Center uninstaller removed them. Never run Control Center or
   Fn hotkeys and OSD alongside COC.
@@ -179,7 +186,7 @@ capability-gating every hardware feature.
 
 Clevo Open Control targets Clevo laptops and, in theory, any notebook exposing the `ACPI\CLV0001` (AcpiBridge) and
 `ACPI\CLV0002` (AcpiBridge1) ACPI bridge devices. Older models with the `CLEVO_GET` ACPI WMI interface are detected as
-a fallback where present. Capability probing decides which pages, switches, fan modes, power controls and lighting
+a fallback where present. Capability probing decides which pages, switches, fan modes, performance controls and lighting
 backends are shown; anything unconfirmed is hidden. Flexikey macros and overclocking (voltage/ratio tuning) are
 intentionally not implemented.
 
@@ -200,7 +207,7 @@ driver payloads are included in `drivers\`, so no manual downloads are required.
 ClevoOpenControl.slnx         solution (Core, UI, Views, WPF app, SetupHelper, Probe)
 ClevoOpenControl.Core\        models, hardware protocols, telemetry and OS services (no UI dependencies)
 ClevoOpenControl.UI\          shared WPF theme resources, controls, dialog chrome, OSD, tray and composition services
-ClevoOpenControl.Views\       feature pages and dialogs (dashboard, cooling, power, lighting, temperature, battery, Fn, settings, about)
+ClevoOpenControl.Views\       feature pages and dialogs (dashboard, cooling, performance, lighting, temperature, battery, Fn, settings, about)
 ClevoOpenControl\             WPF application shell (startup entry, main window, runtime assets, manifest)
 ClevoOpenControl.SetupHelper\ localized GUI setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe CLI (--json supported)
@@ -253,6 +260,8 @@ Clevo Open Control would not be possible without the community projects that doc
   and re-applying the blue-light filter after display changes; no source reused.
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — consumed as the NuGet
   package `LibreHardwareMonitorLib` for supplemental GPU sensors (MPL-2.0).
+- **[THRM](https://github.com/TIANLI0/THRM)** — interaction reference for trend hover readouts, opaque tooltip cards,
+  drag-selected time ranges and double-click reset; no source reused.
 - **[PawnIO](https://github.com/namazso/PawnIO)** and **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** by
   namazso — signed MSR/PCH kernel module framework.
 

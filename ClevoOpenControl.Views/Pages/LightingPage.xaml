@@ -80,7 +80,7 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <StackPanel x:Name="ColorEditorPanel" Margin="0,10,0,0">
+                        <StackPanel x:Name="ColorEditorPanel" Margin="0,10,0,0" ToolTipService.ShowOnDisabled="True">
                             <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
                             <controls:InlineColorPicker x:Name="KeyboardColorPicker" />
                         </StackPanel>
@@ -88,7 +88,7 @@
                             <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" />
                         </StackPanel>
 
-                        <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0,12,0,10" />
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,12,0,10" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>

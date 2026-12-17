@@ -11,7 +11,7 @@
             </Grid.ColumnDefinitions>
             <local:ColorSpectrum x:Name="Spectrum" Grid.Column="0" Height="124" />
             <local:HueSlider x:Name="HueBar" Grid.Column="1" Width="24" Height="124" Orientation="Vertical" Margin="8,0,0,0" />
-            <UniformGrid x:Name="PresetPanel" Grid.Column="2" Columns="2" Margin="12,0,0,0" VerticalAlignment="Center" />
+            <UniformGrid x:Name="PresetPanel" Grid.Column="2" Columns="4" Margin="12,0,0,0" VerticalAlignment="Center" />
         </Grid>
         <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions>

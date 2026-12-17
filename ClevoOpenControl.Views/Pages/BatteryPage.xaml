@@ -168,20 +168,24 @@
                         <ui:ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="3" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
                     </Grid>
                     <StackPanel x:Name="BatteryTrendBody" Margin="0,8,0,0">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                <Border Width="8" Height="8" CornerRadius="4" Background="#2B7FFF" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock x:Name="TrendBatteryLevelLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                <Border Width="8" Height="8" CornerRadius="4" Background="#10B981" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock x:Name="TrendChargeLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                            </StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="8" Height="8" CornerRadius="4" Background="#F97316" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock x:Name="TrendDischargeLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#2B7FFF" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="TrendBatteryLevelLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#10B981" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="TrendChargeLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#F97316" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="TrendDischargeLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
+                            <TextBlock x:Name="BatteryTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                        </Grid>
                         <controls:TrendChart x:Name="BatteryTrendChart" Height="190" />
                     </StackPanel>
                 </StackPanel>

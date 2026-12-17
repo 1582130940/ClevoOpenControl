@@ -108,10 +108,6 @@ public partial class SettingsPage : UserControl
             }
             IntervalCombo.SelectedItem = intervalOption;
             CloseToTrayToggle.IsChecked = s.CloseToTray;
-            bool hagsSupported = WindowsGraphicsSettingsService.IsSupported;
-            WindowsFeaturesCard.Visibility = hagsSupported ? Visibility.Visible : Visibility.Collapsed;
-            if (hagsSupported)
-                HagsToggle.IsChecked = WindowsGraphicsSettingsService.TryReadHags(out var hags) && hags;
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
@@ -251,30 +247,6 @@ public partial class SettingsPage : UserControl
         if (_loading) return;
         AppServices.Settings.Current.CloseToTray = CloseToTrayToggle.IsChecked == true;
         AppServices.Settings.Save();
-    }
-
-    private void HagsToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        bool desired = HagsToggle.IsChecked == true;
-        HagsToggle.IsEnabled = false;
-        bool ok;
-        try { ok = WindowsGraphicsSettingsService.SetHags(desired); }
-        finally { HagsToggle.IsEnabled = true; }
-        if (ok)
-        {
-            ShowResult(true, AppServices.Loc["Settings.Saved"], AppServices.Loc["Settings.Hags.Restart"]);
-        }
-        else
-        {
-            ShowResult(false, AppServices.Loc["Common.Failed"], string.Empty);
-            if (WindowsGraphicsSettingsService.TryReadHags(out var actual))
-            {
-                _loading = true;
-                HagsToggle.IsChecked = actual;
-                _loading = false;
-            }
-        }
     }
 
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -420,9 +392,6 @@ public partial class SettingsPage : UserControl
         CloseToTrayDesc.Text = loc["Settings.CloseToTray.Desc"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         AutoStartDesc.Text = loc["Settings.AutoStart.Desc"];
-        WindowsFeaturesTitle.Text = loc["Settings.WindowsFeatures"];
-        HagsLabel.Text = loc["Settings.Hags"];
-        HagsDesc.Text = loc["Settings.Hags.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
