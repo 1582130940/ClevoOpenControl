@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -11,6 +12,8 @@ public sealed class HueSlider : FrameworkElement
     private bool _dragging;
 
     public event EventHandler? ValueChanged;
+
+    public Orientation Orientation { get; set; } = Orientation.Horizontal;
 
     public double Value
     {
@@ -60,8 +63,17 @@ public sealed class HueSlider : FrameworkElement
 
     private void UpdateFromPoint(Point p)
     {
-        if (ActualWidth <= 0) return;
-        _value = Math.Clamp(p.X / ActualWidth, 0, 1) * 359.999;
+        if (Orientation == Orientation.Vertical)
+        {
+            double pad = 8;
+            double span = Math.Max(1, ActualHeight - pad * 2);
+            _value = Math.Clamp((p.Y - pad) / span, 0, 1) * 359.999;
+        }
+        else
+        {
+            if (ActualWidth <= 0) return;
+            _value = Math.Clamp(p.X / ActualWidth, 0, 1) * 359.999;
+        }
         InvalidateVisual();
         ValueChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -69,16 +81,27 @@ public sealed class HueSlider : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        if (w < 20 || h < 10) return;
+        bool vertical = Orientation == Orientation.Vertical;
+        if (w < 10 || h < 10) return;
         double pad = 8;
-        double barW = Math.Max(1, w - pad * 2);
-        double barH = 10;
-        double barY = (h - barH) / 2;
-        var barRect = new Rect(pad, barY, barW, barH);
+        Rect barRect;
+        if (vertical)
+        {
+            double barW = 10;
+            double barH = Math.Max(1, h - pad * 2);
+            barRect = new Rect((w - barW) / 2, pad, barW, barH);
+        }
+        else
+        {
+            if (w < 20) return;
+            double barW = Math.Max(1, w - pad * 2);
+            double barH = 10;
+            barRect = new Rect(pad, (h - barH) / 2, barW, barH);
+        }
         var rainbow = new LinearGradientBrush
         {
-            StartPoint = new Point(0, 0.5),
-            EndPoint = new Point(1, 0.5),
+            StartPoint = vertical ? new Point(0.5, 0) : new Point(0, 0.5),
+            EndPoint = vertical ? new Point(0.5, 1) : new Point(1, 0.5),
             GradientStops =
             {
                 new GradientStop(Color.FromRgb(255, 0, 0), 0.0),
@@ -90,12 +113,14 @@ public sealed class HueSlider : FrameworkElement
                 new GradientStop(Color.FromRgb(255, 0, 0), 1.0),
             },
         };
-        dc.DrawRoundedRectangle(rainbow, null, barRect, barH / 2, barH / 2);
+        double radius = Math.Min(barRect.Width, barRect.Height) / 2;
+        dc.DrawRoundedRectangle(rainbow, null, barRect, radius, radius);
 
         int rgb = ColorUtils.HsvToRgb(_value, 1, 1);
         var thumbFill = new SolidColorBrush(Color.FromRgb(ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb)));
-        double x = pad + (_value / 359.999) * barW;
-        var center = new Point(x, h / 2);
+        Point center = vertical
+            ? new Point(w / 2, barRect.Top + (_value / 359.999) * barRect.Height)
+            : new Point(barRect.Left + (_value / 359.999) * barRect.Width, h / 2);
         dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(Color.FromArgb(60, 0, 0, 0)), 1), center, 8, 8);
         dc.DrawEllipse(thumbFill, new Pen(Brushes.White, 2), center, 8, 8);
     }
