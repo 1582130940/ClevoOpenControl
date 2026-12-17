@@ -10,11 +10,11 @@
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,10">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
-            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>

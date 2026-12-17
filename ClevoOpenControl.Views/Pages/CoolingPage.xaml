@@ -9,12 +9,12 @@
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,10">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
             <StackPanel x:Name="CoolingPanel">
-                <ui:CardControl x:Name="FanModeCard" Margin="0,0,0,4" Padding="12,9"
+                <ui:CardControl x:Name="FanModeCard" Margin="0,0,0,12" Padding="14,12"
                                 CornerRadius="{DynamicResource PopupCornerRadius}">
                     <ui:CardControl.Icon>
                         <ui:FontIcon Glyph="&#xE9D9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
@@ -26,7 +26,7 @@
                     <ComboBox x:Name="FanModeCombo" Width="170" VerticalAlignment="Center" SelectionChanged="FanModeCombo_SelectionChanged" />
                 </ui:CardControl>
 
-                <ui:CardControl x:Name="NoiselessCard" Margin="0,0,0,4" Padding="12,9"
+                <ui:CardControl x:Name="NoiselessCard" Margin="0,0,0,12" Padding="14,12"
                                 CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
                     <ui:CardControl.Icon>
                         <ui:FontIcon Glyph="&#xE74F;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
@@ -38,7 +38,7 @@
                     <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center" Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" />
                 </ui:CardControl>
 
-                <Border x:Name="FanOffsetCard" Style="{StaticResource CardStyle}" Margin="0,0,0,4" Padding="12,9" Visibility="Collapsed">
+                <Border x:Name="FanOffsetCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Padding="14,12" Visibility="Collapsed">
                     <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -68,7 +68,7 @@
                     </StackPanel>
                 </Border>
 
-                <ui:CardControl x:Name="TurboFanCard" Margin="0,0,0,4" Padding="12,9"
+                <ui:CardControl x:Name="TurboFanCard" Margin="0,0,0,12" Padding="14,12"
                                 CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
                     <ui:CardControl.Icon>
                         <ui:FontIcon Glyph="&#xE945;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
@@ -80,7 +80,7 @@
                     <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center" Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" />
                 </ui:CardControl>
 
-                <ui:CardControl x:Name="ActiveFanCard" Margin="0,0,0,4" Padding="12,9"
+                <ui:CardControl x:Name="ActiveFanCard" Margin="0,0,0,12" Padding="14,12"
                                 CornerRadius="{DynamicResource PopupCornerRadius}">
                     <ui:CardControl.Icon>
                         <ui:FontIcon Glyph="&#xE945;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
@@ -93,7 +93,7 @@
                 </ui:CardControl>
 
                 <!-- Custom fan curve -->
-                <Border x:Name="FanCard" Style="{StaticResource CardStyle}" Padding="12,9">
+                <Border x:Name="FanCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>

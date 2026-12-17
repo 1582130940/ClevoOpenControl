@@ -119,7 +119,7 @@ public partial class BatteryPage : UserControl
         BatteryGauge.Level = info.Percent;
         BatteryGauge.Charging = charging;
         string brushKey = charging ? "SystemFillColorSuccessBrush" : info.Percent <= 15 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush";
-        LevelBar.Foreground = TryFindResource(brushKey) as System.Windows.Media.Brush ?? LevelBar.Foreground;
+        LevelBar.SetResourceReference(System.Windows.Controls.ProgressBar.ForegroundProperty, brushKey);
         StatusText.Text = info.StatusText switch
         {
             "Charging" => loc["Battery.Charging"],

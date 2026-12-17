@@ -104,8 +104,6 @@ public partial class SystemInfoWindow : FluentWindow
         Add("SysInfo.Acpi", info.AcpiBridges);
 
         RowsPanel.Children.Clear();
-        var primary = (Brush)FindResource("TextFillColorPrimaryBrush");
-        var secondary = (Brush)FindResource("TextFillColorSecondaryBrush");
         var sb = new StringBuilder();
         foreach (var (label, value) in entries)
         {
@@ -116,18 +114,18 @@ public partial class SystemInfoWindow : FluentWindow
             {
                 Text = label,
                 FontSize = 12.5,
-                Foreground = secondary,
                 VerticalAlignment = VerticalAlignment.Top,
             };
+            l.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             var v = new TextBlock
             {
                 Text = value,
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = primary,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Top,
             };
+            v.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             Grid.SetColumn(v, 1);
             row.Children.Add(l);
             row.Children.Add(v);

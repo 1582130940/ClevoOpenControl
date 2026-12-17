@@ -29,7 +29,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
+                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="20" Height="20" Margin="0,3,8,0" VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
@@ -121,6 +121,16 @@
                                 </Canvas>
                             </Viewbox>
                             <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
+                        </StackPanel>
+                    </ListBoxItem>
+                    <ListBoxItem x:Name="NavTemperature" Tag="temperature">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="NavTemperatureIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconTemperature}" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="NavTemperatureText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
