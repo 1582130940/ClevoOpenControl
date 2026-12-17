@@ -57,6 +57,7 @@ public partial class App : Application
         }
         _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
         AppEnvironment.EnsureDirectories();
+        AppServices.Trends.Load();
         AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
         // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
@@ -502,6 +503,7 @@ public partial class App : Application
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
+        try { AppServices.Trends.Save(); } catch { }
         try { AppServices.Hardware.Dispose(); } catch { }
         try { AppServices.Settings.Save(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
@@ -605,6 +607,7 @@ public partial class App : Application
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
+        try { AppServices.Trends.Save(); } catch { }
         try { AppServices.Hardware.Dispose(); } catch { }
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();

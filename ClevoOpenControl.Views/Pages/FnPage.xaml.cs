@@ -72,9 +72,12 @@ public partial class FnPage : UserControl
         var loc = AppServices.Loc;
         foreach (var (key, locKey) in Mapping)
         {
-            var row = new Grid { Margin = new Thickness(0, 5, 0, 5) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 4, 12, 8),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             var keyText = new TextBlock
             {
                 Text = key,
@@ -87,7 +90,8 @@ public partial class FnPage : UserControl
                 Style = (Style)FindResource("PillStyle"),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(10, 3, 10, 3),
+                Padding = new Thickness(8, 3, 8, 3),
+                MinWidth = 40,
                 Child = keyText,
             };
             var text = new TextBlock
@@ -95,11 +99,11 @@ public partial class FnPage : UserControl
                 Text = loc[locKey],
                 FontSize = 12.5,
                 VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(8, 0, 0, 0),
             };
             text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            Grid.SetColumn(text, 1);
             row.Children.Add(pill);
             row.Children.Add(text);
             MappingPanel.Children.Add(row);

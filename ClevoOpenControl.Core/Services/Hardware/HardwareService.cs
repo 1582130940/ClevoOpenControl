@@ -1560,7 +1560,13 @@ public sealed class HardwareService : IDisposable
         if (bits != 0)
         {
             foreach (var candidate in order)
-                if ((bits & (1 << candidate.ToHardware())) != 0) available.Add(candidate);
+            {
+                // Quiet (hardware mode 0) is the base EC mode and is always offered; the
+                // optional modes follow the firmware capability mask so unsupported profiles
+                // (such as Power Saving on this generation) stay hidden.
+                if (candidate == PowerMode.Quiet || (bits & (1 << candidate.ToHardware())) != 0)
+                    available.Add(candidate);
+            }
         }
         if (available.Count == 0)
         {

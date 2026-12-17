@@ -119,7 +119,7 @@ capability-gating every hardware feature.
 - **PawnIO-first telemetry** — CPU temperature and RAPL package power via the signed PawnIO `IntelMSR` module, PCH
   temperature via `IntelPCHThermal` with an `IntelOOBMSM` PMT fallback, disk temperature via native NVMe SMART
   (WMI/SMART fallback), DDR5 DIMM temperature via SPD5118 over the signed PawnIO `SmbusI801` module, and EC only
-  where firmware requires it. The sampling interval is selectable (1 / 2 / 3 / 5 s). When a hybrid discrete GPU is in
+  where firmware requires it. The sampling interval is selectable (1 / 2 / 3 / 5 s, default 2 s). When a hybrid discrete GPU is in
   D3 sleep or disabled, CfgMgr32 `DEVPKEY_Device_PowerData` is queried without waking it and nvidia-smi, NVAPI and
   fan-scheduler GPU temperature polling are paused; the Dashboard GPU card is labelled "D3 sleep".
 - **Lighting** — per-key RGB (HID PID 8910), multi-zone RGB (3/4/6 zones), and legacy DCHU command-103 RGB/15-color
@@ -150,7 +150,7 @@ capability-gating every hardware feature.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial, UUID, board and ACPI bridge
   details.
 - **Settings** — three languages, theme (the title-bar theme button cycles System → Dark → Light on click), telemetry sampling interval (1 / 2 / 3
-  / 5 s), startup behavior, minimize-to-tray-on-close, elevated auto-start for any user logon with localized task
+  / 5 s, default 2 s), startup behavior, minimize-to-tray-on-close, elevated auto-start for any user logon with localized task
   metadata, OSD, CC shield, import-and-clean of old Control Center configs and log folder shortcut; the setup helper
   follows the theme saved by COC.
 - **Drivers & installer** — localized GUI setup helper, portable toolchain scripts, bundled OEM driver payloads.
@@ -180,7 +180,9 @@ capability-gating every hardware feature.
   resume. Battery charge thresholds appear only when firmware exposes them and are verified by read-back.
 - **Trends & Windows features** — Hovering a trend chart shows an opaque readout card (time, series names and
   values) without blur or translucent backgrounds to save resources; drag on the chart to zoom to a selected time
-  range and double-click to reset. Hardware-accelerated GPU scheduling (HAGS) and CPU core unparking
+  range and double-click to reset. Trend history is saved to `%LOCALAPPDATA%\ClevoOpenControl\trend-history.bin` and
+  restored after a restart or in-place update with the last three hours of data; uninstall removes it with the rest of
+  the user data and it is never uploaded. Hardware-accelerated GPU scheduling (HAGS) and CPU core unparking
   live together in the Performance page's Windows features card; HAGS is toggled through `HwSchMode` and takes effect after
   a restart, while core unparking only edits the AC value of Windows power plans; the Hypervisor boot setting is never modified. Safe mode
   writes no hardware or system settings.
@@ -202,7 +204,8 @@ intentionally not implemented.
 
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
 first, then run the installer. FluentSetup downloads the .NET 11 Desktop Runtime when missing, runs the setup helper (component check plus
-PawnIO and AcpiBridge install/update/skip), and registers the elevated logon task.
+PawnIO and AcpiBridge install/update/skip), and registers the elevated logon task. In-place updates keep the settings
+and the last three hours of trend history under `%LOCALAPPDATA%\ClevoOpenControl`; uninstall removes them together.
 
 ## Build
 
@@ -261,18 +264,13 @@ Clevo Open Control would not be possible without the community projects that doc
   firmware-auto restore and fan control safety research.
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI interface and lighting reference.
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — ideas for wake-free dGPU D3 detection,
-  selectable telemetry cadence and Windows EcoQoS while hidden in the tray; no source reused.
+  selectable telemetry cadence and Windows EcoQoS while hidden in the tray.
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — ideas for Windows CPU core unparking, the HAGS toggle
-  and re-applying the blue-light filter after display changes; no source reused.
+  and re-applying the blue-light filter after display changes.
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — consumed as the NuGet
   package `LibreHardwareMonitorLib` for supplemental GPU sensors (MPL-2.0).
 - **[THRM](https://github.com/TIANLI0/THRM)** — interaction reference for trend hover readouts, opaque tooltip cards,
-  drag-selected time ranges and double-click reset; no source reused.
-- **[PawnIO](https://github.com/namazso/PawnIO)** and **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** by
-  namazso — signed MSR/PCH kernel module framework.
-
-These projects are referenced for protocol and UI ideas; unless noted in [NOTICE.md](NOTICE.md), their source code is
-not bundled into Clevo Open Control.
+  drag-selected time ranges and double-click reset.
 
 ## Third-party components & binary notice
 
@@ -288,7 +286,13 @@ Libraries are pinned to their current stable releases; full license texts are in
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder and bootstrapper |
 | [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + signed modules | LGPL-2.1-or-later | MSR/PCH/SMBus telemetry and CPU power |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Supplemental GPU sensors (VRAM junction temperature, etc.) |
+| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) (via WPF UI) | — | MIT | Icon font for WPF UI `SymbolIcon` |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU packages](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU driver payloads |
+
+> [!NOTE]
+> **Fonts.** The UI prefers the Windows 11 **Segoe Fluent Icons** system font and falls back to **Segoe MDL2 Assets**
+> on Windows 10; no font file is redistributed with the application. **Fluent System Icons** ships with WPF UI under
+> the MIT license and is used for `SymbolIcon` glyphs.
 
 > [!NOTE]
 > **Binary payload notice.** `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe`

@@ -58,7 +58,7 @@ public static class AutoStartService
             {
                 var task = BuildTask(ts, exe, author, description, usersSid, anyUser: true);
                 ts.RootFolder.RegisterTaskDefinition(TaskName, task, TaskCreation.CreateOrUpdate,
-                    usersSid, null, TaskLogonType.InteractiveToken);
+                    null, null, TaskLogonType.Group);
                 AppEnvironment.Log("Autostart task registered for all users (highest privileges)");
                 return true;
             }
@@ -99,11 +99,10 @@ public static class AutoStartService
         task.Principal.RunLevel = TaskRunLevel.Highest;
         if (anyUser)
         {
-            // The logon trigger has no UserId ("any user"). Using the built-in Users group SID as
-            // the interactive principal runs the task in the session of whichever user logs on,
-            // without storing a password.
-            task.Principal.UserId = usersSid;
-            task.Principal.LogonType = TaskLogonType.InteractiveToken;
+            // The logon trigger has no UserId ("any user"). Using the built-in Users group as the
+            // principal (GroupId + Group logon type) runs the task in the session of whichever
+            // member of the group logs on, without storing a password.
+            task.Principal.GroupId = usersSid;
         }
         else
         {
@@ -137,24 +136,46 @@ public static class AutoStartService
             if (!string.Equals(info.Author, author, StringComparison.Ordinal) ||
                 !string.Equals(info.Description, description, StringComparison.Ordinal)) return false;
             if (principal.RunLevel != TaskRunLevel.Highest) return false;
-            if (!string.IsNullOrEmpty(trigger.UserId)) return false;
-            if (!IsUsersGroup(principal.UserId, usersSid)) return false;
-            if (principal.LogonType != TaskLogonType.InteractiveToken) return false;
-            return trigger.Delay == TimeSpan.Zero;
+            if (trigger.Delay != TimeSpan.Zero) return false;
+            // Any-user group form.
+            if (principal.LogonType == TaskLogonType.Group &&
+                IsUsersGroup(principal.GroupId, usersSid) && string.IsNullOrEmpty(trigger.UserId))
+                return true;
+            // Current-user fallback form (used when a policy rejects group principals).
+            string currentUser = WindowsIdentity.GetCurrent().Name;
+            return principal.LogonType == TaskLogonType.InteractiveToken &&
+                   SameAccount(principal.UserId, currentUser) &&
+                   SameAccount(trigger.UserId, currentUser);
         }
         catch { return false; }
+    }
+
+    private static bool SameAccount(string? value, string account)
+    {
+        if (string.IsNullOrEmpty(value)) return false;
+        if (value.Equals(account, StringComparison.OrdinalIgnoreCase)) return true;
+        var left = ToSid(value);
+        var right = ToSid(account);
+        return left is not null && right is not null && left.Equals(right);
+    }
+
+    private static SecurityIdentifier? ToSid(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        try
+        {
+            if (value.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+                return new SecurityIdentifier(value);
+            return new NTAccount(value).Translate(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        }
+        catch { return null; }
     }
 
     private static bool IsUsersGroup(string? value, string usersSid)
     {
         if (string.IsNullOrEmpty(value)) return false;
-        if (value.Equals(usersSid, StringComparison.OrdinalIgnoreCase)) return true;
-        try
-        {
-            var target = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var sid = new NTAccount(value).Translate(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            return sid is not null && sid.Equals(target);
-        }
-        catch { return false; }
+        var target = ToSid(usersSid) ?? new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var sid = ToSid(value);
+        return sid is not null && sid.Equals(target);
     }
 }
