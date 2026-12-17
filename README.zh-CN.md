@@ -12,7 +12,7 @@
   [![目标框架](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
   [![架构](https://img.shields.io/badge/Arch-x64-informational?logo=intel&logoColor=white)](https://github.com/1582130940/ClevoOpenControl)
   <br>
-  [English](README.md) | 简体中文
+  [English](README.md) | 简体中文 | [繁體中文](README.zh-TW.md)
 </div>
 
 > [!IMPORTANT]
@@ -23,6 +23,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 使用的 EC、ACPI 与 DCHU 接口控制硬件；所有功能都会先检测当前机型是否支持，不支持的项目自动隐藏。
 
 ## 截图
+
+截图由各语言 README 共用，仅在界面发生明显可见变化时更新。
 
 | 概览 | 散热 |
 | :---: | :---: |
@@ -43,6 +45,7 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - [兼容性](#兼容性)
 - [下载](#下载)
 - [编译](#编译)
+- [翻译](#翻译)
 - [致谢](#致谢)
 - [第三方组件与二进制声明](#第三方组件与二进制声明)
 - [日志与清理](#日志与清理)
@@ -182,6 +185,12 @@ scripts\                      环境与构建脚本
 
 安全模式不加载硬件 DLL，也不写入任何硬件或系统设置。运行环境要求 Windows 10 1809 或 Windows 11 x64，以及
 PowerShell 5.1 或更高版本。
+
+## 翻译
+
+界面与安装辅助程序共用 `ClevoOpenControl/Assets/Lang/` 下的语言资源，语言列表由 `languages.json` 声明。资源格式、
+本地化接口与新增语言的步骤见 [docs/TRANSLATION.md](docs/TRANSLATION.md)。README 翻译：
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)。
 
 ## 致谢
 

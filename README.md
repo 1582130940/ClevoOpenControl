@@ -12,7 +12,7 @@
   [![Target](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
   [![Architecture](https://img.shields.io/badge/Arch-x64-informational?logo=intel&logoColor=white)](https://github.com/1582130940/ClevoOpenControl)
   <br>
-  English | [简体中文](README.zh-CN.md)
+  English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 </div>
 
 > [!IMPORTANT]
@@ -25,6 +25,8 @@ EC, ACPI and DCHU interfaces as the original Control Center, and probes the curr
 showing any hardware feature.
 
 ## Screenshots
+
+Screenshots are shared by all README languages and are refreshed only when the interface has a clearly visible change.
 
 | Dashboard | Cooling |
 | :---: | :---: |
@@ -45,6 +47,7 @@ showing any hardware feature.
 - [Compatibility](#compatibility)
 - [Download](#download)
 - [Build](#build)
+- [Translations](#translations)
 - [Credits](#credits)
 - [Third-party components and binaries](#third-party-components-and-binaries)
 - [Logs and cleanup](#logs-and-cleanup)
@@ -207,6 +210,12 @@ To preview the UI locally:
 
 Safe mode loads no hardware DLL and writes no hardware or system settings. Requirements: Windows 10 1809 or
 Windows 11 x64 and PowerShell 5.1 or later.
+
+## Translations
+
+The interface and setup helper share the language files in `ClevoOpenControl/Assets/Lang/`, declared by `languages.json`.
+See [docs/TRANSLATION.md](docs/TRANSLATION.md) for the resource format, localization interface and steps to add a
+language. README translations: [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md).
 
 ## Credits
 
