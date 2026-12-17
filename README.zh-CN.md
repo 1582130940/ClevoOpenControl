@@ -52,12 +52,13 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 ## 安装教程
 
 > [!WARNING]
-> **安装 Clevo Open Control（COC）前，请先卸载原版 Clevo Control Center。** 两者操作同一套 EC/ACPI/DCHU 接口，
-> 不能同时运行。原版 Control Center 的卸载程序还可能一并移除 AcpiBridge/DCHU 驱动组件，因此 COC 在首次安装时会
-> 自动检查必需组件并修复缺失项。
+> **安装 Clevo Open Control（COC）前，请先卸载原版 Clevo Control Center 以及配套的 Fn hotkeys and OSD（FnKeyPack）。**
+> 它们与 COC 操作同一套 EC/ACPI/DCHU 接口，不能同时运行。原版卸载程序还可能一并移除 AcpiBridge/DCHU 驱动组件，
+> 因此 COC 在首次安装时会自动检查必需组件并修复缺失项。
 
-1. 在 Windows“设置 → 应用”中卸载原版 **Control Center**（包括其 UWP 组件）。卸载程序提示或系统要求时重启电脑。
-   仍需使用的 BIOS/`ClevoXxx` 固件工具可以保留。
+1. 在 Windows“设置 → 应用”中卸载原版 **Control Center**（包括其 UWP 组件）以及 **Fn hotkeys and OSD**
+   （包名 `CLEVOCO.FnhotkeysandOSD`，即 FnKeyPack）。COC 会同时取代 Control Center 的控制功能与 Fn hotkeys and OSD
+   的 Fn 热键及 OSD 功能。卸载程序提示或系统要求时重启电脑；仍需使用的 BIOS/`ClevoXxx` 固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
    FluentSetup 会在缺少 .NET 11 Desktop Runtime 时自动下载安装，然后启动本地化安装助手。
 3. 安装助手会检查必需组件，并从随程序提供的 `drivers\` 驱动载荷中恢复缺失部分：
@@ -79,7 +80,8 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   Caps/Num/Scroll 锁定键状态行以及显示/音频控制；硬件不支持的项目自动隐藏，托盘菜单与性能模式选择共用固件声明的
   模式列表。检测到 Control Center 进程仍在运行时，概览页和标题栏会显示警示提示。
 - **温度** — 独立侧栏页面（位于功耗与灯光之间）：处理器封装与各物理核心温度、显卡核心与显存温度、全部已安装内存
-  模块温度、全部内置硬盘温度以及主板/PCH 温度与来源；无传感器或无法读取时显示 N/A。
+  模块温度、全部内置硬盘温度以及 PCH 温度；无传感器或无法读取时显示 N/A。底部提供可开关的温度与风扇趋势图
+  （CPU/GPU 温度、CPU/GPU 风扇转速，最近 15 分钟 / 1 小时 / 3 小时）。
 - **散热控制** — 独立侧栏页面：按性能模式记忆的风扇模式、寂静模式、涡轮风扇开关、风扇转速补偿、可选低延迟主动风扇
   调度器，以及 10 点 PCHIP 风扇曲线（EC 风扇表固定为 10 级，不能增加点数）。风扇转速补偿默认关闭（0%），需手动开启后才能调整。自定义曲线按性能模式与风扇分别保存，仅在
   “自定义”风扇模式下可编辑；**恢复默认载入内置平滑 10 点模板**（35–90°C，20–100%，参考 Clevo 上游风扇曲线优化）。
@@ -90,7 +92,7 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   Control Center 保存值（DCHU）与 BIOS 默认值，PL 时间按 PL1/PL2 分别显示，未配置项为 N/A；设置区可编辑 PL1/PL2
   与 PL1 时间并写明有效范围（1–330 W，PL1 时间 1–128 秒），PL2 时间未由 DCHU 单独提供；同时提供 CPU SpeedStep、
   Speed Shift EPP（0–100），以及 NVIDIA 显卡整卡功耗上限（读取实时上限、默认值与 Dynamic Boost 余量，可调范围
-  来自显卡固件）。
+  来自显卡固件并直接显示在卡片说明中）。底部提供可开关的功耗趋势图（CPU/GPU 功耗）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；硬盘温度走原生 NVMe SMART（WMI/SMART 回退）；DDR5 内存温度
   通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。
@@ -98,14 +100,18 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   （单区 KB 类型 1/6/22/38、三区类型 2），支持 `CLEVO_GET` WMI `SetKBLED` 回退。灯光修改即时生效；键盘与光条
   速度、亮度默认 2，带随机颜色的灯效默认随机。单键 RGB 支持逐键闪烁（自定义矩阵或每键随机颜色），波纹与淡入
   淡出通过键盘钩子驱动；预览与硬件闪烁帧同步，键盘/光条休眠或窗口最小化时暂停预览动画，光条休眠跟随键盘休眠
-  计时器。灯效按钮带图标且大小一致；键盘和光条均有 **恢复默认**；分区颜色可单独选择。光条带 12 段预览并支持
-  7 种固件预设色。预览与 OSD 动画遵循 Windows“显示动画”系统设置。
-- **键盘硬件** — Fn 锁、Win 锁、Fn/Win 交换、Caps/Num/Scroll 锁定键状态；Fn 页面从固件读取 EC 版本与 Fn 锁状态，
-  并列出当前固件对应的 Fn 快捷键定义（Fn 按键无法重映射）。应用监听固件 Fn 热键事件并同步显示 OSD（性能模式、
+  计时器。灯效按钮带图标且大小一致；键盘和光条均有 **恢复默认**；键盘颜色选择器直接内嵌在页面内（HSV 色域、
+  色相条、预设色板与 R/G/B/HEX 输入），分区键盘选中分区后在原处编辑该分区颜色，不再弹出取色窗口。键盘与光条
+  预览下方显示当前效果、亮度、速度、颜色或分区数的配置摘要。光条带 12 段预览并支持 7 种固件预设色。预览与
+  OSD 动画遵循 Windows“显示动画”系统设置。
+- **键盘硬件** — 取代原版 Fn hotkeys and OSD 的 Fn 热键与 OSD 功能；Fn 锁、Win 锁、Fn/Win 交换、
+  Caps/Num/Scroll 锁定键状态；Fn 页面从固件读取 EC 版本与 Fn 锁状态，并列出当前固件对应的 Fn 快捷键定义
+  （Fn 按键无法重映射）。应用监听固件 Fn 热键事件并同步显示 OSD（性能模式、
   触摸板、Fn 锁与键盘背光）；亮度、音量、静音与飞行模式使用 Windows 原生 OSD，不再重复绘制。
 - **显示与音频** — 蓝光滤镜（默认关闭）、亮度、音量、静音以及可调透明度（默认 50%）和显示时长（1–5 秒，
   默认 2 秒）的 OSD；概览页亮度、音量滑块实时跟随系统值变化；所有 OSD 通知均带居中的图标徽章。
-- **电池** — 大尺寸电池图标、容量详情、充放电功率、电压与充电模式（写入后回读校验）。
+- **电池** — 大尺寸电池图标、容量详情、充放电功率、电压与充电模式（写入后回读校验）；底部提供可开关的电池趋势图
+  （电量与充放电功率）。
 - **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率；内存与硬盘
   温度统一在温度页显示。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
@@ -127,7 +133,7 @@ Clevo Open Control 面向蓝天（Clevo）笔记本，理论上适用于带有 `
 
 [![下载](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
-从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center，再运行安装包。FluentSetup 会在缺少 .NET 11
+从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。FluentSetup 会在缺少 .NET 11
 Desktop Runtime 时自动下载安装，运行安装助手（组件检查以及 PawnIO、AcpiBridge 的安装/更新/跳过），并注册管理员
 登录任务。
 
@@ -217,7 +223,8 @@ scripts\                      一键环境与构建脚本
 保留一个 `.1` 备份）、5 秒内的重复日志不再重复写入、超过 30 天的日志会被清理。设置页的 **打开日志目录** 可直接
 打开该目录。
 
-导入并清理会优先走 Control Center 自身的卸载路径：UWP/AppX 包（`CLEVOCO.*`）、经典 MSI/InstallShield 包、
+导入并清理会优先走 Control Center 与 Fn hotkeys and OSD 自身的卸载路径：UWP/AppX 包（`CLEVOCO.*`，包括
+`CLEVOCO.FnhotkeysandOSD`）、经典 MSI/InstallShield 包、
 残留服务（如 `HKClipSvc`，保留驱动库中的 `CCDCHUService`）、安装目录、快捷方式、`%ProgramFiles(x86)%\Hotkey`、
 `clevomof.dll`、启动项以及不支持的 Flexikey/CPU 超频/GPU 超频配置；msiexec 返回 1605/1612 时会清理孤立的
 Windows Installer 注册信息；当不再有任何已注册的 CLEVOCO UWP 包时，还会清理当前用户 `AppData\Local\Packages`
@@ -228,7 +235,7 @@ Windows 自身管理，不会手动删除，避免权限不足导致清理报错
 
 - EC/ACPI/MSR 写入可能导致笔记本不稳定。请仅在自己拥有的硬件上使用应用显示的功能；风扇曲线、风扇偏移、功耗限制、
   显卡功耗上限、显卡切换、充电阈值和驱动更新风险自负。
-- 请先卸载原版 Control Center 再安装 COC，不要同时运行两者。
+- 请先卸载原版 Control Center 与 Fn hotkeys and OSD 再安装 COC，不要同时运行。
 - 卸载原版 Control Center 可能一并移除其 AcpiBridge/DCHU 驱动组件；安装助手会在首次安装和手动运行时检查并恢复。
 - 显卡切换、驱动安装与清理可能需要重启，任何重启都会先弹出确认。
 
