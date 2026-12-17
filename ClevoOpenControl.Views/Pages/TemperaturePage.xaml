@@ -23,7 +23,11 @@
                             <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
                             <Grid Margin="0,3,0,3" MinHeight="22">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="CpuPackageLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="CpuPackageValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>

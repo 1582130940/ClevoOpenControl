@@ -1,3 +1,9 @@
+## 0.0.2.5
+- Temperature page CPU card: the package value now aligns with the left core value column instead of sitting alone at the card's right edge; cores are split into balanced columns (odd counts and hybrid topologies such as 1P+4E place the extra core in the left column instead of leaving an empty trailing cell) with fixed-width, right-aligned value columns.
+- Reworked the Performance page into two independent card columns so every card keeps its natural height instead of being stretched by a neighbour and leaving large blank areas.
+- Moved CPU core unparking into the Windows features card next to hardware-accelerated GPU scheduling (HAGS); each switch appears only when its capability is available, and the CPU power features card now holds only SpeedStep and Speed Shift EPP.
+- The title-bar theme button now cycles System → Dark → Light on click and the popup menu was removed; the tooltip explains the click action and the Settings theme dropdown stays in sync.
+
 ## 0.0.2.4
 - Lighting page: the inline RGB palette and picker are now disabled and dimmed with a tooltip when the selected effect does not support custom colors (Wave, Random, Scan, Snake, the random-color variant of Breathe/Blink/Key ripple/FadeInOut, and fixed legacy effects).
 - Restored the full 16-color legacy preset palette (4×4) in the inline color picker instead of only 8 colors.

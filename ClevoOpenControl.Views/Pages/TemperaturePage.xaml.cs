@@ -116,21 +116,26 @@ public partial class TemperaturePage : UserControl
         CpuCorePanel.ColumnDefinitions.Clear();
         CpuCorePanel.RowDefinitions.Clear();
         _coreValues.Clear();
-        // Two core columns: label | value | gap | label | value. Rightmost values line up with
-        // the package/board/memory right edge, and both columns use the same 28 px row pitch.
+        // Same column grid as the package row above: label | 64 px value | 18 gap |
+        // label | 64 px value. The package value therefore lines up with the left core value
+        // column. Cores are split into balanced columns (left gets the extra one when the count
+        // is odd, e.g. 1P+4E = 5 cores -> 3 left / 2 right), so any topology keeps its value
+        // edges aligned without leaving an empty trailing cell.
         CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
         CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
         CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        CpuCorePanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
         int coreCount = s.CpuCoreTemperaturesC.Count;
-        int coreRows = (coreCount + 1) / 2;
+        int leftCount = (coreCount + 1) / 2;
+        int coreRows = leftCount;
         for (int r = 0; r < coreRows; r++)
             CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (int i = 0; i < coreCount; i++)
         {
-            int row = i / 2;
-            int col = (i % 2) * 3;
+            bool rightSide = i >= leftCount;
+            int row = rightSide ? i - leftCount : i;
+            int col = rightSide ? 3 : 0;
             var label = new TextBlock
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),

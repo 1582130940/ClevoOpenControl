@@ -68,7 +68,9 @@ public partial class PowerPage : UserControl
         {
             bool hasPower = cap.HasPowerControls;
             bool hagsSupported = WindowsGraphicsSettingsService.IsSupported;
-            bool showPanel = hasPower || hagsSupported;
+            bool coreUnpark = cap.HasCoreUnparkControl;
+            bool showWindowsFeatures = hagsSupported || coreUnpark;
+            bool showPanel = hasPower || showWindowsFeatures;
             PowerPanel.Visibility = showPanel ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = showPanel ? Visibility.Collapsed : Visibility.Visible;
             PlCard.Visibility = cap.HasPl1Pl2 ? Visibility.Visible : Visibility.Collapsed;
@@ -77,15 +79,14 @@ public partial class PowerPage : UserControl
             GpuPowerRow.Visibility = cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
             TotalPowerRow.Visibility = cap.HasCpuPower && cap.HasGpuPower ? Visibility.Visible : Visibility.Collapsed;
             PowerTrendCard.Visibility = hasPower ? Visibility.Visible : Visibility.Collapsed;
-            HagsCard.Visibility = hagsSupported ? Visibility.Visible : Visibility.Collapsed;
+            WindowsFeaturesCard.Visibility = showWindowsFeatures ? Visibility.Visible : Visibility.Collapsed;
+            HagsRow.Visibility = hagsSupported ? Visibility.Visible : Visibility.Collapsed;
+            CoreUnparkRow.Visibility = coreUnpark ? Visibility.Visible : Visibility.Collapsed;
+            WindowsFeaturesDivider.Visibility = (hagsSupported && coreUnpark) ? Visibility.Visible : Visibility.Collapsed;
             if (hagsSupported)
-            {
-                // Fill the free right-hand slot when a GPU limit card exists; otherwise span the row.
-                bool besideGpu = cap.HasGpuPowerLimit;
-                Grid.SetColumn(HagsCard, besideGpu ? 2 : 0);
-                Grid.SetColumnSpan(HagsCard, besideGpu ? 1 : 3);
                 HagsToggle.IsChecked = WindowsGraphicsSettingsService.TryReadHags(out var hags) && hags;
-            }
+            if (coreUnpark)
+                CoreUnparkToggle.IsChecked = WindowsProcessorPolicyService.TryReadCoreUnpark(out var unpark) && unpark;
 
             if (cap.HasPl1Pl2) ReloadPowerLimits();
             ReloadCpuFeatures();
@@ -343,14 +344,11 @@ public partial class PowerPage : UserControl
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl || cap.HasCoreUnparkControl;
+        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
         SpeedStepRow.Visibility = cap.HasSpeedStepControl ? Visibility.Visible : Visibility.Collapsed;
         SpeedShiftRow.Visibility = cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
-        bool hasUnparkDivider = cap.HasCoreUnparkControl && (cap.HasSpeedStepControl || cap.HasSpeedShiftControl);
-        CoreUnparkDivider.Visibility = hasUnparkDivider ? Visibility.Visible : Visibility.Collapsed;
-        CoreUnparkRow.Visibility = cap.HasCoreUnparkControl ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
@@ -363,8 +361,6 @@ public partial class PowerPage : UserControl
                 EppSlider.Value = epp;
                 EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
             }
-            if (cap.HasCoreUnparkControl)
-                CoreUnparkToggle.IsChecked = WindowsProcessorPolicyService.TryReadCoreUnpark(out var unpark) && unpark;
         }
         finally { _loading = previous; }
     }
@@ -671,9 +667,11 @@ public partial class PowerPage : UserControl
         PowerTrendCpuLegend.Text = loc["Trend.CpuPower"];
         PowerTrendGpuLegend.Text = loc["Trend.GpuPower"];
         PowerTrendHint.Text = loc["Trend.DragHint"];
-        HagsSectionTitle.Text = loc["Settings.WindowsFeatures"];
+        WindowsFeaturesTitle.Text = loc["Settings.WindowsFeatures"];
         HagsLabel.Text = loc["Settings.Hags"];
         HagsDesc.Text = loc["Settings.Hags.Desc"];
+        CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
+        CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, loc);
         _trendRangeInitializing = true;
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
