@@ -154,8 +154,12 @@ public partial class SettingsPage : UserControl
         _startupOptions[0].Display = loc["Settings.Startup.Minimized"];
         _startupOptions[1].Display = loc["Settings.Startup.ShowWindow"];
         string intervalFormat = loc["Settings.Interval.Value"];
+        string intervalDefaultFormat = loc["Settings.Interval.ValueDefault"];
         foreach (var option in _intervalOptions)
-            option.Display = string.Format(intervalFormat, option.Milliseconds / 1000);
+        {
+            string format = option.Milliseconds == AppSettings.DefaultTelemetryIntervalMs ? intervalDefaultFormat : intervalFormat;
+            option.Display = string.Format(format, option.Milliseconds / 1000);
+        }
     }
 
     private void SyncThemeSelection()

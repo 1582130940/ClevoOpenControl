@@ -103,7 +103,7 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
   图（CPU/GPU 功耗，悬停可读取时间与各曲线数值，在图表上拖拽可框选时间范围放大，双击重置）。
 - **PawnIO 优先遥测** — CPU 温度与 RAPL 封装功耗通过签名 PawnIO `IntelMSR` 模块读取；PCH 温度使用
   `IntelPCHThermal` 并带 `IntelOOBMSM` PMT 回退；硬盘温度走原生 NVMe SMART（WMI/SMART 回退）；DDR5 内存温度
-  通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。采样间隔可在设置页选择 1 / 2 / 3 / 5 秒；
+  通过签名 PawnIO `SmbusI801` 模块读取 SPD5118；仅在固件要求时读取 EC。采样间隔可在设置页选择 1 / 2 / 3 / 5 秒（默认 2 秒）；
   混合显卡处于 D3 休眠或已停用时通过 CfgMgr32 `DEVPKEY_Device_PowerData` 无唤醒检测，并暂停 nvidia-smi、NVAPI 与
   自定义风扇调度的显卡温度轮询，避免周期性唤醒独显；概览页显卡卡片会标注“D3 休眠”。
 - **灯光** — 支持单键 RGB（HID PID 8910）、多区 RGB（3/4/6 区），以及旧款 DCHU 命令 103 RGB/15 色键盘
@@ -126,7 +126,7 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **内存与 NPU** — 已安装/插槽总数（如 2/4）、类型（DDR4/DDR5）、频率（MT/s）以及 Intel NPU 使用率；内存与硬盘
   温度统一在温度页显示。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 三种语言、主题（点击标题栏主题按钮在“跟随系统 → 深色 → 浅色”之间循环切换）、遥测采样间隔（1 / 2 / 3 / 5 秒）、启动行为、关闭窗口时是否
+- **设置** — 三种语言、主题（点击标题栏主题按钮在“跟随系统 → 深色 → 浅色”之间循环切换）、遥测采样间隔（1 / 2 / 3 / 5 秒，默认 2 秒）、启动行为、关闭窗口时是否
   最小化到托盘、任意用户登录时以最高权限启动的自启动任务（描述与创建者随语言本地化）、OSD、CC 屏蔽、导入并清理旧
   Control Center 配置以及日志目录快捷入口；安装助手沿用 COC 保存的主题设置。
 - **驱动与安装助手** — 本地化 GUI 安装助手、便携式编译工具链脚本以及内置 OEM 驱动载荷。
@@ -149,7 +149,8 @@ Clevo Open Control（中文名：蓝天开放控制中心）是一个面向蓝�
 - **灯光与电池** — 键盘取色器与配置摘要所见即所得；蓝光滤镜通过显示 Gamma 校准实现，在显示设置变化、分辨率/刷新率
   切换或系统唤醒后会自动重新应用已保存的强度。电池充电阈值仅在固件支持时显示，写入后会回读校验。
 - **趋势图与 Windows 功能** — 悬停趋势图显示不透明读数卡片（时间、曲线名称与数值），不启用模糊或半透明背景以
-  节省资源；在图表上拖拽可框选时间范围放大，双击重置。硬件加速 GPU 计划（HAGS）与处理器核心
+  节省资源；在图表上拖拽可框选时间范围放大，双击重置。趋势历史会写入 `%LOCALAPPDATA%\ClevoOpenControl\trend-history.bin`，
+  程序重启或覆盖安装后恢复最近 3 小时的曲线，卸载时随用户数据移除，不会上传。硬件加速 GPU 计划（HAGS）与处理器核心
   解除停泊都在性能页的“Windows 功能”卡片中；HAGS 通过写入 `HwSchMode` 切换并在重启后生效，核心解除停泊只修改 Windows
   电源计划的交流供电值，不会修改 Hypervisor 启动配置。安全模式下不写入任何硬件或系统设置。
 - **驱动与卸载** — 需要保留原厂 `AcpiBridge` / `ACPI\CLV0001`、`ACPI\CLV0002` 与 `CCDCHUService`；卸载
@@ -168,7 +169,7 @@ Clevo Open Control 面向蓝天（Clevo）笔记本，理论上适用于带有 `
 
 从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。FluentSetup 会在缺少 .NET 11
 Desktop Runtime 时自动下载安装，运行安装助手（组件检查以及 PawnIO、AcpiBridge 的安装/更新/跳过），并注册管理员
-登录任务。
+登录任务。覆盖安装/更新会保留 `%LOCALAPPDATA%\ClevoOpenControl` 中的设置与最近 3 小时趋势历史；卸载时一并移除。
 
 ## 编译
 
@@ -225,17 +226,13 @@ scripts\                      一键环境与构建脚本
   恢复固件自动与风扇控制安全性研究。
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — 蓝天 ACPI/WMI 接口与灯光参考。
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — 混合显卡 D3 无唤醒状态检测、遥测采样间隔、
-  隐藏到托盘时进入 Windows 效能模式（EcoQoS）等思路参考；未复用其源码。
+  隐藏到托盘时进入 Windows 效能模式（EcoQoS）等思路参考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — Windows 处理器核心解除停泊、HAGS 开关、蓝光滤镜在
-  显示变化后重新应用等思路参考；未复用其源码。
+  显示变化后重新应用等思路参考。
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 以 NuGet 库形式
   引入 `LibreHardwareMonitorLib` 作为补充 GPU 传感器来源（MPL-2.0）。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趋势图悬停读数、不透明提示卡片、拖拽框选时间范围与双击重置等
-  交互参考；未复用其源码。
-- **[PawnIO](https://github.com/namazso/PawnIO)** 与 **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)**
-  （namazso）— 签名的 MSR/PCH 内核模块框架。
-
-这些项目仅作为协议与界面参考；除非 [NOTICE.md](NOTICE.md) 另有说明，其源代码不会打包进 Clevo Open Control。
+  交互参考。
 
 ## 第三方组件与二进制声明
 
@@ -251,7 +248,13 @@ scripts\                      一键环境与构建脚本
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建与引导程序 |
 | [PawnIO](https://github.com/namazso/PawnIO) + [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | 2.2.0 + 已签名模块 | LGPL-2.1-or-later | MSR/PCH/SMBus 遥测与 CPU 功耗 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 补充 GPU 传感器（显存结温等） |
+| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)（随 WPF UI 提供） | — | MIT | WPF UI `SymbolIcon` 图标字体 |
 | [OEM AcpiBridge / AcpiBridge1 / DCHU 驱动包](https://github.com/1582130940/ClevoOpenControl/tree/main/drivers) | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 驱动载荷 |
+
+> [!NOTE]
+> **字体说明。** 界面图标优先使用 Windows 11 系统自带的 **Segoe Fluent Icons**（Windows 10 回退到
+> **Segoe MDL2 Assets**），不随软件分发字体文件。WPF UI 自带的 **Fluent System Icons** 采用 MIT 许可证随其程序集
+> 提供，用于 `SymbolIcon` 图标。
 
 > [!NOTE]
 > **二进制载荷声明。** `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 包含为
