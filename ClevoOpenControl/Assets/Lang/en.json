@@ -5,7 +5,7 @@
   "Nav.Lighting": "Lighting",
   "Nav.Battery": "Battery",
   "Nav.Cooling": "Cooling",
-  "Nav.Power": "Power",
+  "Nav.Power": "Performance",
   "Nav.Settings": "Settings",
   "Common.Apply": "Apply",
   "Common.Refresh": "Refresh",
@@ -123,7 +123,7 @@
   "Lighting.Effect.Blink": "Blink",
   "Lighting.Effect.Random": "Random",
   "Lighting.Effect.Scan": "Scan",
-  "Lighting.Effect.Ripple": "Ripple",
+  "Lighting.Effect.Ripple": "Key ripple",
   "Lighting.Effect.Snake": "Snake",
   "Lighting.Effect.Fn": "Fn",
   "Lighting.Effect.FadeInOut": "Fade in/out",
@@ -435,7 +435,7 @@
   "Mode.PowerSaving.Desc": "Lower power target and quieter fan profile",
   "Controls.FnWinSwap": "Fn/Win swap",
   "Fan.CoolingUnsupported": "No fan control interface was detected on this device.",
-  "Fan.PowerUnsupported": "No CPU/GPU power control interface was detected on this device.",
+  "Fan.PowerUnsupported": "No performance control interface was detected on this device.",
   "Power.Title": "Set power limits",
   "Power.PlDesc": "PL1 = sustained package limit, PL2 = short-term boost limit, PL1 time = time window; valid range: PL1/PL2 {0}–{1} W, time 1–128 s",
   "Power.DchuCurrent": "Saved in Control Center (DCHU)",
@@ -570,5 +570,8 @@
   "Power.CoreUnparkDesc": "Keep every core awake on AC power (sets \"minimum unparked cores\" to 100% in every Windows power scheme; AC only)",
   "Gpu.State.D3": "D3 sleep",
   "Gpu.State.Disabled": "disabled",
-  "Gpu.State.PollingPausedTip": "The discrete GPU is asleep; NVIDIA telemetry polling is paused to avoid waking it"
+  "Gpu.State.PollingPausedTip": "The discrete GPU is asleep; NVIDIA telemetry polling is paused to avoid waking it",
+  "Lighting.ColorUnsupported": "This effect does not support custom colors",
+  "Trend.DragHint": "Drag on the chart to select a time range; double-click to reset",
+  "Trend.ZoomReset": "Double-click to reset zoom"
 }

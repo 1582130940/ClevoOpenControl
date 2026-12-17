@@ -5,7 +5,7 @@
   "Nav.Lighting": "燈光",
   "Nav.Battery": "電池",
   "Nav.Cooling": "散熱",
-  "Nav.Power": "功耗",
+  "Nav.Power": "效能",
   "Nav.Settings": "設定",
   "Common.Apply": "套用",
   "Common.Refresh": "重新整理",
@@ -123,7 +123,7 @@
   "Lighting.Effect.Blink": "閃爍",
   "Lighting.Effect.Random": "隨機",
   "Lighting.Effect.Scan": "掃描",
-  "Lighting.Effect.Ripple": "漣漪",
+  "Lighting.Effect.Ripple": "按鍵波紋",
   "Lighting.Effect.Snake": "貪食蛇",
   "Lighting.Effect.Fn": "Fn",
   "Lighting.Effect.FadeInOut": "淡入淡出",
@@ -435,7 +435,7 @@
   "Mode.PowerSaving.Desc": "更低的功耗目標與更安靜的風扇策略",
   "Controls.FnWinSwap": "Fn/Win 交換",
   "Fan.CoolingUnsupported": "未偵測到可用的風扇控制介面。",
-  "Fan.PowerUnsupported": "未偵測到可用的 CPU/GPU 功耗控制介面。",
+  "Fan.PowerUnsupported": "未偵測到可用的效能控制介面。",
   "Power.Title": "設定功耗限制",
   "Power.PlDesc": "PL1 = 持續功耗上限，PL2 = 短時加速上限，PL1 時間 = 時間視窗；有效範圍：PL1/PL2 {0}–{1} W，時間 1–128 秒",
   "Power.DchuCurrent": "CC 儲存值（DCHU）",
@@ -570,5 +570,8 @@
   "Power.CoreUnparkDesc": "插電時讓全部核心保持喚醒（所有 Windows 電源計畫的「最少不停泊核心」設為 100%，僅交流供電）",
   "Gpu.State.D3": "D3 休眠",
   "Gpu.State.Disabled": "已停用",
-  "Gpu.State.PollingPausedTip": "獨立顯示卡處於休眠狀態，已暫停 NVIDIA 遙測輪詢以避免喚醒顯示卡"
+  "Gpu.State.PollingPausedTip": "獨立顯示卡處於休眠狀態，已暫停 NVIDIA 遙測輪詢以避免喚醒顯示卡",
+  "Lighting.ColorUnsupported": "目前效果不支援自訂顏色",
+  "Trend.DragHint": "在圖表上拖曳可框選時間範圍，雙擊重設",
+  "Trend.ZoomReset": "雙擊重設縮放"
 }

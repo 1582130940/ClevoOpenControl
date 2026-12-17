@@ -56,6 +56,8 @@ and behavior reference. Their source code is not bundled unless explicitly liste
   detection, selectable telemetry polling interval, EcoQoS while hidden in the tray.
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — design ideas only: Windows CPU core unparking, HAGS
   toggle, blue-light filter re-application after display changes.
+- **[THRM](https://github.com/TIANLI0/THRM)** — interaction ideas only: trend hover readout, opaque tooltip card,
+  drag-selected time range and double-click zoom reset.
 
 No code or binary from these reference projects is included in Clevo Open Control. LibreHardwareMonitorLib is the
 only library consumed from this list and is used as an unmodified NuGet package under MPL-2.0.
