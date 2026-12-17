@@ -557,5 +557,18 @@
   "Trend.GpuFan": "GPU fan",
   "Trend.BatteryLevel": "Battery level",
   "Trend.ChargePower": "Charge power",
-  "Trend.DischargePower": "Discharge power"
+  "Trend.DischargePower": "Discharge power",
+  "Settings.Interval": "Sampling interval",
+  "Settings.Interval.Value": "{0} s",
+  "Settings.CloseToTray": "Minimize to tray on close",
+  "Settings.CloseToTray.Desc": "Hide the window to the tray when closed; use Exit in the tray menu to quit",
+  "Settings.WindowsFeatures": "Windows features",
+  "Settings.Hags": "Hardware-accelerated GPU scheduling (HAGS)",
+  "Settings.Hags.Desc": "Windows graphics scheduling feature; changes take effect after a restart",
+  "Settings.Hags.Restart": "Saved; restart Windows to apply",
+  "Power.CoreUnpark": "Unpark CPU cores",
+  "Power.CoreUnparkDesc": "Keep every core awake on AC power (sets \"minimum unparked cores\" to 100% in every Windows power scheme; AC only)",
+  "Gpu.State.D3": "D3 sleep",
+  "Gpu.State.Disabled": "disabled",
+  "Gpu.State.PollingPausedTip": "The discrete GPU is asleep; NVIDIA telemetry polling is paused to avoid waking it"
 }

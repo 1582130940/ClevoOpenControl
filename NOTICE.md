@@ -11,6 +11,9 @@ The following third-party components are used or bundled:
 - **[NAudio.Wasapi](https://github.com/naudio/NAudio)** 22.0.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
+- **[LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** 0.9.6 — Mozilla Public
+  License 2.0 (MPL-2.0). Used unmodified as a NuGet dependency for supplemental GPU sensors (GPU memory junction
+  temperature and fallbacks). Source is available at the upstream repository above.
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — used to build the installer; MIT License.
 - **[PawnIO](https://github.com/namazso/PawnIO)** — LGPL-2.1-or-later. PawnIO 2.2.0 is bundled in
   `drivers\PawnIO_setup.exe` and verified by SHA-256.
@@ -49,5 +52,10 @@ and behavior reference. Their source code is not bundled unless explicitly liste
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — direct per-fan duty protocol
   (PK04(1)/0xC1), firmware auto restore and fan control ownership research.
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI interface and lighting reference.
+- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — design ideas only: wake-free dGPU D3 state
+  detection, selectable telemetry polling interval, EcoQoS while hidden in the tray.
+- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — design ideas only: Windows CPU core unparking, HAGS
+  toggle, blue-light filter re-application after display changes.
 
-No code or binary from these reference projects is included in Clevo Open Control.
+No code or binary from these reference projects is included in Clevo Open Control. LibreHardwareMonitorLib is the
+only library consumed from this list and is used as an unmodified NuGet package under MPL-2.0.
