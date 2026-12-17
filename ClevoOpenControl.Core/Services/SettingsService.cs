@@ -98,6 +98,13 @@ public sealed class SettingsService
                         loaded.LegacyCustomFanCurves = null;
                         loaded.SettingsSchema = 8;
                     }
+                    // Schema 9 (0.0.2.9): log retention is configurable (default 3 days).
+                    if (loaded.SettingsSchema < 9)
+                    {
+                        loaded.SettingsSchema = 9;
+                    }
+                    if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
+                        loaded.LogRetentionDays = 3;
                     loaded.LegacyCustomFanCurves = null;
                     if (loaded.CustomFanCurvesByMode is null || loaded.CustomFanCurvesByMode.Count == 0)
                         loaded.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();

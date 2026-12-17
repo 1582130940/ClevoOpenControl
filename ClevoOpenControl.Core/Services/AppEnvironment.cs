@@ -24,10 +24,21 @@ public static class AppEnvironment
     public static string SettingsFile { get; } = Path.Combine(AppDataDir, "settings.json");
     private const long MaxLogBytes = 512 * 1024;
     private const int MaxLogBackups = 1;
-    private static readonly TimeSpan LogDedupWindow = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LogDedupWindow = TimeSpan.FromSeconds(30);
     private static readonly object LogGate = new();
-    private static string _lastLogLine = string.Empty;
+    private static string _lastLogKey = string.Empty;
     private static DateTime _lastLogUtc = DateTime.MinValue;
+    private static int _logRetentionDays = 3;
+
+    /// <summary>Number of days to keep log files; configurable in Settings (3 / 7 / 15 / 30).</summary>
+    public static int LogRetentionDays
+    {
+        get => _logRetentionDays;
+        set => _logRetentionDays = value is 3 or 7 or 15 or 30 ? value : 3;
+    }
+
+    /// <summary>Deletes logs older than the current retention setting.</summary>
+    public static void ApplyLogRetention() => CleanupLogs();
     public static string BaseDirectory { get; } = AppContext.BaseDirectory;
     public static string ComboKeyDir { get; } = @"C:\ComboKey";
 
@@ -37,7 +48,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.2.8 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.2.9 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -57,7 +68,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.2.8" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.2.9" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -84,7 +95,7 @@ public static class AppEnvironment
         try
         {
             if (!Directory.Exists(LogDir)) return;
-            var cutoff = DateTime.UtcNow.AddDays(-30);
+            var cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(_logRetentionDays, 1, 30));
             foreach (var file in Directory.EnumerateFiles(LogDir, "*.log*"))
             {
                 string name = Path.GetFileName(file);
@@ -103,22 +114,23 @@ public static class AppEnvironment
     }
 
     /// <summary>
-    /// Appends one log line with size rotation (one .1 backup), 30-day cleanup and short
-    /// duplicate suppression so repeated errors do not spam the disk or grow logs unbounded.
+    /// Appends one log line with size rotation (one .1 backup) and short duplicate suppression
+    /// so repeated errors do not spam the disk or grow logs unbounded. Logging is event-driven;
+    /// there is no periodic telemetry logging.
     /// </summary>
     public static void Log(string message, Exception? ex = null)
     {
         try
         {
-            EnsureDirectories();
-            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}";
-            if (ex is not null) line += $" | {ex.GetType().Name}: {ex.Message}";
+            var key = ex is null ? message : $"{message} | {ex.GetType().Name}: {ex.Message}";
             lock (LogGate)
             {
                 var now = DateTime.UtcNow;
-                if (line == _lastLogLine && now - _lastLogUtc < LogDedupWindow) return;
-                _lastLogLine = line;
+                if (key == _lastLogKey && now - _lastLogUtc < LogDedupWindow) return;
+                _lastLogKey = key;
                 _lastLogUtc = now;
+                var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
+                if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
                 var path = Path.Combine(LogDir, "app.log");
                 if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(line) + 2 > MaxLogBytes)
                 {

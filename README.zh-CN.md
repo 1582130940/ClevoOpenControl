@@ -60,7 +60,7 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
    `CLEVOCO.FnhotkeysandOSD`。COC 会接管两者的硬件控制与 Fn 热键功能。按提示重启电脑；BIOS 与 `ClevoXxx`
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
-   缺少 .NET 11 Desktop Runtime 时 FluentSetup 会自动安装，随后进入安装助手。
+   缺少 .NET 11 Desktop Runtime 时安装包会从微软官方下载并自动安装；如果下载或安装失败，会显示微软官方下载链接，可手动安装后重新运行安装包。
 3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失项：AcpiBridge 与 AcpiBridge1 驱动、设备
    `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`、应用私有的 `InsydeDCHU.dll`，以及 PawnIO 与签名模块
    `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`。按提示重启 Windows。
@@ -100,8 +100,8 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
 - **电池** — 显示电池图标、容量详情、充放电功率、电压与充电模式，设置后会重新读取确认；底部为电池与充放电功率趋势图。
 - **内存与 NPU** — 显示插槽占用、内存类型与频率以及 Intel NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
-- **设置** — 提供三语界面、主题切换、采样间隔、启动行为、关闭时最小化到托盘、自启动任务、OSD、Control Center
-  屏蔽、导入并清理旧配置以及日志目录入口。
+- **设置** — 提供三语界面、主题切换、采样间隔、独立的屏幕显示（OSD）卡片、启动行为、关闭时最小化到托盘、
+  自启动任务、Control Center 屏蔽、导入并清理旧配置、日志保留时间（默认 3 天，可选 7、15、30 天）以及日志目录入口。
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
 - **资源占用** — 无常驻服务，也不上传遥测。窗口隐藏或最小化时暂停遥测轮询，启用 Windows EcoQoS 并回收工作集；
   日志自动轮转清理。
@@ -120,9 +120,9 @@ Control Center 使用的 EC、ACPI 与 DCHU 接口控制硬件，所有功能均
 - **趋势图** — 悬停显示时间、曲线名称与数值。在图表上拖拽可框选时间范围放大，点击“重置缩放”按钮或双击图表
   恢复完整范围。历史数据按所选范围保存在本地，过期样本自动清理，卸载时随用户数据删除，不会上传。应用重启、
   最小化或睡眠恢复后若采样中断，只保留最新连续曲线。
-- **驱动与卸载** — 安装助手会检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU 与 PawnIO。程序运行
-  期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装助手修复。不要与原版 Control Center 或
-  Fn hotkeys and OSD 同时运行。
+- **驱动与卸载** — 首次安装和每次更新都会运行安装助手，检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、
+  DCHU 与 PawnIO。程序运行期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装助手修复。不要与
+  原版 Control Center 或 Fn hotkeys and OSD 同时运行。
 
 ## 兼容性
 
@@ -134,8 +134,9 @@ Clevo Open Control 面向蓝天笔记本，理论上适用于提供 `ACPI\CLV000
 
 [![下载](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
-从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。FluentSetup
-会在缺少 .NET 11 Desktop Runtime 时自动安装，并调用安装助手完成组件检查与驱动修复。覆盖安装会保留
+从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。缺少
+.NET 11 Desktop Runtime 时安装包会自动从微软官方下载安装，失败时给出官方下载链接；随后调用安装助手完成组件
+检查与驱动修复。覆盖安装会保留
 `%LOCALAPPDATA%\ClevoOpenControl` 中的设置与趋势历史，卸载时一并移除。
 
 ## 编译
@@ -218,8 +219,9 @@ PowerShell 5.1 或更高版本。
 
 ## 日志与清理
 
-日志位于 `%LOCALAPPDATA%\ClevoOpenControl\logs\`，包括 `app.log` 与 `setup-helper.log`。日志超过大小上限会自动
-轮转并保留一个备份，超过 30 天的日志会被清理；设置页的“打开日志目录”可直接打开该目录。
+日志位于 `%LOCALAPPDATA%\ClevoOpenControl\logs\`，包括 `app.log` 与 `setup-helper.log`。日志只在发生事件或
+错误时写入，重复消息会自动合并；超过大小上限后自动轮转并保留一个备份，过期日志按设置中的保留时间清理（默认
+3 天，可选 7、15、30 天）。设置页的“打开日志目录”可直接打开该目录。
 
 “导入并清理”优先调用 Control Center 与 Fn hotkeys and OSD 的卸载路径，清除 UWP 与 MSI 包、残留服务、安装目录、
 快捷方式、启动项及不支持的配置文件，并保留驱动库中的 `CCDCHUService`。其他用户配置、`WindowsApps` 与系统管理
@@ -230,7 +232,7 @@ PowerShell 5.1 或更高版本。
 - EC、ACPI 与 MSR 写入可能导致笔记本不稳定。请仅在自己拥有的硬件上使用应用提供的功能；风扇曲线、风扇偏移、功耗
   限制、显卡功耗上限、显卡切换、充电阈值与驱动更新风险自负。
 - 请先卸载原版 Control Center 与 Fn hotkeys and OSD 再安装 COC，不要同时运行。
-- 卸载原版 Control Center 可能移除 AcpiBridge 或 DCHU 驱动组件，安装助手会在首次安装和手动运行时检查并恢复。
+- 卸载原版 Control Center 可能移除 AcpiBridge 或 DCHU 驱动组件，安装助手会在首次安装、每次更新和手动运行时检查并恢复。
 - 显卡切换、驱动安装与清理可能需要重启，重启前都会先确认。
 
 ## 赞赏
