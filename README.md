@@ -63,7 +63,8 @@ showing any hardware feature.
    `CLEVOCO.FnhotkeysandOSD`) from Windows Settings → Apps. COC takes over both the hardware controls and the Fn
    hotkey functions. Restart Windows when prompted; BIOS and `ClevoXxx` firmware utilities can stay installed.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
-   and run it. FluentSetup installs the .NET 11 Desktop Runtime when missing, then opens the setup helper.
+   and run it. When the .NET 11 Desktop Runtime is missing, setup downloads and installs it from Microsoft; if that
+   fails, it shows the official download link so the runtime can be installed manually and setup rerun.
 3. The setup helper checks the required components and restores missing ones from the bundled `drivers\` folder:
    AcpiBridge and AcpiBridge1 drivers, devices `ACPI\CLV0001` and `ACPI\CLV0002`, `CCDCHUService`, the private
    `InsydeDCHU.dll`, and PawnIO with the signed `IntelMSR`, `IntelPCHThermal`, `IntelOOBMSM` and `SmbusI801` modules.
@@ -116,8 +117,9 @@ showing any hardware feature.
 - **Memory and NPU** — memory slot usage, type and speed, and Intel NPU usage.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
   ACPI bridge information.
-- **Settings** — three languages, theme switching, sampling interval, startup behavior, minimize to tray on close,
-  auto-start task, OSD, Control Center shield, import and cleanup of old settings, and a log folder shortcut.
+- **Settings** — three languages, theme switching, sampling interval, a dedicated OSD card, startup behavior,
+  minimize to tray on close, auto-start task, Control Center shield, import and cleanup of old settings, log
+  retention (3 days by default, or 7, 15 or 30 days) and a log folder shortcut.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
   EcoQoS is enabled in the tray and the working set is trimmed. Logs rotate automatically.
@@ -157,8 +159,9 @@ unconfirmed items are hidden. Flexikey macros and overclocking are not implement
 [![Download](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
-first, then run the installer. FluentSetup installs the .NET 11 Desktop Runtime when missing and launches the setup
-helper for component checks and driver repair. In-place updates keep settings and trend history under
+first, then run the installer. When the .NET 11 Desktop Runtime is missing, setup downloads and installs it from
+Microsoft, showing the official download link if that fails, then launches the setup helper for component checks and
+driver repair. In-place updates keep settings and trend history under
 `%LOCALAPPDATA%\ClevoOpenControl`; uninstall removes them.
 
 ## Build
@@ -245,9 +248,10 @@ GPL license. No ownership is claimed over any vendor binary, driver, firmware or
 
 ## Logs and cleanup
 
-Logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\`, including `app.log` and `setup-helper.log`. Logs rotate
-at a size limit with one backup, entries older than 30 days are removed, and **Open log folder** in Settings opens
-the directory.
+Logs are written to `%LOCALAPPDATA%\ClevoOpenControl\logs\`, including `app.log` and `setup-helper.log`. Logging is
+event-driven, duplicate messages are merged, logs rotate at a size limit with one backup, and entries older than the
+configured retention period are removed (3 days by default; 7, 15 or 30 days available). **Open log folder** in
+Settings opens the directory.
 
 Import and cleanup prefers the Control Center and Fn hotkeys and OSD uninstall paths, removing UWP and MSI packages,
 leftover services, install folders, shortcuts, startup entries and unsupported configuration files while keeping
@@ -259,7 +263,7 @@ leftover services, install folders, shortcuts, startup entries and unsupported c
   power limits, GPU power limits, GPU switching, charging thresholds and driver updates are applied at your own risk.
 - Uninstall the original Control Center and Fn hotkeys and OSD before installing COC and never run them alongside it.
 - Uninstalling the original Control Center may remove AcpiBridge or DCHU components. The setup helper checks and
-  restores them on first install and on demand.
+  restores them on first install, on every update and on demand.
 - GPU switching, driver setup and cleanup may require a restart; confirmation is requested first.
 
 ## Donation

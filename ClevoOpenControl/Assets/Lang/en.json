@@ -574,5 +574,10 @@
   "Lighting.ColorUnsupported": "This effect does not support custom colors",
   "Trend.DragHint": "Drag on the chart to select a time range to zoom",
   "Trend.ResetZoom": "Reset zoom",
-  "Settings.Interval.ValueDefault": "{0} s (default)"
+  "Settings.Interval.ValueDefault": "{0} s (default)",
+  "Settings.Osd.Enable": "Enable OSD",
+  "Settings.Logs": "Logs",
+  "Settings.LogRetention": "Retention",
+  "Settings.LogRetention.Value": "{0} days",
+  "Settings.LogRetention.ValueDefault": "{0} days (default)"
 }

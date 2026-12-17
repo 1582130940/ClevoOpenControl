@@ -27,7 +27,11 @@ system-wide.
 
 To refresh the driver payload from local OEM packages, run `scripts\fetch-deps.ps1`.
 
-FluentSetup requires the .NET 11 Desktop Runtime on the target machine and downloads it from Microsoft when missing.
+When the .NET 11 Desktop Runtime is missing, FluentSetup downloads Microsoft's official installer
+(`requirements.dotNet[0].download`, signature checked) and installs it silently. If the download or installation
+fails, setup stops and shows the official .NET download page (`helpUrl`) so the runtime can be installed manually
+and setup rerun. The setup helper (`afterInstall`) runs on both first install and updates to verify and repair the
+driver and DCHU components.
 
 ## Installer actions
 
