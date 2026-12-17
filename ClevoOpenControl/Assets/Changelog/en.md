@@ -1,3 +1,13 @@
+## 0.0.2.6
+- Temperature page CPU card: the package value is right-aligned to the card edge; cores stay in balanced columns (odd counts and hybrid topologies such as 1P+4E place the extra core in the left column) with fixed-width, right-aligned value columns.
+- Fn page: renamed the mapping title to "Firmware Fn shortcut definitions" and switched the shortcut list to a horizontal 5-column grid.
+- Settings sampling interval: the default 2 s entry is labelled "2 s (default)".
+- Power modes: Quiet (the base EC mode) is always listed in the tray menu, dashboard selector and F3 cycle while optional modes still follow the firmware capability mask, fixing the shrinking tray mode list.
+- Faster "Registering the app" installer stage: the setup helper now reads the bound AcpiBridge driver version and INF name directly from the device registry keys instead of running multiple slow WMI `Win32_PnPSignedDriver` queries, cutting component checks from about 8 seconds to under 1 second.
+- Autostart task: registers the any-user logon task with the proper Task Scheduler group principal (GroupId + Group logon type) and recognizes the current-user fallback task, so installs and startups no longer retry a failing registration and log errors each time.
+- Local trend history persistence: automatically saved to `%LOCALAPPDATA%\ClevoOpenControl\trend-history.bin` and restored after restart, install, update or in-place upgrade with up to three hours of data; uninstall removes it with the user data and it is never uploaded.
+- Documentation cleanup: removed the redundant "no source reused" disclaimers from README / NOTICE and documented Segoe Fluent Icons (Windows system font, not redistributed) and Fluent System Icons (MIT, shipped with WPF UI).
+
 ## 0.0.2.5
 - Temperature page CPU card: the package value now aligns with the left core value column instead of sitting alone at the card's right edge; cores are split into balanced columns (odd counts and hybrid topologies such as 1P+4E place the extra core in the left column instead of leaving an empty trailing cell) with fixed-width, right-aligned value columns.
 - Reworked the Performance page into two independent card columns so every card keeps its natural height instead of being stretched by a neighbour and leaving large blank areas.

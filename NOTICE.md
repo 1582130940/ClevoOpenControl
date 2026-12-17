@@ -8,6 +8,8 @@ of their respective owners.
 The following third-party components are used or bundled:
 
 - **[WPF UI](https://github.com/lepoco/wpfui)** 4.3.0 — MIT License.
+- **Fluent System Icons** — MIT License, embedded by WPF UI for its `SymbolIcon` glyphs. **Segoe Fluent Icons** is a
+  Microsoft Windows system font referenced by family name when installed; it is not distributed with this application.
 - **[NAudio.Wasapi](https://github.com/naudio/NAudio)** 22.0.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
@@ -41,7 +43,7 @@ https://github.com/namazso/PawnIO and the license text in `ClevoOpenControl/Asse
 ## Reference projects and attribution
 
 The following community projects were studied for protocol details, hardware capability research, UI structure,
-and behavior reference. Their source code is not bundled unless explicitly listed above:
+and behavior reference:
 
 - **[Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit)** — UI layout, Fluent
   card rows, navigation, service/client architecture and README style inspiration.
@@ -52,12 +54,9 @@ and behavior reference. Their source code is not bundled unless explicitly liste
 - **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — direct per-fan duty protocol
   (PK04(1)/0xC1), firmware auto restore and fan control ownership research.
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI interface and lighting reference.
-- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — design ideas only: wake-free dGPU D3 state
-  detection, selectable telemetry polling interval, EcoQoS while hidden in the tray.
-- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — design ideas only: Windows CPU core unparking, HAGS
-  toggle, blue-light filter re-application after display changes.
-- **[THRM](https://github.com/TIANLI0/THRM)** — interaction ideas only: trend hover readout, opaque tooltip card,
-  drag-selected time range and double-click zoom reset.
-
-No code or binary from these reference projects is included in Clevo Open Control. LibreHardwareMonitorLib is the
-only library consumed from this list and is used as an unmodified NuGet package under MPL-2.0.
+- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — wake-free dGPU D3 state detection, selectable
+  telemetry polling interval, EcoQoS while hidden in the tray.
+- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — Windows CPU core unparking, HAGS toggle, blue-light
+  filter re-application after display changes.
+- **[THRM](https://github.com/TIANLI0/THRM)** — trend hover readout, opaque tooltip card, drag-selected time range
+  and double-click zoom reset.

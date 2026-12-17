@@ -336,7 +336,7 @@
   "SysInfo.Acpi": "ACPI 桥",
   "SysInfo.Dchu": "InsydeDCHU 路径",
   "Fn.RemapNote": "EC 版本与 Fn 锁状态读取自固件；下表为蓝天 EC 的固定 Fn 定义，刷写其他 EC（如 XMG）可能不同，且无法在应用内重映射。",
-  "Fn.Mapping": "读取到的 Fn 快捷键定义",
+  "Fn.Mapping": "固件 Fn 快捷键定义",
   "Fn.F1": "亮度 −",
   "Fn.F2": "亮度 +",
   "Fn.F3": "性能模式",
@@ -573,5 +573,6 @@
   "Gpu.State.PollingPausedTip": "独立显卡处于休眠状态，已暂停 NVIDIA 遥测轮询以避免唤醒显卡",
   "Lighting.ColorUnsupported": "当前效果不支持自定义颜色",
   "Trend.DragHint": "在图表上拖拽可框选时间范围，双击重置",
-  "Trend.ZoomReset": "双击重置缩放"
+  "Trend.ZoomReset": "双击重置缩放",
+  "Settings.Interval.ValueDefault": "{0} 秒（默认）"
 }

@@ -573,5 +573,6 @@
   "Gpu.State.PollingPausedTip": "The discrete GPU is asleep; NVIDIA telemetry polling is paused to avoid waking it",
   "Lighting.ColorUnsupported": "This effect does not support custom colors",
   "Trend.DragHint": "Drag on the chart to select a time range; double-click to reset",
-  "Trend.ZoomReset": "Double-click to reset zoom"
+  "Trend.ZoomReset": "Double-click to reset zoom",
+  "Settings.Interval.ValueDefault": "{0} s (default)"
 }

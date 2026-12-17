@@ -336,7 +336,7 @@
   "SysInfo.Acpi": "ACPI 橋接",
   "SysInfo.Dchu": "InsydeDCHU 路徑",
   "Fn.RemapNote": "EC 版本與 Fn 鎖狀態讀取自韌體；下表為藍天 EC 的固定 Fn 定義，刷寫其他 EC（如 XMG）可能不同，且無法在應用內重新對應。",
-  "Fn.Mapping": "讀取到的 Fn 快捷鍵定義",
+  "Fn.Mapping": "韌體 Fn 快捷鍵定義",
   "Fn.F1": "亮度 −",
   "Fn.F2": "亮度 +",
   "Fn.F3": "效能模式",
@@ -573,5 +573,6 @@
   "Gpu.State.PollingPausedTip": "獨立顯示卡處於休眠狀態，已暫停 NVIDIA 遙測輪詢以避免喚醒顯示卡",
   "Lighting.ColorUnsupported": "目前效果不支援自訂顏色",
   "Trend.DragHint": "在圖表上拖曳可框選時間範圍，雙擊重設",
-  "Trend.ZoomReset": "雙擊重設縮放"
+  "Trend.ZoomReset": "雙擊重設縮放",
+  "Settings.Interval.ValueDefault": "{0} 秒（預設）"
 }
