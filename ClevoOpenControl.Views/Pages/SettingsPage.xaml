@@ -109,7 +109,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Control Center coexistence -->
+                <!-- Legacy Control Center -->
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />

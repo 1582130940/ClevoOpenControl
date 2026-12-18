@@ -48,6 +48,9 @@ public sealed class AppSettings
     public Dictionary<int, FanCurve>? LegacyCustomFanCurves { get; set; }
 
     public KeyboardState Keyboard { get; set; } = new();
+    /// <summary>Last lit keyboard state captured by "Turn off"; used by "Restore".</summary>
+    public KeyboardState? LastLitKeyboard { get; set; }
+    public LightBarSnapshot? LastLitLightBar { get; set; }
     public int Pl1Watts { get; set; }
     public int Pl2Watts { get; set; }
 

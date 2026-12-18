@@ -34,10 +34,15 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
 | Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
-| RGB lighting / light bar | Keyboard or light-bar HID collection | Feature hidden |
+| RGB lighting / light bar | Clevo platform gate, keyboard/light-bar capability or exact HID collection (`048D:8910` per-key, `048D:8911` light bar) | Feature hidden; unknown HID collections are never opened |
+| Internal display mode | `QueryDisplayConfig` active internal path + `EnumDisplaySettingsEx` | Resolution/refresh controls disabled when the internal panel is off or unavailable |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
-| Fn hotkeys | `ACPI\CLV0001` event device or `CCDCHUService` `OutLog` | Hotkey actions unavailable |
+| Fn hotkeys | Clevo ACPI bridge present; `ACPI\CLV0001` event device or `CCDCHUService` `OutLog` | Hotkey actions unavailable |
+
+All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CLV0001`/`CLV0002`
+or PCI subsystem vendor `0x1558`) in addition to each feature's own capability bit. No
+Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or device paths are used.
 
 No additional driver is installed for WMI/CIM, PDH counters, CoreAudio (NAudio), SetupAPI/CfgMgr32,
 `powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry or the
@@ -70,7 +75,7 @@ falls back to WMI SMART classes; airplane mode uses the Radio Management COM ser
 P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`) and EPP (`PERFEPP`) are Windows power-policy
 settings edited through `powrprof.dll`, never MSRs. Intel uses SpeedStep/Speed Shift names; AMD and
 other CPUs use vendor-neutral labels and hide the rows when the Windows policy is unavailable.
-Core unparking and HAGS are likewise Windows features.
+Core unparking applies to both AC and battery power; HAGS is a Windows graphics setting.
 
 ## GPU and NPU notes
 
@@ -80,10 +85,12 @@ Core unparking and HAGS are likewise Windows features.
   writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
   display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
   paths first; a PATH fallback requires a valid Authenticode signature and NVIDIA metadata.
+  NVIDIA Dynamic Boost is managed by the GPU driver/firmware and is not exposed as a separate
+  control. GPU management queries process details only for the selected adapter.
 - **AMD (integrated and discrete)** — Names are normalized (`Radeon(TM) RX`, `Radeon Pro`, `FirePro`
   are discrete; `Radeon Graphics` is integrated). Usage/VRAM use Windows counters filtered by adapter
-  LUID; LibreHardwareMonitor/ADL adds temperature, clocks and power when exposed. AMD power limits
-  and Dynamic Boost have no documented public API and stay hidden.
+  LUID; LibreHardwareMonitor/ADL adds temperature, clocks and power when exposed. AMD board power
+  limits have no documented public API and stay hidden.
 - **Intel (integrated and Arc discrete)** — Arc A/B adapters use the generic discrete management
   path; integrated graphics use Windows counters. The Intel LHM GPU group is not opened because the
   CPU group stays disabled.

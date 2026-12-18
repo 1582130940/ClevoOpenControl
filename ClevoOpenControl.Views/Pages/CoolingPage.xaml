@@ -161,11 +161,13 @@
                                 </ItemsControl>
                             </StackPanel>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <ui:Button x:Name="FanApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,0" />
-                            <ui:Button x:Name="FanResetButton" Style="{StaticResource AppButtonStyle}" Click="FanResetButton_Click" Margin="0,0,8,0" />
-                            <ui:Button x:Name="FanSmoothButton" Style="{StaticResource AppButtonStyle}" Click="FanSmoothButton_Click" />
-                        </StackPanel>
+                        <WrapPanel Margin="0,8,0,0">
+                            <ui:Button x:Name="FanApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="FanResetButton" Style="{StaticResource AppButtonStyle}" Click="FanResetButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="FanSmoothButton" Style="{StaticResource AppButtonStyle}" Click="FanSmoothButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="FanImportButton" Style="{StaticResource AppButtonStyle}" Click="FanImportButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="FanExportButton" Style="{StaticResource AppButtonStyle}" Click="FanExportButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

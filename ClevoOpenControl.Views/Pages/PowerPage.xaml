@@ -228,10 +228,6 @@
                                 <TextBlock x:Name="GpuDefaultLimitLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="GpuDefaultLimitValue" Style="{StaticResource MetricValueStyle}" />
                             </StackPanel>
-                            <StackPanel x:Name="GpuDynamicRow" Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBlock x:Name="GpuDynamicLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="GpuDynamicValue" Style="{StaticResource MetricValueStyle}" />
-                            </StackPanel>
                         </WrapPanel>
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>

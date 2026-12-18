@@ -4,7 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="560" SizeToContent="Height"
+                 Width="480" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -26,7 +26,6 @@
             </ScrollViewer>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="ExportButton" Style="{StaticResource AppButtonStyle}" Click="ExportButton_Click" Margin="0,0,8,0" />
             <ui:Button x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" />
             <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>

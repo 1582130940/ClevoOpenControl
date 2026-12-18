@@ -32,6 +32,19 @@ public sealed class GpuModeOption
     public override string ToString() => Display;
 }
 
+public sealed class DisplayResolutionOption
+{
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public override string ToString() => $"{Width} × {Height}";
+}
+
+public sealed class DisplayRefreshOption
+{
+    public int RefreshRate { get; init; }
+    public override string ToString() => $"{RefreshRate} Hz";
+}
+
 public partial class DashboardPage : UserControl
 {
     private bool _loading = true;
@@ -53,6 +66,8 @@ public partial class DashboardPage : UserControl
     private int _statePolling;
     private int _gpuActivityRefreshing;
     private bool? _dashboardWide;
+    private DisplayModeSnapshot? _displaySnapshot;
+    private bool _displayModeLoading;
 
     private readonly List<PowerModeOption> _powerModeOptions =
     [
@@ -86,11 +101,19 @@ public partial class DashboardPage : UserControl
             _lockTimer.Start();
             _statePollTimer.Start();
             _gpuActivityTimer.Start();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             if (!_initialized) { _initialized = true; ReloadAll(); }
             UpdateDashboardLayout(ActualWidth, force: true);
             _ = RefreshGpuActivityAsync();
         };
-        Unloaded += (_, _) => { _lockTimer.Stop(); _statePollTimer.Stop(); _gpuActivityTimer.Stop(); };
+        Unloaded += (_, _) =>
+        {
+            _lockTimer.Stop();
+            _statePollTimer.Stop();
+            _gpuActivityTimer.Stop();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        };
     }
 
     private static DispatcherTimer Debounce(Action action)
@@ -111,9 +134,9 @@ public partial class DashboardPage : UserControl
         UpdateDashboardLayout(e.NewSize.Width);
 
     /// <summary>
-    /// Keeps the default two-column control layout untouched; only on wide/maximized windows the
-    /// GPU switch joins the power-mode row (four cards) and Display, System switches and Lock keys
-    /// share the row below as three independent cards.
+    /// Keeps the default two-column control layout; on wide/maximized windows the GPU switch
+    /// joins the power-mode row and the display, internal display, system switches and lock
+    /// keys cards flow below.
     /// </summary>
     private void UpdateDashboardLayout(double pageWidth, bool force = false)
     {
@@ -128,9 +151,11 @@ public partial class DashboardPage : UserControl
             MoveToPanel(PowerRow, GpuSwitchCard);
             GpuSwitchCard.Margin = new Thickness(0);
             MoveToPanel(WideControlPanel, DisplayCard);
+            MoveToPanel(WideControlPanel, DisplayModeCard);
             MoveToPanel(WideControlPanel, SystemCard);
             MoveToPanel(WideControlPanel, LockKeysCard);
             DisplayCard.Margin = new Thickness(0);
+            DisplayModeCard.Margin = new Thickness(0);
             SystemCard.Margin = new Thickness(0);
             LockKeysCard.Margin = new Thickness(0);
             WideControlPanel.Visibility = Visibility.Visible;
@@ -141,12 +166,14 @@ public partial class DashboardPage : UserControl
         PowerRow.MaxColumns = 3;
         MoveToPanel(LeftControlColumn, GpuSwitchCard, 0);
         MoveToPanel(LeftControlColumn, DisplayCard, 1);
-        MoveToPanel(RightControlColumn, SystemCard, 0);
-        MoveToPanel(RightControlColumn, LockKeysCard, 1);
+        MoveToPanel(RightControlColumn, DisplayModeCard, 0);
+        MoveToPanel(RightControlColumn, SystemCard, 1);
+        MoveToPanel(RightControlColumn, LockKeysCard, 2);
         GpuSwitchCard.Margin = new Thickness(0, 0, 0, 12);
         DisplayCard.Margin = new Thickness(0);
-        SystemCard.Margin = new Thickness(0);
-        LockKeysCard.Margin = new Thickness(0, 12, 0, 0);
+        DisplayModeCard.Margin = new Thickness(0, 0, 0, 12);
+        SystemCard.Margin = new Thickness(0, 0, 0, 12);
+        LockKeysCard.Margin = new Thickness(0);
         WideControlPanel.Visibility = Visibility.Collapsed;
         ControlRow.Visibility = Visibility.Visible;
 
@@ -214,6 +241,7 @@ public partial class DashboardPage : UserControl
             _powerMode = AppServices.Hardware.GetPowerMode();
             ReloadPowerModeOptions();
             ReloadWindowsPowerModes();
+            ReloadDisplayModes();
             if (cap.HasFanControl) ReloadFanRuleOptions();
             ReloadGpuSwitch();
             RefreshGpuStatus();
@@ -298,6 +326,137 @@ public partial class DashboardPage : UserControl
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             ReloadWindowsPowerModes();
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Internal display resolution / refresh rate
+    // -----------------------------------------------------------------
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (IsVisible) ReloadDisplayModes();
+            }));
+            return;
+        }
+        if (IsVisible) ReloadDisplayModes();
+    }
+
+    private void ReloadDisplayModes()
+    {
+        if (DisplayResolutionCombo is null || DisplayRefreshCombo is null || DisplayModeApplyButton is null) return;
+        var loc = AppServices.Loc;
+        bool previous = _displayModeLoading;
+        _displayModeLoading = true;
+        try
+        {
+            var snapshot = DisplayModeService.GetSnapshot();
+            _displaySnapshot = snapshot;
+            var modes = snapshot.Modes;
+            var resolutions = modes
+                .GroupBy(m => (m.Width, m.Height))
+                .Select(g => new DisplayResolutionOption { Width = g.Key.Width, Height = g.Key.Height })
+                .OrderByDescending(r => (long)r.Width * r.Height)
+                .ThenByDescending(r => r.Width)
+                .ToList();
+            bool available = snapshot.Available && resolutions.Count > 0;
+            if (!available)
+            {
+                DisplayResolutionCombo.ItemsSource = null;
+                DisplayRefreshCombo.ItemsSource = null;
+                DisplayResolutionCombo.IsEnabled = false;
+                DisplayRefreshCombo.IsEnabled = false;
+                DisplayModeApplyButton.IsEnabled = false;
+                DisplayModeGrid.Opacity = 0.55;
+                DisplayModelPill.Visibility = Visibility.Collapsed;
+                DisplayModeStatus.Text = loc["Controls.DisplayMode.Unavailable"];
+                DisplayModeStatus.Visibility = Visibility.Visible;
+                return;
+            }
+            DisplayModeGrid.Opacity = 1.0;
+            DisplayModeStatus.Visibility = Visibility.Collapsed;
+            string displayName = snapshot.DisplayName.Trim();
+            DisplayModelText.Text = displayName;
+            DisplayModelText.ToolTip = displayName.Length > 0 ? displayName : null;
+            DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DisplayResolutionCombo.ItemsSource = resolutions;
+            var selected = resolutions.FirstOrDefault(r => r.Width == snapshot.Width && r.Height == snapshot.Height)
+                           ?? resolutions[0];
+            DisplayResolutionCombo.SelectedItem = selected;
+            PopulateRefreshOptions(selected, snapshot.RefreshRate);
+            DisplayResolutionCombo.IsEnabled = true;
+            UpdateDisplayModeApplyState();
+        }
+        finally
+        {
+            _displayModeLoading = previous;
+        }
+    }
+
+    private void PopulateRefreshOptions(DisplayResolutionOption resolution, int? preferredRate)
+    {
+        var rates = (_displaySnapshot?.Modes ?? [])
+            .Where(m => m.Width == resolution.Width && m.Height == resolution.Height)
+            .Select(m => m.RefreshRate)
+            .Distinct()
+            .OrderByDescending(r => r)
+            .Select(r => new DisplayRefreshOption { RefreshRate = r })
+            .ToList();
+        bool previous = _displayModeLoading;
+        _displayModeLoading = true;
+        try
+        {
+            DisplayRefreshCombo.ItemsSource = rates;
+            var selected = preferredRate.HasValue
+                ? rates.FirstOrDefault(r => r.RefreshRate == preferredRate.Value)
+                : null;
+            DisplayRefreshCombo.SelectedItem = selected ?? rates.FirstOrDefault();
+            DisplayRefreshCombo.IsEnabled = rates.Count > 0;
+        }
+        finally { _displayModeLoading = previous; }
+    }
+
+    private void DisplayResolutionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_displayModeLoading) return;
+        if (DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution) return;
+        PopulateRefreshOptions(resolution, _displaySnapshot?.RefreshRate);
+        UpdateDisplayModeApplyState();
+    }
+
+    private void DisplayRefreshCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_displayModeLoading) return;
+        UpdateDisplayModeApplyState();
+    }
+
+    private void UpdateDisplayModeApplyState()
+    {
+        if (DisplayModeApplyButton is null) return;
+        bool changed = _displaySnapshot is { Available: true } snapshot &&
+                       DisplayResolutionCombo.SelectedItem is DisplayResolutionOption resolution &&
+                       DisplayRefreshCombo.SelectedItem is DisplayRefreshOption refresh &&
+                       (resolution.Width != snapshot.Width || resolution.Height != snapshot.Height ||
+                        refresh.RefreshRate != snapshot.RefreshRate);
+        DisplayModeApplyButton.IsEnabled = changed;
+    }
+
+    private void DisplayModeApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_displaySnapshot is not { Available: true }) return;
+        if (DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution) return;
+        if (DisplayRefreshCombo.SelectedItem is not DisplayRefreshOption refresh) return;
+        DisplayModeApplyButton.IsEnabled = false;
+        bool ok = DisplayModeService.TryApply(resolution.Width, resolution.Height, refresh.RefreshRate, out var error);
+        if (!ok)
+        {
+            if (!string.IsNullOrWhiteSpace(error))
+                AppEnvironment.Log("Internal display mode apply failed: " + error);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        }
+        ReloadDisplayModes();
     }
 
     // -----------------------------------------------------------------
@@ -678,6 +837,7 @@ public partial class DashboardPage : UserControl
     private void BuildSystemToggles()
     {
         SystemTogglePanel.Children.Clear();
+        SystemTogglePanel.RowDefinitions.Clear();
         LockKeyPanel.Children.Clear();
         _toggleStatus.Clear();
         var cap = AppServices.Hardware.Capabilities;
@@ -729,7 +889,8 @@ public partial class DashboardPage : UserControl
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 4, 12, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 4, 0, 4),
         };
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
@@ -756,8 +917,27 @@ public partial class DashboardPage : UserControl
     private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter, Action<bool>? feedback = null)
     {
         int index = host.Children.Count;
-        int columns = host is System.Windows.Controls.Primitives.UniformGrid uniform ? Math.Max(1, uniform.Columns) : 2;
-        var row = new Grid { Margin = new Thickness(0, 4, index % columns == columns - 1 ? 0 : 14, 4), MinHeight = 32 };
+        var row = new Grid
+        {
+            Margin = new Thickness(0, 3, 0, 3),
+            MinHeight = 32,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        if (host is Grid grid)
+        {
+            // Two equally wide columns separated by the 16 px spacer column in XAML.
+            int gridRow = index / 2;
+            int gridColumn = index % 2 == 0 ? 0 : 2;
+            while (grid.RowDefinitions.Count <= gridRow)
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(row, gridRow);
+            Grid.SetColumn(row, gridColumn);
+        }
+        else if (host is System.Windows.Controls.Primitives.UniformGrid uniform)
+        {
+            int columns = Math.Max(1, uniform.Columns);
+            row.Margin = new Thickness(0, 3, index % columns == columns - 1 ? 0 : 14, 3);
+        }
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -767,6 +947,8 @@ public partial class DashboardPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13,
             Margin = new Thickness(0, 0, 8, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var status = new TextBlock
@@ -1163,6 +1345,13 @@ public partial class DashboardPage : UserControl
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];
         WinPowerAcLabel.Text = loc["PowerModeWindows.Ac"];
         WinPowerDcLabel.Text = loc["PowerModeWindows.Dc"];
+        DisplayModeTitle.Text = loc["Controls.DisplayMode"];
+        DisplayModeDesc.Text = loc["Controls.DisplayMode.Desc"];
+        DisplayResolutionLabel.Text = loc["Controls.DisplayMode.Resolution"];
+        DisplayRefreshLabel.Text = loc["Controls.DisplayMode.RefreshRate"];
+        DisplayModeApplyButton.Content = loc["Controls.DisplayMode.Apply"];
+        if (_initialized) ReloadDisplayModes();
+        else DisplayModeStatus.Text = loc["Controls.DisplayMode.Unavailable"];
         _winPowerOptions[0].Display = loc["PowerModeWindows.Efficiency"];
         _winPowerOptions[1].Display = loc["PowerModeWindows.Balanced"];
         _winPowerOptions[2].Display = loc["PowerModeWindows.Performance"];

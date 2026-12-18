@@ -120,6 +120,11 @@
                                 <TextBlock x:Name="BatteryVoltageLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock Grid.Column="1" x:Name="BatteryVoltageValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryManufactureLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufactureValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
                     </StackPanel>
                 </StackPanel>

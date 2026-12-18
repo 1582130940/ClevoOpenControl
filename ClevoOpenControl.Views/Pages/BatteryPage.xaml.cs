@@ -157,6 +157,7 @@ public partial class BatteryPage : UserControl
                         VoltageV = 15.18,
                         HealthPercent = 99.1,
                         CycleCount = 128,
+                        ManufactureDate = new DateTime(2024, 3, 18),
                         Manufacturer = "Example",
                         Model = "Li-ion Battery",
                     };
@@ -198,6 +199,7 @@ public partial class BatteryPage : UserControl
             BatteryVoltageValue.Text = loc["Common.Dash"];
             BatteryHealthValue.Text = loc["Common.Dash"];
             BatteryCyclesValue.Text = loc["Common.Dash"];
+            BatteryManufactureValue.Text = loc["Common.Dash"];
             ChargeLimitsRow.Visibility = Visibility.Collapsed;
             BatteryHealthRow.Visibility = Visibility.Collapsed;
             return;
@@ -234,6 +236,10 @@ public partial class BatteryPage : UserControl
             : loc["Battery.HealthUnavailable"];
         BatteryCyclesValue.Text = info.CycleCount.HasValue ? info.CycleCount.Value.ToString() : loc["Common.Dash"];
         BatteryCyclesValue.ToolTip = info.CycleCount.HasValue ? loc["Battery.CycleTip"] : loc["Battery.CycleUnavailable"];
+        BatteryManufactureValue.Text = info.ManufactureDate.HasValue
+            ? info.ManufactureDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : loc["Common.Dash"];
+        BatteryManufactureValue.ToolTip = info.ManufactureDate.HasValue ? null : loc["Battery.ManufactureUnavailable"];
         SetPairVisible(MaxChargeLabel, MaxChargeValue, info.MaxChargeW.HasValue);
         SetPairVisible(MinChargeLabel, MinChargeValue, info.MinChargeW.HasValue);
         ChargeLimitsRow.Visibility = info.MaxChargeW.HasValue || info.MinChargeW.HasValue
@@ -384,6 +390,7 @@ public partial class BatteryPage : UserControl
         BatteryVoltageLabel.Text = loc["Battery.Voltage"];
         BatteryHealthLabel.Text = loc["Battery.Health"];
         BatteryCyclesLabel.Text = loc["Battery.CycleCount"];
+        BatteryManufactureLabel.Text = loc["Battery.ManufactureDate"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];

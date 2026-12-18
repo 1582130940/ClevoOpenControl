@@ -80,6 +80,8 @@ public sealed class PerKeyHidService : IDisposable
                     if (!SetupDiGetDeviceInterfaceDetailW(set, ref interfaceData, detail, needed, out _, IntPtr.Zero)) continue;
                     string path = Marshal.PtrToStringUni(detail + 4) ?? string.Empty;
                     if (path.Length == 0) continue;
+                    // Narrow to the known Clevo keyboard MCU collection before opening the handle.
+                    if (!path.Contains("vid_048d&pid_8910", StringComparison.OrdinalIgnoreCase)) continue;
                     IntPtr handle = CreateFileW(path, GenericRead | GenericWrite, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
                     if (handle == InvalidHandle || handle == IntPtr.Zero) continue;
                     bool matchesDevice = false;
@@ -99,7 +101,8 @@ public sealed class PerKeyHidService : IDisposable
                                         ushort featureLength = (ushort)Marshal.ReadInt16(caps, 8);
                                         var attrs = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
                                         if (usage == 0xCC && usagePage == 0xFF89 && featureLength is >= 6 and <= 64 &&
-                                            HidD_GetAttributes(handle, ref attrs) && attrs.ProductID == 0x8910)
+                                            HidD_GetAttributes(handle, ref attrs) &&
+                                            attrs.VendorID == 0x048D && attrs.ProductID == 0x8910)
                                         {
                                             matchesDevice = true;
                                         }

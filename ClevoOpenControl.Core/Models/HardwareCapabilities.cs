@@ -16,6 +16,8 @@ public sealed class AcpiBridgeDevice
 public sealed class HardwareCapabilities
 {
     public bool IsSafeMode { get; set; }
+    /// <summary>True only when a Clevo ACPI bridge or Clevo PCI subsystem vendor (0x1558) is present.</summary>
+    public bool IsClevoPlatform { get; set; }
     public bool HasDchu { get; set; }
     public bool HasCcdchuService { get; set; }
     public bool HasPawnIo { get; set; }
@@ -39,6 +41,8 @@ public sealed class HardwareCapabilities
     public bool HasTurboFanSwitch { get; set; }
     public bool HasFanOffsetControl { get; set; }
     public bool HasNoiselessMode { get; set; }
+    /// <summary>Firmware declares Dynamic Tuning (DCHU 121/25 bit 7).</summary>
+    public bool HasDtt { get; set; }
     public bool HasPl1Pl2 { get; set; }
 
     public bool HasGpuSwitch { get; set; }
@@ -210,6 +214,7 @@ public sealed class BatteryDetailedInfo
     public double? VoltageV { get; set; }
     public double? HealthPercent { get; set; }
     public int? CycleCount { get; set; }
+    public DateTime? ManufactureDate { get; set; }
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
 }
@@ -243,8 +248,6 @@ public sealed class GpuPowerLimitInfo
     public double? RequestedW { get; set; }
     /// <summary>Power-management ceiling reported by the driver (enforced.power.limit / Current Power Limit).</summary>
     public double? EnforcedW { get; set; }
-    /// <summary>Range between the default TGP and the maximum limit (boost headroom; Dynamic Boost where supported).</summary>
-    public double DynamicBoostW => Math.Max(0, MaxW - DefaultW);
 }
 
 public sealed class KeyboardState
@@ -273,6 +276,53 @@ public sealed class KeyboardState
     public int LightBarBrightness { get; set; } = 2;
     public int LightBarSpeed { get; set; } = 2;
     public int LightBarColor { get; set; } = 0x0000FF;
+    /// <summary>Last chosen color per light bar effect (firmware only persists two palette slots).</summary>
+    public Dictionary<LightBarEffect, int> LightBarColorsByEffect { get; set; } = CreateDefaultLightBarColors();
+
+    public static Dictionary<LightBarEffect, int> CreateDefaultLightBarColors()
+    {
+        var result = new Dictionary<LightBarEffect, int>();
+        foreach (LightBarEffect effect in Enum.GetValues<LightBarEffect>()) result[effect] = 0x0000FF;
+        return result;
+    }
+
+    public KeyboardState Clone() => new()
+    {
+        Effect = Effect,
+        Speed = Speed,
+        Brightness = Brightness,
+        Enabled = Enabled,
+        SleepTimerEnabled = SleepTimerEnabled,
+        SleepTimerSeconds = SleepTimerSeconds,
+        PerKeyColors = PerKeyColors?.ToArray() ?? Enumerable.Repeat(0x0000FF, 120).ToArray(),
+        BreatheCustom = BreatheCustom,
+        BreatheColor = BreatheColor,
+        BlinkCustom = BlinkCustom,
+        BlinkColor = BlinkColor,
+        RippleCustom = RippleCustom,
+        RippleColor = RippleColor,
+        FadeCustom = FadeCustom,
+        FadeColor = FadeColor,
+        FnColor = FnColor,
+        DefaultColor = DefaultColor,
+        ZoneColors = ZoneColors is null ? [0x0000FF, 0x0000FF, 0x0000FF, 0x0000FF, 0x000000, 0x000000] : [.. ZoneColors],
+        LightBarEffect = LightBarEffect,
+        LightBarBrightness = LightBarBrightness,
+        LightBarSpeed = LightBarSpeed,
+        LightBarColor = LightBarColor,
+        LightBarColorsByEffect = LightBarColorsByEffect is null
+            ? CreateDefaultLightBarColors()
+            : new Dictionary<LightBarEffect, int>(LightBarColorsByEffect),
+    };
+}
+
+/// <summary>Memory of the last lit light-bar state so Turn off can be undone.</summary>
+public sealed class LightBarSnapshot
+{
+    public LightBarEffect Effect { get; set; } = LightBarEffect.Static;
+    public int Brightness { get; set; } = 2;
+    public int Speed { get; set; } = 2;
+    public int Color { get; set; } = 0x0000FF;
 }
 
 public sealed class ChargePowerReadings

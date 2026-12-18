@@ -142,6 +142,7 @@ public sealed partial class HardwareService
         LightBarBrightness = s.LightBarBrightness,
         LightBarSpeed = s.LightBarSpeed,
         LightBarColor = s.LightBarColor,
+        LightBarColorsByEffect = new Dictionary<LightBarEffect, int>(s.LightBarColorsByEffect ?? KeyboardState.CreateDefaultLightBarColors()),
     };
 
     /// <summary>
@@ -173,6 +174,7 @@ public sealed partial class HardwareService
         LightBarBrightness = 2,
         LightBarSpeed = 2,
         LightBarColor = 0x0000FF,
+        LightBarColorsByEffect = KeyboardState.CreateDefaultLightBarColors(),
     };
 
     /// <summary>Restores the keyboard to CC defaults, applies them, and persists the state.</summary>
@@ -512,6 +514,7 @@ public sealed partial class HardwareService
     public bool ApplyPerKeyCustom(int[]? colors, int brightness, int speed, bool enabled)
     {
         if (colors is null || colors.Length < 120) return false;
+        if (!Capabilities.IsClevoPlatform) return false;
         brightness = Math.Clamp(brightness, 0, 4);
         int speedIndex = Math.Clamp(speed - 1, 0, 2);
         if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
@@ -547,6 +550,7 @@ public sealed partial class HardwareService
     public bool ApplyKeyboardState(KeyboardState? state)
     {
         if (state is null) return false;
+        if (!Capabilities.IsClevoPlatform) return false;
         if (AppEnvironment.IsSafeMode) { _mockKeyboard = CloneState(state); return true; }
         if (!Enum.IsDefined(typeof(KeyboardEffect), state.Effect))
         {
@@ -648,7 +652,8 @@ public sealed partial class HardwareService
         uint value = rawPacket & 0x00FFFFFF;
         byte sub = (byte)((rawPacket >> 24) & 0xFF);
         bool ok = DchuProtocol.SetSubCommand(103, sub, value);
-        if (!ok && Capabilities.HasClevoWmi) ok = ClevoWmiService.TrySendKbLed(rawPacket);
+        if (!ok && Capabilities.IsClevoPlatform && Capabilities.HasClevoWmi)
+            ok = ClevoWmiService.TrySendKbLed(rawPacket);
         return ok;
     }
 
@@ -663,7 +668,7 @@ public sealed partial class HardwareService
     {
         if (colors is null) return false;
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.LegacyRgbKeyboard) return false;
+        if (!Capabilities.IsClevoPlatform || !Capabilities.LegacyRgbKeyboard) return false;
         if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
         if (!Enum.IsDefined(typeof(KeyboardEffect), effect)) return false;
         if (!Capabilities.HasLegacyRgbEffects)
@@ -809,7 +814,7 @@ public sealed partial class HardwareService
         speed = Math.Clamp(speed, 1, 3);
         if (!Enum.IsDefined(typeof(LightBarEffect), effect)) return false;
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasLightBar) return false;
+        if (!Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
         int firmwareMode = effect switch
         {
             LightBarEffect.Static => 0,

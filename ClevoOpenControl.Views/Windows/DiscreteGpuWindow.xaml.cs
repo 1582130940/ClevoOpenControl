@@ -13,7 +13,7 @@ namespace ClevoOpenControl.Views;
 
 public sealed class GpuAdapterOption
 {
-    public GpuAdapterActivity Activity { get; init; } = new();
+    public GpuAdapterActivity Activity { get; set; } = new();
     public override string ToString() => Activity.Name;
 }
 
@@ -50,6 +50,7 @@ public partial class DiscreteGpuWindow : FluentWindow
     private bool _busy;
     private bool _closing;
     private bool _updatingSelection;
+    private bool _reloadSelectedProcessesPending;
     private string _selectedDeviceId = string.Empty;
     private readonly List<GpuAppGroupItem> _groupItems = new();
     private readonly HashSet<string> _selectedKeys = new(StringComparer.OrdinalIgnoreCase);
@@ -59,6 +60,7 @@ public partial class DiscreteGpuWindow : FluentWindow
     {
         InitializeComponent();
         ApplyLanguage();
+        StateText.Text = AppServices.Loc["Common.Checking"];
         _autoRefreshTimer.Tick += async (_, _) =>
         {
             if (AutoRefreshToggle.IsChecked == true && !_busy && !_closing)
@@ -69,7 +71,10 @@ public partial class DiscreteGpuWindow : FluentWindow
             double maxHeight = SystemParameters.WorkArea.Height - 40;
             if (maxHeight > 320) MaxHeight = maxHeight;
             _autoRefreshTimer.Start();
-            await RefreshInternalAsync();
+            // Render adapter power/display state immediately, then fill in the selected
+            // adapter's process list (the slow GPU Engine / nvidia-smi portion) asynchronously.
+            await RefreshInternalAsync(includeProcesses: false);
+            if (!_closing) await LoadSelectedProcessesAsync();
         };
         Closed += (_, _) => _autoRefreshTimer.Stop();
     }
@@ -115,7 +120,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         base.OnClosing(e);
     }
 
-    private async Task RefreshInternalAsync(bool silent = false)
+    private async Task RefreshInternalAsync(bool silent = false, bool includeProcesses = true)
     {
         if (_busy || _closing) return;
         _busy = true;
@@ -123,19 +128,22 @@ public partial class DiscreteGpuWindow : FluentWindow
         try
         {
             var service = AppServices.Hardware.DiscreteGpu;
-            var activities = await service.GetAdapterActivitiesAsync();
+            // Power/display state is cheap; process enumeration is done only for the selected
+            // adapter so opening the dialog does not scan every GPU and spawn nvidia-smi twice.
+            var activities = await service.GetAdapterActivitiesAsync(includeProcesses: false);
             if (_closing) return;
             string priorId = _selected?.Activity.DeviceInstanceId ?? _selectedDeviceId;
             var options = activities
                 .Select(a => new GpuAdapterOption { Activity = a })
                 .ToList();
+            GpuAdapterOption? selected;
             _updatingSelection = true;
             try
             {
                 AdapterCombo.ItemsSource = options;
-                var selected = options.FirstOrDefault(o =>
-                                   string.Equals(o.Activity.DeviceInstanceId, priorId, StringComparison.OrdinalIgnoreCase))
-                               ?? options.FirstOrDefault();
+                selected = options.FirstOrDefault(o =>
+                               string.Equals(o.Activity.DeviceInstanceId, priorId, StringComparison.OrdinalIgnoreCase))
+                           ?? options.FirstOrDefault();
                 AdapterCombo.SelectedItem = selected;
                 string newId = selected?.Activity.DeviceInstanceId ?? string.Empty;
                 if (!string.Equals(priorId, newId, StringComparison.OrdinalIgnoreCase))
@@ -147,6 +155,12 @@ public partial class DiscreteGpuWindow : FluentWindow
             finally
             {
                 _updatingSelection = false;
+            }
+            if (includeProcesses && selected is not null)
+            {
+                var full = await service.GetAdapterActivityAsync(selected.Activity.DeviceInstanceId, includeProcesses: true);
+                if (_closing) return;
+                if (full is not null) selected.Activity = full;
             }
             RenderSelected(service);
         }
@@ -160,6 +174,50 @@ public partial class DiscreteGpuWindow : FluentWindow
         {
             _busy = false;
             UpdateButtons();
+            if (_reloadSelectedProcessesPending && !_closing)
+            {
+                _reloadSelectedProcessesPending = false;
+                _ = LoadSelectedProcessesAsync();
+            }
+        }
+    }
+
+    private async Task LoadSelectedProcessesAsync()
+    {
+        if (_busy || _closing || _selected is null) return;
+        var option = _selected;
+        string deviceId = option.Activity.DeviceInstanceId;
+        _busy = true;
+        UpdateButtons();
+        try
+        {
+            if (option.Activity.PowerState == GpuPowerState.Active)
+            {
+                ProcessTitle.Text = AppServices.Loc["Common.Checking"];
+                NoProcessesText.Visibility = Visibility.Collapsed;
+                ProcessScroll.Visibility = Visibility.Collapsed;
+            }
+            var full = await AppServices.Hardware.DiscreteGpu.GetAdapterActivityAsync(deviceId, includeProcesses: true);
+            if (_closing || _selected is null || !ReferenceEquals(_selected, option)) return;
+            if (full is not null)
+            {
+                option.Activity = full;
+                RenderSelected(AppServices.Hardware.DiscreteGpu);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("GPU process refresh failed", ex);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateButtons();
+            if (_reloadSelectedProcessesPending && !_closing)
+            {
+                _reloadSelectedProcessesPending = false;
+                _ = LoadSelectedProcessesAsync();
+            }
         }
     }
 
@@ -172,6 +230,8 @@ public partial class DiscreteGpuWindow : FluentWindow
         ResultBar.IsOpen = false;
         RenderSelected(AppServices.Hardware.DiscreteGpu);
         UpdateButtons();
+        if (_busy) _reloadSelectedProcessesPending = true;
+        else _ = LoadSelectedProcessesAsync();
     }
 
     private void RenderSelected(DiscreteGpuService service)

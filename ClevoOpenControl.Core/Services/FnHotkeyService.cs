@@ -53,6 +53,12 @@ public sealed class FnHotkeyService : IDisposable
         {
             if (_disposed || IsRunning) return IsRunning;
             if (AppEnvironment.IsSafeMode) { StatusText = "Safe mode"; return false; }
+            if (!ClevoHardware.DeviceExists(ClevoHardware.AcpiBridgeId) &&
+                !ClevoHardware.DeviceExists(ClevoHardware.AcpiBridge1Id))
+            {
+                StatusText = "Clevo ACPI bridge not detected";
+                return false;
+            }
             if (!IsLogAvailable()) { StatusText = "OutLog not available"; return false; }
             var cts = new CancellationTokenSource();
             _cts = cts;

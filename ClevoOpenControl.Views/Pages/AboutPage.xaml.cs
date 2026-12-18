@@ -6,6 +6,8 @@ namespace ClevoOpenControl.Views;
 
 public partial class AboutPage : UserControl
 {
+    private static string RepoUrl => $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}";
+
     public AboutPage()
     {
         InitializeComponent();
@@ -25,17 +27,16 @@ public partial class AboutPage : UserControl
     }
 
     private void GitHubButton_Click(object sender, RoutedEventArgs e) =>
-        AppEnvironment.OpenUrl($"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}");
+        AppEnvironment.OpenUrl(RepoUrl);
 
-    private void DonationButton_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var dialog = new DonationWindow();
-            dialog.ShowForOwner(Window.GetWindow(this));
-        }
-        catch (Exception ex) { AppEnvironment.Log("Donation window failed", ex); }
-    }
+    private void ThirdPartyButton_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenUrl($"{RepoUrl}/blob/main/NOTICE.md");
+
+    private void UpstreamButton_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenUrl($"{RepoUrl}/blob/main/docs/UPSTREAMS.md");
+
+    private void CcReferenceButton_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenUrl($"{RepoUrl}/blob/main/docs/CC_REFERENCE.md");
 
     public void ApplyLanguage()
     {
@@ -45,7 +46,16 @@ public partial class AboutPage : UserControl
         VersionLabel.Text = loc["Settings.Version"];
         GitHubButton.Content = loc["Settings.GitHub"];
         ChangelogButton.Content = loc["Settings.ViewChangelog"];
-        DonationButton.Content = loc["About.DonationButton"];
+        DonationTitle.Text = loc["About.DonationTitle"];
+        DonationText.Text = loc["About.DonationText"];
+        DonationNote.Text = loc["About.DonationNote"];
+        ProjectTitle.Text = loc["About.ProjectTitle"];
+        ProjectDesc.Text = loc["About.ProjectDesc"];
+        CreditsTitle.Text = loc["About.CreditsTitle"];
+        CreditsText.Text = loc["About.CreditsText"];
+        ThirdPartyButton.Content = loc["About.ThirdPartyButton"];
+        UpstreamButton.Content = loc["About.UpstreamButton"];
+        CcReferenceButton.Content = loc["About.CcReferenceButton"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];
     }
 }

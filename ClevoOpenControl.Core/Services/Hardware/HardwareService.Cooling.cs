@@ -44,9 +44,12 @@ public sealed partial class HardwareService
         if (mode is PowerMode.Performance or PowerMode.Entertainment)
         {
             // FnKey carries the saved Dynamic Tuning (bit 7) and Turbo Fan (bit 6) preferences
-            // into cmd121/sub25 for both Performance and Entertainment modes.
-            if (DchuProtocol.TryReadAppLinear(288, 1, out var x288) && x288[0] == 1) payload |= 0x80;
-            if (DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
+            // into cmd121/sub25 for both Performance and Entertainment modes. Only forward
+            // each bit when the probe confirmed that this firmware declares the feature.
+            if (Capabilities.HasDtt &&
+                DchuProtocol.TryReadAppLinear(288, 1, out var x288) && x288[0] == 1) payload |= 0x80;
+            if (Capabilities.HasTurboFanSwitch &&
+                DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
         }
         bool command = DchuProtocol.SetSubCommand(121, 25, payload);
         if (!command)

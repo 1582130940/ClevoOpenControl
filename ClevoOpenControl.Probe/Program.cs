@@ -106,6 +106,12 @@ internal static class Program
             }
         }
 
+        var internalDisplay = DisplayModeService.GetSnapshot();
+        if (internalDisplay.Available)
+            Console.WriteLine($"  internal display      {internalDisplay.Width}x{internalDisplay.Height}@{internalDisplay.RefreshRate} Hz, {internalDisplay.Modes.Count} modes ({internalDisplay.DisplayName})");
+        else
+            Console.WriteLine("  internal display      off or unavailable");
+
         if (telemetry is not null)
         {
             Console.WriteLine("Telemetry:");

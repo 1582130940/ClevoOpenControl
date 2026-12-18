@@ -62,6 +62,7 @@
                             <StackPanel>
                                 <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" />
                                 <WrapPanel x:Name="ZoneSwatchesPanel" />
+                                <ui:Button x:Name="ZoneFillAllButton" Style="{StaticResource AppButtonStyle}" Click="ZoneFillAllButton_Click" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
                         <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
@@ -69,19 +70,24 @@
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock x:Name="PerKeyHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <ui:Button x:Name="PerKeyFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyFillButton_Click" Margin="0,0,8,0" />
-                                    <ui:Button x:Name="PerKeyClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyClearButton_Click" />
-                                </StackPanel>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <ui:Button x:Name="PerKeyFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyFillButton_Click" Margin="0,0,8,6" />
+                                    <ui:Button x:Name="PerKeyClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyClearButton_Click" Margin="0,0,8,6" />
+                                    <ComboBox x:Name="PerKeyRowCombo" Width="92" Margin="0,0,8,6" SelectionChanged="PerKeyRowCombo_SelectionChanged" />
+                                    <ui:Button x:Name="PerKeyRowFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowFillButton_Click" Margin="0,0,8,6" />
+                                    <ui:Button x:Name="PerKeyRowClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowClearButton_Click" Margin="0,0,0,6" />
+                                </WrapPanel>
                             </StackPanel>
                         </Border>
                         <StackPanel x:Name="ColorEditorPanel" Margin="0,8,0,0" ToolTipService.ShowOnDisabled="True">
                             <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" />
                             <controls:InlineColorPicker x:Name="KeyboardColorPicker" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" />
-                        </StackPanel>
+                        <WrapPanel Margin="0,8,0,0">
+                            <ui:Button x:Name="KeyboardOffButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="KeyboardRestoreButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
+                            <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 
@@ -93,6 +99,17 @@
                             <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" />
                         </Border>
                         <TextBlock x:Name="LightBarSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock x:Name="LightBarPresetTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="LightBarPresetCombo" />
+                            </StackPanel>
+                            <ui:Button x:Name="LightBarPresetApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="LightBarPresetApplyButton_Click" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+                        </Grid>
                         <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" />
                         <UniformGrid x:Name="LightBarEffectPanel" Columns="2" />
 
@@ -125,9 +142,11 @@
                             <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                         <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,4" />
-                        <StackPanel Orientation="Horizontal">
-                            <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" />
-                        </StackPanel>
+                        <WrapPanel Margin="0,4,0,0">
+                            <ui:Button x:Name="LightBarOffButton" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="LightBarRestoreButton" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
+                            <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
@@ -68,6 +69,7 @@ public sealed class DiscreteGpuService : IDisposable
     private const int Windows10Version2004Build = 19041;
     private static readonly TimeSpan RestartCooldown = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AdapterCacheLifetime = TimeSpan.FromSeconds(5);
+    private static readonly ConcurrentDictionary<string, string> DisplayNameCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ProtectedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "System", "Registry", "MemCompression", "smss.exe", "csrss.exe", "wininit.exe",
@@ -145,67 +147,91 @@ public sealed class DiscreteGpuService : IDisposable
         {
             var activities = new List<GpuAdapterActivity>();
             foreach (var adapter in GetAdapters())
-            {
-                var state = _power.GetState(adapter);
-                if (state != GpuPowerState.Active)
-                {
-                    // D3/disabled/unknown: do not query vendor tools or counters because that can
-                    // wake the GPU, so a missing or disabled device is never brought back up.
-                    activities.Add(new GpuAdapterActivity
-                    {
-                        DeviceInstanceId = adapter.DeviceInstanceId,
-                        Name = adapter.Name,
-                        IsDiscrete = adapter.IsDiscrete,
-                        PowerState = state,
-                    });
-                    continue;
-                }
-
-                bool displayKnown = false, displayConnected = false;
-                bool? nativeDisplay = DisplayPathService.IsDisplayAttached(adapter.Luid);
-                if (nativeDisplay.HasValue)
-                {
-                    displayKnown = true;
-                    displayConnected = nativeDisplay.Value;
-                }
-                else if (adapter.IsDiscrete && OsHardwareProvider.IsNvidiaGpuName(adapter.Name) &&
-                         ResolveNvidiaSmi() is { } smiForDisplay)
-                {
-                    // Fall back to nvidia-smi only when the native display path query is unavailable.
-                    (displayKnown, displayConnected) = QueryDisplayActive(smiForDisplay);
-                }
-
-                var processes = includeProcesses ? QueryProcesses(adapter) : [];
-                activities.Add(new GpuAdapterActivity
-                {
-                    DeviceInstanceId = adapter.DeviceInstanceId,
-                    Name = adapter.Name,
-                    IsDiscrete = adapter.IsDiscrete,
-                    PowerState = state,
-                    DisplayStateKnown = displayKnown,
-                    DisplayConnected = displayConnected,
-                    Processes = processes,
-                });
-            }
+                activities.Add(BuildActivity(adapter, includeProcesses));
             return (IReadOnlyList<GpuAdapterActivity>)activities;
         }).ConfigureAwait(false);
     }
 
     /// <summary>
+    /// Loads one adapter's activity. The GPU management dialog uses this to load process
+    /// details only for the selected adapter instead of enumerating every GPU on each open.
+    /// </summary>
+    public async Task<GpuAdapterActivity?> GetAdapterActivityAsync(string deviceInstanceId, bool includeProcesses = true)
+    {
+        if (AppEnvironment.IsSafeMode)
+            return CreateMockActivities().FirstOrDefault(a =>
+                string.Equals(a.DeviceInstanceId, deviceInstanceId, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(deviceInstanceId)) return null;
+        return await Task.Run(() =>
+        {
+            var adapter = GetAdapters().FirstOrDefault(a =>
+                string.Equals(a.DeviceInstanceId, deviceInstanceId, StringComparison.OrdinalIgnoreCase));
+            return adapter is null ? null : BuildActivity(adapter, includeProcesses);
+        }).ConfigureAwait(false);
+    }
+
+    private GpuAdapterActivity BuildActivity(GpuAdapterInfo adapter, bool includeProcesses)
+    {
+        var state = _power.GetState(adapter);
+        if (state != GpuPowerState.Active)
+        {
+            // D3/disabled/unknown: do not query vendor tools or counters because that can
+            // wake the GPU, so a missing or disabled device is never brought back up.
+            return new GpuAdapterActivity
+            {
+                DeviceInstanceId = adapter.DeviceInstanceId,
+                Name = adapter.Name,
+                IsDiscrete = adapter.IsDiscrete,
+                PowerState = state,
+            };
+        }
+
+        bool displayKnown = false, displayConnected = false;
+        bool? nativeDisplay = DisplayPathService.IsDisplayAttached(adapter.Luid);
+        if (nativeDisplay.HasValue)
+        {
+            displayKnown = true;
+            displayConnected = nativeDisplay.Value;
+        }
+        else if (adapter.IsDiscrete && OsHardwareProvider.IsNvidiaGpuName(adapter.Name) &&
+                 ResolveNvidiaSmi() is { } smiForDisplay)
+        {
+            // Fall back to nvidia-smi only when the native display path query is unavailable.
+            (displayKnown, displayConnected) = QueryDisplayActive(smiForDisplay);
+        }
+
+        var processes = includeProcesses ? QueryProcesses(adapter) : [];
+        return new GpuAdapterActivity
+        {
+            DeviceInstanceId = adapter.DeviceInstanceId,
+            Name = adapter.Name,
+            IsDiscrete = adapter.IsDiscrete,
+            PowerState = state,
+            DisplayStateKnown = displayKnown,
+            DisplayConnected = displayConnected,
+            Processes = processes,
+        };
+    }
+
+    /// <summary>
     /// Returns the activity shown in the Dashboard summary: the active GPU mode's primary
-    /// adapter (discrete unless the machine is in Integrated GPU mode).
+    /// adapter (discrete unless the machine is in Integrated GPU mode). Process details are
+    /// collected only for that primary adapter.
     /// </summary>
     public async Task<GpuAdapterActivity> GetPrimaryActivityAsync(bool includeProcesses = true)
     {
-        var activities = await GetAdapterActivitiesAsync(includeProcesses).ConfigureAwait(false);
-        if (activities.Count == 0) return new GpuAdapterActivity();
+        var states = await GetAdapterActivitiesAsync(includeProcesses: false).ConfigureAwait(false);
+        if (states.Count == 0) return new GpuAdapterActivity();
         bool preferIntegrated = false;
         if (!AppEnvironment.IsSafeMode && _hardware.Capabilities.HasGpuSwitch)
             preferIntegrated = _hardware.GetGpuSwitchInfo()?.CurrentMode == GpuMode.Integrated;
         var primary = preferIntegrated
-            ? activities.FirstOrDefault(a => !a.IsDiscrete)
-            : activities.FirstOrDefault(a => a.IsDiscrete);
-        return primary ?? activities[0];
+            ? states.FirstOrDefault(a => !a.IsDiscrete)
+            : states.FirstOrDefault(a => a.IsDiscrete);
+        primary ??= states[0];
+        if (!includeProcesses) return primary;
+        var full = await GetAdapterActivityAsync(primary.DeviceInstanceId, includeProcesses: true).ConfigureAwait(false);
+        return full ?? primary;
     }
 
     public DiscreteGpuBlockReason GetRestartBlockReason(GpuAdapterActivity activity)
@@ -431,13 +457,20 @@ public sealed class DiscreteGpuService : IDisposable
     {
         var result = new Dictionary<int, DiscreteGpuProcessInfo>();
 
+        // Start the NVIDIA query concurrently with the Windows GPU Engine counters: both are
+        // independent and nvidia-smi has process-start overhead, so overlapping them removes
+        // the sequential delay when the management dialog opens.
+        Task<List<DiscreteGpuProcessInfo>>? nvidiaTask = null;
+        if (adapter is not null && OsHardwareProvider.IsNvidiaGpuName(adapter.Name) && ResolveNvidiaSmi() is { } smi)
+            nvidiaTask = Task.Run(() => QueryNvidiaProcesses(smi));
+
         // Windows GPU Engine counters are vendor-neutral and list every process with an engine
         // instance on this adapter, including D3D games that vendor compute lists may omit.
         if (adapter is { Luid: not null })
         {
             try
             {
-                string[] instances = new PerformanceCounterCategory("GPU Engine").GetInstanceNames();
+                string[] instances = _perfSampler.GetCachedInstanceNames();
                 var seenPids = new HashSet<int>();
                 foreach (string instance in instances)
                 {
@@ -454,10 +487,14 @@ public sealed class DiscreteGpuService : IDisposable
         }
 
         // NVIDIA's process list also covers compute contexts; merge it for NVIDIA adapters only.
-        if (adapter is not null && OsHardwareProvider.IsNvidiaGpuName(adapter.Name) && ResolveNvidiaSmi() is { } smi)
+        if (nvidiaTask is not null)
         {
-            foreach (var info in QueryNvidiaProcesses(smi))
-                result.TryAdd(info.Pid, info);
+            try
+            {
+                foreach (var info in nvidiaTask.GetAwaiter().GetResult())
+                    result.TryAdd(info.Pid, info);
+            }
+            catch { }
         }
 
         return result.Values
@@ -500,14 +537,18 @@ public sealed class DiscreteGpuService : IDisposable
 
     private static string ResolveDisplayName(string name, string path)
     {
+        if (DisplayNameCache.TryGetValue(path, out var cached)) return cached;
+        string resolved = name;
         try
         {
             var version = FileVersionInfo.GetVersionInfo(path);
-            if (!string.IsNullOrWhiteSpace(version.FileDescription)) return version.FileDescription.Trim();
-            if (!string.IsNullOrWhiteSpace(version.ProductName)) return version.ProductName.Trim();
+            if (!string.IsNullOrWhiteSpace(version.FileDescription)) resolved = version.FileDescription.Trim();
+            else if (!string.IsNullOrWhiteSpace(version.ProductName)) resolved = version.ProductName.Trim();
         }
         catch { }
-        return name;
+        if (DisplayNameCache.Count > 2048) DisplayNameCache.Clear();
+        DisplayNameCache[path] = resolved;
+        return resolved;
     }
 
     private static List<DiscreteGpuProcessInfo> QueryNvidiaProcesses(string nvidiaSmi)

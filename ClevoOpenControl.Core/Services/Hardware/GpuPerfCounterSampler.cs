@@ -20,6 +20,31 @@ internal sealed class GpuPerfCounterSampler : IDisposable
     private bool _disposed;
 
     /// <summary>
+    /// Returns the cached GPU Engine instance names (refreshed at most every 4 s) so callers
+    /// can discover process IDs without enumerating the performance category a second time.
+    /// </summary>
+    public string[] GetCachedInstanceNames()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return [];
+            EnsureInstancesLocked();
+            return _instances;
+        }
+    }
+
+    private void EnsureInstancesLocked()
+    {
+        if (_instances.Length != 0 && DateTime.UtcNow - _instancesAtUtc < InstanceCacheLifetime) return;
+        try
+        {
+            _instances = new PerformanceCounterCategory(CategoryName).GetInstanceNames();
+            _instancesAtUtc = DateTime.UtcNow;
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// Sums utilization per process across matching GPU Engine instances. Newly created rate
     /// counters are primed and given a short sampling window so the first call still returns
     /// a usable reading. The returned values are clamped to 0..100 per process.
@@ -29,18 +54,8 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         lock (_gate)
         {
             if (_disposed) return new Dictionary<int, double>();
-            if (_instances.Length == 0 || DateTime.UtcNow - _instancesAtUtc >= InstanceCacheLifetime)
-            {
-                try
-                {
-                    _instances = new PerformanceCounterCategory(CategoryName).GetInstanceNames();
-                    _instancesAtUtc = DateTime.UtcNow;
-                }
-                catch
-                {
-                    if (_instances.Length == 0) return new Dictionary<int, double>();
-                }
-            }
+            EnsureInstancesLocked();
+            if (_instances.Length == 0) return new Dictionary<int, double>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var matching = new List<PerformanceCounter>();
             bool primed = false;
@@ -106,18 +121,8 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         lock (_gate)
         {
             if (_disposed) return null;
-            if (_instances.Length == 0 || DateTime.UtcNow - _instancesAtUtc >= InstanceCacheLifetime)
-            {
-                try
-                {
-                    _instances = new PerformanceCounterCategory(CategoryName).GetInstanceNames();
-                    _instancesAtUtc = DateTime.UtcNow;
-                }
-                catch
-                {
-                    if (_instances.Length == 0) return null;
-                }
-            }
+            EnsureInstancesLocked();
+            if (_instances.Length == 0) return null;
             string[] instances = _instances;
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

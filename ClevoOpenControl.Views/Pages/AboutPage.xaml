@@ -21,17 +21,51 @@
                             <TextBlock x:Name="AboutSubtitle" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                     </Grid>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
-                    </StackPanel>
+                        <TextBlock Grid.Column="1" x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
+                    </Grid>
                     <WrapPanel>
                         <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6" />
-                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,8,6" />
-                        <ui:Button x:Name="DonationButton" Style="{StaticResource AppButtonStyle}" Click="DonationButton_Click" Margin="0,0,0,6" />
+                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,6" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
+
+            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="340" MaxColumns="2" Margin="0,12,0,0">
+                <Border x:Name="DonationCard" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="DonationTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
+                        <Border Width="190" Height="190" HorizontalAlignment="Left" CornerRadius="{DynamicResource PopupCornerRadius}"
+                                Background="#FF1E1E1E" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                ClipToBounds="True">
+                            <Image x:Name="DonationImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"
+                                   Source="pack://application:,,,/ClevoOpenControl.Views;component/Assets/Donate/donate.png" />
+                        </Border>
+                        <TextBlock x:Name="DonationText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                        <TextBlock x:Name="DonationNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="ProjectCard" Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="ProjectTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
+                        <TextBlock x:Name="ProjectDesc" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <TextBlock x:Name="CreditsTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
+                        <TextBlock x:Name="CreditsText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <WrapPanel>
+                            <ui:Button x:Name="ThirdPartyButton" Style="{StaticResource AppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="UpstreamButton" Style="{StaticResource AppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="CcReferenceButton" Style="{StaticResource AppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </controls:AdaptiveCardPanel>
 
             <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="2,12,2,0" />
         </StackPanel>

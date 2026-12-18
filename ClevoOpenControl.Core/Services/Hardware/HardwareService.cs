@@ -130,6 +130,7 @@ public sealed partial class HardwareService : IDisposable
             return new HardwareCapabilities
             {
                 IsSafeMode = true,
+                IsClevoPlatform = true,
                 CpuVendor = CpuVendor.Intel,
                 HasNvidiaGpu = true,
                 HasAmdGpu = false,
@@ -153,6 +154,7 @@ public sealed partial class HardwareService : IDisposable
                 HasTurboFanSwitch = true,
                 HasFanOffsetControl = true,
                 HasNoiselessMode = true,
+                HasDtt = true,
                 HasPl1Pl2 = true,
                 HasGpuSwitch = true,
                 GpuIntegratedSupported = true,
@@ -315,9 +317,16 @@ public sealed partial class HardwareService : IDisposable
         double? gpuPower = hasNvidiaGpu ? device.Item9 : null;
         bool hasNpuUsage = npuName is not null && device.Item10.HasValue;
         bool gpuPowerLimit = hasNvidiaGpu && device.Item11;
-        bool hasClevoWmi = device.Item12;
+        // Vendor-specific DCHU commands are only meaningful on Clevo/Insyde hardware.
+        // Require a Clevo ACPI bridge (CLV0001/CLV0002) or Clevo PCI subsystem vendor 0x1558
+        // before exposing any DCHU-backed write feature, so a portable build on another OEM
+        // machine cannot touch unrelated firmware with Clevo command IDs.
+        bool isClevoPlatform = acpiDevices.Any(d =>
+                                  ClevoHardware.CoreAcpiIds.Contains(d.DeviceId, StringComparer.OrdinalIgnoreCase))
+                              || clevoModelId != 0;
+        bool hasClevoWmi = device.Item12 && isClevoPlatform;
         var dchuRaw = dchuRawTask.Result;
-        bool hasDchu = dchuRaw.Item1;
+        bool hasDchu = dchuRaw.Item1 && isClevoPlatform;
         byte[] buf12 = dchuRaw.Item2;
         byte[] buf13 = dchuRaw.Item3;
         bool hasFanInfo = dchuRaw.Item4;
@@ -346,6 +355,7 @@ public sealed partial class HardwareService : IDisposable
         }
         bool fanless = haveWmiFlags && (wmi122 & 0x8000) != 0;
         bool cpuOcSupported = haveWmiFlags && (wmi16 & 0x40) != 0;
+        bool dttSupported = haveWmiFlags && (wmi96 & 0x1000) != 0;
         bool fanOffsetAllowed = !haveWmiFlags || (wmi96 & 0x0400) == 0;
 
         var pawnIo = pawnIoTask.Result;
@@ -365,7 +375,7 @@ public sealed partial class HardwareService : IDisposable
         double? ecGpuTemp = PlausibleTemp(buf12[21]);
 
         // Keyboard type / LED capabilities (CC 4.0 cmd 13 layout).
-        int kbType = hasFanInfo ? buf13[15] : 0;
+        int kbType = isClevoPlatform && hasFanInfo ? buf13[15] : 0;
         _legacyKbType = kbType;
         if (kbType is 3 or 19 or 35 or 51 or 243) kbType = 3;
         bool perKey = hasDchu && DchuProtocol.TryReadAppLinear(AppPerKeyStatus, 1, out var pk) && pk[0] == 0;
@@ -373,7 +383,8 @@ public sealed partial class HardwareService : IDisposable
         if (kbType == 3 && !perKey && hasDchu) perKey = true;
         KeyboardBackend backend = (kbType == 3 || perKey) ? KeyboardBackend.PerKey
             : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
-        bool perKeyCustom = backend == KeyboardBackend.PerKey && PerKeyHidService.IsPresent();
+        if (!isClevoPlatform) backend = KeyboardBackend.None;
+        bool perKeyCustom = isClevoPlatform && backend == KeyboardBackend.PerKey && PerKeyHidService.IsPresent();
         int multiZoneCount = 0;
         if (backend == KeyboardBackend.MultiZone)
         {
@@ -408,9 +419,11 @@ public sealed partial class HardwareService : IDisposable
         if (backend == KeyboardBackend.MultiZone && multiZoneCount == 0) multiZoneCount = 3;
 
         // Light bar: extended capability bit cap[23] & 0x80 (_000F_2004), CC hotkey flag
-        // or the dedicated 048D:8911 / usage FF89:00CD HID collection.
-        bool lightBar = cap is not null && extendedCap && (cap[23] & 0x80) != 0;
-        lightBar |= ReadCcHotkeyFlag("SupportLightbar") || LightBarService.IsHardwarePresent();
+        // or the dedicated 048D:8911 / usage FF89:00CD HID collection. The X58 AppSettings
+        // layout and HID report are Clevo-specific, so never expose them without a Clevo gate.
+        bool lightBar = isClevoPlatform && hasDchu && cap is not null && extendedCap && (cap[23] & 0x80) != 0;
+        lightBar |= isClevoPlatform && hasDchu &&
+                    (ReadCcHotkeyFlag("SupportLightbar") || LightBarService.IsHardwarePresent());
 
         // Fan channels: cmd13[12] = FANQ count (1..4), cmd13[50] = presence bitmask
         // (bit0 CPU, bit1 GPU1, bit2 GPU2, bit3 SYS fan).
@@ -456,7 +469,7 @@ public sealed partial class HardwareService : IDisposable
         // The integrated adapter may be hidden from Windows while the MUX is in Discrete mode,
         // so the firmware package 21 mask remains the authority for the available modes.
         bool hasDiscreteGpu = discreteGpuName is not null;
-        bool gpuSwitchCap = cap is not null && (cap[18] & 0x01) != 0 && hasDiscreteGpu;
+        bool gpuSwitchCap = isClevoPlatform && hasDchu && cap is not null && (cap[18] & 0x01) != 0 && hasDiscreteGpu;
         bool touchpad = hasDchu && ((cap is not null && (cap[21] & 0x20) != 0) || Os.HasPrecisionTouchpad());
         bool camera = hasDchu && Os.HasCameraDevice();
         bool winFn = hasDchu && TryReadLiveKeyboard(out _);
@@ -516,6 +529,7 @@ public sealed partial class HardwareService : IDisposable
         return new HardwareCapabilities
         {
             IsSafeMode = false,
+            IsClevoPlatform = isClevoPlatform,
             CpuVendor = CpuIdentity.Vendor,
             HasNvidiaGpu = hasNvidiaGpu,
             HasAmdGpu = hasAmdGpu,
@@ -540,6 +554,7 @@ public sealed partial class HardwareService : IDisposable
             HasTurboFanSwitch = hasTurboSwitch,
             HasFanOffsetControl = hasFanOffset,
             HasNoiselessMode = noiselessMode,
+            HasDtt = dttSupported,
             HasPl1Pl2 = pl1Pl2,
             HasGpuSwitch = gpuSwitchCap,
             GpuIntegratedSupported = gpuSwitchCap,
@@ -557,7 +572,7 @@ public sealed partial class HardwareService : IDisposable
             HasClevoWmi = hasClevoWmi,
             HasKeyboardLed = backend != KeyboardBackend.None,
             HasPerKeyCustomColors = perKeyCustom,
-            HasLightBar = hasDchu && lightBar,
+            HasLightBar = isClevoPlatform && hasDchu && lightBar,
             HasKeyboardSleepTimer = backend != KeyboardBackend.None,
             HasBattery = hasBattery,
             HasBatteryChargeMode = chargeInfo is not null,
@@ -585,7 +600,8 @@ public sealed partial class HardwareService : IDisposable
             BoardVendor = boardVendor,
             CpuName = cpuName,
             GpuName = gpuName,
-            Notes = hasDchu ? string.Empty : "Insyde ACPI bridge not detected",
+            Notes = !isClevoPlatform ? "Clevo ACPI bridge not detected"
+                : !hasDchu ? "Insyde ACPI bridge not detected" : string.Empty,
         };
     }
 
