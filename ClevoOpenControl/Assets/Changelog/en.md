@@ -1,3 +1,37 @@
+## 0.0.2.16
+- GPU activity management is now available in every GPU mode and covers both integrated and discrete adapters: the dialog lets you select each GPU and list or close the apps using it. Restarting the GPU device remains limited to a discrete GPU in Hybrid or Dynamic mode with no display attached.
+- Unified slider rendering across all pages: track segments no longer draw stray caps at the minimum or maximum and tick marks align with the thumb travel. Stepped sliders keep detent ticks while continuous ranges stay tick-free.
+
+## 0.0.2.15
+- Fixed missing P-state and EPP descriptions so raw localization keys are no longer shown.
+- Trend charts now measure axis labels before laying out the plot so long values such as fan RPM are no longer clipped; fan-curve axis labels use measured alignment.
+- Redesigned Settings as a compact responsive card grid matching the other pages and moved secondary hints into tooltips.
+- Renamed the Fn Keys page to Misc and merged the firmware readout with the firmware-defined Fn shortcut list into one panel.
+- Redesigned About into a compact two-card layout showing update status release links changelog and donation entry and removed the single-option update channel selector.
+
+## 0.0.2.14
+- Unified processor policy labels and descriptions across Intel and AMD platforms.
+
+## 0.0.2.13
+- Added AMD family 17h–1Ah CPU telemetry through the signed PawnIO AMDFamily17 module (read-only Tctl/Tdie temperature package power and SVI2 voltage; no SMU mailbox PM-table or MSR writes). Setup helper and component health now install and check PawnIO on supported AMD CPUs.
+- Clarified P-state and EPP as Windows power-policy settings shared by Intel SpeedStep/Speed Shift and AMD CPPC with vendor-neutral labels and descriptions; retained integrated GPU core clocks when reported.
+- Added a secure PATH fallback for nvidia-smi that requires a valid Authenticode signature and NVIDIA version metadata.
+- Extended the blue-light filter gamma ramp to every active Windows display device through standard GDI independent of GPU vendor.
+
+## 0.0.2.12
+- Added automatic update checks in Settings: enabled by default every 24 hours with 12/24/72/168-hour intervals plus manual check last-check status and a release-page button.
+- Update notices use a non-modal banner above the current page and a one-time tray notice per version; safe mode and failed checks stay quiet.
+
+## 0.0.2.11
+- Gate Intel-only PawnIO telemetry (IntelMSR IntelPCHThermal IntelOOBMSM SmbusI801) and MSR-based readings to Intel CPUs; AMD and other CPUs use EC/ACPI/OS fallbacks and hide unsupported rows.
+- Gate nvidia-smi telemetry NVIDIA GPU power limits and dynamic boost headroom to NVIDIA adapters; require a writable range before allowing power-limit edits.
+- Use vendor-neutral processor policy labels on non-Intel CPUs and skip the PawnIO requirement in the setup helper and component health on non-Intel platforms.
+- OSD opacity now uses a 0–100% slider and slider rows are aligned across Settings and Dashboard.
+- Discrete GPU management in Hybrid and Dynamic modes now covers NVIDIA AMD and Intel adapters through Windows GPU Engine counters and display-path queries; device restart requires Windows 10 2004 or later and no display attached to the GPU.
+- Read NPU usage through the Windows GPU Engine neural counter for any ComputeAccelerator device including Intel AI Boost and AMD NPUs with persistent counter sampling so the first rate sample is not reported as zero.
+- Gate HAGS on WDDM 2.7 adapter support hide Windows power mode when the powrprof overlay API is unavailable and filter GPU counters by adapter LUID.
+- Logs now record only startup context failures and incomplete operations; repeated messages are suppressed for five minutes and local builds keep data and logs beside the executable.
+
 ## 0.0.2.10
 - Check `ACPI\CLV0001` and `ACPI\CLV0002` from the bundled driver INF files during installation and cancel with a clear notice when a device is missing.
 - Recheck ACPI bridge devices and model identity at startup and warn when hardware has changed or disappeared.

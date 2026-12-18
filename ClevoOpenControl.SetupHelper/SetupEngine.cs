@@ -7,6 +7,7 @@ using System.Management;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using ClevoOpenControl.Services;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.SetupHelper;
@@ -68,8 +69,7 @@ public static class SetupEngine
     public static int Run(SetupOptions options, Action<SetupReport>? report)
     {
         string baseDir = AppContext.BaseDirectory;
-        _logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ClevoOpenControl", "logs", "setup-helper.log");
+        _logFile = Path.Combine(AppEnvironment.LogDir, "setup-helper.log");
         try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
 
         string pawnStatus = SetupText.T("Ready");
@@ -124,7 +124,9 @@ public static class SetupEngine
         }
         finally
         {
-            AppendLogRotating(_logFile, LogBuffer.ToString());
+            bool complete = pawnOk == true && componentsOk == true && acpiOk == true;
+            if (!options.DryRun && (exit != 0 || rebootRequired || !complete))
+                AppendLogRotating(_logFile, LogBuffer.ToString());
             Emit(done: true, running: false);
         }
         return exit;
@@ -225,7 +227,10 @@ public static class SetupEngine
                 log(SetupText.T("LogInstall", "pnputil.exe", $"/add-driver \"{infPath}\" /install"));
                 RunProcess("pnputil.exe", $"/add-driver \"{infPath}\" /install", out _);
             }
-            RunProcess("pnputil.exe", "/scan-devices", out _);
+            // /scan-devices was added in Windows 10 version 2004; /add-driver /install already
+            // binds matching devices on older builds that still support the app.
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+                RunProcess("pnputil.exe", "/scan-devices", out _);
             Thread.Sleep(1500);
             missingDrivers.RemoveAll(deviceId =>
                 ReadInstalledDriverVersion(deviceId) is not null && !string.IsNullOrWhiteSpace(ReadBoundInfName(deviceId)));
@@ -251,7 +256,7 @@ public static class SetupEngine
             }
         }
 
-        if (ReadPawnIoInstalledVersion() is null || !TryOpenPawnIoDevice())
+        if (CpuIdentity.NeedsPawnIo && (ReadPawnIoInstalledVersion() is null || !TryOpenPawnIoDevice()))
         {
             if (!missing.Any(m => m == "PawnIO")) missing.Add("PawnIO");
         }
@@ -326,6 +331,13 @@ public static class SetupEngine
     // ------------------------------------------------------------------
     private static int HandlePawnIo(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log, Action markReboot)
     {
+        if (!CpuIdentity.NeedsPawnIo)
+        {
+            // PawnIO serves the Intel telemetry modules and the read-only AMD family 17h-1Ah
+            // module; older/other platforms do not need the kernel driver.
+            setStatus(SetupText.T("PawnNotRequired"), true);
+            return 0;
+        }
         string setup = Path.Combine(baseDir, "drivers", "PawnIO_setup.exe");
         if (!File.Exists(setup))
         {
@@ -617,7 +629,7 @@ public static class SetupEngine
     {
         try
         {
-            var psi = new ProcessStartInfo(fileName, arguments)
+            var psi = new ProcessStartInfo(AppEnvironment.SystemTool(fileName), arguments)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,

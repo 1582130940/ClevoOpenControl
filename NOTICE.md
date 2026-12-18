@@ -13,13 +13,14 @@ The following third-party components are used or bundled:
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
 - **[LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** 0.9.6 — Mozilla Public
   License 2.0. Used unmodified as a NuGet dependency for supplemental GPU sensors. Source is available at the upstream
-  repository.
+  repository. It loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`,
+  `atiadlxx.dll`, `ControlLib.dll`); those libraries are not bundled.
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — MIT License. Used to build the installer.
 - **[PawnIO](https://github.com/namazso/PawnIO)** — LGPL-2.1-or-later. PawnIO 2.2.0 is bundled as
-  `drivers\PawnIO_setup.exe` and verified by SHA-256.
+  `drivers\PawnIO_setup.exe`; its download is pinned and verified by SHA-256 in `scripts/fetch-deps.ps1`.
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules
-  `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin` and `SmbusI801.bin` are distributed in
-  `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
+  `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin`, `SmbusI801.bin` and `AMDFamily17.bin` are distributed
+  in `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
 - **[.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** — GPL-3.0-or-later. The keycap
@@ -29,10 +30,12 @@ The following third-party components are used or bundled:
 ## Vendor and OEM binary payloads
 
 `drivers\AcpiBridge\*`, `drivers\AcpiBridge1\*` and `drivers\DCHU\InsydeDCHU.dll` contain unmodified OEM AcpiBridge
-driver packages and the DCHU interface, redistributed for device compatibility and driver repair. Copyright and all
-other rights remain with their respective owners and licensors. These binaries are not covered by this project's
-GPL-3.0-or-later license; the original OEM license terms apply. No ownership is claimed over these binaries, drivers,
-firmware or trademarks.
+driver packages and the DCHU interface, redistributed for device compatibility and driver repair. These components
+are required because the EC/DCHU interface is not exposed by native Windows APIs. Copyright and all other rights
+remain with their respective owners and licensors. These binaries are not covered by this project's
+GPL-3.0-or-later license; the original OEM license terms apply. Distributors are responsible for confirming that the
+OEM terms permit redistribution of these unmodified packages. No ownership is claimed over these binaries, drivers,
+firmware or trademarks. See `docs/PLATFORM.md` for the dependency and licensing summary.
 
 `drivers\PawnIO_setup.exe` is the unmodified PawnIO installer redistributed for installation and repair. It is
 subject to the PawnIO license, LGPL-2.1-or-later. See https://github.com/namazso/PawnIO and

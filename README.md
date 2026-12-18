@@ -33,8 +33,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
 | <img src="docs/screenshots/dashboard.png" width="100%" alt="Dashboard" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="Cooling" /> |
 | **Performance** | **Lighting** |
 | <img src="docs/screenshots/power.png" width="100%" alt="Performance" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
-| **Temperature** | **Fn keys** |
-| <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn keys" /> |
+| **Temperature** | **Misc** |
+| <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/misc.png" width="100%" alt="Misc" /> |
 | **Light theme** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -71,9 +71,11 @@ Screenshots are shared by all README languages and are refreshed only when the i
    files. When the .NET 11 Desktop Runtime is missing, setup downloads and installs it from Microsoft; if that fails,
    it shows the official download link so the runtime can be installed manually and setup rerun.
 3. The setup helper checks the required components and restores missing ones from the bundled `drivers\` folder:
-   AcpiBridge and AcpiBridge1 drivers, devices `ACPI\CLV0001` and `ACPI\CLV0002`, `CCDCHUService`, the private
-   `InsydeDCHU.dll`, and PawnIO with the signed `IntelMSR`, `IntelPCHThermal`, `IntelOOBMSM` and `SmbusI801` modules.
-   Restart Windows if prompted.
+   AcpiBridge and AcpiBridge1 drivers, devices `ACPI\CLV0001` and `ACPI\CLV0002`, `CCDCHUService` and the private
+   `InsydeDCHU.dll`. On Intel CPUs it also installs PawnIO with the signed `IntelMSR`, `IntelPCHThermal`,
+   `IntelOOBMSM` and `SmbusI801` modules. On AMD family 17h–1Ah CPUs it installs PawnIO with the read-only
+   `AMDFamily17` module for CPU temperature, package power and voltage. Other CPUs skip PawnIO and use ACPI/EC/Windows
+   fallbacks. Restart Windows if prompted.
 4. On first launch a notice explains the risks of direct ACPI, EC and hardware writes. Confirm it to enter the app.
    Startup checks the ACPI bridge devices and model identity and warns when the hardware has changed or an ACPI device
    has disappeared. If any component is still missing, the Dashboard shows a warning and **Settings → Drivers**
@@ -88,47 +90,73 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Responsive layout** — every page uses the same card layout. Cards keep their natural height, and wider or
   maximized windows gain extra columns instead of stretching single cards. The Dashboard stays compact at the default
   width and moves GPU switching into the upper row when maximized.
-- **Temperature** — CPU package and per-core temperatures, GPU core and memory temperatures, every memory module,
-  every disk, and PCH temperature; unreadable sensors show N/A. Core columns adjust to the card width and the package
-  value aligns with the value column. The trend chart switches between 15 minutes, 1 hour and 3 hours.
+- **Temperature** — CPU package temperature plus per-core readings and PCH temperature on Intel CPUs, GPU core and
+  memory temperatures, memory module temperatures on Intel SMBus systems, and disk temperatures; unsupported cards
+  and sensors are hidden and unreadable sensors show N/A. Core columns adjust to the card width and the package value
+  aligns with the value column. The trend chart switches between 15 minutes, 1 hour and 3 hours.
+- **GPU activity** — the GPU switch card shows GPU activity in every graphics mode and opens a GPU management
+  dialog. It lists apps using each present GPU (integrated or discrete) from Windows GPU Engine counters plus
+  NVIDIA's process list when available, and can close them; in Hybrid or Dynamic mode the discrete GPU device can
+  also be briefly restarted so Windows moves clients to the integrated GPU and the discrete GPU can power down.
+  System shell processes are left alone and the device is never left disabled. Power state detection and management
+  cover NVIDIA, AMD and Intel adapters; restarting requires Windows 10 2004 or later, administrator rights, Hybrid
+  or Dynamic mode and no display attached to the discrete GPU.
 - **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
   low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Maximum and MAX-Q modes force full duty through the
   PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
-- **Performance** — current MSR 0x610 and RAPL limits, PL1 and PL2 with their time windows, live CPU package power,
-  GPU power and total power, Control Center saved values and BIOS defaults. PL1, PL2 and PL1 time are editable within
-  1–330 W and 1–128 seconds; PL2 time has no separate DCHU field and shows N/A. Includes SpeedStep, Speed Shift EPP,
-  NVIDIA GPU power limit and Dynamic Boost headroom. The Windows features card holds hardware-accelerated GPU
-  scheduling (HAGS) and CPU core unparking, with a power trend chart at the bottom.
-- **Telemetry sources** — CPU temperature and package power come from the signed PawnIO `IntelMSR` module; PCH
-  temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; disk temperature prefers native NVMe SMART;
-  DDR5 memory temperature reads SPD5118 through PawnIO `SmbusI801`. LibreHardwareMonitor is used only for
-  supplemental GPU sensors such as VRAM junction temperature. When a hybrid GPU is in D3 sleep or disabled it is not
-  woken for polling, and the Dashboard marks the state. The sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
+- **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
+  GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
+  time are editable within 1–330 W and 1–128 seconds; PL2 time has no separate DCHU field and shows N/A. On Intel
+  CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
+  (P-state range and EPP, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels and are hidden if
+  unavailable. NVIDIA adapters add the GPU power limit and boost headroom when the driver exposes a writable range.
+  The Windows features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking, with a power
+  trend chart at the bottom.
+- **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
+  PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory
+  temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
+  module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are
+  performed. Other CPUs and unavailable AMD sensors fall back to ACPI thermal zones or the EC telemetry package and
+  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART; LibreHardwareMonitor supplements GPU sensors such as VRAM
+  junction temperature. GPU telemetry uses the installed NVIDIA driver's `nvidia-smi` with older-driver field
+  fallbacks; AMD sensors use LibreHardwareMonitor through the AMD display driver when available, and all vendors
+  fall back to Windows GPU counters filtered by adapter LUID. NPU usage is read from the Windows neural GPU Engine
+  counter for Intel AI Boost or AMD NPU devices when the installed driver exposes it; otherwise the row is hidden.
+  When a hybrid GPU is in D3 sleep or disabled it is not woken for polling, and the Dashboard marks the state. The
+  sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
 - **Lighting** — per-key RGB, 3/4/6-zone RGB and legacy DCHU 15-color keyboards, with a `CLEVO_GET` WMI fallback
   where available. Changes apply immediately. Per-key RGB supports per-key Blink, while Key ripple and FadeInOut are
   driven by a keyboard hook. Previews follow the hardware and respect Windows animation settings. The inline color
   picker provides a color field, hue strip, 16-color palette and R/G/B/HEX inputs, and disables itself when the
   current effect does not support custom colors. A summary below each preview shows the current effect, brightness,
   speed and color or zone count.
-- **Fn keys** — replaces the original Fn hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and
-  Caps/Num/Scroll status. The Fn page shows the EC version, Fn-lock state and the current machine's shortcut
-  definitions; Fn keys cannot be remapped. Power mode, touchpad, Fn lock and keyboard backlight use the app OSD,
-  while brightness, volume, mute and airplane mode use the native Windows OSD.
-- **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity defaults
-  to 50% and duration to 2 seconds, selectable from 1 to 5 seconds; every prompt has a centered icon badge.
+- **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
+  hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
+  combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
+  shortcut list; Fn keys cannot be remapped. Power mode, touchpad, Fn lock and keyboard backlight use the app
+  OSD, while brightness, volume, mute and airplane mode use the native Windows OSD.
+- **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
+  from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. Every prompt has a
+  centered icon badge.
 - **Battery** — battery gauge, capacity details, charge and discharge power, voltage and charging modes, verified
   again after applying a mode, plus a battery and power trend chart.
-- **Memory and NPU** — memory slot usage, type and speed, and Intel NPU usage.
+- **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
+  detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
   ACPI bridge information.
-- **Settings** — three languages, theme switching, sampling interval, a dedicated OSD card, startup behavior,
-  minimize to tray on close, auto-start task, Control Center shield, import and cleanup of old settings, unified
-  driver and dependency status rows, log retention and a log folder shortcut.
+- **Settings** — compact responsive card grid with three languages, theme switching, sampling interval, a dedicated
+  OSD card, startup behavior, minimize to tray on close, auto-start task, Control Center shield, import and cleanup
+  of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
+  24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
+  retention and a log folder shortcut. Secondary hints are shown as tooltips instead of always-visible paragraphs.
+- **About** — app information, version, update status, manual update check, release page, built-in changelog and
+  donation entry in two compact cards.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
-  EcoQoS is enabled in the tray and the working set is trimmed. Logs rotate automatically.
+  EcoQoS is enabled in the tray and the working set is trimmed. Automatic update checks only fetch public GitHub
+  release metadata; logs rotate automatically.
 
 ## Usage notes
 
@@ -137,10 +165,11 @@ Screenshots are shared by all README languages and are refreshed only when the i
   app wakes it normally. GPU switching requires a restart and asks for confirmation first. Closing the window hides
   to the tray by default, which can be changed in Settings.
 - **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
-  field and shows N/A. Live MSR 0x610 values depend on firmware RAPL availability and BIOS lock state; unavailable or
-  unconfigured fields show N/A. SpeedStep, EPP and core unparking edit Windows power-plan settings only and never
-  write MSRs. Core unparking changes the AC value only, restoring to 4%. EC firmware may override very low custom fan
-  curves at high temperature as a hardware guard; switching back to Auto restores the default strategy.
+  field and shows N/A. On Intel, live MSR 0x610/RAPL values depend on firmware availability and BIOS lock state;
+  unavailable or unconfigured fields show N/A. Processor policies such as P-state range and EPP edit Windows
+  power-plan settings only and never write MSRs; their labels follow the CPU vendor and the rows hide when Windows
+  does not expose them. Core unparking changes the AC value only, restoring to 4%. EC firmware may override very low
+  custom fan curves at high temperature as a hardware guard; switching back to Auto restores the default strategy.
 - **Lighting and battery** — the color picker and configuration summary update immediately. The blue-light filter
   uses display gamma ramps and is reapplied after display changes, resolution or refresh-rate changes, and system
   resume. Battery charge thresholds appear only when supported by firmware.
@@ -149,27 +178,41 @@ Screenshots are shared by all README languages and are refreshed only when the i
   expired samples are removed automatically, and uninstall deletes it with user data; nothing is uploaded. After a
   restart, minimize or resume from sleep, a sampling gap leaves only the latest continuous curve.
 - **Drivers and uninstall** — installation requires both `ACPI\CLV0001` and `ACPI\CLV0002` and cancels with a
-  notice on unsupported hardware. The setup helper checks and installs AcpiBridge, AcpiBridge1, `CCDCHUService`, DCHU
-  and PawnIO. The app also checks component health while running, reports missing items on the Dashboard and in
-  Settings, and can rerun the setup helper to repair them. Never run Control Center or Fn hotkeys and OSD alongside
-  COC.
+  notice on unsupported hardware. The setup helper checks and installs AcpiBridge, AcpiBridge1, `CCDCHUService` and
+  DCHU, plus PawnIO on Intel CPUs and AMD family 17h–1Ah CPUs. The app also checks component health while running,
+  reports missing items on the Dashboard and in Settings, and can rerun the setup helper to repair them. Never run
+  Control Center or Fn hotkeys and OSD alongside COC.
 
 ## Compatibility
 
 Clevo Open Control targets Clevo Insyde laptops and OEM models that expose both `ACPI\CLV0001` and `ACPI\CLV0002`
-ACPI bridges. The installer checks these devices and refuses other models, including Clevo AMI models. Capability
-probing decides which pages, switches, fan modes, performance controls and lighting backends are available;
-unconfirmed items are hidden. Flexikey macros and overclocking are not implemented.
+ACPI bridges, including Intel and AMD platforms. The installer checks these devices and refuses other models,
+including Clevo AMI models. Capability probing gates every feature by CPU vendor, GPU vendor, firmware flags and OS
+policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
+of failing. Flexikey macros and overclocking are not implemented.
+
+Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
+need the bundled PawnIO driver; NVIDIA telemetry and power limits need `nvidia-smi` from the NVIDIA driver; AMD GPU
+sensors depend on the AMD display driver; NPU usage needs Windows 11 and an NPU driver exposing ComputeAccelerator
+counters; HAGS and GPU device restart need Windows 10 2004 or later. The blue-light filter uses standard Windows GDI
+gamma ramps and is vendor-neutral across Intel, AMD and NVIDIA adapters. Bundled payload licensing, driver fallbacks
+and per-vendor notes are in [docs/PLATFORM.md](docs/PLATFORM.md).
 
 ## Download
 
 [![Download](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
+**Always use the latest release.** Older versions may miss hardware-gating fixes, driver compatibility updates and
+security fixes, and are not supported. COC checks GitHub Releases automatically by default (every 24 hours); you can
+change the interval or check manually in **Settings → Updates**. The About page also has a manual check and opens the
+release page.
+
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
 first, then run the installer. Setup verifies the Clevo Insyde ACPI bridge hardware before installing drivers. When the
 .NET 11 Desktop Runtime is missing, setup downloads and installs it from Microsoft, showing the official download link
 if that fails, then launches the setup helper for component checks and driver repair. Settings, trend history and logs
-are kept under `%LOCALAPPDATA%\ClevoOpenControl`; in-place updates preserve them and uninstall removes them.
+are kept under `%LOCALAPPDATA%\ClevoOpenControl` for installed builds, while local build runs keep them beside the
+executable; in-place updates preserve installed data and uninstall removes it.
 
 ## Build
 
@@ -208,8 +251,8 @@ To preview the UI locally:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware or system settings. Requirements: Windows 10 1809 or
-Windows 11 x64 and PowerShell 5.1 or later.
+Safe mode loads no hardware DLL and writes no hardware or system settings. Requirements: Windows 10 1809+
+(LTSC/Enterprise) or Windows 11 23H2+ (x64), matching .NET 11 support, and PowerShell 5.1 or later.
 
 ## Translations
 
@@ -250,21 +293,26 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI queries and fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
-| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | MSR, PCH and SMBus telemetry |
+| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus and read-only AMD family 17h–1Ah telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Supplemental GPU sensors |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI icon font |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or
 upstream binaries. Their copyright remains with their respective owners and they are not covered by this project's
-GPL license. No ownership is claimed over any vendor binary, driver, firmware or trademark.
+GPL license. No ownership is claimed over any vendor binary, driver, firmware or trademark. LibreHardwareMonitor
+loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`, `atiadlxx.dll`,
+`ControlLib.dll`) and does not bundle them. See [docs/PLATFORM.md](docs/PLATFORM.md).
 
 ## Logs and cleanup
 
-Settings, trend history and logs live under `%LOCALAPPDATA%\ClevoOpenControl` (`settings.json`,
-`trend-history.bin` and `logs\`). Logging is event-driven, duplicate messages are merged, logs rotate at a size limit
-with one backup, and entries older than the configured retention period are removed; the default is 3 days.
-**Open log folder** in Settings opens the folder.
+Installed builds store settings, trend history and logs under `%LOCALAPPDATA%\ClevoOpenControl` (`settings.json`,
+`trend-history.bin`, `logs\app.log` and `logs\setup-helper.log`). Local source or build-output runs are not installed
+copies: they keep `data\` and `logs\` beside the executable so test logs never mix with installed logs. The log
+records the startup context plus failures and incomplete or partial operations; routine successful actions stay
+silent. Identical messages are suppressed for five minutes, logs rotate at a size limit with one backup, and entries
+older than the configured retention period are removed; the default is 3 days. **Open log folder** in Settings opens
+the active log folder.
 
 Import and cleanup prefers the Control Center and Fn hotkeys and OSD uninstall paths, removing UWP and MSI packages,
 leftover services, install folders, shortcuts, startup entries and unsupported configuration files while keeping
@@ -272,12 +320,15 @@ leftover services, install folders, shortcuts, startup entries and unsupported c
 
 ## Cautions
 
-- EC, ACPI and MSR writes can destabilize a laptop. Use only features on hardware you own; fan curves, fan offset,
-  power limits, GPU power limits, GPU switching, charging thresholds and driver updates are applied at your own risk.
+- EC and ACPI firmware writes, GPU controls and driver changes can destabilize a laptop. Use only features on
+  hardware you own; fan curves, fan offset, power limits, GPU power limits, GPU switching, charging thresholds and
+  driver updates are applied at your own risk.
 - Uninstall the original Control Center and Fn hotkeys and OSD before installing COC and never run them alongside it.
 - Uninstalling the original Control Center may remove AcpiBridge or DCHU components. The setup helper checks and
   restores them on first install, on every update and on demand.
 - GPU switching, driver setup and cleanup may require a restart; confirmation is requested first.
+- Closing apps in GPU management and briefly restarting the GPU device can close apps using that GPU; save your work
+  first. Restarting the device is only offered for a discrete GPU in Hybrid or Dynamic mode with no display attached.
 
 ## Donation
 

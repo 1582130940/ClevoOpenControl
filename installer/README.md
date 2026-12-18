@@ -6,11 +6,16 @@ The installer is built with [FluentSetup](https://github.com/TIANLI0/FluentSetup
 
 Driver payloads are committed under `drivers\`:
 
-- `PawnIO_setup.exe` — PawnIO 2.2.0 installer
+- `PawnIO_setup.exe` — PawnIO 2.2.0 installer for Intel and supported AMD telemetry modules (LGPL-2.1-or-later)
 - `PawnIO.version` — expected PawnIO version `2.2.0.0`
-- `AcpiBridge1\` — `ACPI\CLV0002` package
-- `AcpiBridge\` — `ACPI\CLV0001` package
-- `DCHU\InsydeDCHU.dll` — DCHU interface copied into the app directory
+- `AcpiBridge1\` — `ACPI\CLV0002` package (unmodified OEM package)
+- `AcpiBridge\` — `ACPI\CLV0001` package (unmodified OEM package)
+- `DCHU\InsydeDCHU.dll` — DCHU interface copied into the app directory (unmodified OEM binary)
+
+The AcpiBridge and DCHU payloads are required for EC/DCHU communication and are not covered by the project's GPL
+license; OEM terms apply. PawnIO's license text ships in `PawnIO\COPYING.txt`. Vendor GPU libraries (`nvidia-smi`,
+`nvapi64.dll`/`nvml.dll`, `atiadlxx.dll`, `ControlLib.dll`) are not bundled; see `docs/PLATFORM.md` for the full
+dependency and OS version matrix.
 
 ## Build
 
@@ -43,8 +48,10 @@ back the installed files, shortcuts and registration. The check itself writes no
 - Installs the app, setup helper and dependencies into `%ProgramFiles%\Clevo Open Control`.
 - Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` first; missing ACPI hardware cancels and rolls back the install.
 - Runs `ClevoOpenControl.SetupHelper.exe --silent` to check `InsydeDCHU.dll`, the `ACPI\CLV0001` and `ACPI\CLV0002`
-  devices and their drivers, `CCDCHUService` and PawnIO.
-- Installs PawnIO when missing, updates it when older and skips it when current.
+  devices and their drivers, `CCDCHUService` and PawnIO (Intel CPUs and AMD family 17h–1Ah CPUs).
+- Installs PawnIO when missing, updates it when older and skips it when current; other CPU platforms skip PawnIO
+  because no matching telemetry module is bundled. The installer minimum is Windows 10 build 17763 (1809);
+  `pnputil /add-driver` requires Windows 10 1607+ and the app's GPU restart feature requires Windows 10 2004+.
 - Handles AcpiBridge and AcpiBridge1 independently, installing newer matching drivers and removing strictly older
   leftover packages with the same original INF name.
 - Treats exit code 3010 and "restart required" output as success and reports that Windows must restart.
@@ -53,7 +60,8 @@ back the installed files, shortcuts and registration. The check itself writes no
 
 The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
 Settings, with component and driver status, progress, log copy and re-check. It reads the same `Assets\Lang\*.json`
-resources and language manifest as the main app.
+resources and language manifest as the main app. It writes `setup-helper.log` only when a step fails or is incomplete;
+successful runs keep the log in the UI only.
 
 ## Scripts
 
