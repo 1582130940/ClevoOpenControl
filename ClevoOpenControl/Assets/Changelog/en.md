@@ -1,3 +1,8 @@
+## 0.0.2.18
+- GPU management can close selected apps: tick one or more apps in the list and use Close selected, while Close all apps remains available.
+- Disabled fan controls and a blocked Custom fan mode now show a visible caution reason below the card header instead of only a tooltip.
+- Unified spacing across pages and dialogs: inline icons use 8 px gaps, card icons match the CardControl 14 px gap, metric rows share one height, setting rows share one pitch and title, caption and body gaps follow one scale.
+
 ## 0.0.2.17
 - Turbo fan now requires the v1.0 capability packet flag byte 16 bit 4 and a readable AppSettings slot; unsupported controls stay hidden instead of failing after a click.
 - Fan mode restrictions apply before any write: Noiseless is limited to Automatic mode, Turbo fan is unavailable in Custom mode and while Noiseless is active, and Custom is unavailable while Turbo fan is on; blocked controls show a caution icon and explain why.

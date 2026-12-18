@@ -738,5 +738,9 @@
   "Fan.Noiseless.TurboOn": "请先关闭涡轮风扇",
   "Fan.TurboFan.CustomOnly": "自定义风扇模式下不可用",
   "Fan.TurboFan.NoiselessOn": "请先关闭寂静模式",
-  "Fan.Custom.TurboOn": "请先关闭涡轮风扇"
+  "Fan.Custom.TurboOn": "请先关闭涡轮风扇",
+  "Gpu.Manage.CloseSelected": "关闭所选应用 ({0})",
+  "Gpu.Manage.CloseSelectedTip": "请先在上方勾选要关闭的应用",
+  "Gpu.ConfirmCloseSelected.Title": "关闭所选应用",
+  "Gpu.ConfirmCloseSelected.Message": "将关闭所选的 {0} 个应用，未保存的数据可能会丢失。是否继续？"
 }
