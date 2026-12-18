@@ -239,7 +239,7 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 PowerShell 5.1
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 补充 GPU 传感器来源。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趋势图交互与历史记录持久化策略参考。
 
-完整的上游参考清单、归属时间线与 Rust 迁移规划见 [docs/UPSTREAMS.md](docs/UPSTREAMS.md) 与 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
+完整的上游参考清单、归属时间线、Control Center 3.0 参考与 Rust 迁移规划见 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 与 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
 
 ## 第三方组件与二进制声明
 
