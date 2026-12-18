@@ -28,9 +28,12 @@ public partial class CoolingPage : UserControl
     private bool _drawingPreview;
     private bool _fanOffsetUpdating;
     private bool _curveSmoothed;
+    private bool _curveDirty;
     private bool _smoothHintShown;
     private bool _applyingCurveChange;
+    private int _appliedFanOffset;
     private const string FanCurveFileSchema = "coc.fan-curves.v1";
+    private static readonly JsonSerializerOptions CurveJsonOptions = new() { WriteIndented = true };
 
     public CoolingPage()
     {
@@ -112,7 +115,7 @@ public partial class CoolingPage : UserControl
     {
         bool editable = mode == FanMode.Custom;
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
-        if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable;
+        if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable && _curveDirty;
         if (FanResetButton is not null) FanResetButton.IsEnabled = editable;
         if (FanSmoothButton is not null) FanSmoothButton.IsEnabled = editable && !_curveSmoothed;
         if (FanCurveHint is not null) FanCurveHint.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
@@ -136,6 +139,7 @@ public partial class CoolingPage : UserControl
                 int offset = Math.Clamp(AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0, 0, 100);
                 // Hardware offset wins when non-zero (e.g. set by Control Center); otherwise the toggle is opt-in.
                 bool enabled = offset > 0 || AppServices.Settings.Current.FanOffsetEnabled;
+                _appliedFanOffset = offset;
                 FanOffsetToggle.IsChecked = enabled;
                 FanOffsetSlider.Value = offset;
                 FanOffsetBox.Text = offset.ToString(CultureInfo.InvariantCulture);
@@ -146,6 +150,7 @@ public partial class CoolingPage : UserControl
                 TurboFanToggle.IsChecked = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
         }
         finally { _loading = previous; }
+        RefreshFanOffsetPreview();
         UpdateFanControlInterlocks(AppServices.Hardware.GetFanMode());
     }
 
@@ -153,6 +158,52 @@ public partial class CoolingPage : UserControl
     {
         if (FanOffsetEditor is null) return;
         FanOffsetEditor.IsEnabled = enabled;
+        UpdateFanOffsetApplyState();
+    }
+
+    private void UpdateFanOffsetApplyState()
+    {
+        if (FanOffsetApplyButton is null || FanOffsetSlider is null) return;
+        bool active = FanOffsetToggle?.IsChecked == true && FanOffsetEditor?.IsEnabled == true;
+        int selected = (int)Math.Round(FanOffsetSlider.Value);
+        if (FanOffsetBox is not null)
+        {
+            if (!int.TryParse(FanOffsetBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out selected))
+            {
+                FanOffsetApplyButton.IsEnabled = false;
+                return;
+            }
+            selected = Math.Clamp(selected, 0, 100);
+        }
+        FanOffsetApplyButton.IsEnabled = active && selected != _appliedFanOffset;
+    }
+
+    private void FanOffsetBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading || _fanOffsetUpdating) return;
+        UpdateFanOffsetApplyState();
+    }
+
+    private int CurrentFanOffsetPreview =>
+        FanOffsetToggle?.IsChecked == true ? (int)Math.Round(FanOffsetSlider?.Value ?? 0) : 0;
+
+    private void RefreshFanOffsetPreview()
+    {
+        if (_fanRows is null) return;
+        int offset = CurrentFanOffsetPreview;
+        bool active = offset > 0;
+        foreach (var row in _fanRows) row.OffsetPercent = offset;
+        if (FanOffsetLegendText is not null)
+            FanOffsetLegendText.Text = string.Format(AppServices.Loc["Controls.Fan.OffsetCurve"], offset);
+        if (FanOffsetLegendLine is not null)
+        {
+            FanOffsetLegendLine.SetResourceReference(Shape.StrokeProperty,
+                active ? "SystemFillColorCautionBrush" : "TextFillColorSecondaryBrush");
+            FanOffsetLegendLine.Opacity = active ? 1 : 0.5;
+        }
+        if (FanOffsetLegendText is not null)
+            FanOffsetLegendText.Opacity = active ? 1 : 0.55;
+        UpdateFanCurvePreview();
     }
 
     private void FanOffsetToggle_Changed(object sender, RoutedEventArgs e)
@@ -177,6 +228,7 @@ public partial class CoolingPage : UserControl
                 catch (Exception ex) { AppEnvironment.Log("Disable fan offset failed", ex); ok = false; }
                 if (ok)
                 {
+                    _appliedFanOffset = 0;
                     FanOffsetSlider.Value = 0;
                     FanOffsetBox.Text = "0";
                     AppServices.Settings.Current.FanOffsetEnabled = false;
@@ -197,12 +249,19 @@ public partial class CoolingPage : UserControl
             _fanOffsetUpdating = false;
             FanOffsetToggle.IsEnabled = true;
         }
+        RefreshFanOffsetPreview();
+        UpdateFanOffsetApplyState();
     }
 
     private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (FanOffsetBox is null) return;
         FanOffsetBox.Text = $"{Math.Round(e.NewValue):0}";
+        if (!_loading)
+        {
+            RefreshFanOffsetPreview();
+            UpdateFanOffsetApplyState();
+        }
     }
 
     private void FanOffsetBox_LostFocus(object sender, RoutedEventArgs e) => CommitFanOffsetBox();
@@ -232,6 +291,7 @@ public partial class CoolingPage : UserControl
         {
             FanOffsetBox.Text = $"{Math.Round(FanOffsetSlider.Value):0}";
         }
+        UpdateFanOffsetApplyState();
     }
 
     private void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
@@ -242,13 +302,19 @@ public partial class CoolingPage : UserControl
         FanOffsetApplyButton.IsEnabled = false;
         bool ok;
         try { ok = AppServices.Hardware.SetFanOffset(percent); }
-        finally { FanOffsetApplyButton.IsEnabled = true; }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Fan offset apply failed", ex);
+            ok = false;
+        }
         if (ok)
         {
+            _appliedFanOffset = percent;
             AppServices.Settings.Current.FanOffsetEnabled = true;
             AppServices.Settings.Current.FanOffsetPercent = percent;
             AppServices.Settings.Save();
             AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "\uE9E9");
+            UpdateFanOffsetApplyState();
         }
         else
         {
@@ -325,16 +391,18 @@ public partial class CoolingPage : UserControl
         _fanRows.Clear();
         // The built-in template is already smooth; the Smooth button stays disabled until an edit.
         _curveSmoothed = curve.IsBuiltInTemplate();
+        _curveDirty = false;
         _smoothHintShown = false;
         for (int i = 0; i < FanCurve.PointCount; i++)
         {
             var p = curve.Points.ElementAtOrDefault(i) ?? new FanCurvePoint();
-            var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty };
+            var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty, OffsetPercent = CurrentFanOffsetPreview };
             row.Changed += (_, _) =>
             {
                 if (!_applyingCurveChange)
                 {
                     _curveSmoothed = false;
+                    _curveDirty = true;
                     _smoothHintShown = false;
                     UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
                 }
@@ -344,7 +412,7 @@ public partial class CoolingPage : UserControl
         }
         FanCurveSmoothHint.Visibility = Visibility.Collapsed;
         UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
-        UpdateFanCurvePreview();
+        RefreshFanOffsetPreview();
     }
 
     private FanCurve BuildCurveFromRows()
@@ -499,8 +567,39 @@ public partial class CoolingPage : UserControl
                 StrokeEndLineCap = PenLineCap.Round,
             });
 
+            int offset = CurrentFanOffsetPreview;
+            bool offsetActive = offset > 0;
+            var offsetBrush = offsetActive
+                ? TryFindResource("SystemFillColorCautionBrush") as Brush ?? new SolidColorBrush(Color.FromRgb(245, 158, 11))
+                : TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
+            var offsetLine = new StreamGeometry();
+            using (var ctx = offsetLine.Open())
+            {
+                ctx.BeginFigure(new Point(X(minTemp), Y(Math.Min(100, curve.Evaluate(minTemp) + offset))), isClosed: false, isFilled: false);
+                for (int i = 1; i <= samples; i++)
+                {
+                    double t = minTemp + (maxTemp - minTemp) * i / samples;
+                    ctx.LineTo(new Point(X(t), Y(Math.Min(100, curve.Evaluate(t) + offset))), true, true);
+                }
+            }
+            offsetLine.Freeze();
+            FanCurveCanvas.Children.Add(new Path
+            {
+                Data = offsetLine,
+                Stroke = offsetBrush,
+                StrokeThickness = 2.5,
+                Opacity = offsetActive ? 1 : 0.55,
+                StrokeDashArray = new DoubleCollection { 4, 3 },
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+            });
+
             foreach (var p in points)
             {
+                string tip = offset > 0
+                    ? $"{p.Temperature}°C · {p.Duty}% → {Math.Min(100, p.Duty + offset)}%"
+                    : $"{p.Temperature}°C · {p.Duty}%";
                 var dot = new Ellipse
                 {
                     Width = 10,
@@ -508,7 +607,7 @@ public partial class CoolingPage : UserControl
                     Fill = accentLine,
                     Stroke = surfaceBrush,
                     StrokeThickness = 2,
-                    ToolTip = $"{p.Temperature}°C · {p.Duty}%",
+                    ToolTip = tip,
                 };
                 Canvas.SetLeft(dot, X(p.Temperature) - 5);
                 Canvas.SetTop(dot, Y(p.Duty) - 5);
@@ -726,6 +825,7 @@ public partial class CoolingPage : UserControl
         finally { _applyingCurveChange = false; }
         // The built-in template is the final smooth curve; smoothing it again would flatten it.
         _curveSmoothed = true;
+        _curveDirty = true;
         _smoothHintShown = false;
         UpdateFanCurveEditingState(FanMode.Custom);
         UpdateFanCurvePreview();
@@ -744,6 +844,7 @@ public partial class CoolingPage : UserControl
         }
         finally { _applyingCurveChange = false; }
         _curveSmoothed = true;
+        _curveDirty = true;
         _smoothHintShown = true;
         UpdateFanCurveEditingState(FanMode.Custom);
         UpdateFanCurvePreview();
@@ -780,7 +881,7 @@ public partial class CoolingPage : UserControl
                 powerMode = _powerMode.ToString(),
                 fans,
             };
-            string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            string json = JsonSerializer.Serialize(payload, CurveJsonOptions);
             System.IO.File.WriteAllText(dialog.FileName, json, new UTF8Encoding(false));
             FluentDialog.Info(AppServices.Loc["Fan.Curve.Exported"]);
         }
@@ -972,6 +1073,9 @@ public partial class CoolingPage : UserControl
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
+        FanActualHeader.Text = loc["Controls.Fan.Actual"];
+        FanBaseLegendText.Text = loc["Controls.Fan.BaseCurve"];
+        FanOffsetLegendText.Text = string.Format(loc["Controls.Fan.OffsetCurve"], Math.Max(0, CurrentFanOffsetPreview));
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];
