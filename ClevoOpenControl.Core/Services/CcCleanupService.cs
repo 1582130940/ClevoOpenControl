@@ -990,7 +990,7 @@ public sealed class CcCleanupService
         try
         {
             // Avoid -EncodedCommand (commonly flagged by endpoint security); pass the script as a plain argument.
-            var psi = new ProcessStartInfo("powershell.exe",
+            var psi = new ProcessStartInfo(AppEnvironment.SystemTool("powershell.exe"),
                 $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{script.Replace("\"", "\\\"")}\"")
             {
                 UseShellExecute = false,
@@ -1016,7 +1016,7 @@ public sealed class CcCleanupService
         output = string.Empty;
         try
         {
-            var psi = new ProcessStartInfo(fileName, arguments)
+            var psi = new ProcessStartInfo(AppEnvironment.SystemTool(fileName), arguments)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,

@@ -127,7 +127,6 @@ public sealed class FnHotkeyService : IDisposable
                 Marshal.SizeOf<AcpiHsaWaitEvent>(), IntPtr.Zero, 256, out returned, IntPtr.Zero);
 
             StatusText = "ACPI events";
-            AppEnvironment.Log("Fn hotkeys: listening on ACPI event device");
             while (!token.IsCancellationRequested)
             {
                 uint waitResult = WaitForSingleObject(waitHandle, 250);
