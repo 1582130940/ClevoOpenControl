@@ -90,10 +90,11 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   清單）並關閉應用程式；在混合或動態模式下還可短暫重新啟動獨立顯示卡裝置，讓 Windows 將應用程式移到內顯、使獨立
   顯示卡進入低耗電狀態。系統殼層處理程序不會被關閉，裝置也不會被永久停用。電源狀態偵測與管理支援 NVIDIA、AMD
   與 Intel 顯示卡；重新啟動需要 Windows 10 2004 或更新版本、系統管理員權限、混合或動態模式，且沒有顯示器連接在
-  獨立顯示卡上。
+  獨立顯示卡上。應用程式清單可依需求重新整理，也可開啟每 8 秒自動重新整理（預設關閉）。
 - **散熱控制** — 依效能模式儲存風扇策略，支援寂靜模式、渦輪風扇、風扇轉速補償與低延遲主動控制，以及 10 點
   PCHIP 風扇曲線。EC 風扇表固定為 10 級，自訂曲線依效能模式與風扇分別儲存，僅在「自訂」模式下可編輯；
-  「恢復預設」載入內建平滑範本，範圍為 35–90°C、20–100%。曲線可依目前效能模式匯入/匯出 JSON，並具執行時滯回。
+  「恢復預設」載入內建平滑範本，範圍為 35–90°C、20–100%。曲線可依目前效能模式匯入/匯出 JSON，並具執行時滯回與
+  趨勢預測。
   最大與 MAX-Q 模式在 EC 忽略模式位元時透過 PK04(1)/0xC1 佔空比通道強制滿載，切回自動、結束或休眠恢復時
   還原韌體控制。
 - **效能** — 顯示 PL1、PL2 及時間視窗、Control Center 儲存值、BIOS 預設值、即時 CPU 與 GPU 功耗，並在平台支援時
@@ -124,16 +125,18 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 - **電池** — 顯示電池圖示、容量詳情、最高顯示 100% 的健康度、循環次數、電池韌體提供的製造日期、充放電功率、電壓與
   充電模式，設定後會重新讀取確認；底部為電池與充放電功率趨勢圖。
 - **記憶體與 NPU** — 顯示插槽使用情形、記憶體類型與頻率，以及偵測到可用的運算加速器並能讀取時顯示 NPU 使用率。
-- **系統資訊** — 點擊標題列型號徽章查看 BIOS、EC、序號、UUID、主機板與 ACPI 橋接資訊。
+- **系統資訊** — 點擊標題列型號徽章查看 BIOS、EC、序號、UUID、主機板與 ACPI 橋接資訊；Windows 版本名稱依目前
+  介面語言顯示。
 - **設定** — 採用緊湊的自適應卡片網格，介面支援簡體中文、繁體中文與英文，提供佈景主題切換、取樣間隔、獨立的螢幕
   顯示（OSD）卡片、啟動行為、關閉時最小化至系統匣、開機自動啟動工作、Control Center 隔離、匯入並清理舊設定、統一的
   驅動程式與相依套件狀態清單、自動檢查更新（預設開啟，每 24 小時檢查一次，可調整間隔；發現新版本時顯示非模態更新
   橫幅與系統匣提示，也可手動檢查並開啟發佈頁面）、日誌保留時間以及日誌目錄入口。次要說明改為懸停提示，不再常駐佔用
   版面。
-- **關於** — 顯示應用程式資訊、版本、GitHub 與更新日誌按鈕、內嵌贊賞 QR Code、專案說明及參考連結。
+- **關於** — 顯示應用程式資訊、版本、開源倉庫、Issues、常見問題、贊助與更新日誌入口，開發者卡片具 GitHub 頭像並
+  每日更新資料，附開源聲明；贊助按鈕開啟可掃描的 QR Code 對話方塊。
 - **安裝輔助程式** — 提供在地化介面，負責元件檢查、驅動程式安裝更新與修復。
 - **資源佔用** — 無常駐服務，也不上傳遙測。視窗隱藏或最小化時暫停遙測輪詢，啟用 Windows EcoQoS 並回收工作集；
-  自動檢查更新只讀取 GitHub 的公開版本資訊；日誌自動輪替清理。
+  更新檢查與關於頁僅讀取 GitHub 公開資訊，頭像本機快取 24 小時；日誌自動輪替清理。
 
 ## 使用說明
 
@@ -261,6 +264,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 PowerShell 5.1
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 與唯讀 AMD 17h–1Ah 遙測 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 補充 GPU 感測器 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 圖示字型 |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | 向量線條圖示 |
 | AcpiBridge、AcpiBridge1 與 DCHU 套件 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 橋接與 DCHU 元件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 與 `drivers\PawnIO_setup.exe` 是原樣分發的廠商或上游
@@ -294,7 +298,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 PowerShell 5.1
 
 如果 Clevo Open Control 對你有幫助，歡迎掃描下方 QR Code 贊賞支持作者：
 
-![贊賞 QR Code](ClevoOpenControl.Views/Assets/Donate/donate.png)
+![贊賞 QR Code](ClevoOpenControl.Views/Assets/Donate/donate_qr.png)
 
 問題回報與硬體能力資訊可透過 GitHub Issues 提交。
 

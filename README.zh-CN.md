@@ -87,12 +87,14 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   分栏，封装温度与数值列对齐。底部趋势图可切换最近 15 分钟、1 小时或 3 小时。
 - **显卡活动** — 各显卡模式下显卡切换卡片都会显示 GPU 活动并提供显卡管理入口。窗口可按核显或独显分别查看正在
   使用对应显卡的应用（列表来自 Windows GPU Engine 计数器，有 NVIDIA 驱动时还会合并其进程列表）并关闭应用；
-  在混合或动态模式下还可短暂重启独显设备，让 Windows 将应用迁移到核显、使独显进入低功耗状态。系统外壳进程
+  在混合或动态模式下还可短暂重启独显，让 Windows 将应用迁移到核显、使独显进入低功耗状态。系统外壳进程
   不会被关闭，设备也不会被永久停用。电源状态检测与管理支持 NVIDIA、AMD 与 Intel 显卡；重启需要 Windows 10
-  2004 或更高版本、管理员权限、混合或动态模式，且没有显示器连接在独显上。
+  2004 或更高版本、管理员权限、混合或动态模式，且没有显示器连接在独显上。应用列表可按需刷新，也可开启每
+  8 秒自动刷新（默认关闭）。
 - **散热控制** — 按性能模式保存风扇策略，支持寂静模式、涡轮风扇、风扇转速补偿与低延迟主动控制，以及 10 点
   PCHIP 风扇曲线。EC 风扇表固定为 10 级，自定义曲线按性能模式与风扇分别保存，仅在“自定义”模式下可编辑；
-  “恢复默认”载入内置平滑模板，范围为 35–90°C、20–100%。曲线可按当前性能模式导入/导出 JSON，并带运行时滞回。
+  “恢复默认”载入内置平滑模板，范围为 35–90°C、20–100%。曲线可按当前性能模式导入/导出 JSON，并带运行时滞回与
+  趋势预测。
   最大与 MAX-Q 模式在 EC 忽略模式位时通过 PK04(1)/0xC1 占空比通道强制满载，切回自动、退出或休眠恢复时
   还原固件控制。
 - **性能** — 显示 PL1、PL2 及时间窗、Control Center 保存值、BIOS 默认值、实时 CPU 与 GPU 功耗，并在平台支持时
@@ -123,15 +125,17 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **电池** — 显示电池图标、容量详情、最高显示 100% 的健康度、循环次数、电池固件提供的生产日期、充放电功率、电压与
   充电模式，设置后会重新读取确认；底部为电池与充放电功率趋势图。
 - **内存与 NPU** — 显示插槽占用、内存类型与频率，以及检测到可用的计算加速器并能够读取时显示 NPU 使用率。
-- **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息。
+- **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息；Windows 版本名称按当前
+  界面语言显示。
 - **设置** — 采用紧凑的自适应卡片网格，界面支持简体中文、繁体中文与英文，提供主题切换、采样间隔、独立的屏幕显示
   （OSD）卡片、启动行为、关闭时最小化到托盘、自启动任务、Control Center 屏蔽、导入并清理旧配置、统一的驱动与依赖
   状态列表、自动检查更新（默认开启，每 24 小时检查一次，可调整间隔；发现新版本时显示非模态更新横幅与托盘提示，
   也可手动检查并打开发布页）、日志保留时间以及日志目录入口。次要说明改为悬停提示，不再常驻占用版面。
-- **关于** — 显示应用信息、版本、GitHub 与更新日志按钮、内嵌赞赏二维码、项目说明及参考链接。
+- **关于** — 显示应用信息、版本、开源仓库、Issues、常见问题、赞助与更新日志入口，开发者卡片带 GitHub 头像并每日
+  刷新资料，附开源声明；赞助按钮打开可扫描的二维码对话框。
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
 - **资源占用** — 无常驻服务，也不上传遥测。窗口隐藏或最小化时暂停遥测轮询，启用 Windows EcoQoS 并回收工作集；
-  自动检查更新只读取 GitHub 的公开版本信息；日志自动轮转清理。
+  更新检查与关于页仅读取 GitHub 公开信息，头像本地缓存 24 小时；日志自动轮转清理。
 
 ## 使用说明
 
@@ -161,7 +165,7 @@ Clevo Open Control 面向同时提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥
 
 部分功能依赖本机已安装的驱动与 Windows 版本：Intel 遥测与 AMD 17h–1Ah CPU 遥测需要随安装包提供的 PawnIO 驱动；
 NVIDIA 遥测与功耗上限需要 NVIDIA 驱动中的 `nvidia-smi`；AMD GPU 传感器依赖 AMD 显示驱动；NPU 使用率需要
-Windows 11 及暴露 ComputeAccelerator 计数器的 NPU 驱动；HAGS 与显卡设备重启需要 Windows 10 2004 或更高版本。
+Windows 11 及暴露 ComputeAccelerator 计数器的 NPU 驱动；HAGS 与独显重启需要 Windows 10 2004 或更高版本。
 蓝光滤镜使用标准 Windows GDI Gamma 校准，对 Intel、AMD 与 NVIDIA 显卡通用。内置载荷的许可、驱动回退与各厂商差异
 见 [docs/PLATFORM.md](docs/PLATFORM.md)。
 
@@ -258,6 +262,7 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 PowerShell 5.1
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 与只读 AMD 17h–1Ah 遥测 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 补充 GPU 传感器 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 图标字体 |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | 矢量线条图标 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 是原样分发的厂商或上游
@@ -284,14 +289,14 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 PowerShell 5.1
 - 请先卸载原版 Control Center 与 Fn hotkeys and OSD 再安装 COC，不要同时运行。
 - 卸载原版 Control Center 可能移除 AcpiBridge 或 DCHU 驱动组件，安装助手会在首次安装、每次更新和手动运行时检查并恢复。
 - 显卡切换、驱动安装与清理可能需要重启，重启前都会先确认。
-- 显卡管理中的关闭应用和短暂重启显卡设备会导致占用对应显卡的应用关闭，请先保存工作。仅在没有显示器连接到独显的
-  混合或动态模式下才允许重启独显设备。
+- 显卡管理中的关闭应用和短暂重启独显会导致占用对应显卡的应用关闭，请先保存工作。仅在没有显示器连接到独显的
+  混合或动态模式下才允许重启独显。
 
 ## 赞赏
 
 如果 Clevo Open Control 对你有帮助，欢迎扫描下方二维码支持作者：
 
-![赞赏二维码](ClevoOpenControl.Views/Assets/Donate/donate.png)
+![赞赏二维码](ClevoOpenControl.Views/Assets/Donate/donate_qr.png)
 
 问题反馈与硬件能力信息可通过 GitHub Issues 提交。
 

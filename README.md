@@ -101,12 +101,13 @@ Screenshots are shared by all README languages and are refreshed only when the i
   also be briefly restarted so Windows moves clients to the integrated GPU and the discrete GPU can power down.
   System shell processes are left alone and the device is never left disabled. Power state detection and management
   cover NVIDIA, AMD and Intel adapters; restarting requires Windows 10 2004 or later, administrator rights, Hybrid
-  or Dynamic mode and no display attached to the discrete GPU.
+  or Dynamic mode and no display attached to the discrete GPU. The process list refreshes on demand or automatically
+  every 8 seconds (off by default).
 - **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
   low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
-  hysteresis. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
+  hysteresis and trend prediction. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
 - **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
   GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
@@ -150,18 +151,18 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
-  ACPI bridge information.
+  ACPI bridge information; the Windows edition is shown in the selected interface language.
 - **Settings** — compact responsive card grid with three languages, theme switching, sampling interval, a dedicated
   OSD card, startup behavior, minimize to tray on close, auto-start task, Control Center shield, import and cleanup
   of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
   24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
   retention and a log folder shortcut. Secondary hints are shown as tooltips instead of always-visible paragraphs.
-- **About** — app information, version, GitHub and changelog buttons, embedded donation QR, project summary and
-  links to notices and references.
+- **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
+  with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
-  EcoQoS is enabled in the tray and the working set is trimmed. Automatic update checks only fetch public GitHub
-  release metadata; logs rotate automatically.
+  EcoQoS is enabled in the tray and the working set is trimmed. Update checks and the About page only fetch public
+  GitHub metadata and cache the avatar locally for 24 hours; logs rotate automatically.
 
 ## Usage notes
 
@@ -306,6 +307,7 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus and read-only AMD family 17h–1Ah telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Supplemental GPU sensors |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI icon font |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | Line icon set rendered as vectors |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or
@@ -344,7 +346,7 @@ leftover services, install folders, shortcuts, startup entries and unsupported c
 
 If Clevo Open Control has been helpful, scan the QR code below to support the author:
 
-![Donation QR code](ClevoOpenControl.Views/Assets/Donate/donate.png)
+![Donation QR code](ClevoOpenControl.Views/Assets/Donate/donate_qr.png)
 
 Bug reports and hardware capability information are welcome via GitHub Issues.
 
