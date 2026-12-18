@@ -148,7 +148,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
-                                <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="56" Margin="8,0,0,0" MaxLength="3"
+                                <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" MaxLength="3"
                                          LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
                                 <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
                             </Grid>
@@ -163,21 +163,21 @@
 
                         <!-- Fixed-width fields keep the values compact instead of stretching the row. -->
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,8">
-                            <StackPanel Width="84" Margin="0,0,8,0">
+                            <StackPanel Width="72" Margin="0,0,8,0">
                                 <TextBlock x:Name="Pl1Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
+                                <TextBox x:Name="Pl1Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Left" />
                             </StackPanel>
-                            <StackPanel Width="84" Margin="0,0,8,0">
+                            <StackPanel Width="72" Margin="0,0,8,0">
                                 <TextBlock x:Name="Pl2Label" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" />
+                                <TextBox x:Name="Pl2Box" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Left" />
                             </StackPanel>
-                            <StackPanel Width="92" Margin="0,0,8,0">
+                            <StackPanel Width="72" Margin="0,0,8,0">
                                 <TextBlock x:Name="Pl1TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                <TextBox x:Name="Pl1TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch" MaxLength="6" />
+                                <TextBox x:Name="Pl1TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Left" MaxLength="6" />
                             </StackPanel>
-                            <StackPanel Width="92">
+                            <StackPanel Width="72">
                                 <TextBlock x:Name="Pl2TimeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,3" />
-                                <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Stretch"
+                                <TextBox x:Name="Pl2TimeBox" Style="{StaticResource NumericBoxStyle}" HorizontalAlignment="Left"
                                          IsReadOnly="True" IsTabStop="False" Focusable="False"
                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
@@ -240,7 +240,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Slider x:Name="GpuLimitSlider" Grid.Column="0" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
-                            <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="64" Margin="8,0,0,0" MaxLength="6"
+                            <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" MaxLength="6"
                                      LostFocus="GpuLimitBox_LostFocus" KeyDown="GpuLimitBox_KeyDown" />
                             <TextBlock x:Name="GpuLimitUnit" Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
                         </Grid>

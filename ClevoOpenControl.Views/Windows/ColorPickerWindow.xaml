@@ -38,7 +38,8 @@
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="#0000FF" />
                     <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
-                    <TextBox x:Name="HexBox" Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
+                    <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
+                             Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
                     <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,10" />
                     <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
                     <UniformGrid x:Name="PresetPanel" Columns="4" />

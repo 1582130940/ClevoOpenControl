@@ -23,7 +23,7 @@ The following third-party components are used or bundled:
   in `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
 - **[.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.
-- **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** — GPL-3.0-or-later. The keycap
+- **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** by y4Nkk — GPL-3.0-or-later. The keycap
   geometry and 120-LED layout facts in `Controls/PerKeyLayout.cs` and related protocol notes were derived from this
   project.
 
@@ -45,18 +45,29 @@ subject to the PawnIO license, LGPL-2.1-or-later. See https://github.com/namazso
 
 The following community projects were studied for protocol details, hardware capability research and UI reference:
 
-- **[Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit)** — UI layout, card rows,
+- **[Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit)** by LenovoLegionToolkit-Team — UI layout, card rows,
   navigation, service and client architecture, and status-dot styling.
-- **[CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour)** — legacy DCHU command 103 keyboard
+- **[CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour)** by DeviceIoControl — legacy DCHU command 103 keyboard
   protocol and keyboard type identification.
-- **[Clevo Control Panel](https://github.com/xukuncai-hub/ClevoControlPanel)** — DCHU 15-color keyboard effects, fan
+- **[Clevo Control Panel](https://github.com/xukuncai-hub/ClevoControlPanel)** by xukuncai-hub — DCHU 15-color keyboard effects, fan
   offset and turbo flags, and `CLEVO_GET` WMI fallback.
-- **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** — per-fan PK04(1)/0xC1 duty protocol,
+- **[ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl)** by XiaoQing235 — per-fan PK04(1)/0xC1 duty protocol,
   firmware auto restore and fan control safety research.
-- **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI and WMI interface and lighting reference.
-- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — wake-free GPU D3 state detection, selectable
+- **[clevo-light](https://github.com/ChuTTy32/clevo-light)** by ChuTTy32 — Clevo ACPI and WMI interface and lighting reference.
+- **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** by 55openoi — wake-free GPU D3 state detection, selectable
   telemetry interval and EcoQoS while hidden in the tray.
-- **[p15-control](https://github.com/yctfjsdjb/p15-control)** — CPU core unparking, HAGS toggle and blue-light filter
+- **[p15-control](https://github.com/yctfjsdjb/p15-control)** by yctfjsdjb — CPU core unparking, HAGS toggle and blue-light filter
   reapplication after display changes.
-- **[THRM](https://github.com/TIANLI0/THRM)** — trend hover readout, drag-selected time range, zoom reset and
+- **[THRM](https://github.com/TIANLI0/THRM)** by TIANLI0 — trend hover readout, drag-selected time range, zoom reset and
   append-only history persistence.
+- **[clevo-cc-linux](https://github.com/aipno/clevo-cc-linux)** by aipno — page 7 V0/V1 capability layout, read-only GCMD
+  fallback and Rust workspace structure. **[Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux)**
+  shares the same protocol findings.
+- **[custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app)**
+  by Ömer Faruk BORAN — page 7 capability bit map used to cross-check turbo fan and fan offset gating.
+- **[ClevoThermal](https://github.com/ren85688/ClevoThermal)** by ren85688 — WMI fan backend reference and PCIe ASPM cooling
+  research.
+- **[Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper)** by xyg-xjzzqy and xukuncai — anti-dust, thermal cutoff and FlexiCharger preset
+  research.
+
+The complete reviewed list, absorption timeline and TUXEDO review are in `docs/UPSTREAMS.md`.

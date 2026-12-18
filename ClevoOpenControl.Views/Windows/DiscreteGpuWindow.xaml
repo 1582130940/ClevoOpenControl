@@ -4,7 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="620" Height="600" MinWidth="540" MinHeight="520"
+                 Width="620" MinWidth="540" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -24,19 +24,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                    <Border Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
-                            Background="{DynamicResource AccentFillColorDefaultBrush}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="DeveloperBoard24" FontSize="22"
-                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    </StackPanel>
-                </StackPanel>
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                 <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,10" />
 
@@ -64,7 +52,6 @@
                             <TextBlock x:Name="StateText" Style="{StaticResource MetricLabelStyle}"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" />
                         </StackPanel>
-                        <TextBlock x:Name="DisplayText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         <TextBlock x:Name="BlockReasonText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
                         <TextBlock x:Name="RestartHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
@@ -83,8 +70,8 @@
                         </Grid>
                         <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                         <ScrollViewer x:Name="ProcessScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                      MaxHeight="168" Focusable="False" FocusVisualStyle="{x:Null}">
-                            <StackPanel x:Name="ProcessPanel" />
+                                      MaxHeight="260" Focusable="False" FocusVisualStyle="{x:Null}">
+                            <StackPanel x:Name="ProcessPanel" Margin="0,0,10,0" />
                         </ScrollViewer>
                     </StackPanel>
                 </Border>

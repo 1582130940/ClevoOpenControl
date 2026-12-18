@@ -281,6 +281,8 @@ language. README translations: [English](README.md) · [简体中文](README.zh-
   source.
 - **[THRM](https://github.com/TIANLI0/THRM)** — trend chart interaction and history persistence reference.
 
+The complete upstream review list, attribution timeline and Rust migration plan are in [docs/UPSTREAMS.md](docs/UPSTREAMS.md) and [docs/RUST_PLAN.md](docs/RUST_PLAN.md).
+
 ## Third-party components and binaries
 
 Full license texts are in [NOTICE.md](NOTICE.md).

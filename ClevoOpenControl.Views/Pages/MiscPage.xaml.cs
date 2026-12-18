@@ -83,6 +83,9 @@ public partial class MiscPage : UserControl
                 Text = key,
                 FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
             };
             keyText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             var pill = new Border
@@ -90,8 +93,8 @@ public partial class MiscPage : UserControl
                 Style = (Style)FindResource("PillStyle"),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(8, 3, 8, 3),
-                MinWidth = 40,
+                Width = 44,
+                Padding = new Thickness(0, 3, 0, 3),
                 Child = keyText,
             };
             var text = new TextBlock
