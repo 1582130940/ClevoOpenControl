@@ -47,7 +47,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | 2026-12-18 | `59a7e72` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
 | 2026-12-18 | `4a46cad` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
 | 2026-12-18 | `b73c882` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
-| 2026-12-18 | `0.0.2.18` | Visible disable reasons, unified spacing, per-app GPU app closing |
+| 2026-12-18 | `c0e4b69` | Visible disable reasons, unified spacing, per-app GPU app closing |
 
 ## Repository groups
 
