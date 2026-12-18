@@ -8,6 +8,7 @@ The following third-party components are used or bundled:
 
 - **[WPF UI](https://github.com/lepoco/wpfui)** 4.3.0 — MIT License.
 - **Fluent System Icons** — MIT License. Embedded by WPF UI for `SymbolIcon` glyphs.
+- **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License. Line icons rendered by the shared `VectorIcon` control.
 - **[NAudio.Wasapi](https://github.com/naudio/NAudio)** 22.0.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.

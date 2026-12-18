@@ -1212,7 +1212,7 @@ public partial class DashboardPage : UserControl
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
         SetRowVisible(BatteryLevelLabel, caps.HasBattery);
-        BatterySectionTitle.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        BatterySectionHeader.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         BatteryDivider.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
 
         // Memory / disk

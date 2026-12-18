@@ -4,7 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="720" MinWidth="620" SizeToContent="Height"
+                 Width="600" MinWidth="540" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -29,47 +29,28 @@
 
                 <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid x:Name="AdapterRow" Margin="0,0,0,8" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="280" />
+                                <ColumnDefinition Width="220" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="AdapterLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             <ComboBox x:Name="AdapterCombo" Grid.Column="1" SelectionChanged="AdapterCombo_SelectionChanged" />
                         </Grid>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="StatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AdapterNameText" Grid.Column="1" Style="{StaticResource CaptionTextStyle}"
-                                       VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                            <Ellipse x:Name="StateDot" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock x:Name="StateText" Style="{StaticResource MetricLabelStyle}"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" />
-                        </StackPanel>
-                        <TextBlock x:Name="BlockReasonText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
-                        <TextBlock x:Name="RestartHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
+                                <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                                <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="True" Click="AutoRefreshToggle_Click"
+                                <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="False" Click="AutoRefreshToggle_Click"
                                                  VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
                                 <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
                             </StackPanel>

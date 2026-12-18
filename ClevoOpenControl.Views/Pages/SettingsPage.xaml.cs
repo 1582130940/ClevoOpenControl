@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -187,8 +188,8 @@ public partial class SettingsPage : UserControl
         AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
         var missing = ComponentHealth.GetMissing(caps);
         bool ready = missing.Count == 0;
-        ComponentsStatusGlyph.Text = ready ? "\uE73E" : "\uE7BA";
-        ComponentsStatusGlyph.SetResourceReference(TextBlock.ForegroundProperty,
+        ComponentsStatusGlyph.Kind = ready ? VectorIconKind.CircleCheck : VectorIconKind.Warning;
+        ComponentsStatusGlyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
         ComponentsStatusText.Text = ready
             ? loc["Components.StatusOk"]
@@ -228,15 +229,15 @@ public partial class SettingsPage : UserControl
         string statusText = ok ? loc["Settings.AcpiReady"]
             : present ? loc["Settings.AcpiUnavailable"]
             : loc["Settings.AcpiMissing"];
-        var glyph = new TextBlock
+        var glyph = new VectorIcon
         {
-            Text = ok ? "\uE73E" : "\uE7BA",
-            FontFamily = (FontFamily)FindResource("IconFontFamily"),
-            FontSize = 11,
+            Kind = ok ? VectorIconKind.CircleCheck : VectorIconKind.Warning,
+            Width = 16,
+            Height = 16,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0),
+            Margin = new Thickness(0, 0, 6, 0),
         };
-        glyph.SetResourceReference(TextBlock.ForegroundProperty,
+        glyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
         var status = new TextBlock { Text = statusText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         status.SetResourceReference(TextBlock.ForegroundProperty,

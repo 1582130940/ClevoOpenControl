@@ -14,47 +14,42 @@
             </Border>
 
             <controls:AdaptiveCardPanel x:Name="CoolingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
-                <ui:CardControl x:Name="FanModeCard" Padding="14,12"
-                                CornerRadius="{DynamicResource PopupCornerRadius}">
-                    <ui:CardControl.Icon>
-                        <ui:FontIcon Glyph="&#xE9D9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </ui:CardControl.Icon>
-                    <ui:CardControl.Header>
-                        <controls:CardHeaderControl x:Name="FanModeHeader" />
-                    </ui:CardControl.Header>
-                    <ComboBox x:Name="FanModeCombo" Width="150" VerticalAlignment="Center" SelectionChanged="FanModeCombo_SelectionChanged" />
-                </ui:CardControl>
+                <Border x:Name="FanModeCard" Style="{StaticResource CardStyle}" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:CardHeaderControl x:Name="FanModeHeader" IconKind="Fan" VerticalAlignment="Center" />
+                        <ComboBox x:Name="FanModeCombo" Grid.Column="1" Width="150" VerticalAlignment="Center" Margin="12,0,0,0" SelectionChanged="FanModeCombo_SelectionChanged" />
+                    </Grid>
+                </Border>
 
-                <ui:CardControl x:Name="NoiselessCard" Padding="14,12"
-                                CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
-                    <ui:CardControl.Icon>
-                        <ui:FontIcon Glyph="&#xE74F;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </ui:CardControl.Icon>
-                    <ui:CardControl.Header>
-                        <controls:CardHeaderControl x:Name="NoiselessHeader" />
-                    </ui:CardControl.Header>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:FontIcon x:Name="NoiselessWarning" Glyph="&#xE7BA;" FontSize="14" FontFamily="{StaticResource IconFontFamily}" Margin="0,0,8,0"
-                                     Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                     Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
-                        <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center" Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
-                    </StackPanel>
-                </ui:CardControl>
+                <Border x:Name="NoiselessCard" Style="{StaticResource CardStyle}" Padding="14,12" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:CardHeaderControl x:Name="NoiselessHeader" IconKind="VolumeOff" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <controls:VectorIcon x:Name="NoiselessWarning" Kind="Warning" Width="16" Height="16" Margin="0,0,8,0"
+                                                 Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
+                                                 Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
+                            <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center" Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
                 <Border x:Name="FanOffsetCard" Style="{StaticResource CardStyle}" Padding="14,12" Visibility="Collapsed">
                     <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ui:FontIcon Glyph="&#xE9E9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
-                            <controls:CardHeaderControl x:Name="FanOffsetHeader" Grid.Column="1" VerticalAlignment="Center" />
-                            <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="2" VerticalAlignment="Center" Checked="FanOffsetToggle_Changed" Unchecked="FanOffsetToggle_Changed" FocusVisualStyle="{x:Null}" />
+                            <controls:CardHeaderControl x:Name="FanOffsetHeader" IconKind="Sliders" VerticalAlignment="Center" />
+                            <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Checked="FanOffsetToggle_Changed" Unchecked="FanOffsetToggle_Changed" FocusVisualStyle="{x:Null}" />
                         </Grid>
                         <Grid x:Name="FanOffsetEditor" Margin="0,8,0,0" IsEnabled="False">
                             <Grid.ColumnDefinitions>
@@ -74,34 +69,32 @@
                     </StackPanel>
                 </Border>
 
-                <ui:CardControl x:Name="TurboFanCard" Padding="14,12"
-                                CornerRadius="{DynamicResource PopupCornerRadius}" Visibility="Collapsed">
-                    <ui:CardControl.Icon>
-                        <ui:FontIcon Glyph="&#xE945;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </ui:CardControl.Icon>
-                    <ui:CardControl.Header>
-                        <controls:CardHeaderControl x:Name="TurboFanHeader" />
-                    </ui:CardControl.Header>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:FontIcon x:Name="TurboFanWarning" Glyph="&#xE7BA;" FontSize="14" FontFamily="{StaticResource IconFontFamily}" Margin="0,0,8,0"
-                                     Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                     Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
-                        <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center" Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
-                    </StackPanel>
-                </ui:CardControl>
+                <Border x:Name="TurboFanCard" Style="{StaticResource CardStyle}" Padding="14,12" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:CardHeaderControl x:Name="TurboFanHeader" IconKind="Wind" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <controls:VectorIcon x:Name="TurboFanWarning" Kind="Warning" Width="16" Height="16" Margin="0,0,8,0"
+                                                 Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
+                                                 Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
+                            <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center" Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-                <ui:CardControl x:Name="ActiveFanCard" Padding="14,12"
-                                CornerRadius="{DynamicResource PopupCornerRadius}">
-                    <ui:CardControl.Icon>
-                        <ui:FontIcon Glyph="&#xE945;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </ui:CardControl.Icon>
-                    <ui:CardControl.Header>
-                        <controls:CardHeaderControl x:Name="ActiveFanHeader" />
-                    </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="ActiveFanToggle" VerticalAlignment="Center" Click="ActiveFanToggle_Click" FocusVisualStyle="{x:Null}" />
-                </ui:CardControl>
+                <Border x:Name="ActiveFanCard" Style="{StaticResource CardStyle}" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <controls:CardHeaderControl x:Name="ActiveFanHeader" IconKind="Activity" VerticalAlignment="Center" />
+                        <ui:ToggleSwitch x:Name="ActiveFanToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Click="ActiveFanToggle_Click" FocusVisualStyle="{x:Null}" />
+                    </Grid>
+                </Border>
 
                 <!-- Custom fan curve -->
                 <Border x:Name="FanCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
@@ -111,7 +104,10 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" Margin="0" />
+                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartSpline" />
+                                <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="FanSelectLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,8,0" VerticalAlignment="Center" />
                                 <ComboBox x:Name="FanSelectorCombo" Width="150" SelectionChanged="FanSelectorCombo_SelectionChanged" />
@@ -121,7 +117,7 @@
                         <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                         <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
 
-                        <Grid>
+                        <Grid MaxWidth="880">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="14" />

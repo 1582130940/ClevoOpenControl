@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -170,7 +171,7 @@ public partial class LightingPage : UserControl
             };
             bool legacy = IsLegacyBackend;
             bool legacyEffects = legacy && caps.HasLegacyRgbEffects;
-            EffectTitle.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
+            EffectTitleHeader.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
             EffectPanel.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
             VariantPanel.Visibility = legacy ? Visibility.Collapsed : Visibility.Visible;
             SpeedPanel.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
@@ -479,7 +480,7 @@ public partial class LightingPage : UserControl
                 }
                 var rb = new RadioButton
                 {
-                    Content = BuildEffectContent(EffectSymbol(effect), label),
+                    Content = BuildEffectContent(EffectIcon(effect), label),
                     Tag = effect,
                     GroupName = "KeyboardEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
@@ -508,7 +509,7 @@ public partial class LightingPage : UserControl
             {
                 var rb = new RadioButton
                 {
-                    Content = BuildEffectContent(LightBarSymbol(effect), loc[$"Lighting.LightBarEffect.{effect}"]),
+                    Content = BuildEffectContent(LightBarIcon(effect), loc[$"Lighting.LightBarEffect.{effect}"]),
                     Tag = effect,
                     GroupName = "LightBarEffect",
                     Style = (Style)FindResource("ModeButtonStyle"),
@@ -532,41 +533,42 @@ public partial class LightingPage : UserControl
         }
     }
 
-    private static Wpf.Ui.Controls.SymbolRegular EffectSymbol(KeyboardEffect effect) => effect switch
+    private static VectorIconKind EffectIcon(KeyboardEffect effect) => effect switch
     {
-        KeyboardEffect.Wave => Wpf.Ui.Controls.SymbolRegular.SoundWaveCircle24,
-        KeyboardEffect.Breathe => Wpf.Ui.Controls.SymbolRegular.HeartPulse24,
-        KeyboardEffect.Blink => Wpf.Ui.Controls.SymbolRegular.Flash24,
-        KeyboardEffect.Random => Wpf.Ui.Controls.SymbolRegular.ArrowShuffle24,
-        KeyboardEffect.Scan => Wpf.Ui.Controls.SymbolRegular.Scan24,
-        KeyboardEffect.Ripple => Wpf.Ui.Controls.SymbolRegular.Drop24,
-        KeyboardEffect.Snake => Wpf.Ui.Controls.SymbolRegular.Flow20,
-        KeyboardEffect.Fn => Wpf.Ui.Controls.SymbolRegular.Keyboard24,
-        KeyboardEffect.FadeInOut => Wpf.Ui.Controls.SymbolRegular.Blur24,
-        _ => Wpf.Ui.Controls.SymbolRegular.PaintBrush24,
+        KeyboardEffect.Wave => VectorIconKind.Waves,
+        KeyboardEffect.Breathe => VectorIconKind.HeartPulse,
+        KeyboardEffect.Blink => VectorIconKind.Zap,
+        KeyboardEffect.Random => VectorIconKind.Shuffle,
+        KeyboardEffect.Scan => VectorIconKind.Scan,
+        KeyboardEffect.Ripple => VectorIconKind.Droplet,
+        KeyboardEffect.Snake => VectorIconKind.Route,
+        KeyboardEffect.Fn => VectorIconKind.Keyboard,
+        KeyboardEffect.FadeInOut => VectorIconKind.Blend,
+        _ => VectorIconKind.Paintbrush,
     };
 
-    private static Wpf.Ui.Controls.SymbolRegular LightBarSymbol(LightBarEffect effect) => effect switch
+    private static VectorIconKind LightBarIcon(LightBarEffect effect) => effect switch
     {
-        LightBarEffect.Static => Wpf.Ui.Controls.SymbolRegular.PaintBucket24,
-        LightBarEffect.Breathe => Wpf.Ui.Controls.SymbolRegular.HeartPulse24,
-        LightBarEffect.Wave => Wpf.Ui.Controls.SymbolRegular.SoundWaveCircle24,
-        LightBarEffect.Random => Wpf.Ui.Controls.SymbolRegular.ArrowShuffle24,
-        LightBarEffect.Scan => Wpf.Ui.Controls.SymbolRegular.Scan24,
-        _ => Wpf.Ui.Controls.SymbolRegular.Color24,
+        LightBarEffect.Static => VectorIconKind.Paintbrush,
+        LightBarEffect.Breathe => VectorIconKind.HeartPulse,
+        LightBarEffect.Wave => VectorIconKind.Waves,
+        LightBarEffect.Random => VectorIconKind.Shuffle,
+        LightBarEffect.Scan => VectorIconKind.Scan,
+        _ => VectorIconKind.Palette,
     };
 
-    private static StackPanel BuildEffectContent(Wpf.Ui.Controls.SymbolRegular symbol, string label)
+    private static StackPanel BuildEffectContent(VectorIconKind kind, string label)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var icon = new Wpf.Ui.Controls.SymbolIcon
+        var icon = new VectorIcon
         {
-            Symbol = symbol,
-            FontSize = 14,
+            Kind = kind,
+            Width = 16,
+            Height = 16,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0),
         };
-        icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorPrimaryBrush");
         panel.Children.Add(icon);
         panel.Children.Add(new TextBlock
         {

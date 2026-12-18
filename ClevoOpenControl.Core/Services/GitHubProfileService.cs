@@ -1,0 +1,188 @@
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+
+namespace ClevoOpenControl.Services;
+
+public sealed class GitHubProfileInfo
+{
+    public string Login { get; set; } = AppEnvironment.GitHubOwner;
+    public string Name { get; set; } = string.Empty;
+    public string AvatarUrl { get; set; } = string.Empty;
+    public string AvatarPath { get; set; } = string.Empty;
+    public DateTimeOffset FetchedAtUtc { get; set; }
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Login : Name;
+}
+
+/// <summary>
+/// Caches the GitHub profile (login, display name, avatar) in the app data directory and
+/// refreshes it at most once per day from the public GitHub API. Offline runs keep using the
+/// cached copy; safe mode never performs network access or writes.
+/// </summary>
+public static class GitHubProfileService
+{
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan FailureRetryInterval = TimeSpan.FromMinutes(5);
+    private static readonly object Gate = new();
+    private static readonly HttpClient ApiHttp = CreateApiClient();
+    private static readonly HttpClient AvatarHttp = CreateAvatarClient();
+    private static GitHubProfileInfo? _cached;
+    private static DateTimeOffset _lastAttemptUtc;
+
+    public static string ProfileUrl => $"https://github.com/{AppEnvironment.GitHubOwner}";
+
+    private static HttpClient CreateApiClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    private static HttpClient CreateAvatarClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
+        client.DefaultRequestHeaders.Accept.ParseAdd("image/*");
+        return client;
+    }
+
+    private static string CachePath => Path.Combine(AppEnvironment.AppDataDir, "github-profile.json");
+    private static string AvatarPath => Path.Combine(AppEnvironment.AppDataDir, "github-avatar.png");
+
+    public static GitHubProfileInfo GetCached()
+    {
+        lock (Gate)
+        {
+            if (_cached is not null) return Clone(_cached);
+            _cached = ReadCache();
+            return Clone(_cached);
+        }
+    }
+
+    public static async Task<GitHubProfileInfo> RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        var cached = GetCached();
+        if (AppEnvironment.IsSafeMode) return cached;
+        bool hasAvatar = !string.IsNullOrWhiteSpace(cached.AvatarPath) && File.Exists(cached.AvatarPath);
+        if (cached.FetchedAtUtc != default && DateTimeOffset.UtcNow - cached.FetchedAtUtc < RefreshInterval &&
+            (hasAvatar || string.IsNullOrWhiteSpace(cached.AvatarUrl)))
+            return cached;
+        lock (Gate)
+        {
+            if (_lastAttemptUtc != default && DateTimeOffset.UtcNow - _lastAttemptUtc < FailureRetryInterval)
+                return cached;
+            _lastAttemptUtc = DateTimeOffset.UtcNow;
+        }
+
+        try
+        {
+            string apiUrl = $"https://api.github.com/users/{AppEnvironment.GitHubOwner}";
+            using var response = await ApiHttp.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var root = json.RootElement;
+            string login = root.TryGetProperty("login", out var loginProp) ? loginProp.GetString() ?? string.Empty : string.Empty;
+            string name = root.TryGetProperty("name", out var nameProp) ? nameProp.GetString() ?? string.Empty : string.Empty;
+            string avatarUrl = root.TryGetProperty("avatar_url", out var avatarProp) ? avatarProp.GetString() ?? string.Empty : string.Empty;
+            if (string.IsNullOrWhiteSpace(login)) login = AppEnvironment.GitHubOwner;
+
+            string savedAvatar = string.Empty;
+            if (!string.IsNullOrWhiteSpace(avatarUrl))
+            {
+                try
+                {
+                    byte[] bytes = await AvatarHttp.GetByteArrayAsync(avatarUrl, cancellationToken).ConfigureAwait(false);
+                    if (IsSupportedAvatar(bytes))
+                    {
+                        Directory.CreateDirectory(AppEnvironment.AppDataDir);
+                        string tmp = AvatarPath + ".tmp";
+                        await File.WriteAllBytesAsync(tmp, bytes, cancellationToken).ConfigureAwait(false);
+                        File.Move(tmp, AvatarPath, true);
+                        savedAvatar = AvatarPath;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppEnvironment.Log("GitHub avatar download failed", ex);
+                    if (File.Exists(AvatarPath)) savedAvatar = AvatarPath;
+                }
+            }
+            var info = new GitHubProfileInfo
+            {
+                Login = login,
+                Name = name,
+                AvatarUrl = avatarUrl,
+                AvatarPath = savedAvatar,
+                FetchedAtUtc = DateTimeOffset.UtcNow,
+            };
+            lock (Gate)
+            {
+                _cached = info;
+                WriteCache(info);
+            }
+            return Clone(info);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("GitHub profile refresh failed", ex);
+            return cached;
+        }
+    }
+
+    private static bool IsSupportedAvatar(byte[] bytes)
+    {
+        if (bytes.Length is <= 0 or > 2_000_000) return false;
+        bool png = bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+        bool jpeg = bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+        bool gif = bytes.Length >= 6 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F';
+        bool bmp = bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M';
+        return png || jpeg || gif || bmp;
+    }
+
+    private static GitHubProfileInfo ReadCache()
+    {
+        var fallback = DefaultProfile();
+        if (AppEnvironment.IsSafeMode) return fallback;
+        try
+        {
+            if (!File.Exists(CachePath)) return fallback;
+            var info = JsonSerializer.Deserialize<GitHubProfileInfo>(File.ReadAllText(CachePath));
+            if (info is null || string.IsNullOrWhiteSpace(info.Login)) return fallback;
+            if (!string.IsNullOrWhiteSpace(info.AvatarPath) && !File.Exists(info.AvatarPath))
+                info.AvatarPath = string.Empty;
+            return info;
+        }
+        catch { return fallback; }
+    }
+
+    private static void WriteCache(GitHubProfileInfo info)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppEnvironment.AppDataDir);
+            string json = JsonSerializer.Serialize(info, new JsonSerializerOptions { WriteIndented = true });
+            string tmp = CachePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, CachePath, true);
+        }
+        catch { }
+    }
+
+    private static GitHubProfileInfo DefaultProfile() => new()
+    {
+        Login = AppEnvironment.GitHubOwner,
+        Name = AppEnvironment.GitHubOwner,
+        FetchedAtUtc = default,
+    };
+
+    private static GitHubProfileInfo Clone(GitHubProfileInfo info) => new()
+    {
+        Login = info.Login,
+        Name = info.Name,
+        AvatarUrl = info.AvatarUrl,
+        AvatarPath = info.AvatarPath,
+        FetchedAtUtc = info.FetchedAtUtc,
+    };
+}

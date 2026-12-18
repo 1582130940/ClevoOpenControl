@@ -54,13 +54,12 @@ public partial class DiscreteGpuWindow : FluentWindow
     private string _selectedDeviceId = string.Empty;
     private readonly List<GpuAppGroupItem> _groupItems = new();
     private readonly HashSet<string> _selectedKeys = new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _autoRefreshTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer _autoRefreshTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
     public DiscreteGpuWindow()
     {
         InitializeComponent();
         ApplyLanguage();
-        StateText.Text = AppServices.Loc["Common.Checking"];
         _autoRefreshTimer.Tick += async (_, _) =>
         {
             if (AutoRefreshToggle.IsChecked == true && !_busy && !_closing)
@@ -70,7 +69,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         {
             double maxHeight = SystemParameters.WorkArea.Height - 40;
             if (maxHeight > 320) MaxHeight = maxHeight;
-            _autoRefreshTimer.Start();
+            if (AutoRefreshToggle.IsChecked == true) _autoRefreshTimer.Start();
             // Render adapter power/display state immediately, then fill in the selected
             // adapter's process list (the slow GPU Engine / nvidia-smi portion) asynchronously.
             await RefreshInternalAsync(includeProcesses: false);
@@ -85,7 +84,6 @@ public partial class DiscreteGpuWindow : FluentWindow
         Title = DialogTitleBar.Title = loc["Gpu.Manage.Title"];
         SubtitleText.Text = loc["Gpu.Manage.Subtitle"];
         AdapterLabel.Text = loc["Gpu.Manage.Adapter"];
-        StatusTitle.Text = loc["Gpu.Manage.StatusTitle"];
         ProcessTitle.Text = loc["Gpu.Manage.ProcessTitle"];
         RefreshButton.Content = loc["Gpu.Manage.Refresh"];
         AutoRefreshLabel.Text = loc["Gpu.Manage.AutoRefresh"];
@@ -94,7 +92,6 @@ public partial class DiscreteGpuWindow : FluentWindow
         CloseAppsButton.Content = loc["Gpu.Manage.CloseAllApps"];
         RestartGpuButton.Content = loc["Gpu.Manage.RestartGpu"];
         CloseButton.Content = loc["Common.OK"];
-        RestartHintText.Text = loc["Gpu.Manage.RestartHint"];
         NoProcessesText.Text = loc["Gpu.Manage.NoProcesses"];
     }
 
@@ -238,39 +235,12 @@ public partial class DiscreteGpuWindow : FluentWindow
     {
         var activity = _selected?.Activity ?? new GpuAdapterActivity();
         _blockReason = service.GetRestartBlockReason(activity);
-        Render(activity, _blockReason);
+        Render(activity);
     }
 
-    private void Render(GpuAdapterActivity activity, DiscreteGpuBlockReason reason)
+    private void Render(GpuAdapterActivity activity)
     {
         var loc = AppServices.Loc;
-        AdapterNameText.Text = activity.Name;
-        AdapterNameText.ToolTip = string.IsNullOrWhiteSpace(activity.Name) ? null : activity.Name;
-        bool showAdapterName = AdapterRow.Visibility != Visibility.Visible && !string.IsNullOrWhiteSpace(activity.Name);
-        AdapterNameText.Visibility = showAdapterName ? Visibility.Visible : Visibility.Collapsed;
-
-        (string state, string dotBrush) = activity.PowerState switch
-        {
-            GpuPowerState.D3Sleep => (loc["Gpu.Activity.PoweredOff"], "SystemFillColorSuccessBrush"),
-            GpuPowerState.Disabled => (loc["Gpu.Activity.Disabled"], "SystemFillColorSuccessBrush"),
-            GpuPowerState.Unknown => (loc["Gpu.Activity.Unknown"], "TextFillColorTertiaryBrush"),
-            _ when activity.DisplayConnected => (loc["Gpu.Activity.DisplayAttached"], "SystemFillColorCautionBrush"),
-            _ when activity.Processes.Count > 0 => (loc["Gpu.Activity.Active"], "SystemFillColorCautionBrush"),
-            _ => (loc["Gpu.Activity.Idle"], "AccentFillColorDefaultBrush"),
-        };
-        StateText.Text = activity.PowerState == GpuPowerState.Active && activity.Processes.Count > 0
-            ? $"{state} · {string.Format(loc["Gpu.Activity.Apps"], activity.AppCount)}"
-            : state;
-        StateDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrush);
-
-        bool active = activity.PowerState == GpuPowerState.Active;
-        bool showBlock = active && reason != DiscreteGpuBlockReason.None;
-        BlockReasonText.Visibility = showBlock ? Visibility.Visible : Visibility.Collapsed;
-        BlockReasonText.Text = showBlock
-            ? string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(reason))
-            : string.Empty;
-        RestartHintText.Visibility = activity.IsDiscrete && !showBlock ? Visibility.Visible : Visibility.Collapsed;
-
         _groupItems.Clear();
         var groups = activity.Processes
             .GroupBy(p => string.IsNullOrWhiteSpace(p.Path) ? p.Name : p.Path, StringComparer.OrdinalIgnoreCase)
@@ -414,6 +384,7 @@ public partial class DiscreteGpuWindow : FluentWindow
     private void AutoRefreshToggle_Click(object sender, RoutedEventArgs e)
     {
         if (AutoRefreshToggle.IsChecked == true && !_closing) _autoRefreshTimer.Start();
+        else _autoRefreshTimer.Stop();
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)

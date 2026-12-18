@@ -375,7 +375,7 @@ public partial class CoolingPage : UserControl
             double maxTemp = Math.Max(100, points.Max(p => p.Temperature));
             if (maxTemp - minTemp < 10) maxTemp = minTemp + 10;
 
-            const double left = 44, top = 14, right = 12, bottom = 26;
+            const double left = 54, top = 18, right = 24, bottom = 34;
             double plotW = width - left - right;
             double plotH = height - top - bottom;
             if (plotW <= 10 || plotH <= 10) return;
@@ -383,11 +383,14 @@ public partial class CoolingPage : UserControl
             var accentBrush = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0, 120, 212));
             var accent = accentBrush.Color;
             var labelBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
-            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.18 };
+            var surfaceBrush = TryFindResource("CardBackgroundFillColorDefaultBrush") as Brush ?? Brushes.White;
+            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.28 };
+            var verticalGridBrush = new SolidColorBrush(accent) { Opacity = 0.12 };
+            var axisBrush = new SolidColorBrush(accent) { Opacity = 0.45 };
             var accentLine = new SolidColorBrush(accent);
             var fillBrush = new LinearGradientBrush(
-                Color.FromArgb(60, accent.R, accent.G, accent.B),
-                Color.FromArgb(4, accent.R, accent.G, accent.B), 90);
+                Color.FromArgb(86, accent.R, accent.G, accent.B),
+                Color.FromArgb(8, accent.R, accent.G, accent.B), 90);
 
             double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
             double Y(double d) => top + (1.0 - Math.Clamp(d, 0, 100) / 100.0) * plotH;
@@ -404,15 +407,59 @@ public partial class CoolingPage : UserControl
                     Stroke = gridBrush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 3, 4 },
+                    SnapsToDevicePixels = true,
                 });
-                AddCanvasText($"{pct}%", 6, y - 7, labelBrush, 10);
+                AddCanvasText($"{pct}%", 6, y - 8, labelBrush, 11.5);
             }
-            AddCanvasText($"{minTemp:0}°C", left, top + plotH + 6, labelBrush, 10, HorizontalAlignment.Left);
-            double midTemp = (minTemp + maxTemp) / 2.0;
-            AddCanvasText($"{midTemp:0}°C", X(midTemp), top + plotH + 6, labelBrush, 10, HorizontalAlignment.Center);
-            AddCanvasText($"{maxTemp:0}°C", left + plotW, top + plotH + 6, labelBrush, 10, HorizontalAlignment.Right);
+            FanCurveCanvas.Children.Add(new Line
+            {
+                X1 = left,
+                Y1 = top + plotH,
+                X2 = left + plotW,
+                Y2 = top + plotH,
+                Stroke = axisBrush,
+                StrokeThickness = 1,
+                SnapsToDevicePixels = true,
+            });
 
-            const int samples = 160;
+            // X axis: show every curve temperature with a tick, keeping labels readable.
+            double lastLabelX = double.NegativeInfinity;
+            foreach (var p in points)
+            {
+                double x = X(p.Temperature);
+                FanCurveCanvas.Children.Add(new Line
+                {
+                    X1 = x,
+                    Y1 = top,
+                    X2 = x,
+                    Y2 = top + plotH,
+                    Stroke = verticalGridBrush,
+                    StrokeThickness = 1,
+                    SnapsToDevicePixels = true,
+                });
+                FanCurveCanvas.Children.Add(new Line
+                {
+                    X1 = x,
+                    Y1 = top + plotH,
+                    X2 = x,
+                    Y2 = top + plotH + 4,
+                    Stroke = axisBrush,
+                    StrokeThickness = 1,
+                    SnapsToDevicePixels = true,
+                });
+                if (x - lastLabelX >= 28 && x >= left + 8 && x <= left + plotW - 8)
+                {
+                    AddCanvasText($"{p.Temperature}°C", x, top + plotH + 9, labelBrush, 11,
+                        HorizontalAlignment.Center);
+                    lastLabelX = x;
+                }
+            }
+            if (points.Count > 0 && X(points[0].Temperature) - left < 28)
+                AddCanvasText($"{minTemp:0}°C", left, top + plotH + 9, labelBrush, 11, HorizontalAlignment.Left);
+            if (points.Count > 0 && left + plotW - X(points[^1].Temperature) < 28)
+                AddCanvasText($"{maxTemp:0}°C", left + plotW, top + plotH + 9, labelBrush, 11, HorizontalAlignment.Right);
+
+            const int samples = 180;
             var area = new StreamGeometry();
             using (var ctx = area.Open())
             {
@@ -443,7 +490,7 @@ public partial class CoolingPage : UserControl
             {
                 Data = line,
                 Stroke = accentLine,
-                StrokeThickness = 2.5,
+                StrokeThickness = 3,
                 StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
@@ -453,15 +500,15 @@ public partial class CoolingPage : UserControl
             {
                 var dot = new Ellipse
                 {
-                    Width = 8,
-                    Height = 8,
-                    Fill = Brushes.White,
-                    Stroke = accentLine,
+                    Width = 10,
+                    Height = 10,
+                    Fill = accentLine,
+                    Stroke = surfaceBrush,
                     StrokeThickness = 2,
                     ToolTip = $"{p.Temperature}°C · {p.Duty}%",
                 };
-                Canvas.SetLeft(dot, X(p.Temperature) - 4);
-                Canvas.SetTop(dot, Y(p.Duty) - 4);
+                Canvas.SetLeft(dot, X(p.Temperature) - 5);
+                Canvas.SetTop(dot, Y(p.Duty) - 5);
                 FanCurveCanvas.Children.Add(dot);
             }
         }
