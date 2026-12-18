@@ -1,7 +1,9 @@
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -19,6 +21,8 @@ public partial class SystemInfoWindow : FluentWindow
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
+        ExportButton.Content = loc["SysInfo.Export"];
+        ExportButton.ToolTip = loc["SysInfo.ExportTip"];
         CloseButton.Content = loc["Common.OK"];
         Loaded += async (_, _) => await LoadAsync();
     }
@@ -143,6 +147,33 @@ public partial class SystemInfoWindow : FluentWindow
             CopyButton.Content = AppServices.Loc["SysInfo.Copied"];
         }
         catch { }
+    }
+
+    private void ExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"ClevoOpenControl-system-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+            Filter = "Text report (*.txt)|*.txt",
+            Title = loc["SysInfo.Export"],
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            string report = DiagnosticsService.BuildReport(AppServices.Hardware,
+                AppServices.Telemetry?.Current, AppServices.Settings);
+            string text = string.IsNullOrEmpty(_formattedText)
+                ? report
+                : _formattedText + Environment.NewLine + Environment.NewLine + report;
+            File.WriteAllText(dialog.FileName, text, new UTF8Encoding(false));
+            ExportButton.Content = loc["SysInfo.Exported"];
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("System report export failed", ex);
+            FluentDialog.Warn(loc["SysInfo.ExportFailed"]);
+        }
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

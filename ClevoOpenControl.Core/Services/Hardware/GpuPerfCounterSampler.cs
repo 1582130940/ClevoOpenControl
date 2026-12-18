@@ -20,6 +20,83 @@ internal sealed class GpuPerfCounterSampler : IDisposable
     private bool _disposed;
 
     /// <summary>
+    /// Sums utilization per process across matching GPU Engine instances. Newly created rate
+    /// counters are primed and given a short sampling window so the first call still returns
+    /// a usable reading. The returned values are clamped to 0..100 per process.
+    /// </summary>
+    public IReadOnlyDictionary<int, double> SampleProcessUtilization(Func<string, bool> instanceFilter)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return new Dictionary<int, double>();
+            if (_instances.Length == 0 || DateTime.UtcNow - _instancesAtUtc >= InstanceCacheLifetime)
+            {
+                try
+                {
+                    _instances = new PerformanceCounterCategory(CategoryName).GetInstanceNames();
+                    _instancesAtUtc = DateTime.UtcNow;
+                }
+                catch
+                {
+                    if (_instances.Length == 0) return new Dictionary<int, double>();
+                }
+            }
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var matching = new List<PerformanceCounter>();
+            bool primed = false;
+            foreach (string instance in _instances)
+            {
+                if (!instanceFilter(instance)) continue;
+                seen.Add(instance);
+                if (_counters.TryGetValue(instance, out var existing))
+                {
+                    matching.Add(existing);
+                    continue;
+                }
+                try
+                {
+                    var counter = new PerformanceCounter(CategoryName, CounterName, instance, readOnly: true);
+                    _ = counter.NextValue();
+                    _counters[instance] = counter;
+                    matching.Add(counter);
+                    primed = true;
+                }
+                catch { }
+            }
+            if (primed && matching.Count > 0) Thread.Sleep(220);
+            if (_counters.Count > 0)
+            {
+                foreach (string stale in _counters.Keys.Where(k => !seen.Contains(k)).ToList())
+                    RemoveLocked(stale);
+            }
+            var result = new Dictionary<int, double>();
+            foreach (var counter in matching)
+            {
+                try
+                {
+                    double value = counter.NextValue();
+                    if (!double.IsFinite(value) || value <= 0) continue;
+                    int pid = ParsePid(counter.InstanceName);
+                    if (pid <= 4) continue;
+                    result[pid] = result.TryGetValue(pid, out var sum) ? sum + value : value;
+                }
+                catch { }
+            }
+            foreach (int pid in result.Keys.ToList())
+                result[pid] = Math.Clamp(result[pid], 0, 100);
+            return result;
+        }
+    }
+
+    private static int ParsePid(string instance)
+    {
+        if (!instance.StartsWith("pid_", StringComparison.OrdinalIgnoreCase)) return 0;
+        int end = instance.IndexOf('_', 4);
+        if (end <= 4) return 0;
+        return int.TryParse(instance.AsSpan(4, end - 4), out int pid) ? pid : 0;
+    }
+
+    /// <summary>
     /// Returns the maximum utilization among matching GPU Engine instances, or null when no
     /// matching instance exists or the counters cannot be read. A newly seen instance is primed
     /// and reports 0 until the next sample; the returned value is always clamped to 0..100.

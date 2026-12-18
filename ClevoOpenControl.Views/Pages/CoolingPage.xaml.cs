@@ -267,7 +267,7 @@ public partial class CoolingPage : UserControl
                     ok = hw.SetNoiselessMode(false);
                     if (hw.TryReadNoiselessMode(out var noiselessAfter)) NoiselessToggle.IsChecked = noiselessAfter;
                 }
-                if (ok && hw.GetFanMode() == FanMode.Custom && !EnsureAutomaticFanMode()) ok = false;
+                if (ok && !EnsureAutomaticFanMode()) ok = false;
             }
             if (ok) ok = hw.SetTurboFan(enabled);
         }
@@ -542,12 +542,11 @@ public partial class CoolingPage : UserControl
         if (NoiselessToggle is null || TurboFanToggle is null || NoiselessWarning is null || TurboFanWarning is null) return;
         var loc = AppServices.Loc;
         bool auto = mode == FanMode.Auto;
-        bool custom = mode == FanMode.Custom;
         bool noiselessOn = NoiselessToggle.IsChecked == true;
         bool turboOn = TurboFanToggle.IsChecked == true;
 
         string? noiselessTip = turboOn ? loc["Fan.Noiseless.TurboOn"]
-            : !auto ? loc["Fan.Noiseless.AutoSwitch"]
+            : !auto ? loc["Fan.Mode.EnablingSwitchesAuto"]
             : null;
         NoiselessToggle.IsEnabled = true;
         NoiselessToggle.ToolTip = noiselessTip;
@@ -556,7 +555,7 @@ public partial class CoolingPage : UserControl
         NoiselessHeader.Notice = noiselessTip;
 
         string? turboTip = noiselessOn ? loc["Fan.TurboFan.NoiselessOn"]
-            : custom ? loc["Fan.TurboFan.CustomOnly"]
+            : !auto ? loc["Fan.Mode.EnablingSwitchesAuto"]
             : null;
         TurboFanToggle.IsEnabled = true;
         TurboFanToggle.ToolTip = turboTip;

@@ -208,6 +208,8 @@ public sealed class BatteryDetailedInfo
     public double? ChargeRateW { get; set; }
     public double? DischargeRateW { get; set; }
     public double? VoltageV { get; set; }
+    public double? HealthPercent { get; set; }
+    public int? CycleCount { get; set; }
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
 }

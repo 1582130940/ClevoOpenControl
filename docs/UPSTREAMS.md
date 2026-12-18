@@ -82,6 +82,12 @@ machines; firmware probing remains mandatory on other models.
 - The driver README requests a `Codeveloped-by` trailer and prior contact before reusing
   code snippets. No TUXEDO code was copied.
 
+## Control Center 3.0 v7.102
+
+The full decompilation inventory of the bundled Control Center 3.0 v7.102 package,
+including per-module features, observed DCHU layout and absorption priorities, is in
+[CC_REFERENCE.md](CC_REFERENCE.md).
+
 ## Periodic review
 
 Review these repositories quarterly and before releases that change hardware code. Check

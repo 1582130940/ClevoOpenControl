@@ -7,6 +7,7 @@
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="SensorHintBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Responsive masonry: cards are packed into the shortest column. -->
             <controls:AdaptiveCardPanel x:Name="CardsGrid" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -633,6 +634,29 @@ public partial class SettingsPage : UserControl
         AppEnvironment.OpenFolder(AppEnvironment.LogDir);
     }
 
+    private void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        var dialog = new SaveFileDialog
+        {
+            FileName = $"ClevoOpenControl-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+            Filter = "ZIP archive (*.zip)|*.zip",
+            Title = loc["Settings.ExportDiagnostics"],
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            DiagnosticsService.ExportDiagnosticPackage(dialog.FileName, AppServices.Hardware,
+                AppServices.Telemetry?.Current, AppServices.Settings);
+            ShowResult(true, loc["Settings.ExportDiagnosticsDone"], dialog.FileName);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Diagnostic package export failed", ex);
+            ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], ex.Message);
+        }
+    }
+
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
@@ -677,6 +701,8 @@ public partial class SettingsPage : UserControl
         LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
         OpenLogsButton.ToolTip = AppEnvironment.LogDir;
+        ExportDiagnosticsButton.Content = loc["Settings.ExportDiagnostics"];
+        ExportDiagnosticsButton.ToolTip = loc["Settings.ExportDiagnosticsTip"];
 
         bool previous = _loading;
         _loading = true;

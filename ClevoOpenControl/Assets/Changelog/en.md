@@ -1,3 +1,9 @@
+## 0.0.2.20
+- Unified Noiseless and Turbo fan behavior and wording: enabling either switches the fan mode to Automatic and turns off the other; changing the fan mode turns both off, and the caution hints describe the same rule.
+- GPU management now shows friendly application names, groups processes by application, sorts by per-app GPU usage, provides a per-row End button and an auto-refresh toggle; app counts match between the overview and the dialog.
+- Diagnostics: System information can export a text report; Settings can export a ZIP with report, capabilities, telemetry, settings and logs; the Temperature page explains why sensors are unavailable.
+- Battery page shows health percentage from full-charge and design capacity plus cycle count when reported by the battery firmware.
+
 ## 0.0.2.19
 - Fan controls now resolve conflicts automatically: turning on Noiseless turns off Turbo fan and switches to Automatic mode; turning on Turbo fan turns off Noiseless and leaves Custom mode; changing the fan mode turns off both. Reason hints remain visible.
 - GPU management apps can be selected by clicking anywhere on a row, and Ctrl+A selects all listed apps.
