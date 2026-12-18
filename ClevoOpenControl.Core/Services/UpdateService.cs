@@ -69,7 +69,6 @@ public sealed class UpdateService
             if (!force && _cached is not null && DateTime.UtcNow - _cachedAtUtc < CacheLifetime)
                 return _cached;
 
-            Exception? webError = null;
             try
             {
                 var webResult = await CheckViaWebAsync(current, cancellationToken).ConfigureAwait(false);
@@ -79,7 +78,6 @@ public sealed class UpdateService
             }
             catch (Exception ex)
             {
-                webError = ex;
                 AppEnvironment.Log("Update check (web) failed, trying GitHub API", ex);
             }
 
@@ -134,7 +132,7 @@ public sealed class UpdateService
                 {
                     Success = false,
                     CurrentVersion = current,
-                    Error = webError?.Message ?? ex.Message,
+                    Error = ex.Message,
                 };
             }
         }
