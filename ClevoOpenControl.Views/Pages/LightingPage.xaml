@@ -12,7 +12,7 @@
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
-            <controls:AdaptiveCardPanel x:Name="LightingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="420" MaxColumns="2">
+            <controls:AdaptiveCardPanel x:Name="LightingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="470" MaxColumns="2">
 
                 <!-- Keyboard -->
                 <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}">
@@ -95,7 +95,7 @@
                             </StackPanel>
                             <controls:InlineColorPicker x:Name="KeyboardColorPicker" />
                         </StackPanel>
-                        <WrapPanel Margin="0,8,0,0">
+                        <WrapPanel Margin="0,10,0,0">
                             <ui:Button x:Name="KeyboardOffButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="KeyboardRestoreButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
                             <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,0,6" />
@@ -132,7 +132,7 @@
                             <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
                             <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <UniformGrid x:Name="LightBarEffectPanel" Columns="2" />
+                        <UniformGrid x:Name="LightBarEffectPanel" Columns="3" />
 
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
@@ -162,8 +162,8 @@
                                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                             <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,4" />
-                        <WrapPanel Margin="0,4,0,0">
+                        <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,0" />
+                        <WrapPanel Margin="0,2,0,0">
                             <ui:Button x:Name="LightBarOffButton" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="LightBarRestoreButton" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
                             <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,0,6" />
@@ -174,30 +174,29 @@
                 <!-- Keyboard sleep timer -->
                 <Border x:Name="SleepTimerCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Timer" />
-                            <TextBlock x:Name="SleepTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <TextBlock x:Name="SleepNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <Grid Margin="0,0,0,8" MinHeight="32">
+                        <Grid Margin="0,0,0,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="SleepEnableLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Timer" />
+                                <TextBlock x:Name="SleepTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
                             <ui:ToggleSwitch x:Name="SleepToggle" Grid.Column="1" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
                         </Grid>
+                        <TextBlock x:Name="SleepNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             </StackPanel>
                             <ui:Button x:Name="SleepApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" Margin="12,0,0,0" />

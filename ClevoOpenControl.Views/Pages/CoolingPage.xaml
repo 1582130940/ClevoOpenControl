@@ -62,7 +62,7 @@
                                     TickFrequency="1" IsSnapToTickEnabled="True"
                                     VerticalAlignment="Center" ValueChanged="FanOffsetSlider_ValueChanged" />
                             <TextBox x:Name="FanOffsetBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0"
-                                     MaxLength="3" LostFocus="FanOffsetBox_LostFocus" KeyDown="FanOffsetBox_KeyDown" />
+                                     MaxLength="3" TextChanged="FanOffsetBox_TextChanged" LostFocus="FanOffsetBox_LostFocus" KeyDown="FanOffsetBox_KeyDown" />
                             <TextBlock x:Name="FanOffsetUnit" Grid.Column="2" Text="%" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
                             <ui:Button x:Name="FanOffsetApplyButton" Grid.Column="3" Style="{StaticResource AppButtonStyle}" Click="FanOffsetApplyButton_Click" Margin="8,0,0,0" />
                         </Grid>
@@ -116,41 +116,72 @@
                         <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                         <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <StackPanel x:Name="FanOffsetLegend" Orientation="Horizontal" Margin="0,0,0,6">
+                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18"
+                                  Stroke="{DynamicResource AccentFillColorDefaultBrush}" />
+                            <TextBlock x:Name="FanBaseLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            <Line x:Name="FanOffsetLegendLine" Style="{StaticResource LegendLineStyle}" X1="0" X2="18" Margin="16,2,6,0"
+                                  Stroke="{DynamicResource SystemFillColorCautionBrush}" StrokeDashArray="3 2" />
+                            <TextBlock x:Name="FanOffsetLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                        </StackPanel>
 
-                        <Grid MaxWidth="880">
+                        <Grid MaxWidth="960">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="14" />
-                                <ColumnDefinition Width="156" />
+                                <ColumnDefinition Width="236" />
                             </Grid.ColumnDefinitions>
-                            <Canvas x:Name="FanCurveCanvas" Grid.Column="0" Height="320" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
+                            <Canvas x:Name="FanCurveCanvas" Grid.Column="0" Height="384" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
                             <StackPanel Grid.Column="2">
-                                <Grid Margin="0,0,0,4">
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="20" />
-                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition Width="66" />
                                         <ColumnDefinition Width="8" />
-                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="66" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="66" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="FanTempHeader" Grid.Column="1" Style="{StaticResource MetricLabelStyle}"
                                                HorizontalAlignment="Stretch" TextAlignment="Center" />
                                     <TextBlock x:Name="FanDutyHeader" Grid.Column="3" Style="{StaticResource MetricLabelStyle}"
                                                HorizontalAlignment="Stretch" TextAlignment="Center" />
+                                    <TextBlock x:Name="FanActualHeader" Grid.Column="5" Style="{StaticResource MetricLabelStyle}"
+                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
                                 </Grid>
                                 <ItemsControl x:Name="FanPointsItems">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid Margin="0,0">
+                                            <Grid Height="36">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="20" />
-                                                    <ColumnDefinition Width="64" />
+                                                    <ColumnDefinition Width="22" />
+                                                    <ColumnDefinition Width="66" />
                                                     <ColumnDefinition Width="8" />
-                                                    <ColumnDefinition Width="64" />
+                                                    <ColumnDefinition Width="66" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="66" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetricLabelStyle}"
-                                                           HorizontalAlignment="Stretch" TextAlignment="Center" />
-                                                <TextBox Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" />
-                                                <TextBox Grid.Column="3" Style="{StaticResource NumericBoxStyle}" Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" />
+                                                           FontSize="13" HorizontalAlignment="Stretch" TextAlignment="Center" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="60" Height="30" FontSize="15"
+                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" />
+                                                <TextBox Grid.Column="3" Style="{StaticResource NumericBoxStyle}" Width="60" Height="30" FontSize="15"
+                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" />
+                                                <TextBlock Grid.Column="5" Text="{Binding EffectiveDuty}" FontSize="15" FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding OffsetActive}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

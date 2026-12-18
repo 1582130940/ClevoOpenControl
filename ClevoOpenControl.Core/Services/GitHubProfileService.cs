@@ -23,6 +23,7 @@ public static class GitHubProfileService
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
     private static readonly TimeSpan FailureRetryInterval = TimeSpan.FromMinutes(5);
+    private static readonly JsonSerializerOptions CacheJsonOptions = new() { WriteIndented = true };
     private static readonly object Gate = new();
     private static readonly HttpClient ApiHttp = CreateApiClient();
     private static readonly HttpClient AvatarHttp = CreateAvatarClient();
@@ -162,7 +163,7 @@ public static class GitHubProfileService
         try
         {
             Directory.CreateDirectory(AppEnvironment.AppDataDir);
-            string json = JsonSerializer.Serialize(info, new JsonSerializerOptions { WriteIndented = true });
+            string json = JsonSerializer.Serialize(info, CacheJsonOptions);
             string tmp = CachePath + ".tmp";
             File.WriteAllText(tmp, json);
             File.Move(tmp, CachePath, true);

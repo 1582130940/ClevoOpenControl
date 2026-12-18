@@ -7,7 +7,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// <summary>
 /// Read-only CPU thermal and RAPL package power telemetry through the signed PawnIO IntelMSR module.
 /// Uses MSR_IA32_PACKAGE_THERM_STATUS (0x1B1), MSR_IA32_THERM_STATUS (0x19C), MSR_IA32_TEMPERATURE_TARGET (0x1A2),
-/// MSR_RAPL_POWER_UNIT (0x606), MSR_PKG_POWER_LIMIT (0x610) and MSR_PKG_ENERGY_STATUS (0x611).
+/// MSR_RAPL_POWER_UNIT (0x606), MSR_PKG_POWER_LIMIT (0x610), MSR_PKG_ENERGY_STATUS (0x611) and MSR_VR_CURRENT_CONFIG (0x601) for PL4.
 /// </summary>
 public sealed class PawnIoIntelMsr : IDisposable
 {
@@ -18,6 +18,7 @@ public sealed class PawnIoIntelMsr : IDisposable
     private const uint MsrRapPowerUnit = 0x606;
     private const uint MsrPkgPowerLimit = 0x610;
     private const uint MsrPkgEnergyStatus = 0x611;
+    private const uint MsrVrCurrentConfig = 0x601;
 
     private readonly object _gate = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -310,6 +311,32 @@ public sealed class PawnIoIntelMsr : IDisposable
 
     public bool TryReadRapPowerLimits(out double pl1W, out double pl2W) =>
         TryReadRapPowerLimits(out pl1W, out pl2W, out _, out _);
+
+    /// <summary>
+    /// Reads the firmware-managed PL4 peak power limit from MSR_VR_CURRENT_CONFIG (0x601),
+    /// bits 12:0, scaled by the power unit in MSR_RAPL_POWER_UNIT (0x606). Read-only.
+    /// </summary>
+    public bool TryReadRapPl4PowerLimit(out double pl4W)
+    {
+        pl4W = 0;
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+            if (!TryReadMsrLocked(MsrRapPowerUnit, out var unitMsr)) return false;
+            int powerExp = (int)(unitMsr & 0x0F);
+            if (powerExp > 15) return false;
+            double powerUnit = Math.Pow(2, -powerExp);
+            if (!TryReadMsrLocked(MsrVrCurrentConfig, out var pl4Msr)) return false;
+            int pl4Raw = (int)(pl4Msr & 0x1FFF);
+            if (pl4Raw <= 0) return false;
+            double watts = pl4Raw * powerUnit;
+            if (watts is < 1 or > 1000) return false;
+            pl4W = watts;
+            return true;
+        }
+    }
 
     /// <summary>Checks whether the RAPL power unit and package energy counter are readable.</summary>
     public bool TryProbePackageEnergy()

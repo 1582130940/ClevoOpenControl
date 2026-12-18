@@ -17,6 +17,10 @@ public partial class PowerPage : UserControl
     private bool _gpuLoading;
     private bool _trendRangeInitializing;
     private readonly DispatcherTimer _livePowerTimer;
+    private int _liveReadBusy;
+    private int _plAppliedPl1;
+    private int _plAppliedPl2;
+    private double _plAppliedTime;
 
     public PowerPage()
     {
@@ -170,7 +174,8 @@ public partial class PowerPage : UserControl
             DchuPl2TimeValue.Text = time2Saved ? $"{savedTime2:0.#} s" : na;
 
             bool liveOk = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
-            ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2);
+            bool pl4Ok = AppServices.Hardware.TryReadLivePl4(out var livePl4);
+            ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2, pl4Ok, livePl4);
             AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2,
                 out var defTime1, out var defTime2, out var defTime1Set, out var defTime2Set);
             FwDefaultPl1Value.Text = defPl1 > 0 ? $"{defPl1} W" : na;
@@ -194,8 +199,33 @@ public partial class PowerPage : UserControl
             Pl2Box.Text = shownPl2 > 0 ? shownPl2.ToString(CultureInfo.InvariantCulture) : string.Empty;
             Pl1TimeBox.Text = $"{shownTime:0.##}";
             Pl2TimeBox.Text = na;
+            _plAppliedPl1 = shownPl1;
+            _plAppliedPl2 = shownPl2;
+            _plAppliedTime = shownTime;
         }
         finally { _loading = previous; }
+        UpdatePlApplyState();
+    }
+
+    private void PlInput_TextChanged(object sender, TextChangedEventArgs e) => UpdatePlApplyState();
+
+    private void UpdatePlApplyState()
+    {
+        if (PlApplyButton is null || Pl1Box is null || Pl2Box is null || Pl1TimeBox is null) return;
+        if (_loading)
+        {
+            PlApplyButton.IsEnabled = false;
+            return;
+        }
+        if (!int.TryParse(Pl1Box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pl1) ||
+            !int.TryParse(Pl2Box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pl2) ||
+            !TryParseNumber(Pl1TimeBox.Text, out var seconds))
+        {
+            PlApplyButton.IsEnabled = false;
+            return;
+        }
+        bool changed = pl1 != _plAppliedPl1 || pl2 != _plAppliedPl2 || Math.Abs(seconds - _plAppliedTime) > 0.001;
+        PlApplyButton.IsEnabled = AppServices.Hardware.Capabilities.HasPl1Pl2 && changed;
     }
 
     /// <summary>Refreshes only the read-only status values without overwriting user input.</summary>
@@ -216,22 +246,44 @@ public partial class PowerPage : UserControl
     private void UpdateLivePowerReadout()
     {
         if (LivePl1Value is null) return;
+        _ = RefreshLivePowerAsync();
+    }
+
+    /// <summary>Reads MSR values off the UI thread, then applies them on the dispatcher.</summary>
+    private async Task RefreshLivePowerAsync()
+    {
+        if (Interlocked.Exchange(ref _liveReadBusy, 1) == 1) return;
+        try
+        {
+            var hardware = AppServices.Hardware;
+            double? snapshotCpuW = AppServices.Telemetry?.Current?.CpuPowerW;
+            var result = await Task.Run(() =>
+            {
+                bool liveOk = hardware.TryReadLivePl1Pl2(out var pl1, out var pl2, out var time1, out var time2);
+                bool pl4Ok = hardware.TryReadLivePl4(out var pl4);
+                double? cpuW = snapshotCpuW;
+                if (!cpuW.HasValue && hardware.TryReadCpuPower(out var packageW)) cpuW = packageW;
+                return (liveOk, pl1, pl2, time1, time2, pl4Ok, pl4, cpuW);
+            });
+            if (LivePl1Value is null) return;
+            ApplyLivePowerReadout(result.liveOk, result.pl1, result.pl2, result.time1, result.time2,
+                result.pl4Ok, result.pl4);
+            ApplyLivePowerValues(result.cpuW);
+        }
+        catch (Exception ex) { AppEnvironment.Log("Live power read failed", ex); }
+        finally { Interlocked.Exchange(ref _liveReadBusy, 0); }
+    }
+
+    private void ApplyLivePowerValues(double? cpuPkg)
+    {
         var loc = AppServices.Loc;
         var cap = AppServices.Hardware.Capabilities;
-        bool ok = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
-        ApplyLivePowerReadout(ok, live1, live2, liveT1, liveT2);
-
-        var snap = AppServices.Telemetry?.Current;
-        double? cpuPkg = snap?.CpuPowerW;
-        if (!cpuPkg.HasValue && AppServices.Hardware.TryReadCpuPower(out var p)) cpuPkg = p;
         PkgPowerValue.Text = FormatWatts(cpuPkg);
-
-        double? gpuPkg = cap.HasGpuPower ? snap?.GpuPowerW : null;
+        double? gpuPkg = cap.HasGpuPower ? AppServices.Telemetry?.Current?.GpuPowerW : null;
         GpuPowerValue.Text = FormatWatts(gpuPkg);
         TotalPowerValue.Text = cpuPkg.HasValue && gpuPkg.HasValue
             ? $"{cpuPkg.Value + gpuPkg.Value:0.#} W"
             : loc["Common.Dash"];
-
     }
 
     private string FormatWatts(double? watts)
@@ -241,10 +293,12 @@ public partial class PowerPage : UserControl
         return $"{watts.Value:0.#} W";
     }
 
-    private void ApplyLivePowerReadout(bool ok, double pl1, double pl2, double plTime1, double plTime2)
+    private void ApplyLivePowerReadout(bool ok, double pl1, double pl2, double plTime1, double plTime2,
+        bool pl4Ok, double pl4)
     {
         if (LivePl1Value is null) return;
         string na = AppServices.Loc["Common.NotAvailable"];
+        LivePl4Row.Visibility = ok && pl4Ok ? Visibility.Visible : Visibility.Collapsed;
         if (!ok)
         {
             LivePl1Value.Text = na;
@@ -255,15 +309,17 @@ public partial class PowerPage : UserControl
         }
         LivePl1Value.Text = $"{pl1:0.#} W";
         LivePl2Value.Text = $"{pl2:0.#} W";
+        LivePl4Value.Text = pl4Ok ? $"{pl4:0.#} W" : na;
         LivePl1TimeValue.Text = FormatWindow(plTime1);
         LivePl2TimeValue.Text = FormatWindow(plTime2);
     }
 
-    /// <summary>Formats a RAPL time window; unset or implausible values are shown as N/A.</summary>
+    /// <summary>Formats a RAPL time window; sub-second windows (PL2) are shown in milliseconds.</summary>
     private string FormatWindow(double seconds)
     {
-        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 1 || seconds > 128)
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds <= 0 || seconds > 128)
             return AppServices.Loc["Common.NotAvailable"];
+        if (seconds < 1) return $"{seconds * 1000:0.##} ms";
         return $"{seconds:0.#} s";
     }
 
@@ -297,11 +353,12 @@ public partial class PowerPage : UserControl
         float plTime = (float)Math.Round(secs, 2);
         PlApplyButton.IsEnabled = false;
         bool ok;
-        try
+        try { ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2, plTime); }
+        catch (Exception ex)
         {
-            ok = AppServices.Hardware.SetPl1Pl2(pl1, pl2, plTime);
+            AppEnvironment.Log("PL1/PL2 apply failed", ex);
+            ok = false;
         }
-        finally { PlApplyButton.IsEnabled = true; }
         if (ok)
         {
             AppServices.Settings.Current.Pl1Watts = pl1;
@@ -310,7 +367,11 @@ public partial class PowerPage : UserControl
             AppServices.Osd.Show(loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", OsdGlyphs.Tuning);
             ReloadPowerLimits();
         }
-        else FluentDialog.Warn(loc["Common.Failed"]);
+        else
+        {
+            FluentDialog.Warn(loc["Common.Failed"]);
+            UpdatePlApplyState();
+        }
     }
 
     // -----------------------------------------------------------------
@@ -552,8 +613,23 @@ public partial class PowerPage : UserControl
         if (GpuApplyButton is null || GpuLimitSlider is null) return;
         bool editable = _gpuInfo is not null && _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5;
         double selected = Math.Round(GpuLimitSlider.Value, 1);
+        if (GpuLimitBox is not null)
+        {
+            if (!TryParseNumber(GpuLimitBox.Text, out var typed))
+            {
+                GpuApplyButton.IsEnabled = false;
+                return;
+            }
+            selected = Math.Round(Math.Clamp(typed, GpuLimitSlider.Minimum, GpuLimitSlider.Maximum), 1);
+        }
         double current = _gpuInfo is null ? 0 : Math.Round(_gpuInfo.CurrentW, 1);
         GpuApplyButton.IsEnabled = editable && Math.Abs(selected - current) >= 0.05;
+    }
+
+    private void GpuLimitBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        UpdateGpuLimitApplyState();
     }
 
     private void GpuLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -647,9 +723,12 @@ public partial class PowerPage : UserControl
         DchuPl2Label.Text = loc["Power.DchuPl2"];
         DchuPl1TimeLabel.Text = loc["Power.DchuPl1Time"];
         DchuPl2TimeLabel.Text = loc["Power.DchuPl2Time"];
+        DchuPl2TimeValue.ToolTip = loc["Power.Pl2TimeFixedTip"];
         LiveCurrentTitle.Text = loc[isIntel ? "Power.LiveCurrent" : "Power.LiveCurrent.Generic"];
         LivePl1Label.Text = loc["Power.LivePl1"];
         LivePl2Label.Text = loc["Power.LivePl2"];
+        LivePl4Label.Text = loc["Power.LivePl4"];
+        LivePl4Row.ToolTip = loc["Power.Pl4Tip"];
         LivePl1TimeLabel.Text = loc["Power.LivePl1Time"];
         LivePl2TimeLabel.Text = loc["Power.LivePl2Time"];
         PkgPowerLabel.Text = loc["Power.PkgPower"];
@@ -662,6 +741,7 @@ public partial class PowerPage : UserControl
         FwDefaultPl2Label.Text = loc["Power.DefaultPl2"];
         FwDefaultPl1TimeLabel.Text = loc["Power.DefaultPl1Time"];
         FwDefaultPl2TimeLabel.Text = loc["Power.DefaultPl2Time"];
+        FwDefaultPl2TimeValue.ToolTip = loc["Power.Pl2TimeFixedTip"];
         Pl1Label.Text = loc["Power.Pl1Input"];
         Pl2Label.Text = loc["Power.Pl2Input"];
         Pl1TimeLabel.Text = loc["Power.Pl1Time"];
