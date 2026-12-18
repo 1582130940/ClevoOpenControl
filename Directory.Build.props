@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>0.0.2.22</Version>
+    <Version>0.0.2.23</Version>
     <Authors>Clevo Open Control contributors</Authors>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <Product>Clevo Open Control</Product>

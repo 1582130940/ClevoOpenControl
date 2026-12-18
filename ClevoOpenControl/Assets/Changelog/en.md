@@ -1,3 +1,8 @@
+## 0.0.2.23
+- Refined active fan control for steadier fan speeds and lower noise.
+- Fan curve offset preview and read-only PL4 on the Performance page.
+- Streamlined power, lighting, battery and cooling page layouts.
+
 ## 0.0.2.22
 - About page adds a developer profile, FAQ, open-source notice and sponsor QR code.
 - Unified icons and typography for card and section headers across all pages.

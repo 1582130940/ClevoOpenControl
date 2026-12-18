@@ -1,14 +1,8 @@
 # Upstream references
 
-This document lists the community and vendor projects reviewed for Clevo Open Control.
-Each repository is counted once; near-duplicate projects are grouped so repeated findings
-are not counted twice.
+Community and vendor projects referenced by Clevo Open Control.
 
 ## Scope
-
-As of 2026-12-18, 51 user-provided repositories have been reviewed: 14 initial references
-and 37 added in the latest review. The official TUXEDO repositories were reviewed
-separately and are not included in that total.
 
 Reviewed areas: DCHU/ACPI/WMI protocol, fan control, keyboard lighting, battery charging,
 GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagnostics.
@@ -28,7 +22,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for supplemental GPU sensors |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
-| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Same `clevo-cc-linux` protocol findings; grouped with it |
+| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
 | [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | Anti-dust, thermal cutoff and FlexiCharger research; no unverified writes added |
@@ -38,16 +32,16 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 
 | Date | Commit | Absorbed or applied |
 |---|---|---|
-| 2026-12-16 | `c556f17` | Initial DCHU/ACPI probing, fan, power, keyboard lighting and dashboard shell |
-| 2026-12-16 | `6fa2ce4` | DCHU capability table and fan controls, Clevo WMI fallback, fan offset/turbo, CPU policies, lighting and tray workflows |
-| 2026-12-16 | `6532650` | Per-key RGB layout and HID transport, keyboard type and light-bar protocol, NPU telemetry |
-| 2026-12-17 | `9d9ed8d` | Wake-free GPU D3 state, LibreHardwareMonitor GPU sensors, core unpark, HAGS, telemetry and trend foundation |
-| 2026-12-17 | `ba7b08b` | Trend hover, drag range and zoom reset, lighting trends, power page refinements |
-| 2026-12-17 | `8e4e429` | Adaptive card layouts, append-only trend history cleanup and lower disk writes |
-| 2026-12-18 | `59a7e72` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
-| 2026-12-18 | `4a46cad` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
-| 2026-12-18 | `b73c882` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
-| 2026-12-18 | `c0e4b69` | Visible disable reasons, unified spacing, per-app GPU app closing |
+| 2026-12-16 | `a133013` | Initial DCHU/ACPI probing, fan, power, keyboard lighting and dashboard shell |
+| 2026-12-16 | `1ef3ef5` | DCHU capability table and fan controls, Clevo WMI fallback, fan offset/turbo, CPU policies, lighting and tray workflows |
+| 2026-12-16 | `eb0b87c` | Per-key RGB layout and HID transport, keyboard type and light-bar protocol, NPU telemetry |
+| 2026-12-17 | `6ad22e5` | Wake-free GPU D3 state, LibreHardwareMonitor GPU sensors, core unpark, HAGS, telemetry and trend foundation |
+| 2026-12-17 | `29e5058` | Trend hover, drag range and zoom reset, lighting trends, power page refinements |
+| 2026-12-17 | `3adbdd4` | Adaptive card layouts, append-only trend history cleanup and lower disk writes |
+| 2026-12-18 | `f675630` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
+| 2026-12-18 | `89f79c1` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
+| 2026-12-18 | `397e6ae` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
+| 2026-12-18 | `0924b57` | Visible disable reasons, unified spacing, per-app GPU app closing |
 
 ## Repository groups
 

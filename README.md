@@ -104,14 +104,15 @@ Screenshots are shared by all README languages and are refreshed only when the i
   or Dynamic mode and no display attached to the discrete GPU. The process list refreshes on demand or automatically
   every 8 seconds (off by default).
 - **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
-  low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
+  active fan scheduler with temperature smoothing. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
   hysteresis and trend prediction. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
 - **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
   GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
-  time are editable within 1–330 W and 1–128 seconds; PL2 time has no separate DCHU field and shows N/A. On Intel
+  time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from RAPL when available,
+  and PL4 is shown read-only when available. On Intel
   CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
   (P-state range and EPP, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels and are hidden if
   unavailable. NVIDIA adapters add the board power-limit range when the driver exposes a writable range. The Windows
@@ -172,7 +173,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   shows the panel model and modes reported for it, and disables itself when the panel is off or unavailable. Closing
   the window hides to the tray by default, which can be changed in Settings.
 - **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
-  field and shows N/A. On Intel, live MSR 0x610/RAPL values depend on firmware availability and BIOS lock state;
+  field and is shown read-only from RAPL when available. On Intel, live MSR 0x610/RAPL values depend on firmware
+  availability and BIOS lock state;
   unavailable or unconfigured fields show N/A. Processor policies such as P-state range and EPP edit Windows
   power-plan settings only and never write MSRs; their labels follow the CPU vendor and the rows hide when Windows
   does not expose them. Core unparking applies to both AC and battery power and restores 4% when turned off. EC
