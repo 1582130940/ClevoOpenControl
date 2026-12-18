@@ -53,7 +53,7 @@ public partial class ColorPickerWindow : FluentWindow
                 Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
                 ToolTip = AppEnvironment.HexColor(color),
-                Margin = new Thickness(0, 0, 0, 6),
+                Margin = new Thickness(0, 0, 0, 8),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };

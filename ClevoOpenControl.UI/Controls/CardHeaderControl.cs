@@ -26,14 +26,24 @@ public sealed class CardHeaderControl : StackPanel
         Visibility = Visibility.Collapsed,
     };
 
+    private readonly TextBlock _notice = new()
+    {
+        FontSize = 11.5,
+        Margin = new Thickness(0, 2, 0, 0),
+        TextWrapping = TextWrapping.Wrap,
+        Visibility = Visibility.Collapsed,
+    };
+
     public CardHeaderControl()
     {
         Orientation = Orientation.Vertical;
         VerticalAlignment = VerticalAlignment.Center;
         _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        _notice.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
         Children.Add(_title);
         Children.Add(_subtitle);
+        Children.Add(_notice);
     }
 
     public string Title
@@ -49,6 +59,17 @@ public sealed class CardHeaderControl : StackPanel
         {
             _subtitle.Text = value ?? string.Empty;
             _subtitle.Visibility = string.IsNullOrWhiteSpace(_subtitle.Text) ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    /// <summary>Visible caution text shown below the subtitle when the control is unavailable.</summary>
+    public string? Notice
+    {
+        get => _notice.Text;
+        set
+        {
+            _notice.Text = value ?? string.Empty;
+            _notice.Visibility = string.IsNullOrWhiteSpace(_notice.Text) ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

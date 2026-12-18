@@ -170,13 +170,13 @@ public partial class TemperaturePage : UserControl
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),
                 Style = (Style)FindResource("MetricLabelStyle"),
-                Margin = new Thickness(0, 3, 0, 3),
+                Margin = new Thickness(0, 2, 0, 2),
                 MinHeight = 22,
             };
             var value = new TextBlock
             {
                 Style = (Style)FindResource("MetricValueStyle"),
-                Margin = new Thickness(8, 3, 0, 3),
+                Margin = new Thickness(8, 2, 0, 2),
                 MinHeight = 22,
             };
             Grid.SetRow(label, row);
@@ -227,7 +227,7 @@ public partial class TemperaturePage : UserControl
 
     private void AddTemperatureRow(Panel host, List<TextBlock> values, string label)
     {
-        var row = new Grid { Margin = new Thickness(0, 3, 0, 3), MinHeight = 22 };
+        var row = new Grid { Margin = new Thickness(0, 2, 0, 2), MinHeight = 22 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var labelBlock = new TextBlock

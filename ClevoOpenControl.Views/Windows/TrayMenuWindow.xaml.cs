@@ -178,7 +178,7 @@ public partial class TrayMenuWindow : Window
     private Border CreateRow(string text, bool selected)
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(19) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var check = new TextBlock
         {

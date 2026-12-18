@@ -19,7 +19,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
-        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
+        <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="236" />
@@ -28,20 +28,20 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
                     <controls:ColorSpectrum x:Name="Spectrum" Height="208" />
-                    <TextBlock x:Name="HueLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,10,0,2" />
+                    <TextBlock x:Name="HueLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,10,0,4" />
                     <controls:HueSlider x:Name="HueBar" Height="24" />
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                     <TextBlock x:Name="PreviewLabel" Style="{StaticResource MetricLabelStyle}" />
-                    <Border x:Name="PreviewSwatch" Height="58" Margin="0,4,0,10"
+                    <Border x:Name="PreviewSwatch" Height="58" Margin="0,4,0,8"
                             CornerRadius="{DynamicResource ControlCornerRadius}"
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="#0000FF" />
                     <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
                     <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
                              Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
-                    <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,10" />
-                    <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
+                    <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,8" />
+                    <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
                     <UniformGrid x:Name="PresetPanel" Columns="4" />
                 </StackPanel>
             </Grid>

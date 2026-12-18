@@ -13,9 +13,9 @@
                     <!-- CPU: package + per-core temperatures -->
                     <Border x:Name="CpuCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2" SizeChanged="CpuCard_SizeChanged">
                         <StackPanel>
-                            <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
-                            <Grid x:Name="CpuPackageGrid" Margin="0,3,0,3" MinHeight="22">
+                            <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
+                            <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                            <Grid x:Name="CpuPackageGrid" Style="{StaticResource MetricRowStyle}">
                                 <TextBlock x:Name="CpuPackageLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="CpuPackageValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
@@ -35,7 +35,7 @@
                     <Border x:Name="BoardCard" Style="{StaticResource CardStyle}">
                         <StackPanel>
                             <TextBlock x:Name="BoardTitle" Style="{StaticResource SectionTitleStyle}" />
-                            <Grid Margin="0,3,0,3" MinHeight="22">
+                            <Grid Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BoardTempLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="BoardTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
@@ -45,14 +45,14 @@
                     <!-- GPU: core + VRAM temperatures -->
                     <Border x:Name="GpuCard" Style="{StaticResource CardStyle}">
                         <StackPanel>
-                            <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
-                            <Grid Margin="0,3,0,3" MinHeight="22">
+                            <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
+                            <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                            <Grid Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="GpuCoreTempLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="GpuCoreTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
-                            <Grid Margin="0,3,0,3" MinHeight="22">
+                            <Grid Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="GpuMemoryTempLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="GpuMemoryTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
@@ -91,19 +91,19 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#2B7FFF" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#2B7FFF" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock x:Name="TrendCpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#F97316" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#F97316" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock x:Name="TrendGpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#10B981" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#10B981" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock x:Name="TrendCpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal">
-                                    <Border Width="8" Height="8" CornerRadius="4" Background="#06B6D4" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <Border Width="8" Height="8" CornerRadius="4" Background="#06B6D4" VerticalAlignment="Center" Margin="0,0,8,0" />
                                     <TextBlock x:Name="TrendGpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </StackPanel>

@@ -738,5 +738,9 @@
   "Fan.Noiseless.TurboOn": "Turn off Turbo fan first",
   "Fan.TurboFan.CustomOnly": "Not available in Custom fan mode",
   "Fan.TurboFan.NoiselessOn": "Turn off Noiseless mode first",
-  "Fan.Custom.TurboOn": "Turn off Turbo fan first"
+  "Fan.Custom.TurboOn": "Turn off Turbo fan first",
+  "Gpu.Manage.CloseSelected": "Close selected ({0})",
+  "Gpu.Manage.CloseSelectedTip": "Select apps above to close",
+  "Gpu.ConfirmCloseSelected.Title": "Close selected apps",
+  "Gpu.ConfirmCloseSelected.Message": "Close the {0} selected apps? Unsaved data may be lost."
 }

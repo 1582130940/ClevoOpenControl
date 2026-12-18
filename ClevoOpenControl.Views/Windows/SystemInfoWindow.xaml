@@ -19,7 +19,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
-        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
+        <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="600"
                           Focusable="False" FocusVisualStyle="{x:Null}">
                 <StackPanel x:Name="RowsPanel" />

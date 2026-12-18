@@ -497,6 +497,51 @@
                 </Setter>
             </Style>
 
+            <!-- Compact Fluent checkbox used by selection lists and acknowledgement prompts. -->
+            <Style x:Key="AppCheckBoxStyle" TargetType="CheckBox">
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                <Border x:Name="Box" Width="18" Height="18" CornerRadius="4"
+                                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                        BorderThickness="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CheckGlyph" Text="&#xE73E;" FontFamily="{StaticResource IconFontFamily}"
+                                               FontSize="11" Foreground="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                                </Border>
+                                <ContentPresenter x:Name="ContentHost" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="Content" Value="{x:Null}">
+                                    <Setter TargetName="ContentHost" Property="Visibility" Value="Collapsed" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ControlStrongFillColorDefaultBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Box" Property="Opacity" Value="0.5" />
+                                    <Setter TargetName="ContentHost" Property="Opacity" Value="0.5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style TargetType="CheckBox" BasedOn="{StaticResource AppCheckBoxStyle}" />
+
             <!-- Fluent slider: rounded outer track ends and square inner ends meeting the thumb. -->
             <Style x:Key="SliderDecreaseTrackStyle" TargetType="RepeatButton">
                 <Setter Property="Focusable" Value="False" />

@@ -539,6 +539,7 @@ public partial class CoolingPage : UserControl
         NoiselessToggle.ToolTip = noiselessTip;
         NoiselessWarning.Visibility = noiselessEnabled ? Visibility.Collapsed : Visibility.Visible;
         NoiselessWarning.ToolTip = noiselessTip;
+        NoiselessHeader.Notice = noiselessEnabled ? null : noiselessTip;
 
         bool turboEnabled = !custom && !noiselessOn;
         string? turboTip = custom ? loc["Fan.TurboFan.CustomOnly"]
@@ -548,6 +549,9 @@ public partial class CoolingPage : UserControl
         TurboFanToggle.ToolTip = turboTip;
         TurboFanWarning.Visibility = turboEnabled ? Visibility.Collapsed : Visibility.Visible;
         TurboFanWarning.ToolTip = turboTip;
+        TurboFanHeader.Notice = turboEnabled ? null : turboTip;
+
+        FanModeHeader.Notice = turboOn ? loc["Fan.Custom.TurboOn"] : null;
     }
 
     private void NoiselessToggle_Click(object sender, RoutedEventArgs e)

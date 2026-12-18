@@ -60,11 +60,11 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <ui:FontIcon Glyph="&#xE9E9;" FontSize="20" FontFamily="{StaticResource IconFontFamily}"
-                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
                             <controls:CardHeaderControl x:Name="FanOffsetHeader" Grid.Column="1" VerticalAlignment="Center" />
                             <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="2" VerticalAlignment="Center" Checked="FanOffsetToggle_Changed" Unchecked="FanOffsetToggle_Changed" FocusVisualStyle="{x:Null}" />
                         </Grid>
-                        <Grid x:Name="FanOffsetEditor" Margin="0,10,0,0" IsEnabled="False">
+                        <Grid x:Name="FanOffsetEditor" Margin="0,8,0,0" IsEnabled="False">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -114,7 +114,7 @@
                 <!-- Custom fan curve -->
                 <Border x:Name="FanCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
                     <StackPanel>
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -125,9 +125,9 @@
                                 <ComboBox x:Name="FanSelectorCombo" Width="150" SelectionChanged="FanSelectorCombo_SelectionChanged" />
                             </StackPanel>
                         </Grid>
-                        <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,4" />
-                        <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed" />
-                        <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed" />
+                        <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>

@@ -25,7 +25,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                     <Border x:Name="IconBadge" Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
                         <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFontFamily}" FontSize="22"
@@ -35,7 +35,7 @@
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>
                 </StackPanel>
 
@@ -44,7 +44,7 @@
                         <TextBlock x:Name="BodyText" Style="{StaticResource SubtleTextStyle}"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" LineHeight="20" />
                         <TextBlock x:Name="DetailText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                                   Margin="0,10,0,0" />
+                                   Margin="0,8,0,0" />
                     </StackPanel>
                 </Border>
             </StackPanel>

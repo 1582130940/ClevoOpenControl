@@ -75,7 +75,7 @@ public partial class MiscPage : UserControl
             var row = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 1, 0, 1),
+                Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var keyText = new TextBlock

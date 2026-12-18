@@ -29,7 +29,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="20" Height="20" Margin="0,3,8,0" VerticalAlignment="Center"
+                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
@@ -185,7 +185,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button x:Name="UpdateBannerOpenButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                       Click="UpdateBannerOpen_Click" Margin="0,0,6,0" />
+                                       Click="UpdateBannerOpen_Click" Margin="0,0,8,0" />
                             <ui:Button x:Name="UpdateBannerCloseButton" Style="{StaticResource AppButtonStyle}" Click="UpdateBannerClose_Click" />
                         </StackPanel>
                     </Grid>

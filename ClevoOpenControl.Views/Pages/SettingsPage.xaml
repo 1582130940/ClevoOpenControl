@@ -14,17 +14,17 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LanguageLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="LanguageCombo_SelectionChanged" />
                         </Grid>
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
                         </Grid>
-                        <Grid>
+                        <Grid MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
@@ -36,17 +36,17 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
                         </Grid>
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="CloseToTrayLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" VerticalAlignment="Center" Click="CloseToTrayToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
-                        <Grid>
+                        <Grid MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoStartToggle_Click" FocusVisualStyle="{x:Null}" />
@@ -58,12 +58,12 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="UpdateTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoUpdateLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoUpdateToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="UpdateIntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="UpdateIntervalCombo" Grid.Column="1" SelectionChanged="UpdateIntervalCombo_SelectionChanged" />
@@ -82,7 +82,7 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="OsdTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdEnableLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -90,7 +90,7 @@
                                 <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center" Click="OsdToggle_Click" FocusVisualStyle="{x:Null}" />
                             </StackPanel>
                         </Grid>
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdOpacityLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                             <Slider x:Name="OsdOpacitySlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
@@ -98,7 +98,7 @@
                                     ValueChanged="OsdOpacitySlider_ValueChanged" VerticalAlignment="Center" />
                             <TextBlock x:Name="OsdOpacityValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
-                        <Grid>
+                        <Grid MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                             <Slider x:Name="OsdDurationSlider" Grid.Column="1" Minimum="1" Maximum="5" SmallChange="1" LargeChange="1"
@@ -113,11 +113,11 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,10,0">
+                            <StackPanel Margin="0,0,12,0">
                                 <TextBlock x:Name="CcShieldLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock x:Name="CcShieldDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                <TextBlock x:Name="CcShieldDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                             <ui:ToggleSwitch x:Name="CcShieldToggle" Grid.Column="1" VerticalAlignment="Center" Click="CcShieldToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
@@ -130,7 +130,7 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,8">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -144,8 +144,8 @@
                             </StackPanel>
                         </Grid>
 
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
-                        <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,6" />
+                        <Border Style="{StaticResource SectionDividerStyle}" />
+                        <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,8" />
                         <StackPanel x:Name="AcpiDevicePanel" Margin="0,0,0,8" />
 
                         <WrapPanel>
@@ -159,7 +159,7 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="LogsTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LogRetentionLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="LogRetentionCombo" Grid.Column="1" SelectionChanged="LogRetentionCombo_SelectionChanged" />

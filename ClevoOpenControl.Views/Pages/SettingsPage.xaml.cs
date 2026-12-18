@@ -203,7 +203,7 @@ public partial class SettingsPage : UserControl
 
     private UIElement BuildAcpiDeviceRow(string deviceId, AcpiBridgeDevice? device, LocalizationService loc)
     {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -214,7 +214,7 @@ public partial class SettingsPage : UserControl
             Text = device?.Name ?? loc["Settings.AcpiMissing"],
             Style = (Style)FindResource("CaptionTextStyle"),
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 2, 0, 0),
         };
         var namePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         namePanel.Children.Add(idText);
@@ -233,7 +233,7 @@ public partial class SettingsPage : UserControl
             FontFamily = (FontFamily)FindResource("IconFontFamily"),
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 5, 0),
+            Margin = new Thickness(0, 0, 8, 0),
         };
         glyph.SetResourceReference(TextBlock.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");

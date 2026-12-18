@@ -19,7 +19,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
-        <Border Grid.Row="1" Margin="20,2,20,10" Style="{StaticResource DialogCardStyle}">
+        <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <StackPanel HorizontalAlignment="Center">
                 <Border Width="360" Height="360" CornerRadius="{DynamicResource PopupCornerRadius}" Background="#FF1E1E1E"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -27,9 +27,9 @@
                            Source="pack://application:,,,/ClevoOpenControl.Views;component/Assets/Donate/donate.png" />
                 </Border>
                 <TextBlock x:Name="DonationText" Style="{StaticResource SubtleTextStyle}" TextAlignment="Center"
-                           TextWrapping="Wrap" MaxWidth="400" Margin="0,14,0,0" />
+                           TextWrapping="Wrap" MaxWidth="400" Margin="0,12,0,0" />
                 <TextBlock x:Name="DonationNote" Style="{StaticResource CaptionTextStyle}" TextAlignment="Center"
-                           TextWrapping="Wrap" MaxWidth="400" Margin="0,6,0,0" />
+                           TextWrapping="Wrap" MaxWidth="400" Margin="0,4,0,0" />
             </StackPanel>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">

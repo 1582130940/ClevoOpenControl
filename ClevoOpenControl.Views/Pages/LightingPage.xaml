@@ -17,17 +17,17 @@
                 <!-- Keyboard -->
                 <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,10">
+                        <DockPanel Margin="0,0,0,8">
                             <Border Style="{StaticResource PillStyle}" DockPanel.Dock="Right"><TextBlock x:Name="BackendText" Style="{StaticResource CaptionTextStyle}" /></Border>
                             <TextBlock x:Name="KeyboardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </DockPanel>
 
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,6">
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
                             <controls:KeyboardLightingPreview x:Name="KeyboardPreview" />
                         </Border>
-                        <TextBlock x:Name="KeyboardSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <TextBlock x:Name="KeyboardSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
 
-                        <Grid Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="16" />
@@ -60,7 +60,7 @@
                                 CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
-                                <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" />
                                 <WrapPanel x:Name="ZoneSwatchesPanel" />
                             </StackPanel>
                         </Border>
@@ -75,15 +75,15 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <StackPanel x:Name="ColorEditorPanel" Margin="0,10,0,0" ToolTipService.ShowOnDisabled="True">
-                            <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,6" />
+                        <StackPanel x:Name="ColorEditorPanel" Margin="0,8,0,0" ToolTipService.ShowOnDisabled="True">
+                            <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" />
                             <controls:InlineColorPicker x:Name="KeyboardColorPicker" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" />
                         </StackPanel>
 
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,12,0,10" />
+                        <Border Style="{StaticResource SectionDividerStyle}" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -93,11 +93,11 @@
                             <TextBlock x:Name="SleepTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <ui:ToggleSwitch x:Name="SleepToggle" Margin="0,0,10,0" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
-                                <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
-                                <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
-                                <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
                                 <ui:Button x:Name="SleepApplyButton" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" />
                             </StackPanel>
@@ -109,14 +109,14 @@
                 <Border x:Name="LightBarCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,4">
-                            <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" Margin="0,2,0,2" />
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
+                            <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" />
                         </Border>
                         <TextBlock x:Name="LightBarSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,6,0,6" />
+                        <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" />
                         <UniformGrid x:Name="LightBarEffectPanel" Columns="2" />
 
-                        <Grid Margin="0,10,0,8">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="14" />

@@ -24,13 +24,13 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
 
-                <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,10" />
+                <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                     <StackPanel>
-                        <Grid x:Name="AdapterRow" Margin="0,0,0,10" Visibility="Collapsed">
+                        <Grid x:Name="AdapterRow" Margin="0,0,0,8" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="280" />
@@ -52,7 +52,7 @@
                             <TextBlock x:Name="StateText" Style="{StaticResource MetricLabelStyle}"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" />
                         </StackPanel>
-                        <TextBlock x:Name="BlockReasonText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0"
+                        <TextBlock x:Name="BlockReasonText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
                         <TextBlock x:Name="RestartHintText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
@@ -71,7 +71,31 @@
                         <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                         <ScrollViewer x:Name="ProcessScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       MaxHeight="260" Focusable="False" FocusVisualStyle="{x:Null}">
-                            <StackPanel x:Name="ProcessPanel" Margin="0,0,10,0" />
+                            <ItemsControl x:Name="ProcessList" Margin="0,0,10,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      VerticalAlignment="Center" Margin="0,0,8,0"
+                                                      AutomationProperties.Name="{Binding Name}" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Path}" Style="{StaticResource CaptionTextStyle}"
+                                                           TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Path}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
+                                                       VerticalAlignment="Center" Margin="12,0,0,0" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </ScrollViewer>
                     </StackPanel>
                 </Border>
@@ -81,6 +105,8 @@
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
+                <ui:Button x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click"
+                           ToolTipService.ShowOnDisabled="True" Margin="0,0,8,0" />
                 <ui:Button x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click"
                            ToolTipService.ShowOnDisabled="True" Margin="0,0,8,0" />
                 <ui:Button x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
