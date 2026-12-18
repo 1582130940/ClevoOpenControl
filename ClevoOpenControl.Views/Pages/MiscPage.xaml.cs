@@ -8,7 +8,7 @@ using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
 
-public partial class FnPage : UserControl
+public partial class MiscPage : UserControl
 {
     private static readonly (string Key, string Action)[] Mapping =
     [
@@ -29,7 +29,7 @@ public partial class FnPage : UserControl
     private bool _fnLocked;
     private bool _firmwareRead;
 
-    public FnPage()
+    public MiscPage()
     {
         InitializeComponent();
         Loaded += (_, _) =>
@@ -78,7 +78,7 @@ public partial class FnPage : UserControl
             var row = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 4, 12, 8),
+                Margin = new Thickness(0, 1, 0, 1),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var keyText = new TextBlock
@@ -119,7 +119,7 @@ public partial class FnPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
-        ReadResultTitle.Text = loc["Fn.ReadResult"];
+        FirmwareTitle.Text = loc["Fn.Firmware"];
         RefreshButton.Content = loc["Common.Refresh"];
         EcVersionLabel.Text = loc["Fn.EcVersionLabel"];
         FnLockLabel.Text = loc["Fn.FnLockLabel"];
