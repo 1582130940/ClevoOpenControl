@@ -5,9 +5,10 @@ using Microsoft.Win32;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Reads and writes the Windows 11 "Power mode" overlay per AC and battery, matching the
-/// Settings app (Best power efficiency / Balanced / Best performance). Uses the same
-/// registry values and PowerSetActiveOverlayScheme API as Lenovo Legion Toolkit.
+/// Reads and writes the Windows power mode overlay per AC and battery, matching Settings
+/// (Best power efficiency / Balanced / Best performance) when powrprof exports the overlay
+/// scheme API. Uses the same registry values and PowerSetActiveOverlayScheme API as Lenovo
+/// Legion Toolkit and hides the card on Windows builds without that export.
 /// </summary>
 public static class WindowsPowerModeService
 {
@@ -42,6 +43,23 @@ public static class WindowsPowerModeService
         public int BatteryFullLifeTime;
     }
 
+    /// <summary>
+    /// True when powrprof exports the overlay scheme API used by Windows Settings. Older Windows
+    /// builds without the export hide the card instead of failing on every change.
+    /// </summary>
+    public static bool IsSupported { get; } = HasOverlayApi();
+
+    private static bool HasOverlayApi()
+    {
+        try
+        {
+            if (!NativeLibrary.TryLoad("powrprof.dll", out var module)) return false;
+            try { return NativeLibrary.TryGetExport(module, "PowerSetActiveOverlayScheme", out _); }
+            finally { NativeLibrary.Free(module); }
+        }
+        catch { return false; }
+    }
+
     public static WindowsPowerMode ReadAc() => ReadMode(forAc: true);
     public static WindowsPowerMode ReadDc() => ReadMode(forAc: false);
 
@@ -49,6 +67,7 @@ public static class WindowsPowerModeService
     public static bool Set(WindowsPowerMode ac, WindowsPowerMode dc)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        if (!IsSupported) return false;
         try
         {
             var acGuid = ToGuid(ac);
@@ -73,8 +92,8 @@ public static class WindowsPowerModeService
             }
             catch (Exception ex) { AppEnvironment.Log("Windows power mode registry update failed", ex); }
 
-            if (apiOk || registryOk)
-                AppEnvironment.Log($"Windows power mode set: AC={acGuid}, DC={dcGuid}, active={(onAc ? "AC" : "DC")}");
+            if (!(apiOk || registryOk))
+                AppEnvironment.Log($"Windows power mode set failed: AC={acGuid}, DC={dcGuid}, active={(onAc ? "AC" : "DC")}, api={apiOk}, registry={registryOk}");
             return apiOk || registryOk;
         }
         catch (Exception ex)
@@ -86,6 +105,7 @@ public static class WindowsPowerModeService
 
     private static WindowsPowerMode ReadMode(bool forAc)
     {
+        if (!IsSupported) return WindowsPowerMode.Balanced;
         // Prefer the user-configured values used by Windows Settings when the API is available.
         try
         {

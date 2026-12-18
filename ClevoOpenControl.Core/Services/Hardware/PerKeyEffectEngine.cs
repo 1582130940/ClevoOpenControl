@@ -149,7 +149,6 @@ public sealed class PerKeyEffectEngine : IDisposable
             var token = _cts.Token;
             _worker = new Thread(() => BlinkLoop(token)) { IsBackground = true, Name = "PerKeyBlink" };
             _worker.Start();
-            AppEnvironment.Log($"Per-key blink engine started (random={randomPerKey}, brightness={_brightness}, speed={speed})");
             return true;
         }
     }
@@ -209,7 +208,6 @@ public sealed class PerKeyEffectEngine : IDisposable
                 StopLockedFields();
                 return false;
             }
-            AppEnvironment.Log($"Per-key {effect} reactive engine started (custom={custom}, brightness={_brightness}, speed={speed})");
             return true;
         }
     }

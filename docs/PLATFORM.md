@@ -1,0 +1,93 @@
+# Platform and dependencies
+
+Clevo Open Control (COC) uses native Windows APIs wherever possible. Some controls require the
+laptop's ACPI/EC firmware, an OEM driver or a vendor driver already installed by Windows. Every
+feature is capability-gated; unsupported items are hidden instead of failing.
+
+## Bundled payloads
+
+| Payload | License | Purpose |
+|---|---|---|
+| AcpiBridge (`ACPI\CLV0001`) | OEM Insyde/Clevo, unmodified | EC/DCHU bridge and Fn event device; used for driver repair |
+| AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` and DCHU interface; used for driver repair |
+| `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | DCHU API loaded privately by the app |
+| PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
+| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Supplemental GPU sensors (unmodified NuGet dependency) |
+| .NET 11 Desktop Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
+
+The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
+project's GPL-3.0-or-later license. LibreHardwareMonitorLib loads vendor libraries supplied by the
+installed display driver (`nvapi64.dll`/`nvml.dll`, `atiadlxx.dll`, `ControlLib.dll`) and does not
+bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; bundled modules are
+`IntelMSR.bin`, `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `SmbusI801.bin` and `AMDFamily17.bin`.
+
+## Feature dependencies
+
+| Feature | Dependency | When missing |
+|---|---|---|
+| Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | AcpiBridge + `CCDCHUService` + `InsydeDCHU.dll` | Feature hidden; setup helper restores bundled components |
+| Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
+| AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
+| NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvidia-smi.exe`, `nvapi64.dll`, `nvml.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
+| AMD GPU temperature, clocks, power | AMD driver (`atiadlxx.dll` via LibreHardwareMonitor) | Usage/VRAM use Windows counters; other sensors stay hidden |
+| NPU usage | Windows 11 + driver exposing `ComputeAccelerator` counters | NPU row hidden |
+| Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
+| HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
+| Discrete GPU restart | Windows 10 2004+, administrator, integrated GPU present, no display on dGPU | Restart disabled with reason; closing GPU apps remains |
+| RGB lighting / light bar | Keyboard or light-bar HID collection | Feature hidden |
+| Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
+| Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
+| Fn hotkeys | `ACPI\CLV0001` event device or `CCDCHUService` `OutLog` | Hotkey actions unavailable |
+
+No additional driver is installed for WMI/CIM, PDH counters, CoreAudio (NAudio), SetupAPI/CfgMgr32,
+`powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry or the
+inbox `pnputil` and `sc` tools. Disk temperature prefers native NVMe SMART/health log pages and
+falls back to WMI SMART classes; airplane mode uses the Radio Management COM service.
+
+## Windows requirements
+
+| Capability | Minimum |
+|---|---|
+| Application runtime | Windows 10 1809 LTSC/Enterprise or Windows 11 23H2+ (x64); installer minimum build 17763 |
+| GPU Engine / Adapter Memory counters | Windows 10 1709+ |
+| HAGS and `pnputil /restart-device` | Windows 10 2004 (build 19041) |
+| `pnputil /add-driver`, `/delete-driver`, `/enum-drivers` | Windows 10 1607+ |
+| `pnputil /scan-devices` | Windows 10 2004+ (setup skips on older builds) |
+| Windows power mode overlay | Builds whose `powrprof.dll` exports `PowerSetActiveOverlayScheme` |
+| NPU usage | Windows 11 with ComputeAccelerator neural counters |
+| P-state/EPP/core-unpark policies | Exposed by the active Windows power scheme |
+
+## PawnIO and processor policies
+
+- **Intel** — `IntelMSR` supplies temperature, package power, voltage and live RAPL limits;
+  `IntelPCHThermal`/`IntelOOBMSM` supply PCH temperature; `SmbusI801` reads DDR5 SPD temperatures.
+- **AMD family 17h–1Ah** — `AMDFamily17` is read-only: Tctl/Tdie, package energy/power and SVI2
+  voltage via `ioctl_read_msr`/`ioctl_read_smn` only (SMN serialized by `Global\Access_PCI`). No SMU
+  mailbox, PM-table or MSR writes are issued. Zen 4/5 models 0x61/0x44 commonly hide SVI2 voltage,
+  so that sensor stays hidden. Per-core temperatures and RAPL envelope fields remain Intel-only.
+- **Other CPUs** — no matching module; PawnIO is skipped and ACPI/EC/Windows fallbacks are used.
+
+P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`) and EPP (`PERFEPP`) are Windows power-policy
+settings edited through `powrprof.dll`, never MSRs. Intel uses SpeedStep/Speed Shift names; AMD and
+other CPUs use vendor-neutral labels and hide the rows when the Windows policy is unavailable.
+Core unparking and HAGS are likewise Windows features.
+
+## GPU and NPU notes
+
+- **NVIDIA (GTX 10-series through RTX 50-series)** — `nvidia-smi` queries vary by driver/GPU: modern
+  CSV fields, legacy CSV then `-q -d POWER`. `N/A` fields stay hidden; NVAPI through
+  LibreHardwareMonitor supplements memory junction temperature. Power-limit editing requires a
+  writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
+  display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
+  paths first; a PATH fallback requires a valid Authenticode signature and NVIDIA metadata.
+- **AMD (integrated and discrete)** — Names are normalized (`Radeon(TM) RX`, `Radeon Pro`, `FirePro`
+  are discrete; `Radeon Graphics` is integrated). Usage/VRAM use Windows counters filtered by adapter
+  LUID; LibreHardwareMonitor/ADL adds temperature, clocks and power when exposed. AMD power limits
+  and Dynamic Boost have no documented public API and stay hidden.
+- **Intel (integrated and Arc discrete)** — Arc A/B adapters use the generic discrete management
+  path; integrated graphics use Windows counters. The Intel LHM GPU group is not opened because the
+  CPU group stays disabled.
+- **NPU** — Intel AI Boost and AMD NPU drivers register under `ComputeAccelerator` (for example
+  `PCI\VEN_1022&DEV_1502`/`17F0`); older Intel GNA devices use class `System` and are not NPUs. COC
+  matches neural GPU Engine counters by adapter LUID/physical address and caches instances between
+  polls. No vendor NPU SDK is needed.

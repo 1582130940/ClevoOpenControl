@@ -52,8 +52,6 @@ public sealed class CcShieldGuard : IDisposable
             if (tick == 10 || tick % 150 == 0)
             {
                 var result = _cleanup.ApplyShieldHooks();
-                if (tick == 10)
-                    AppEnvironment.Log("CC guard re-applied startup hooks: " + string.Join("; ", result.Actions));
                 if (result.Errors.Count > 0)
                     AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
             }

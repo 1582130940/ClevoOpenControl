@@ -134,14 +134,14 @@
                             <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem x:Name="NavFn" Tag="fn">
+                    <ListBoxItem x:Name="NavMisc" Tag="misc">
                         <StackPanel HorizontalAlignment="Center">
                             <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavFnIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconKeyboard}" />
+                                    <Path x:Name="NavMiscIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconKeyboard}" />
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock x:Name="NavFnText" Style="{StaticResource NavLabelStyle}" />
+                            <TextBlock x:Name="NavMiscText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
@@ -167,7 +167,31 @@
                 </ListBox>
             </Border>
 
-            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="0" />
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border x:Name="UpdateBanner" Grid.Row="0" Style="{StaticResource CardStyle}" Margin="12,8,12,0" Padding="14,10" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource MetricLabelStyle}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="UpdateBannerMessage" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button x:Name="UpdateBannerOpenButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                                       Click="UpdateBannerOpen_Click" Margin="0,0,6,0" />
+                            <ui:Button x:Name="UpdateBannerCloseButton" Style="{StaticResource AppButtonStyle}" Click="UpdateBannerClose_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0" />
+            </Grid>
         </Grid>
     </Grid>
 </ui:FluentWindow>

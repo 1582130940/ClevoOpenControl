@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using ClevoOpenControl.Services;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 
@@ -45,9 +46,7 @@ public partial class App : Application
     {
         try
         {
-            settingsFile ??= Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ClevoOpenControl", "settings.json");
+            settingsFile ??= AppEnvironment.SettingsFile;
             if (File.Exists(settingsFile))
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(settingsFile));

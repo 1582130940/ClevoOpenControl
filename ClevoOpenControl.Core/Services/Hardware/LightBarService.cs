@@ -72,7 +72,6 @@ public sealed class LightBarService : IDisposable
                 {
                     _handle = handle;
                     _available = true;
-                    AppEnvironment.Log($"Light bar: HID opened (descriptorFeatureLength={featureLength}, reportLength={ReportLength})");
                     return true;
                 }
                 AppEnvironment.Log("Light bar: " + error);
@@ -257,7 +256,8 @@ public sealed class LightBarService : IDisposable
                     _lastSignature = signature;
                     _lastApplyTick = Environment.TickCount64;
                 }
-                AppEnvironment.Log($"Light bar applied: mode={firmwareMode} brightness={brightness} speed={speed} color={colorId} saved={saved}");
+                if (!saved)
+                    AppEnvironment.Log($"Light bar applied but state save failed: mode={firmwareMode} brightness={brightness} speed={speed} color={colorId}");
                 return saved;
             }
             catch (Exception ex)

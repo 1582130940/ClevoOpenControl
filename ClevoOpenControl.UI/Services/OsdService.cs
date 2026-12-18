@@ -53,13 +53,13 @@ public sealed class OsdService : IDisposable
     }
 
     private int _opacityPercent = 50;
-    /// <summary>OSD card opacity in percent (20..100). Defaults to 50.</summary>
+    /// <summary>OSD card opacity in percent (0..100). Defaults to 50.</summary>
     public int OpacityPercent
     {
         get => _opacityPercent;
         set
         {
-            _opacityPercent = Math.Clamp(value, 20, 100);
+            _opacityPercent = Math.Clamp(value, 0, 100);
             var app = System.Windows.Application.Current;
             if (app is null) return;
             app.Dispatcher.BeginInvoke(() => { if (_window is not null) _window.OpacityPercent = _opacityPercent; });
@@ -128,26 +128,26 @@ public sealed class OsdService : IDisposable
         switch (vk)
         {
             case 0x14: // Caps Lock
-            {
-                bool caps = (GetKeyState(0x14) & 1) != 0;
-                Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "A");
-                CapsLockPressed?.Invoke(this, EventArgs.Empty);
-                break;
-            }
+                {
+                    bool caps = (GetKeyState(0x14) & 1) != 0;
+                    Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "A");
+                    CapsLockPressed?.Invoke(this, EventArgs.Empty);
+                    break;
+                }
             case 0x90: // Num Lock
-            {
-                bool num = (GetKeyState(0x90) & 1) != 0;
-                Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "1");
-                break;
-            }
+                {
+                    bool num = (GetKeyState(0x90) & 1) != 0;
+                    Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "1");
+                    break;
+                }
             case 0x91: // Scroll Lock
-            {
-                bool scroll = (GetKeyState(0x91) & 1) != 0;
-                Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "S");
-                break;
-            }
-            // Volume/mute media keys are handled by Windows, which shows its own native volume OSD.
-            // Do not draw a second custom overlay for those keys.
+                {
+                    bool scroll = (GetKeyState(0x91) & 1) != 0;
+                    Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "S");
+                    break;
+                }
+                // Volume/mute media keys are handled by Windows, which shows its own native volume OSD.
+                // Do not draw a second custom overlay for those keys.
         }
     }
 
@@ -251,24 +251,27 @@ public sealed class OsdWindow : Window
     private int _animationVersion;
     private int _opacityPercent = 50;
 
-    /// <summary>Card background opacity in percent; 50 keeps the OSD readable but translucent.</summary>
+    /// <summary>OSD opacity in percent (0..100). Defaults to 50; values below 20 fade the 20% baseline to transparent.</summary>
     public int OpacityPercent
     {
         get => _opacityPercent;
         set
         {
-            _opacityPercent = Math.Clamp(value, 20, 100);
+            _opacityPercent = Math.Clamp(value, 0, 100);
             ApplyOpacity();
         }
     }
 
     private void ApplyOpacity()
     {
-        byte alpha = (byte)Math.Clamp((int)Math.Round(255 * _opacityPercent / 100.0), 48, 255);
+        double ratio = Math.Clamp(_opacityPercent, 0, 100) / 100.0;
+        double fade = ratio >= 0.2 ? 1.0 : ratio / 0.2;
+        _card.Opacity = fade;
+        byte alpha = (byte)Math.Clamp((int)Math.Round(255 * ratio), 48, 255);
         _card.Background = new SolidColorBrush(Color.FromArgb(alpha, 0x1A, 0x1E, 0x27));
         if (_card.Effect is DropShadowEffect shadow)
-            shadow.Opacity = 0.2 + 0.35 * (_opacityPercent / 100.0);
-        double textOpacity = 0.72 + 0.28 * (_opacityPercent / 100.0);
+            shadow.Opacity = 0.2 + 0.35 * ratio;
+        double textOpacity = 0.72 + 0.28 * ratio;
         _title.Opacity = textOpacity;
         _subtitle.Opacity = textOpacity;
         _iconBadge.Opacity = textOpacity;

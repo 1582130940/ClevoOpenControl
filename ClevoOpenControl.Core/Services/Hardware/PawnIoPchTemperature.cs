@@ -19,6 +19,7 @@ public sealed class PawnIoPchTemperature : IDisposable
             if (_initAttempted) return _device is not null;
             _initAttempted = true;
             if (AppEnvironment.IsSafeMode) return false;
+            if (!CpuIdentity.IsIntel) return false;
 
             var device = PawnIoDevice.TryLoadModule("IntelPCHThermal.bin", out var error);
             if (device is null)
@@ -27,7 +28,6 @@ public sealed class PawnIoPchTemperature : IDisposable
                 return false;
             }
             _device = device;
-            AppEnvironment.Log("PCH temperature: loaded IntelPCHThermal.bin through PawnIO");
             return true;
         }
     }

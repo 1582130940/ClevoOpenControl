@@ -146,10 +146,17 @@ public partial class BatteryPage : UserControl
                 {
                     var mock = new BatteryDetailedInfo
                     {
-                        Percent = 69, StatusText = "OnAc", IsOnAc = true,
-                        CurrentCapacityWh = 68.0, FullChargeCapacityWh = 98.6, DesignCapacityWh = 99.5,
-                        ChargeRateW = 0, DischargeRateW = 0, VoltageV = 15.18,
-                        Manufacturer = "Example", Model = "Li-ion Battery",
+                        Percent = 69,
+                        StatusText = "OnAc",
+                        IsOnAc = true,
+                        CurrentCapacityWh = 68.0,
+                        FullChargeCapacityWh = 98.6,
+                        DesignCapacityWh = 99.5,
+                        ChargeRateW = 0,
+                        DischargeRateW = 0,
+                        VoltageV = 15.18,
+                        Manufacturer = "Example",
+                        Model = "Li-ion Battery",
                     };
                     return (mock, c, failed);
                 }

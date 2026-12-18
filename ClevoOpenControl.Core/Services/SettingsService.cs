@@ -53,7 +53,7 @@ public sealed class SettingsService
                     // Schema 4 (0.0.0.11): repair OSD values written with the wrong slider unit.
                     if (loaded.SettingsSchema < 4)
                     {
-                        if (loaded.OsdOpacity < 20 || loaded.OsdOpacity > 100) loaded.OsdOpacity = 50;
+                        if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100) loaded.OsdOpacity = 50;
                         if (loaded.OsdDurationMs < 1000 || loaded.OsdDurationMs > 5000 || loaded.OsdDurationMs % 1000 != 0)
                             loaded.OsdDurationMs = 2000;
                         loaded.SettingsSchema = 4;
@@ -109,8 +109,19 @@ public sealed class SettingsService
                     {
                         loaded.SettingsSchema = 10;
                     }
+                    // Schema 11 (0.0.2.12): automatic update checks are enabled by default.
+                    if (loaded.SettingsSchema < 11)
+                    {
+                        loaded.AutoUpdateCheck = true;
+                        loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
+                        loaded.SettingsSchema = 11;
+                    }
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
+                    if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))
+                        loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
+                    if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100)
+                        loaded.OsdOpacity = 50;
                     loaded.LegacyCustomFanCurves = null;
                     if (loaded.CustomFanCurvesByMode is null || loaded.CustomFanCurvesByMode.Count == 0)
                         loaded.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
@@ -132,27 +143,44 @@ public sealed class SettingsService
     {
         // Safe mode is for UI previews/tests and must not modify the user's saved settings.
         if (AppEnvironment.IsSafeMode) return;
-        lock (_gate)
-        {
-            try
-            {
-                AppEnvironment.EnsureDirectories();
-                var json = JsonSerializer.Serialize(_current, JsonOptions);
-                var tmp = AppEnvironment.SettingsFile + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, AppEnvironment.SettingsFile, true);
-            }
-            catch (Exception ex)
-            {
-                AppEnvironment.Log("Failed to save settings", ex);
-            }
-        }
+        lock (_gate) SaveLocked();
         SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SaveLocked()
+    {
+        try
+        {
+            AppEnvironment.EnsureDirectories();
+            var json = JsonSerializer.Serialize(_current, JsonOptions);
+            var tmp = AppEnvironment.SettingsFile + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, AppEnvironment.SettingsFile, true);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Failed to save settings", ex);
+        }
     }
 
     public void Replace(AppSettings settings)
     {
         _current = settings;
         Save();
+    }
+
+    /// <summary>
+    /// Mutates and persists settings under the save lock. Background callers such as the update
+    /// scheduler use this so a concurrent UI save cannot interleave with their changes.
+    /// </summary>
+    public void Update(Action<AppSettings> mutate)
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        lock (_gate)
+        {
+            mutate(_current);
+            SaveLocked();
+        }
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 }

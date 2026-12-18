@@ -49,7 +49,9 @@ public partial class DashboardPage : UserControl
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _scrollIndicator;
     private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private readonly DispatcherTimer _statePollTimer;
+    private readonly DispatcherTimer _gpuActivityTimer;
     private int _statePolling;
+    private int _gpuActivityRefreshing;
     private bool? _dashboardWide;
 
     private readonly List<PowerModeOption> _powerModeOptions =
@@ -77,14 +79,18 @@ public partial class DashboardPage : UserControl
         _volumeTimer = Debounce(() => ApplyVolume());
         _statePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
         _statePollTimer.Tick += async (_, _) => await PollSystemStateAsync();
+        _gpuActivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _gpuActivityTimer.Tick += async (_, _) => await RefreshGpuActivityAsync();
         Loaded += (_, _) =>
         {
             _lockTimer.Start();
             _statePollTimer.Start();
+            _gpuActivityTimer.Start();
             if (!_initialized) { _initialized = true; ReloadAll(); }
             UpdateDashboardLayout(ActualWidth, force: true);
+            _ = RefreshGpuActivityAsync();
         };
-        Unloaded += (_, _) => { _lockTimer.Stop(); _statePollTimer.Stop(); };
+        Unloaded += (_, _) => { _lockTimer.Stop(); _statePollTimer.Stop(); _gpuActivityTimer.Stop(); };
     }
 
     private static DispatcherTimer Debounce(Action action)
@@ -202,6 +208,7 @@ public partial class DashboardPage : UserControl
             UpdatePowerRowLayout(cap.HasFanControl);
             SystemCard.Visibility = Visibility.Visible;
             DisplayCard.Visibility = (cap.HasBrightness || cap.HasBlueLightFilter || cap.HasVolume) ? Visibility.Visible : Visibility.Collapsed;
+            WinPowerCard.Visibility = WindowsPowerModeService.IsSupported ? Visibility.Visible : Visibility.Collapsed;
             UpdateDashboardLayout(ActualWidth, force: true);
 
             _powerMode = AppServices.Hardware.GetPowerMode();
@@ -254,6 +261,7 @@ public partial class DashboardPage : UserControl
 
     private void ReloadWindowsPowerModes()
     {
+        if (!WindowsPowerModeService.IsSupported) return;
         bool previous = _loading;
         _loading = true;
         try
@@ -436,8 +444,101 @@ public partial class DashboardPage : UserControl
         bool show = _gpuInfo is not null &&
                     (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
         GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) GpuActivityPanel.Visibility = Visibility.Collapsed;
         UpdateDashboardLayout(ActualWidth, force: true);
         if (show) BuildGpuOptions();
+        _ = RefreshGpuActivityAsync();
+    }
+
+    private async Task RefreshGpuActivityAsync()
+    {
+        if (_gpuActivityRefreshing != 0) return;
+        _gpuActivityRefreshing = 1;
+        try
+        {
+            var service = AppServices.Hardware.DiscreteGpu;
+            bool eligible = GpuSwitchCard.Visibility == Visibility.Visible && service.HasGpuActivity;
+            if (!eligible)
+            {
+                GpuActivityPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var activity = await service.GetPrimaryActivityAsync();
+            if (GpuActivityPanel is null) return;
+            UpdateGpuActivityUi(activity);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("GPU activity refresh failed", ex);
+        }
+        finally
+        {
+            _gpuActivityRefreshing = 0;
+        }
+    }
+
+    private void UpdateGpuActivityUi(GpuAdapterActivity activity)
+    {
+        var loc = AppServices.Loc;
+        string appsText = string.Format(loc["Gpu.Activity.Apps"], activity.Processes.Count);
+        string status;
+        string dotBrush;
+        if (activity.PowerState == GpuPowerState.Active)
+        {
+            if (activity.DisplayConnected)
+            {
+                status = activity.Processes.Count > 0
+                    ? $"{loc["Gpu.Activity.DisplayAttached"]} · {appsText}"
+                    : loc["Gpu.Activity.DisplayAttached"];
+                dotBrush = "SystemFillColorCautionBrush";
+            }
+            else if (activity.Processes.Count > 0)
+            {
+                status = $"{loc["Gpu.Activity.Active"]} · {appsText}";
+                dotBrush = "SystemFillColorCautionBrush";
+            }
+            else
+            {
+                status = loc["Gpu.Activity.Idle"];
+                dotBrush = "AccentFillColorDefaultBrush";
+            }
+        }
+        else
+        {
+            status = activity.PowerState switch
+            {
+                GpuPowerState.D3Sleep => loc["Gpu.Activity.PoweredOff"],
+                GpuPowerState.Disabled => loc["Gpu.Activity.Disabled"],
+                _ => loc["Gpu.Activity.Unknown"],
+            };
+            dotBrush = activity.PowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled
+                ? "SystemFillColorSuccessBrush"
+                : "TextFillColorTertiaryBrush";
+        }
+        GpuActivityTitle.Text = string.IsNullOrWhiteSpace(activity.Name)
+            ? loc["Gpu.Manage.Title"]
+            : activity.IsDiscrete
+                ? loc["Gpu.Activity.Title"]
+                : loc["Gpu.Activity.TitleIntegrated"];
+        GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
+        GpuActivityStatus.Text = status;
+        GpuActivityStatus.ToolTip = status;
+        GpuActivityDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrush);
+        GpuActivityPanel.Visibility = Visibility.Visible;
+    }
+
+    private void GpuActivityManageButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new DiscreteGpuWindow();
+            dialog.ShowDialogForOwner(Window.GetWindow(this));
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Discrete GPU window failed", ex);
+        }
+        _ = RefreshGpuActivityAsync();
     }
 
     private static string GpuModeName(GpuMode mode, LocalizationService loc) => mode switch
@@ -553,11 +654,11 @@ public partial class DashboardPage : UserControl
         _gpuInfo.CurrentMode = option.Mode;
         RefreshGpuStatus();
         UpdateGpuApplyState();
+        _ = RefreshGpuActivityAsync();
         var loc = AppServices.Loc;
         if (await FluentDialog.ConfirmAsync(loc["Controls.Gpu.RestartTitle"], loc["Controls.Gpu.RestartText"]))
         {
-            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true }); }
-            catch (Exception ex) { AppEnvironment.Log("Reboot request failed", ex); }
+            AppEnvironment.RestartSystem();
         }
         else FluentDialog.Info(loc["Controls.Gpu.Saved"]);
     }
@@ -915,7 +1016,7 @@ public partial class DashboardPage : UserControl
         SetRowVisible(BoardFanLabel, s.SystemFanRpm.HasValue);
         NpuUsageValue.Text = s.NpuUsagePercent.HasValue ? $"{s.NpuUsagePercent.Value:0.#}%" : loc["Common.Dash"];
         NpuUsageValue.ToolTip = string.IsNullOrWhiteSpace(s.NpuName) ? null : s.NpuName;
-        SetRowVisible(NpuUsageLabel, caps.HasNpu);
+        SetRowVisible(NpuUsageLabel, caps.HasNpuUsage);
         BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
@@ -1099,8 +1200,11 @@ public partial class DashboardPage : UserControl
 
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
+        GpuActivityTitle.Text = loc["Gpu.Activity.Title"];
+        GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         BuildGpuOptions();
         RefreshGpuStatus();
+        if (_initialized) _ = RefreshGpuActivityAsync();
         SystemTitle.Text = loc["Controls.SystemToggles"];
         LockKeysTitle.Text = loc["Controls.LockKeys"];
 

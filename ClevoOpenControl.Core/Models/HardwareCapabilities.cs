@@ -23,8 +23,8 @@ public sealed class HardwareCapabilities
     public bool HasPowerSavingMode { get; set; }
     /// <summary>Firmware-declared power mode mask (bit 0 Quiet, 1 PowerSaving, 2 Performance, 3 Entertainment).</summary>
     public int PowerModeMask { get; set; } = 0x0F;
-    public bool HasSpeedStepControl { get; set; }
-    public bool HasSpeedShiftControl { get; set; }
+    public bool HasPStateControl { get; set; }
+    public bool HasEppControl { get; set; }
     public bool HasCoreUnparkControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 
@@ -76,6 +76,10 @@ public sealed class HardwareCapabilities
     public bool HasCpuPower { get; set; }
     public bool HasGpuTemperature { get; set; }
     public bool HasGpuPower { get; set; }
+    public CpuVendor CpuVendor { get; set; }
+    public bool HasNvidiaGpu { get; set; }
+    public bool HasAmdGpu { get; set; }
+    public bool HasIntelGpu { get; set; }
     public bool HasDiscreteGpu { get; set; }
     public bool HasIntegratedGpu { get; set; }
     public string IntegratedGpuName { get; set; } = string.Empty;
@@ -95,7 +99,7 @@ public sealed class HardwareCapabilities
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 
-    public bool HasPowerControls => HasPl1Pl2 || HasSpeedStepControl || HasSpeedShiftControl || HasGpuPowerLimit;
+    public bool HasPowerControls => HasPl1Pl2 || HasPStateControl || HasEppControl || HasGpuPowerLimit;
     public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 }
 
@@ -237,7 +241,7 @@ public sealed class GpuPowerLimitInfo
     public double? RequestedW { get; set; }
     /// <summary>Power-management ceiling reported by the driver (enforced.power.limit / Current Power Limit).</summary>
     public double? EnforcedW { get; set; }
-    /// <summary>Range between the default TGP and the maximum limit (Dynamic Boost headroom).</summary>
+    /// <summary>Range between the default TGP and the maximum limit (boost headroom; Dynamic Boost where supported).</summary>
     public double DynamicBoostW => Math.Max(0, MaxW - DefaultW);
 }
 

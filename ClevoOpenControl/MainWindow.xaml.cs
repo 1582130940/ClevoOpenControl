@@ -23,7 +23,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private readonly LightingPage _lightingPage = new();
     private readonly TemperaturePage _temperaturePage = new();
     private readonly BatteryPage _batteryPage = new();
-    private readonly FnPage _fnPage = new();
+    private readonly MiscPage _miscPage = new();
     private readonly SettingsPage _settingsPage = new();
     private readonly AboutPage _aboutPage = new();
     private string _currentTag = "dashboard";
@@ -31,6 +31,9 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private bool _reallyClose;
     private readonly DispatcherTimer _ccWatchTimer;
     private string _lastCcWarningKey = string.Empty;
+    private string _updateVersion = string.Empty;
+    private string _updateTitle = string.Empty;
+    private string _updateUrl = AppEnvironment.ReleaseUrl;
 
     private bool _initialCentered;
     private bool _placementRestored;
@@ -132,7 +135,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavLightingText.Text = loc["Nav.Lighting"];
         NavTemperatureText.Text = loc["Nav.Temperature"];
         NavBatteryText.Text = loc["Nav.Battery"];
-        NavFnText.Text = loc["Nav.Fn"];
+        NavMiscText.Text = loc["Nav.Misc"];
         NavSettingsText.Text = loc["Nav.Settings"];
         NavAboutText.Text = loc["Nav.About"];
         NavDashboard.ToolTip = loc["Nav.Dashboard"];
@@ -141,7 +144,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavLighting.ToolTip = loc["Nav.Lighting"];
         NavTemperature.ToolTip = loc["Nav.Temperature"];
         NavBattery.ToolTip = loc["Nav.Battery"];
-        NavFn.ToolTip = loc["Nav.Fn"];
+        NavMisc.ToolTip = loc["Nav.Misc"];
         NavSettings.ToolTip = loc["Nav.Settings"];
         NavAbout.ToolTip = loc["Nav.About"];
         ModelPill.ToolTip = loc["SysInfo.Tooltip"];
@@ -152,10 +155,59 @@ public partial class MainWindow : FluentWindow, IShellWindow
         _lightingPage.ApplyLanguage();
         _temperaturePage.ApplyLanguage();
         _batteryPage.ApplyLanguage();
-        _fnPage.ApplyLanguage();
+        _miscPage.ApplyLanguage();
         _settingsPage.ApplyLanguage();
         _aboutPage.ApplyLanguage();
+        RefreshUpdateBannerText();
         RefreshPreferredHeightIfFitted();
+    }
+
+    /// <summary>Shows the non-modal update banner above the current page.</summary>
+    public void ShowUpdateAvailable(string version, string? title, string? url)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => ShowUpdateAvailable(version, title, url)));
+            return;
+        }
+        _updateVersion = version;
+        _updateTitle = title ?? string.Empty;
+        _updateUrl = string.IsNullOrWhiteSpace(url) ? AppEnvironment.ReleaseUrl : url;
+        RefreshUpdateBannerText();
+        UpdateBanner.Visibility = Visibility.Visible;
+        RefreshContentHeight();
+    }
+
+    public void HideUpdateBanner()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(HideUpdateBanner));
+            return;
+        }
+        UpdateBanner.Visibility = Visibility.Collapsed;
+        RefreshContentHeight();
+    }
+
+    private void RefreshUpdateBannerText()
+    {
+        if (UpdateBanner is null || string.IsNullOrWhiteSpace(_updateVersion)) return;
+        var loc = AppServices.Loc;
+        UpdateBannerTitle.Text = string.Format(loc["Update.Banner.Title"], _updateVersion);
+        UpdateBannerMessage.Text = string.IsNullOrWhiteSpace(_updateTitle)
+            ? loc["Update.Banner.Message"]
+            : _updateTitle;
+        UpdateBannerOpenButton.Content = loc["Update.Banner.Open"];
+        UpdateBannerCloseButton.Content = loc["Update.Banner.Dismiss"];
+    }
+
+    private void UpdateBannerOpen_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenUrl(string.IsNullOrWhiteSpace(_updateUrl) ? AppEnvironment.ReleaseUrl : _updateUrl);
+
+    private void UpdateBannerClose_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateBanner.Visibility = Visibility.Collapsed;
+        RefreshContentHeight();
     }
 
     // -----------------------------------------------------------------
@@ -309,7 +361,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
             "lighting" => _lightingPage,
             "temperature" => _temperaturePage,
             "battery" => _batteryPage,
-            "fn" => _fnPage,
+            "misc" => _miscPage,
             "settings" => _settingsPage,
             "about" => _aboutPage,
             _ => _dashboardPage,
@@ -323,7 +375,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
             case LightingPage p: p.OnNavigatedTo(); break;
             case TemperaturePage p: p.OnNavigatedTo(); break;
             case BatteryPage p: p.OnNavigatedTo(); break;
-            case FnPage p: p.OnNavigatedTo(); break;
+            case MiscPage p: p.OnNavigatedTo(); break;
             case SettingsPage p: p.OnNavigatedTo(); break;
             case AboutPage p: p.OnNavigatedTo(); break;
         }

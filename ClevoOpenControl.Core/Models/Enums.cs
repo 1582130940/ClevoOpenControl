@@ -48,7 +48,7 @@ public enum GpuMode
     Dynamic = 4,
 }
 
-/// <summary>Windows 11 Settings power mode overlay values.</summary>
+/// <summary>Windows power mode overlay values exposed by the powrprof overlay API.</summary>
 public enum WindowsPowerMode
 {
     BestPowerEfficiency = 0,
@@ -74,7 +74,16 @@ public enum KeyboardBackend
     LegacyMultiZone = 4,
 }
 
-/// <summary>Power state of the discrete NVIDIA GPU without waking it (CfgMgr32 DEVPKEY_Device_PowerData).</summary>
+/// <summary>CPU vendor used to gate vendor-specific telemetry and controls.</summary>
+public enum CpuVendor
+{
+    Unknown,
+    Intel,
+    Amd,
+    Other,
+}
+
+/// <summary>Power state of the discrete GPU without waking it (CfgMgr32 DEVPKEY_Device_PowerData).</summary>
 public enum GpuPowerState
 {
     Unknown,

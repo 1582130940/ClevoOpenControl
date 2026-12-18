@@ -198,31 +198,61 @@
                             <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
                             </Grid>
+                            <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,9,0,7" />
+                            <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="GpuActivityTitle" Style="{StaticResource MetricLabelStyle}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                            <Ellipse x:Name="GpuActivityDot" Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="GpuActivityStatus" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            </StackPanel>
+                            <ui:Button x:Name="GpuActivityManageButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
+                                   Click="GpuActivityManageButton_Click" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </Grid>
+                            </StackPanel>
                             </StackPanel>
                             </Border>
                             <Border x:Name="DisplayCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
-                                <StackPanel>
+                                <StackPanel Grid.IsSharedSizeScope="True">
                                     <TextBlock x:Name="DisplayTitle" Style="{StaticResource SectionTitleStyle}" />
                                     <StackPanel x:Name="BlueLightPanel" Margin="0,2,0,12">
                                         <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
+                                            </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="BlueLightLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                            <Slider x:Name="BlueLightSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" ValueChanged="BlueLightSlider_ValueChanged" VerticalAlignment="Center" />
+                                            <Slider x:Name="BlueLightSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BlueLightSlider_ValueChanged" VerticalAlignment="Center" />
                                             <TextBlock x:Name="BlueLightValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
                                     <StackPanel x:Name="BrightnessPanel" Margin="0,2,0,12">
                                         <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
+                                            </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="BrightnessLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" ValueChanged="BrightnessSlider_ValueChanged" VerticalAlignment="Center" />
+                                            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" VerticalAlignment="Center" />
                                             <TextBlock x:Name="BrightnessValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
                                     <Grid x:Name="VolumePanel">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
+                                        </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
+                                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
                                         <TextBlock x:Name="VolumeValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" Click="MuteToggle_Click" FocusVisualStyle="{x:Null}" />
                                     </Grid>

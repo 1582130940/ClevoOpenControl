@@ -504,7 +504,7 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="RepeatButton">
                             <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"
-                                    VerticalAlignment="Center" Margin="0,0,-2,0" />
+                                    VerticalAlignment="Center" />
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>

@@ -3,11 +3,10 @@ using System.Runtime.InteropServices;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// CPU frequency and HWP EPP controls through the active Windows power scheme.
-/// The signed PawnIO IntelMSR module only permits RAPL/PL MSR access, so these features
-/// use Windows' documented processor power policies instead of raw MSR writes:
-/// SpeedStep = Processor performance state range (PROCTHROTTLEMIN/MAX),
-/// Speed Shift EPP = PERFEPP.
+/// Processor power policies through the active Windows power scheme, available on both
+/// Intel and AMD systems when Windows exposes the settings. No raw MSR writes are used:
+/// P-state range = PROCTHROTTLEMIN/MAX, energy performance preference = PERFEPP.
+/// UI labels are vendor-aware; unsupported policies are hidden by the capability probe.
 /// </summary>
 public static class WindowsProcessorPolicyService
 {
@@ -18,7 +17,7 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
 
     private static readonly object MockGate = new();
-    private static bool _mockSpeedStep = true;
+    private static bool _mockPStates = true;
     private static int _mockEpp = 50;
     private static bool _mockCoreUnpark;
 
@@ -95,16 +94,16 @@ public static class WindowsProcessorPolicyService
     }
 
     /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
-    public static void Probe(out bool speedStep, out bool speedShift, out bool coreUnpark)
+    public static void Probe(out bool pStates, out bool epp, out bool coreUnpark)
     {
-        speedStep = speedShift = coreUnpark = false;
+        pStates = epp = coreUnpark = false;
         if (AppEnvironment.IsSafeMode)
         {
-            speedStep = speedShift = coreUnpark = true;
+            pStates = epp = coreUnpark = true;
             return;
         }
-        if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) speedStep = true;
-        speedShift = TryReadPair(PerfEpp, out _, out _);
+        if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) pStates = true;
+        epp = TryReadPair(PerfEpp, out _, out _);
         coreUnpark = TryReadPair(ProcMinCores, out _, out _);
     }
 
@@ -169,12 +168,12 @@ public static class WindowsProcessorPolicyService
         return allOk && TryReadCoreUnpark(out var actual) && actual == enabled;
     }
 
-    public static bool TryReadSpeedStep(out bool enabled)
+    public static bool TryReadPStates(out bool enabled)
     {
         enabled = true;
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { enabled = _mockSpeedStep; return true; }
+            lock (MockGate) { enabled = _mockPStates; return true; }
         }
         if (!TryReadPair(ProcThrottleMin, out var minAc, out var minDc) ||
             !TryReadPair(ProcThrottleMax, out var maxAc, out var maxDc)) return false;
@@ -187,20 +186,20 @@ public static class WindowsProcessorPolicyService
     /// Enables dynamic P-states (min 5%, max 100%) or pins the CPU to 100% P-state.
     /// Uses the Windows processor power policy; no MSR write is performed.
     /// </summary>
-    public static bool SetSpeedStep(bool enabled)
+    public static bool SetPStates(bool enabled)
     {
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { _mockSpeedStep = enabled; return true; }
+            lock (MockGate) { _mockPStates = enabled; return true; }
         }
         uint min = (uint)(enabled ? ProcessorStateMin : ProcessorStateMax);
         uint max = ProcessorStateMax;
         bool a = TryWritePair(ProcThrottleMin, min, min);
         bool b = TryWritePair(ProcThrottleMax, max, max);
-        return a && b && TryReadSpeedStep(out var actual) && actual == enabled;
+        return a && b && TryReadPStates(out var actual) && actual == enabled;
     }
 
-    public static bool TryReadSpeedShiftEpp(out int ac, out int dc)
+    public static bool TryReadEpp(out int ac, out int dc)
     {
         ac = dc = 0;
         if (AppEnvironment.IsSafeMode)
@@ -214,7 +213,7 @@ public static class WindowsProcessorPolicyService
         return true;
     }
 
-    public static bool SetSpeedShiftEpp(int value)
+    public static bool SetEpp(int value)
     {
         value = Math.Clamp(value, EppMin, EppMax);
         if (AppEnvironment.IsSafeMode)

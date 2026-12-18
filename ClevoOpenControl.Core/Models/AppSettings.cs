@@ -9,10 +9,10 @@ public sealed class AppSettings
     public ThemePreference Theme { get; set; } = ThemePreference.System;
 
     public bool OsdEnabled { get; set; } = true;
-    public int OsdOpacity { get; set; } = 50; // 20..100 percent
+    public int OsdOpacity { get; set; } = 50; // 0..100 percent
     public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 10;
+    public int SettingsSchema { get; set; } = 11;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
@@ -25,6 +25,14 @@ public sealed class AppSettings
     public bool ShowBatteryTrend { get; set; } = true;
     public int TrendRangeMinutes { get; set; } = 60;
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.GitHubRelease;
+    public const int DefaultUpdateCheckIntervalHours = 24;
+    public bool AutoUpdateCheck { get; set; } = true;
+    public int UpdateCheckIntervalHours { get; set; } = DefaultUpdateCheckIntervalHours; // 12 / 24 / 72 / 168 hours
+    public DateTimeOffset LastUpdateCheckUtc { get; set; }
+    public string LastNotifiedUpdateVersion { get; set; } = string.Empty;
+    public string LastKnownUpdateVersion { get; set; } = string.Empty;
+    public string LastKnownUpdateTitle { get; set; } = string.Empty;
+    public string LastKnownUpdateUrl { get; set; } = string.Empty;
 
     public PowerMode LastPowerMode { get; set; } = PowerMode.Entertainment;
     public FanSelectionByMode FanModeByPowerMode { get; set; } = new();

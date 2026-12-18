@@ -427,62 +427,62 @@ public sealed class KeyboardLightingPreview : FrameworkElement
                 intensity = bright;
                 return Hsv((effX * 250 + time * 95) % 360, 0.82, 1.0);
             case KeyboardEffect.Breathe:
-            {
-                double pulse = 0.5 + 0.5 * Math.Sin(time * 2.4);
-                intensity = bright * (0.30 + 0.70 * pulse);
-                return RandomVariant ? Hsv((time * 45 + effX * 180) % 360, 0.82, 1.0) : baseColor;
-            }
+                {
+                    double pulse = 0.5 + 0.5 * Math.Sin(time * 2.4);
+                    intensity = bright * (0.30 + 0.70 * pulse);
+                    return RandomVariant ? Hsv((time * 45 + effX * 180) % 360, 0.82, 1.0) : baseColor;
+                }
             case KeyboardEffect.Scan:
-            {
-                double band = (time * 0.42) % 1.25 - 0.12;
-                double d = Math.Abs(effX - band);
-                double bandIntensity = 0.16 + 0.84 * Math.Exp(-(d * d) / 0.012);
-                intensity = bright * bandIntensity;
-                return baseColor;
-            }
+                {
+                    double band = (time * 0.42) % 1.25 - 0.12;
+                    double d = Math.Abs(effX - band);
+                    double bandIntensity = 0.16 + 0.84 * Math.Exp(-(d * d) / 0.012);
+                    intensity = bright * bandIntensity;
+                    return baseColor;
+                }
             case KeyboardEffect.Blink:
-            {
-                double phase = (time * 1.55) % 1.0;
-                bool on = phase < 0.52;
-                intensity = on ? bright : 0.06;
-                if (!on) return baseColor;
-                return RandomVariant ? Hsv(Hash(effIndex, (int)(time * 1.25)) * 360, 0.84, 1.0) : baseColor;
-            }
+                {
+                    double phase = (time * 1.55) % 1.0;
+                    bool on = phase < 0.52;
+                    intensity = on ? bright : 0.06;
+                    if (!on) return baseColor;
+                    return RandomVariant ? Hsv(Hash(effIndex, (int)(time * 1.25)) * 360, 0.84, 1.0) : baseColor;
+                }
             case KeyboardEffect.Random:
-            {
-                int tick = (int)(time * 1.4);
-                intensity = bright;
-                return Hsv(Hash(effIndex, tick) * 360, 0.82, 1.0);
-            }
+                {
+                    int tick = (int)(time * 1.4);
+                    intensity = bright;
+                    return Hsv(Hash(effIndex, tick) * 360, 0.82, 1.0);
+                }
             case KeyboardEffect.Ripple:
-            {
-                double dx = effX - 0.5;
-                double dy = yNorm - 0.4;
-                double dist = Math.Sqrt(dx * dx * 1.5 + dy * dy * 2.4);
-                double wave = 0.5 + 0.5 * Math.Sin(dist * 18 - time * 4.4);
-                intensity = bright * (0.20 + 0.80 * wave);
-                return RandomVariant ? Hsv((dist * 260 + time * 55) % 360, 0.82, 1.0) : baseColor;
-            }
+                {
+                    double dx = effX - 0.5;
+                    double dy = yNorm - 0.4;
+                    double dist = Math.Sqrt(dx * dx * 1.5 + dy * dy * 2.4);
+                    double wave = 0.5 + 0.5 * Math.Sin(dist * 18 - time * 4.4);
+                    intensity = bright * (0.20 + 0.80 * wave);
+                    return RandomVariant ? Hsv((dist * 260 + time * 55) % 360, 0.82, 1.0) : baseColor;
+                }
             case KeyboardEffect.Snake:
-            {
-                double head = (time * 3.1) % Math.Max(1, IsPerKey ? 96 : 4);
-                double delta = ((head - (IsPerKey ? index : zone)) % (IsPerKey ? 96 : zoneCount) + (IsPerKey ? 96 : zoneCount)) % (IsPerKey ? 96 : zoneCount);
-                double tail = Math.Max(0, 1.0 - delta / (IsPerKey ? 11.0 : 2.6));
-                intensity = bright * (0.10 + 0.90 * tail * tail);
-                return baseColor;
-            }
+                {
+                    double head = (time * 3.1) % Math.Max(1, IsPerKey ? 96 : 4);
+                    double delta = ((head - (IsPerKey ? index : zone)) % (IsPerKey ? 96 : zoneCount) + (IsPerKey ? 96 : zoneCount)) % (IsPerKey ? 96 : zoneCount);
+                    double tail = Math.Max(0, 1.0 - delta / (IsPerKey ? 11.0 : 2.6));
+                    intensity = bright * (0.10 + 0.90 * tail * tail);
+                    return baseColor;
+                }
             case KeyboardEffect.Fn:
-            {
-                bool isFn = index == 81;
-                intensity = isFn ? bright : bright * 0.12;
-                return isFn ? baseColor : Color.FromRgb(0x55, 0x5B, 0x66);
-            }
+                {
+                    bool isFn = index == 81;
+                    intensity = isFn ? bright : bright * 0.12;
+                    return isFn ? baseColor : Color.FromRgb(0x55, 0x5B, 0x66);
+                }
             case KeyboardEffect.FadeInOut:
-            {
-                double fade = 0.5 + 0.5 * Math.Sin(time * 2.0);
-                intensity = bright * (0.20 + 0.80 * fade);
-                return RandomVariant ? Hsv((time * 40 + effX * 90) % 360, 0.80, 1.0) : baseColor;
-            }
+                {
+                    double fade = 0.5 + 0.5 * Math.Sin(time * 2.0);
+                    intensity = bright * (0.20 + 0.80 * fade);
+                    return RandomVariant ? Hsv((time * 40 + effX * 90) % 360, 0.80, 1.0) : baseColor;
+                }
             default:
                 intensity = bright;
                 return baseColor;

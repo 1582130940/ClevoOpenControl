@@ -36,6 +36,7 @@ public sealed class PawnIoIntelMsr : IDisposable
             if (_initAttempted) return _device is not null;
             _initAttempted = true;
             if (AppEnvironment.IsSafeMode) return false;
+            if (!CpuIdentity.IsIntel) return false;
             var device = PawnIoDevice.TryLoadModule("IntelMSR.bin", out var error);
             if (device is null)
             {
@@ -43,7 +44,6 @@ public sealed class PawnIoIntelMsr : IDisposable
                 return false;
             }
             _device = device;
-            AppEnvironment.Log("CPU MSR telemetry: loaded IntelMSR.bin through PawnIO");
             return true;
         }
     }

@@ -58,7 +58,7 @@ public partial class App : Application
         _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
         AppEnvironment.EnsureDirectories();
         AppServices.Trends.Load();
-        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
+        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
         // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
         var mutexName = AppEnvironment.IsSafeMode ? "Local\\ClevoOpenControl.SingleInstance.Safe" : "Local\\ClevoOpenControl.SingleInstance";
@@ -155,7 +155,6 @@ public partial class App : Application
                     try
                     {
                         var hooks = AppServices.CcCleanup.ApplyShieldHooks();
-                        AppEnvironment.Log("Startup CC shield hooks: " + string.Join("; ", hooks.Actions));
                         if (hooks.Errors.Count > 0)
                             AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", hooks.Errors));
                     }
@@ -168,9 +167,7 @@ public partial class App : Application
             }
         }
 
-        var probeWatch = System.Diagnostics.Stopwatch.StartNew();
         await AppServices.Hardware.InitializeAsync();
-        AppEnvironment.Log($"Hardware probe completed in {probeWatch.ElapsedMilliseconds} ms");
         if (!AppEnvironment.IsSafeMode)
         {
             var caps = AppServices.Hardware.Capabilities;
@@ -183,7 +180,8 @@ public partial class App : Application
             AppServices.Settings.Save();
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
-            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000)) { Paused = true };
+            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000))
+        { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
         {
@@ -294,6 +292,20 @@ public partial class App : Application
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
 
+        // Automatic update checks run only in normal mode; the About and Settings pages can
+        // still look up the last known release metadata saved by a previous session.
+        AppServices.UpdateScheduler.Checked += OnUpdateChecked;
+        if (!AppEnvironment.IsSafeMode)
+        {
+            if (!string.IsNullOrWhiteSpace(settings.LastKnownUpdateVersion) &&
+                UpdateService.CompareVersions(settings.LastKnownUpdateVersion, AppEnvironment.VersionOnly) > 0)
+            {
+                window.ShowUpdateAvailable(settings.LastKnownUpdateVersion,
+                    settings.LastKnownUpdateTitle, settings.LastKnownUpdateUrl);
+            }
+            AppServices.UpdateScheduler.Start();
+        }
+
         // Clevo Fn hotkeys are delivered through DCHUService's OutLog Arg001 events. Handle the
         // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
         // and keep the dashboard in sync; brightness/volume keys are handled by Windows itself.
@@ -347,7 +359,6 @@ public partial class App : Application
                 {
                     var changelog = new ChangelogWindow();
                     changelog.ShowForOwner(window.IsVisible ? window : null);
-                    AppEnvironment.Log($"Changelog shown for version {currentVersion}");
                 }
                 catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
@@ -438,97 +449,97 @@ public partial class App : Application
             switch (e.Code)
             {
                 case 89: // F3: cycle performance mode
-                {
-                    if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
-                    _lastModeCycleUtc = DateTime.UtcNow;
-                    bool ok = false;
-                    PowerMode before = AppServices.Hardware.GetPowerMode();
-                    PowerMode mode = PowerMode.Entertainment;
-                    PowerMode actual = before;
-                    AppServices.FanController?.Deactivate();
-                    await Task.Run(() =>
                     {
-                        ok = AppServices.Hardware.CyclePowerMode(out mode);
-                        actual = AppServices.Hardware.GetPowerMode();
-                    });
-                    AppEnvironment.Log($"Fn F3: power mode cycle {before} -> {mode} (actual={actual}, ok={ok})");
-                    if (!ok && actual == before) return;
-                    if (!ok) mode = actual;
-                    var settings = AppServices.Settings.Current;
-                    settings.LastPowerMode = mode;
-                    AppServices.Settings.Save();
-                    AppServices.SyncFanController(FanMode.Auto);
-                    AppServices.Osd.Show(loc["Controls.PowerMode"], loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
-                    AppServices.Shell?.OnPowerModeChangedExternally(mode);
-                    break;
-                }
+                        if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
+                        _lastModeCycleUtc = DateTime.UtcNow;
+                        bool ok = false;
+                        PowerMode before = AppServices.Hardware.GetPowerMode();
+                        PowerMode mode = PowerMode.Entertainment;
+                        PowerMode actual = before;
+                        AppServices.FanController?.Deactivate();
+                        await Task.Run(() =>
+                        {
+                            ok = AppServices.Hardware.CyclePowerMode(out mode);
+                            actual = AppServices.Hardware.GetPowerMode();
+                        });
+                        if (!ok || actual != mode)
+                            AppEnvironment.Log($"Fn F3: power mode cycle {before} -> {mode} incomplete (actual={actual}, ok={ok})");
+                        if (!ok && actual == before) return;
+                        if (!ok) mode = actual;
+                        var settings = AppServices.Settings.Current;
+                        settings.LastPowerMode = mode;
+                        AppServices.Settings.Save();
+                        AppServices.SyncFanController(FanMode.Auto);
+                        AppServices.Osd.Show(loc["Controls.PowerMode"], loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
+                        AppServices.Shell?.OnPowerModeChangedExternally(mode);
+                        break;
+                    }
                 case 133: // F11: airplane mode
-                {
-                    // Firmware may also deliver the airplane key to Windows, which toggles the radio
-                    // state and shows the native system OSD. Wait briefly and only toggle ourselves
-                    // when the state did not change; feedback stays on the Windows system OSD.
-                    bool before = _lastAirplaneState ?? AppServices.Hardware.ReadAirplaneMode();
-                    await Task.Delay(250);
-                    bool enabled;
-                    bool current = AppServices.Hardware.ReadAirplaneMode();
-                    if (current != before)
                     {
-                        enabled = current;
+                        // Firmware may also deliver the airplane key to Windows, which toggles the radio
+                        // state and shows the native system OSD. Wait briefly and only toggle ourselves
+                        // when the state did not change; feedback stays on the Windows system OSD.
+                        bool before = _lastAirplaneState ?? AppServices.Hardware.ReadAirplaneMode();
+                        await Task.Delay(250);
+                        bool enabled;
+                        bool current = AppServices.Hardware.ReadAirplaneMode();
+                        if (current != before)
+                        {
+                            enabled = current;
+                        }
+                        else
+                        {
+                            bool toggled = false;
+                            bool ok = await Task.Run(() => AppServices.Hardware.ToggleAirplaneMode(out toggled));
+                            if (!ok) break;
+                            enabled = toggled;
+                        }
+                        _lastAirplaneState = enabled;
+                        AppServices.Shell?.RefreshSystemState();
+                        break;
                     }
-                    else
-                    {
-                        bool toggled = false;
-                        bool ok = await Task.Run(() => AppServices.Hardware.ToggleAirplaneMode(out toggled));
-                        if (!ok) break;
-                        enabled = toggled;
-                    }
-                    _lastAirplaneState = enabled;
-                    AppEnvironment.Log($"Fn F11: airplane mode -> {(enabled ? "on" : "off")}");
-                    AppServices.Shell?.RefreshSystemState();
-                    break;
-                }
                 case 252:
                 case 253: // F9: touchpad toggle
-                {
-                    if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
-                    _lastTouchpadUtc = DateTime.UtcNow;
-                    bool enabled = false;
-                    bool ok = await Task.Run(() => AppServices.Hardware.ToggleTouchpad(out enabled));
-                    AppEnvironment.Log($"Fn F9: touchpad toggle -> {(enabled ? "on" : "off")} (ok={ok})");
-                    if (ok)
                     {
-                        AppServices.Osd.Show(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !enabled);
-                        AppServices.Shell?.RefreshSystemState();
+                        if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
+                        _lastTouchpadUtc = DateTime.UtcNow;
+                        bool enabled = false;
+                        bool ok = await Task.Run(() => AppServices.Hardware.ToggleTouchpad(out enabled));
+                        if (!ok) AppEnvironment.Log($"Fn F9: touchpad toggle failed (enabled={enabled})");
+                        if (ok)
+                        {
+                            AppServices.Osd.Show(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !enabled);
+                            AppServices.Shell?.RefreshSystemState();
+                        }
+                        break;
                     }
-                    break;
-                }
                 case 38: // F6: system mute; send the media key so Windows shows its own OSD
                     AppServices.Hardware.SendMediaKey(0xAD);
                     break;
                 case 37: // Fn lock toggle
-                {
-                    var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
-                    bool target = !fnLock;
-                    bool ok = await Task.Run(() => AppServices.Hardware.WriteKeyboardSettings(winLock, swap, target));
-                    if (ok)
                     {
-                        AppServices.Osd.Show(loc["Osd.FnLock"], loc[target ? "Osd.Locked" : "Osd.Unlocked"],
-                            target ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !target);
-                        AppServices.Shell?.RefreshSystemState();
+                        var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
+                        bool target = !fnLock;
+                        bool ok = await Task.Run(() => AppServices.Hardware.WriteKeyboardSettings(winLock, swap, target));
+                        if (ok)
+                        {
+                            AppServices.Osd.Show(loc["Osd.FnLock"], loc[target ? "Osd.Locked" : "Osd.Unlocked"],
+                                target ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !target);
+                            AppServices.Shell?.RefreshSystemState();
+                        }
+                        break;
                     }
-                    break;
-                }
                 case 32:
                 case 129: // keyboard backlight down
                 case 33:
                 case 130: // keyboard backlight up
-                {
-                    int delta = e.Code is 32 or 129 ? -1 : 1;
-                    int level = 0;
-                    bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level));
-                    if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
-                    break;
-                }
+                    {
+                        int delta = e.Code is 32 or 129 ? -1 : 1;
+                        int level = 0;
+                        bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level));
+                        if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
+                        break;
+                    }
                 case 78: // F1: brightness down
                 case 79: // F2: brightness up
                     // Windows already applies the brightness and shows its own OSD; just mirror the value.
@@ -538,7 +549,7 @@ public partial class App : Application
                     ShowMainWindow();
                     break;
                 default:
-                    AppEnvironment.Log($"Fn hotkey: unhandled Arg001^{e.Raw}");
+                    AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
                     break;
             }
         }
@@ -599,6 +610,7 @@ public partial class App : Application
         _exitRequested = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }
@@ -610,6 +622,41 @@ public partial class App : Application
         try { AppServices.Settings.Save(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
         Shutdown(0);
+    }
+
+    private void OnUpdateChecked(object? sender, UpdateCheckResult result)
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        Dispatcher.BeginInvoke(new Action(() => HandleUpdateResult(result)));
+    }
+
+    private void HandleUpdateResult(UpdateCheckResult result)
+    {
+        if (!result.Success) return;
+        var window = MainWindow as MainWindow;
+        var settings = AppServices.Settings.Current;
+        if (!result.UpdateAvailable || string.IsNullOrWhiteSpace(result.LatestVersion))
+        {
+            window?.HideUpdateBanner();
+            return;
+        }
+
+        string latest = result.LatestVersion!;
+        window?.ShowUpdateAvailable(latest, result.ReleaseTitle, result.ReleaseUrl);
+        if (string.Equals(settings.LastNotifiedUpdateVersion, latest, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        settings.LastNotifiedUpdateVersion = latest;
+        settings.LastKnownUpdateVersion = latest;
+        settings.LastKnownUpdateTitle = result.ReleaseTitle ?? string.Empty;
+        settings.LastKnownUpdateUrl = result.ReleaseUrl ?? AppEnvironment.ReleaseUrl;
+        AppServices.Settings.Save();
+        bool windowVisible = window is { IsVisible: true, WindowState: not WindowState.Minimized };
+        if (!windowVisible)
+        {
+            AppServices.Tray?.ShowBalloon(AppServices.Loc["Update.TrayTitle"],
+                string.Format(AppServices.Loc["Update.TrayMessage"], latest));
+        }
     }
 
     private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
@@ -703,6 +750,7 @@ public partial class App : Application
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
+        try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
         try { AppServices.FanController?.Dispose(); } catch { }

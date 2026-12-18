@@ -36,7 +36,6 @@ public static class ClevoWmiService
                     if (!string.IsNullOrWhiteSpace(path))
                     {
                         _instancePath = path;
-                        AppEnvironment.Log("CLEVO_GET WMI interface detected");
                         break;
                     }
                 }

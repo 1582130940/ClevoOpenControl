@@ -24,7 +24,9 @@ public static class ComponentHealth
             missing.Add("Component.AcpiBridge");
         }
         if (!caps.HasCcdchuService) missing.Add("Component.DchuService");
-        if (!caps.HasPawnIo) missing.Add("Component.PawnIo");
+        // PawnIO carries the Intel telemetry modules and the read-only AMDFamily17 module for
+        // AMD family 17h-1Ah. Other CPU platforms do not need it.
+        if (CpuIdentity.NeedsPawnIo && !caps.HasPawnIo) missing.Add("Component.PawnIo");
         if (!caps.HasDchu) missing.Add("Component.Dchu");
         return missing;
     }

@@ -378,16 +378,20 @@ public partial class CoolingPage : UserControl
                 double y = Y(pct);
                 FanCurveCanvas.Children.Add(new Line
                 {
-                    X1 = left, Y1 = y, X2 = left + plotW, Y2 = y,
-                    Stroke = gridBrush, StrokeThickness = 1,
+                    X1 = left,
+                    Y1 = y,
+                    X2 = left + plotW,
+                    Y2 = y,
+                    Stroke = gridBrush,
+                    StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 3, 4 },
                 });
                 AddCanvasText($"{pct}%", 6, y - 7, labelBrush, 10);
             }
-            AddCanvasText($"{minTemp:0}°C", left, top + plotH + 6, labelBrush, 10);
+            AddCanvasText($"{minTemp:0}°C", left, top + plotH + 6, labelBrush, 10, HorizontalAlignment.Left);
             double midTemp = (minTemp + maxTemp) / 2.0;
-            AddCanvasText($"{midTemp:0}°C", X(midTemp) - 14, top + plotH + 6, labelBrush, 10);
-            AddCanvasText($"{maxTemp:0}°C", left + plotW - 34, top + plotH + 6, labelBrush, 10);
+            AddCanvasText($"{midTemp:0}°C", X(midTemp), top + plotH + 6, labelBrush, 10, HorizontalAlignment.Center);
+            AddCanvasText($"{maxTemp:0}°C", left + plotW, top + plotH + 6, labelBrush, 10, HorizontalAlignment.Right);
 
             const int samples = 160;
             var area = new StreamGeometry();
@@ -418,16 +422,23 @@ public partial class CoolingPage : UserControl
             line.Freeze();
             FanCurveCanvas.Children.Add(new Path
             {
-                Data = line, Stroke = accentLine, StrokeThickness = 2.5,
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Data = line,
+                Stroke = accentLine,
+                StrokeThickness = 2.5,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
             });
 
             foreach (var p in points)
             {
                 var dot = new Ellipse
                 {
-                    Width = 8, Height = 8, Fill = Brushes.White,
-                    Stroke = accentLine, StrokeThickness = 2,
+                    Width = 8,
+                    Height = 8,
+                    Fill = Brushes.White,
+                    Stroke = accentLine,
+                    StrokeThickness = 2,
                     ToolTip = $"{p.Temperature}°C · {p.Duty}%",
                 };
                 Canvas.SetLeft(dot, X(p.Temperature) - 4);
@@ -438,9 +449,16 @@ public partial class CoolingPage : UserControl
         finally { _drawingPreview = false; }
     }
 
-    private void AddCanvasText(string text, double x, double y, Brush brush, double fontSize)
+    private void AddCanvasText(string text, double x, double y, Brush brush, double fontSize,
+        HorizontalAlignment alignment = HorizontalAlignment.Left)
     {
         var block = new TextBlock { Text = text, Foreground = brush, FontSize = fontSize };
+        if (alignment != HorizontalAlignment.Left)
+        {
+            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double width = block.DesiredSize.Width;
+            x -= alignment == HorizontalAlignment.Right ? width : width / 2;
+        }
         Canvas.SetLeft(block, x);
         Canvas.SetTop(block, y);
         FanCurveCanvas.Children.Add(block);
