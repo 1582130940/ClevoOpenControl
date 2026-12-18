@@ -23,15 +23,7 @@
                     <ui:CardControl.Header>
                         <controls:CardHeaderControl x:Name="FanModeHeader" />
                     </ui:CardControl.Header>
-                    <ComboBox x:Name="FanModeCombo" Width="150" VerticalAlignment="Center" SelectionChanged="FanModeCombo_SelectionChanged">
-                        <ComboBox.ItemContainerStyle>
-                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                                <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-                                <Setter Property="ToolTip" Value="{Binding ToolTip}" />
-                                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
-                            </Style>
-                        </ComboBox.ItemContainerStyle>
-                    </ComboBox>
+                    <ComboBox x:Name="FanModeCombo" Width="150" VerticalAlignment="Center" SelectionChanged="FanModeCombo_SelectionChanged" />
                 </ui:CardControl>
 
                 <ui:CardControl x:Name="NoiselessCard" Padding="14,12"

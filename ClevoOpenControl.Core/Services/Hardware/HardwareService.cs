@@ -82,7 +82,7 @@ public sealed partial class HardwareService : IDisposable
     // Safe-mode state used only when --safe-mode is passed for UI development/tests.
     private PowerMode _mockMode = PowerMode.Entertainment;
     private FanMode _mockFanMode = FanMode.Custom;
-    private bool _mockWinLock, _mockFnLock, _mockNoiseless;
+    private bool _mockWinLock, _mockFnLock, _mockNoiseless, _mockTurbo;
     private bool _mockTouchpad = true, _mockCamera = true, _mockAirplane;
     private KeyboardState _mockKeyboard = new() { Effect = KeyboardEffect.Wave, Speed = 2, Brightness = 2 };
     private readonly GpuSwitchInfo _mockGpu = new()

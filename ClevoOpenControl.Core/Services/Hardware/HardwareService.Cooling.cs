@@ -388,14 +388,14 @@ public sealed partial class HardwareService
 
     private bool TurboFanEnabled()
     {
-        if (AppEnvironment.IsSafeMode) return false;
+        if (AppEnvironment.IsSafeMode) return _mockTurbo;
         return DchuProtocol.TryReadApp(4, 8, 1, out var turbo) && turbo[0] != 0;
     }
 
     public bool TryReadTurboFan(out bool enabled)
     {
         enabled = false;
-        if (AppEnvironment.IsSafeMode) { enabled = false; return true; }
+        if (AppEnvironment.IsSafeMode) { enabled = _mockTurbo; return true; }
         if (!Capabilities.HasTurboFanSwitch) return false;
         if (!DchuProtocol.TryReadApp(4, 8, 1, out var data)) return false;
         enabled = data[0] != 0;
@@ -405,7 +405,7 @@ public sealed partial class HardwareService
     /// <summary>CC Turbo Fan switch (AppSettings 4/8 + power-mode command bit 0x40).</summary>
     public bool SetTurboFan(bool enabled)
     {
-        if (AppEnvironment.IsSafeMode) return true;
+        if (AppEnvironment.IsSafeMode) { _mockTurbo = enabled; return true; }
         if (!Capabilities.HasTurboFanSwitch) return false;
         if (enabled)
         {
@@ -479,6 +479,15 @@ public sealed partial class HardwareService
         }
         DchuProtocol.TryPackage(54, null, out _);
         return TryReadNoiselessMode(out var verify) && verify == enabled;
+    }
+
+    /// <summary>Turns off Noiseless mode and Turbo fan together before a fan mode change.</summary>
+    public bool ClearFanEnhancements()
+    {
+        bool ok = true;
+        if (TryReadNoiselessMode(out var noiseless) && noiseless && !SetNoiselessMode(false)) ok = false;
+        if (TryReadTurboFan(out var turbo) && turbo && !SetTurboFan(false)) ok = false;
+        return ok;
     }
 
     private static int RpmFromCounter(int counter)

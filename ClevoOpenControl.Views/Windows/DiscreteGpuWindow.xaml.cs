@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -246,6 +247,37 @@ public partial class DiscreteGpuWindow : FluentWindow
             DiscreteGpuBlockReason.DeviceUnavailable => loc["Gpu.Block.DeviceUnavailable"],
             _ => string.Empty,
         };
+    }
+
+    private void ProcessRow_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && FindAncestor<CheckBox>(source) is not null) return;
+        if (sender is FrameworkElement { DataContext: GpuProcessItem item })
+        {
+            item.IsSelected = !item.IsSelected;
+            e.Handled = true;
+        }
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        while (node is not null)
+        {
+            if (node is T match) return match;
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+        return null;
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && !_busy && _processItems.Count > 0)
+        {
+            foreach (var item in _processItems) item.IsSelected = true;
+            e.Handled = true;
+        }
     }
 
     private void ShowResult(Wpf.Ui.Controls.InfoBarSeverity severity, string title, string message)
