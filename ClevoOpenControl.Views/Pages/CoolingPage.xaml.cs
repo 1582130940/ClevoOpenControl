@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -25,6 +27,7 @@ public partial class CoolingPage : UserControl
     private bool _curveSmoothed;
     private bool _smoothHintShown;
     private bool _applyingCurveChange;
+    private const string FanCurveFileSchema = "coc.fan-curves.v1";
 
     public CoolingPage()
     {
@@ -696,6 +699,177 @@ public partial class CoolingPage : UserControl
         UpdateFanCurvePreview();
     }
 
+    private void FanExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = AppServices.Loc["Fan.Curve.ExportTitle"],
+                Filter = "JSON (*.json)|*.json",
+                FileName = $"coc-fan-curves-{_powerMode}.json",
+                DefaultExt = ".json",
+                AddExtension = true,
+                OverwritePrompt = true,
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            int fanCount = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+            var fans = new Dictionary<string, object?>();
+            for (int i = 0; i < fanCount; i++)
+            {
+                var curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
+                    ? existing.Normalized()
+                    : new FanCurve().Normalized();
+                fans[i.ToString(CultureInfo.InvariantCulture)] = curve.Points
+                    .Select(p => new { temperature = p.Temperature, duty = p.Duty })
+                    .ToList();
+            }
+            var payload = new
+            {
+                schema = FanCurveFileSchema,
+                powerMode = _powerMode.ToString(),
+                fans,
+            };
+            string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            System.IO.File.WriteAllText(dialog.FileName, json, new UTF8Encoding(false));
+            FluentDialog.Info(AppServices.Loc["Fan.Curve.Exported"]);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Fan curve export failed", ex);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        }
+    }
+
+    private void FanImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = AppServices.Loc["Fan.Curve.ImportTitle"],
+                Filter = "JSON (*.json)|*.json",
+                CheckFileExists = true,
+                Multiselect = false,
+            };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            if (!TryParseFanCurvesFile(System.IO.File.ReadAllText(dialog.FileName), out var imported, out var error))
+            {
+                AppEnvironment.Log("Fan curve import rejected: " + error);
+                FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
+                return;
+            }
+            int fanCount = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+            for (int i = 0; i < fanCount; i++)
+            {
+                if (imported.TryGetValue(i, out var curve))
+                    _fanCurves[i] = curve.Normalized();
+                else if (!_fanCurves.ContainsKey(i))
+                    _fanCurves[i] = new FanCurve();
+            }
+            AppServices.Settings.Current.SetFanCurves(_powerMode, _fanCurves);
+            AppServices.Settings.Save();
+            ShowFanCurve(Math.Clamp(_selectedFanIndex, 0, fanCount - 1));
+            bool ok = true;
+            if (AppServices.Hardware.GetFanMode() == FanMode.Custom)
+            {
+                ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
+                if (ok) AppServices.SyncFanController(FanMode.Custom);
+            }
+            if (ok) FluentDialog.Info(AppServices.Loc["Fan.Curve.Imported"]);
+            else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Fan curve import failed", ex);
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        }
+    }
+
+    private static bool TryParseFanCurvesFile(string json, out Dictionary<int, FanCurve> curves, out string error)
+    {
+        curves = new Dictionary<int, FanCurve>();
+        error = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) { error = "root is not an object"; return false; }
+            if (root.TryGetProperty("schema", out var schema) &&
+                (schema.ValueKind != JsonValueKind.String || !string.Equals(schema.GetString(), FanCurveFileSchema, StringComparison.Ordinal)))
+            {
+                error = "unknown schema";
+                return false;
+            }
+            if (!root.TryGetProperty("fans", out var fans) || fans.ValueKind != JsonValueKind.Object)
+            {
+                error = "missing fans object";
+                return false;
+            }
+            foreach (var fan in fans.EnumerateObject())
+            {
+                if (!int.TryParse(fan.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index is < 0 or > 3)
+                {
+                    error = "invalid fan index " + fan.Name;
+                    return false;
+                }
+                if (fan.Value.ValueKind != JsonValueKind.Array) { error = "fan curve is not an array"; return false; }
+                var points = new List<FanCurvePoint>();
+                foreach (var item in fan.Value.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object ||
+                        !TryGetJsonInt(item, "temperature", out int temperature) ||
+                        !TryGetJsonInt(item, "duty", out int duty))
+                    {
+                        error = "invalid point";
+                        return false;
+                    }
+                    if (temperature is < 0 or > FanCurve.MaxTemperatureC ||
+                        duty is < FanCurve.MinDutyPercent or > 100)
+                    {
+                        error = "point out of range";
+                        return false;
+                    }
+                    points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
+                }
+                if (points.Count != FanCurve.PointCount) { error = "curve must contain 10 points"; return false; }
+                for (int i = 1; i < points.Count; i++)
+                    if (points[i].Temperature <= points[i - 1].Temperature)
+                    {
+                        error = "temperatures must be strictly increasing";
+                        return false;
+                    }
+                for (int i = 1; i < points.Count; i++)
+                    if (points[i].Duty < points[i - 1].Duty)
+                    {
+                        error = "duty values must be non-decreasing";
+                        return false;
+                    }
+                curves[index] = new FanCurve { Points = points };
+            }
+            if (curves.Count == 0) { error = "no fan curves found"; return false; }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryGetJsonInt(JsonElement obj, string name, out int value)
+    {
+        value = 0;
+        foreach (var property in obj.EnumerateObject())
+            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return property.Value.ValueKind == JsonValueKind.Number && property.Value.TryGetInt32(out value);
+        return false;
+    }
+
     private void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -752,6 +926,10 @@ public partial class CoolingPage : UserControl
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
+        FanImportButton.Content = loc["Fan.Curve.Import"];
+        FanImportButton.ToolTip = loc["Fan.Curve.ImportTip"];
+        FanExportButton.Content = loc["Fan.Curve.Export"];
+        FanExportButton.ToolTip = loc["Fan.Curve.ExportTip"];
 
         if (!_initialized) return;
         ReloadAll();

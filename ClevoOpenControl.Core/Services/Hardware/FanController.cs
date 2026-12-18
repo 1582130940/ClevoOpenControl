@@ -17,6 +17,7 @@ public sealed class FanController : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly DgpuPowerService _dgpu = new();
 
+    private const double HysteresisBandC = 3.0;
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
@@ -32,6 +33,8 @@ public sealed class FanController : IDisposable
     private DateTime _lastGpuPollUtc = DateTime.MinValue;
     private DateTime _lastModeCheckUtc = DateTime.MinValue;
     private double? _cachedGpuTemp;
+    private double? _cpuHysteresisTemp;
+    private double? _gpuHysteresisTemp;
     private bool _gpuAwake;
     private int _missedCpuReads;
     private int _consecutiveWriteFailures;
@@ -74,6 +77,8 @@ public sealed class FanController : IDisposable
         _lastWrittenDuty = -1;
         _missedCpuReads = 0;
         _gpuAwake = false;
+        _cpuHysteresisTemp = null;
+        _gpuHysteresisTemp = null;
         _consecutiveWriteFailures = 0;
         _lastTickUtc = DateTime.UtcNow;
         _lastModeCheckUtc = DateTime.MinValue;
@@ -181,6 +186,7 @@ public sealed class FanController : IDisposable
             {
                 // Never wake a sleeping hybrid dGPU just to read its temperature.
                 _cachedGpuTemp = null;
+                _gpuHysteresisTemp = null;
             }
             else if (caps.HasNvidiaGpu &&
                      _hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
@@ -209,12 +215,19 @@ public sealed class FanController : IDisposable
         _missedCpuReads = 0;
         LastCpuTemperatureC = cpuTemp;
 
+        // Runtime hysteresis: rising temperatures act immediately, while a small cool-down
+        // must cross a 3 °C band before the curve target drops. This prevents duty chatter from
+        // sensor noise around a breakpoint; the thermal guard below still uses the real temps.
+        double cpuControlTemp = ApplyHysteresis(cpuTemp.Value, ref _cpuHysteresisTemp);
+        double? gpuControlTemp = _cachedGpuTemp.HasValue
+            ? ApplyHysteresis(_cachedGpuTemp.Value, ref _gpuHysteresisTemp)
+            : null;
         double cpuDuty;
         double gpuDuty;
         lock (_curveLock)
         {
-            cpuDuty = _cpuCurve.Evaluate(cpuTemp.Value);
-            gpuDuty = _cachedGpuTemp.HasValue ? _gpuCurve.Evaluate(_cachedGpuTemp.Value) : 0;
+            cpuDuty = _cpuCurve.Evaluate(cpuControlTemp);
+            gpuDuty = gpuControlTemp.HasValue ? _gpuCurve.Evaluate(gpuControlTemp.Value) : 0;
         }
         // An awake dGPU whose temperature cannot be read must not receive a low duty.
         if (caps.HasGpuFan && _gpuAwake && !_cachedGpuTemp.HasValue) gpuDuty = 100;
@@ -280,6 +293,13 @@ public sealed class FanController : IDisposable
                 }
             }
         }
+    }
+
+    private static double ApplyHysteresis(double temperatureC, ref double? anchorC)
+    {
+        if (anchorC is null || temperatureC > anchorC.Value) anchorC = temperatureC;
+        else if (temperatureC <= anchorC.Value - HysteresisBandC) anchorC = temperatureC;
+        return anchorC.Value;
     }
 
     private static double mathGuard(double curveDuty, double maxTemp)

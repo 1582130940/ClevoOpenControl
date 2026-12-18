@@ -1,7 +1,17 @@
+## 0.0.2.21
+- Dashboard layout: the internal display card moved to the right column with the panel model, and system switches and lock keys moved down.
+- Lighting adds light-bar presets, color memory, per-key row editing and Turn off / Restore last.
+- Fan curves support JSON import/export with runtime hysteresis.
+- Battery health is capped at 100%, and manufacture date is shown when reported.
+- Faster GPU management; CPU core unparking applies to AC and battery power.
+- Removed the GPU power limit note and the System information export button.
+- UI copy trimmed; the Settings card is renamed to Legacy Control Center, and About embeds the donation QR.
+- Hardened Clevo platform and lighting checks.
+
 ## 0.0.2.20
 - Unified Noiseless and Turbo fan behavior and wording: enabling either switches the fan mode to Automatic and turns off the other; changing the fan mode turns both off, and the caution hints describe the same rule.
 - GPU management now shows friendly application names, groups processes by application, sorts by per-app GPU usage, provides a per-row End button and an auto-refresh toggle; app counts match between the overview and the dialog.
-- Diagnostics: System information can export a text report; Settings can export a ZIP with report, capabilities, telemetry, settings and logs; the Temperature page explains why sensors are unavailable.
+- Diagnostics: Settings can export a ZIP with report, capabilities, telemetry, settings and logs; the Temperature page explains why sensors are unavailable.
 - Battery page shows health percentage from full-charge and design capacity plus cycle count when reported by the battery firmware.
 
 ## 0.0.2.19

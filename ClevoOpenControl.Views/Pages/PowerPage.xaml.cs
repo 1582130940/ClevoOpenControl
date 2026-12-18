@@ -543,11 +543,6 @@ public partial class PowerPage : UserControl
             GpuLimitDesc.Text = string.Format(AppServices.Loc["Power.GpuLimitDesc"], _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuCurrentLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
             GpuDefaultLimitValue.Text = $"{_gpuInfo.DefaultW:0.#} W";
-            double boost = _gpuInfo.DynamicBoostW;
-            bool hasBoost = boost > 0.5;
-            GpuDynamicRow.Visibility = hasBoost ? Visibility.Visible : Visibility.Collapsed;
-            if (hasBoost)
-                GpuDynamicValue.Text = string.Format(AppServices.Loc["Power.GpuDynamic"], boost);
         }
         finally { _loading = previous; }
     }
@@ -600,7 +595,6 @@ public partial class PowerPage : UserControl
         finally { GpuApplyButton.IsEnabled = _gpuInfo is not null && _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.GpuLimit"], $"{watts:0.#} W", OsdGlyphs.Tuning);
             ReloadGpuLimit(refresh: true);
         }
         else
@@ -675,7 +669,6 @@ public partial class PowerPage : UserControl
             : string.Empty;
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
         GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
-        GpuDynamicLabel.Text = loc["Power.GpuDynamicHeadroom"];
         GpuApplyButton.Content = loc["Common.Apply"];
         GpuDefaultButton.Content = loc["Power.GpuDefault"];
         PowerTrendTitle.Text = loc["Trend.TitlePower"];

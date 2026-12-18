@@ -84,9 +84,10 @@ Screenshots are shared by all README languages and are refreshed only when the i
 ## Features
 
 - **Dashboard** — CPU, GPU, mainboard, battery, memory and disk telemetry together with power modes, the default fan
-  rule, Windows power mode, GPU switching, Fn and Win locks, Caps/Num/Scroll status, and display and audio controls.
-  Unsupported items are hidden automatically. The tray menu and the UI share the firmware-declared power mode list.
-  A warning appears when Control Center processes are still running.
+  rule, Windows power mode, GPU switching, internal-display model and display modes, Fn and Win locks,
+  Caps/Num/Scroll status, and display and audio controls. Unsupported items are hidden automatically. The tray menu
+  and the UI share the firmware-declared power mode list. A warning appears when Control Center processes are still
+  running.
 - **Responsive layout** — every page uses the same card layout. Cards keep their natural height, and wider or
   maximized windows gain extra columns instead of stretching single cards. The Dashboard stays compact at the default
   width and moves GPU switching into the upper row when maximized.
@@ -104,15 +105,16 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
   low-latency active scheduler. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
-  built-in smooth template spanning 35–90°C and 20–100%. Maximum and MAX-Q modes force full duty through the
-  PK04(1)/0xC1 duty channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
+  built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
+  hysteresis. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
+  channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
 - **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
   GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
   time are editable within 1–330 W and 1–128 seconds; PL2 time has no separate DCHU field and shows N/A. On Intel
   CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
   (P-state range and EPP, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels and are hidden if
-  unavailable. NVIDIA adapters add the GPU power limit and boost headroom when the driver exposes a writable range.
-  The Windows features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking, with a power
+  unavailable. NVIDIA adapters add the board power-limit range when the driver exposes a writable range. The Windows
+  features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking (AC and battery), with a power
   trend chart at the bottom.
 - **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
   PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory
@@ -127,11 +129,13 @@ Screenshots are shared by all README languages and are refreshed only when the i
   When a hybrid GPU is in D3 sleep or disabled it is not woken for polling, and the Dashboard marks the state. The
   sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
 - **Lighting** — per-key RGB, 3/4/6-zone RGB and legacy DCHU 15-color keyboards, with a `CLEVO_GET` WMI fallback
-  where available. Changes apply immediately. Per-key RGB supports per-key Blink, while Key ripple and FadeInOut are
-  driven by a keyboard hook. Previews follow the hardware and respect Windows animation settings. The inline color
-  picker provides a color field, hue strip, 16-color palette and R/G/B/HEX inputs, and disables itself when the
-  current effect does not support custom colors. A summary below each preview shows the current effect, brightness,
-  speed and color or zone count.
+  where available. Changes apply immediately. Per-key RGB
+  supports per-key Blink, while Key ripple and FadeInOut are driven by a keyboard hook. Previews follow the hardware
+  and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette
+  and R/G/B/HEX inputs, and disables itself when the current effect does not support custom colors. Per-key row
+  fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
+  Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
+  zone count.
 - **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
   hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
   combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
@@ -140,8 +144,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
   from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. Every prompt has a
   centered icon badge.
-- **Battery** — battery gauge, capacity details, charge and discharge power, voltage and charging modes, verified
-  again after applying a mode, plus a battery and power trend chart.
+- **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), cycle count, manufacture
+  date when reported by the battery firmware, charge and discharge power, voltage and charging modes (verified after
+  applying), plus a battery and power trend chart.
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
@@ -151,8 +156,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
   24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
   retention and a log folder shortcut. Secondary hints are shown as tooltips instead of always-visible paragraphs.
-- **About** — app information, version, update status, manual update check, release page, built-in changelog and
-  donation entry in two compact cards.
+- **About** — app information, version, GitHub and changelog buttons, embedded donation QR, project summary and
+  links to notices and references.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
   EcoQoS is enabled in the tray and the working set is trimmed. Automatic update checks only fetch public GitHub
@@ -162,15 +167,18 @@ Screenshots are shared by all README languages and are refreshed only when the i
 
 - **Dashboard and telemetry** — only supported and readable metrics are shown; hidden rows take no space. When a
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
-  app wakes it normally. GPU switching requires a restart and asks for confirmation first. Closing the window hides
-  to the tray by default, which can be changed in Settings.
+  app wakes it normally. GPU switching requires a restart and asks for confirmation first. The internal-display card
+  shows the panel model and modes reported for it, and disables itself when the panel is off or unavailable. Closing
+  the window hides to the tray by default, which can be changed in Settings.
 - **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
   field and shows N/A. On Intel, live MSR 0x610/RAPL values depend on firmware availability and BIOS lock state;
   unavailable or unconfigured fields show N/A. Processor policies such as P-state range and EPP edit Windows
   power-plan settings only and never write MSRs; their labels follow the CPU vendor and the rows hide when Windows
-  does not expose them. Core unparking changes the AC value only, restoring to 4%. EC firmware may override very low
-  custom fan curves at high temperature as a hardware guard; switching back to Auto restores the default strategy.
-- **Lighting and battery** — the color picker and configuration summary update immediately. The blue-light filter
+  does not expose them. Core unparking applies to both AC and battery power and restores 4% when turned off. EC
+  firmware may override very low custom fan curves at high temperature as a hardware guard; switching back to Auto
+  restores the default strategy.
+- **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
+  last lit state for Restore. The blue-light filter
   uses display gamma ramps and is reapplied after display changes, resolution or refresh-rate changes, and system
   resume. Battery charge thresholds appear only when supported by firmware.
 - **Trends** — hovering shows time, series names and values. Drag on the chart to zoom to a selected range; use

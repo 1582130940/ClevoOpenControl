@@ -69,18 +69,32 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 
 ## TUXEDO review
 
-TUXEDO Computers maintains `tuxedo-drivers` under GPL-2.0-or-later and
-`tuxedo-control-center` under GPL-3.0. Both target TUXEDO-branded Clevo and Uniwill
-machines; firmware probing remains mandatory on other models.
+TUXEDO publishes its Linux support stack as open source, not as closed vendor code:
+[`tuxedocomputers/tuxedo-drivers`](https://github.com/tuxedocomputers/tuxedo-drivers)
+is GPL-2.0-or-later (DKMS kernel modules such as `clevo_acpi`, `clevo_wmi`,
+`tuxedo_keyboard`, `tuxedo_nb05_fan_control` and `tuxedo_nb02_nvidia_power_ctrl`) and
+[`tuxedocomputers/tuxedo-control-center`](https://github.com/tuxedocomputers/tuxedo-control-center)
+(TCC) is GPL-3.0 (the desktop control panel and its profiles/settings UI). TUXEDO
+laptops are OEM rebrands of Clevo, Uniwill/Tongfang and similar barebones, so its drivers
+combine generic Clevo ACPI/WMI helpers with model-family quirks. Upstream community
+control panels for TUXEDO on GitHub are therefore usually TCC forks or GUIs layered on
+`tuxedo-drivers`, plus independent projects that reverse-engineered Clevo/Uniwill EC,
+ACPI and WMI interfaces; they are not evidence that TUXEDO code is proprietary.
 
-- Clevo WMI GUIDs, ACPI method names and `_DSM` UUID match the interfaces already
-  supported, confirming the current probe boundary.
-- Legacy FlexiCharger uses command `0x76` with explicit start and end threshold pairs;
-  candidate for a later charge-threshold fallback after read-only validation.
-- TCC fan profiles, hysteresis and threshold validation are useful UX references but do
-  not justify unverified writes.
-- The driver README requests a `Codeveloped-by` trailer and prior contact before reusing
-  code snippets. No TUXEDO code was copied.
+What applies to Clevo hardware in COC:
+
+- Generic Clevo WMI GUIDs, ACPI method names and `_DSM` UUIDs already match the
+  interfaces COC probes, confirming the current capability boundary.
+- Legacy FlexiCharger command `0x76` with explicit start/end threshold pairs is a
+  candidate fallback for older Clevo ECs after read-only validation; it is not called by
+  COC because the DCHU package channel already supplies validated charge thresholds.
+- TCC fan profiles, hysteresis thresholds and battery/charge worker structure are useful
+  UX and safety references; COC implements its own curve hysteresis and validation.
+- Do not reuse TUXEDO-only identifiers or family logic (`NB05`/`NB02`, TUXEDO-specific
+  device IDs, Uniwill/Tongfang assumptions) as if they were universal Clevo behavior.
+- The driver README asks integrators to contact TUXEDO first and include a
+  `Codeveloped-by` trailer when reusing code snippets. No TUXEDO code was copied into
+  COC; only public protocol facts and design concepts were cross-checked.
 
 ## Control Center 3.0 v7.102
 

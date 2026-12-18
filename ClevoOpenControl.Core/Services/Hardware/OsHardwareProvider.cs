@@ -435,7 +435,8 @@ public sealed class OsHardwareProvider : IDisposable
                 int.TryParse(build, out var buildNo) && buildNo >= 22000)
                 product = "Windows 11" + product["Windows 10".Length..];
             string ubr = cv?.GetValue("UBR")?.ToString() ?? string.Empty;
-            info.OsVersion = $"{product} {display} (build {build}{(string.IsNullOrEmpty(ubr) ? "" : "." + ubr)})".Trim();
+            string buildText = string.IsNullOrEmpty(ubr) ? build : $"{build}.{ubr}";
+            info.OsVersion = $"{product} {display} {buildText}".Trim();
         }
         catch { info.OsVersion = Environment.OSVersion.VersionString; }
         try
@@ -1366,6 +1367,57 @@ public sealed class OsHardwareProvider : IDisposable
         return _batteryCycleCount;
     }
 
+    /// <summary>
+    /// BatteryStaticData exposes ManufactureDate as a WMI datetime; some ACPI/BIOS stacks
+    /// return a packed integer (YYYYMMDD) or days since 1980 instead, so normalize defensively.
+    /// Invalid or future values return null so the UI shows a dash rather than a wrong date.
+    /// </summary>
+    private static DateTime? ParseBatteryManufactureDate(object? value)
+    {
+        if (value is null) return null;
+        DateTime parsed;
+        if (value is DateTime dt)
+        {
+            parsed = dt;
+        }
+        else
+        {
+            string text = value.ToString()?.Trim() ?? string.Empty;
+            if (text.Length == 0) return null;
+            parsed = default;
+            bool cimParsed = text.Length >= 8 && text[..8].All(char.IsDigit) &&
+                             DateTime.TryParseExact(text[..8], "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture,
+                                 System.Globalization.DateTimeStyles.None, out parsed);
+            if (!cimParsed &&
+                !DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeLocal, out parsed))
+            {
+                if (!long.TryParse(text, System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out long number)) return null;
+                parsed = DecodeBatteryDateNumber(number);
+            }
+        }
+        if (parsed.Year < 1990 || parsed.Year > DateTime.Now.Year + 1) return null;
+        return parsed.Date;
+    }
+
+    private static DateTime DecodeBatteryDateNumber(long value)
+    {
+        if (value is >= 19800101 and <= 21001231)
+        {
+            int year = (int)(value / 10000);
+            int month = (int)((value / 100) % 100);
+            int day = (int)(value % 100);
+            if (month is >= 1 and <= 12 && day is >= 1 and <= 31)
+            {
+                try { return new DateTime(year, month, day); } catch { }
+            }
+        }
+        if (value is > 0 and < 30000)
+            return new DateTime(1980, 1, 1).AddDays(value);
+        return DateTime.MinValue;
+    }
+
     public BatteryDetailedInfo? GetBatteryDetails()
     {
         try
@@ -1388,6 +1440,7 @@ public sealed class OsHardwareProvider : IDisposable
             bool charging = false, discharging = false, online = false;
             double? remainingMWh = null, fullMWh = null, designMWh = null;
             double? chargeRateW = null, dischargeRateW = null, voltageV = null;
+            DateTime? manufactureDate = null;
 
             try
             {
@@ -1436,6 +1489,7 @@ public sealed class OsHardwareProvider : IDisposable
                     if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
                     manufacturer = obj["Manufacturer"]?.ToString();
                     model ??= obj["DeviceName"]?.ToString();
+                    manufactureDate = ParseBatteryManufactureDate(obj["ManufactureDate"]);
                     break;
                 }
             }
@@ -1457,8 +1511,10 @@ public sealed class OsHardwareProvider : IDisposable
                 designWh = fullWh;
             }
 
+            // Some firmware reports a full-charge capacity slightly above the design value
+            // (new or re-calibrated cells). Health is capped at 100% so 102-103% never appears.
             double? healthPercent = designMWh is > 0 && fullMWh is > 0
-                ? Math.Clamp(fullMWh.Value / designMWh.Value * 100.0, 0, 150)
+                ? Math.Clamp(fullMWh.Value / designMWh.Value * 100.0, 0, 100)
                 : null;
 
             // On AC without charging (e.g. charge protection holding at 70–80%), report OnAc
@@ -1485,6 +1541,7 @@ public sealed class OsHardwareProvider : IDisposable
                 VoltageV = voltageV ?? (designVoltageMv > 0 ? designVoltageMv / 1000.0 : null),
                 HealthPercent = healthPercent,
                 CycleCount = cycleCount,
+                ManufactureDate = manufactureDate,
                 Manufacturer = manufacturer,
                 Model = model,
             };

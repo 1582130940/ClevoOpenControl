@@ -108,7 +108,8 @@ public static class WindowsProcessorPolicyService
     }
 
     /// <summary>
-    /// Reads whether all logical processors are kept unparked on AC power (minimum unparked cores = 100%).
+    /// Reads whether all logical processors are kept unparked on AC and battery power
+    /// (minimum unparked cores = 100%).
     /// </summary>
     public static bool TryReadCoreUnpark(out bool enabled)
     {
@@ -117,8 +118,8 @@ public static class WindowsProcessorPolicyService
         {
             lock (MockGate) { enabled = _mockCoreUnpark; return true; }
         }
-        if (!TryReadPair(ProcMinCores, out var ac, out _)) return false;
-        enabled = ac >= 100;
+        if (!TryReadPair(ProcMinCores, out var ac, out var dc)) return false;
+        enabled = ac >= 100 && dc >= 100;
         return true;
     }
 
@@ -142,8 +143,8 @@ public static class WindowsProcessorPolicyService
     }
 
     /// <summary>
-    /// Keeps all processor cores awake on AC power (100% minimum unparked cores) across every power
-    /// scheme, or restores the Windows default (4%). DC values are left untouched.
+    /// Keeps all processor cores awake on AC and battery power (100% minimum unparked cores)
+    /// across every power scheme, or restores the Windows default (4%) on both.
     /// </summary>
     public static bool SetCoreUnpark(bool enabled)
     {
@@ -160,7 +161,8 @@ public static class WindowsProcessorPolicyService
         foreach (var scheme in schemes)
         {
             var schemeCopy = scheme;
-            if (PowerWriteACValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0)
+            if (PowerWriteACValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0 ||
+                PowerWriteDCValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0)
                 allOk = false;
         }
         if (TryGetActiveScheme(out var active))

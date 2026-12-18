@@ -123,8 +123,7 @@
                 </Border>
             </controls:AdaptiveCardPanel>
 
-            <!-- Power mode + Windows power mode -->
-            <!-- Power mode, default fan rule and Windows power mode: three equal-width drop-down cards -->
+            <!-- Power mode, fan rule and Windows power mode: equal-width cards -->
             <controls:AdaptiveCardPanel x:Name="PowerRow" Spacing="{StaticResource CardSpacing}" MinColumnWidth="280" MaxColumns="3" StretchRows="True" Margin="{StaticResource CardGap}">
                 <Border x:Name="PowerModeCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -166,9 +165,10 @@
                     </StackPanel>
                 </Border>
 
+
             </controls:AdaptiveCardPanel>
 
-            <!-- Default layout: GPU switch + Display & audio on the left; System switches + Lock keys on the right. -->
+            <!-- Default layout: GPU switch + Display & audio on the left; Internal display + System switches + Lock keys on the right. -->
             <Grid x:Name="ControlRow">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -263,13 +263,54 @@
                             </Border>
                 </StackPanel>
                 <StackPanel x:Name="RightControlColumn" Grid.Column="2" VerticalAlignment="Top">
-                            <Border x:Name="SystemCard" Style="{StaticResource CardStyle}">
+                            <Border x:Name="DisplayModeCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" />
-                                    <UniformGrid x:Name="SystemTogglePanel" Columns="2" />
+                                    <DockPanel Margin="0,0,0,2">
+                                        <Border x:Name="DisplayModelPill" Style="{StaticResource PillStyle}" DockPanel.Dock="Right"
+                                                Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock x:Name="DisplayModelText" Style="{StaticResource CaptionTextStyle}"
+                                                       TextTrimming="CharacterEllipsis" MaxWidth="130" />
+                                        </Border>
+                                        <TextBlock x:Name="DisplayModeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <Grid x:Name="DisplayModeGrid">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.35*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
+                                            <TextBlock x:Name="DisplayResolutionLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="DisplayResolutionCombo" SelectionChanged="DisplayResolutionCombo_SelectionChanged" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                            <TextBlock x:Name="DisplayRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="DisplayRefreshCombo" SelectionChanged="DisplayRefreshCombo_SelectionChanged" />
+                                        </StackPanel>
+                                        <ui:Button x:Name="DisplayModeApplyButton" Grid.Column="4" Style="{StaticResource AppButtonStyle}"
+                                                   Appearance="Primary" VerticalAlignment="Bottom" Click="DisplayModeApplyButton_Click" />
+                                    </Grid>
+                                    <TextBlock x:Name="DisplayModeStatus" Style="{StaticResource CaptionTextStyle}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
                                 </StackPanel>
                             </Border>
-                            <Border x:Name="LockKeysCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                            <Border x:Name="SystemCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" />
+                                    <Grid x:Name="SystemTogglePanel">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="LockKeysCard" Style="{StaticResource CardStyle}">
                                 <StackPanel>
                                     <TextBlock x:Name="LockKeysTitle" Style="{StaticResource SectionTitleStyle}" />
                                     <UniformGrid x:Name="LockKeyPanel" Columns="3" />
@@ -278,7 +319,7 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Maximized layout: GPU switch moves into the row above; these three cards share the row below. -->
+            <!-- Maximized layout: GPU switch joins the power row; the remaining cards share the row below. -->
             <controls:AdaptiveCardPanel x:Name="WideControlPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="300" MaxColumns="3" Visibility="Collapsed" />
 
         </StackPanel>

@@ -139,8 +139,9 @@ public sealed class LightBarService : IDisposable
                                         ushort usagePage = (ushort)Marshal.ReadInt16(caps, 2);
                                         ushort feature = (ushort)Marshal.ReadInt16(caps, 8);
                                         var attrs = new HIDD_ATTRIBUTES { Size = (uint)Marshal.SizeOf<HIDD_ATTRIBUTES>() };
-                                        if (usage == 0x00CD && usagePage == 0xFF89 && feature >= 4 &&
-                                            HidD_GetAttributes(h, ref attrs) && attrs.ProductID == 0x8911)
+                                        if (usage == 0x00CD && usagePage == 0xFF89 && feature is >= 4 and <= 64 &&
+                                            HidD_GetAttributes(h, ref attrs) &&
+                                            attrs.VendorID == 0x048D && attrs.ProductID == 0x8911)
                                         {
                                             matched = true;
                                             length = feature;
