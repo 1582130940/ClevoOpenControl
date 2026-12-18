@@ -60,6 +60,8 @@ public static class DiagnosticsService
             var info = hardware.Os.GetSystemInfo();
             foreach (var prop in typeof(SystemInfoSnapshot).GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
+                if (prop.Name is nameof(SystemInfoSnapshot.OsProduct) or nameof(SystemInfoSnapshot.OsDisplayVersion) or nameof(SystemInfoSnapshot.OsBuild))
+                    continue;
                 string? value = prop.GetValue(info)?.ToString();
                 if (!string.IsNullOrWhiteSpace(value)) sb.AppendLine($"{prop.Name}: {value.Trim()}");
             }

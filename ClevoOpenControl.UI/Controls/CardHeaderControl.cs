@@ -11,11 +11,27 @@ namespace ClevoOpenControl.Controls;
 /// </summary>
 public sealed class CardHeaderControl : StackPanel
 {
+    public static readonly DependencyProperty IconKindProperty = DependencyProperty.Register(
+        nameof(IconKind),
+        typeof(VectorIconKind),
+        typeof(CardHeaderControl),
+        new PropertyMetadata(VectorIconKind.None, OnIconKindChanged));
+
+    private readonly VectorIcon _icon = new()
+    {
+        Width = 16,
+        Height = 16,
+        Margin = new Thickness(0, 0, 8, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed,
+    };
+
     private readonly TextBlock _title = new()
     {
         FontSize = 14,
         FontWeight = FontWeights.SemiBold,
         TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center,
     };
 
     private readonly TextBlock _subtitle = new()
@@ -38,12 +54,33 @@ public sealed class CardHeaderControl : StackPanel
     {
         Orientation = Orientation.Vertical;
         VerticalAlignment = VerticalAlignment.Center;
+        _icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorSecondaryBrush");
         _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         _notice.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
-        Children.Add(_title);
+        var titleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        titleRow.Children.Add(_icon);
+        titleRow.Children.Add(_title);
+        Children.Add(titleRow);
         Children.Add(_subtitle);
         Children.Add(_notice);
+    }
+
+    public VectorIconKind IconKind
+    {
+        get => (VectorIconKind)GetValue(IconKindProperty);
+        set => SetValue(IconKindProperty, value);
+    }
+
+    private static void OnIconKindChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not CardHeaderControl header) return;
+        header._icon.Kind = (VectorIconKind)e.NewValue;
+        header._icon.Visibility = header._icon.Kind == VectorIconKind.None ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public string Title

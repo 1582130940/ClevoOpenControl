@@ -22,7 +22,7 @@
         <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="600"
                           Focusable="False" FocusVisualStyle="{x:Null}">
-                <StackPanel x:Name="RowsPanel" />
+                <StackPanel x:Name="RowsPanel" Grid.IsSharedSizeScope="True" />
             </ScrollViewer>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">

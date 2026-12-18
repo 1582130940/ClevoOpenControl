@@ -436,7 +436,10 @@ public sealed class OsHardwareProvider : IDisposable
                 product = "Windows 11" + product["Windows 10".Length..];
             string ubr = cv?.GetValue("UBR")?.ToString() ?? string.Empty;
             string buildText = string.IsNullOrEmpty(ubr) ? build : $"{build}.{ubr}";
-            info.OsVersion = $"{product} {display} {buildText}".Trim();
+            info.OsProduct = product;
+            info.OsDisplayVersion = display;
+            info.OsBuild = buildText;
+            info.OsVersion = $"{product} {display} ({buildText})".Trim();
         }
         catch { info.OsVersion = Environment.OSVersion.VersionString; }
         try

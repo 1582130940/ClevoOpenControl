@@ -28,9 +28,9 @@
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                     <Border Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
-                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFontFamily}" FontSize="22"
-                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <controls:VectorIcon Kind="Warning" Width="24" Height="24"
+                                             Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"

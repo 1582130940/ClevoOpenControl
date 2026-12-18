@@ -13,61 +13,163 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="44" Height="44"
+                        <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="56" Height="56"
                                VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
-                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="AboutTitle" FontSize="16" FontWeight="SemiBold"
+                        <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="AboutTitle" FontSize="20" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="AboutSubtitle" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <TextBlock Grid.Column="1" x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
-                    </Grid>
+                    <TextBlock x:Name="ProjectDescText" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,12" />
                     <WrapPanel>
-                        <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6" />
-                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,6" />
+                        <ui:Button x:Name="GitHubButton" Style="{StaticResource CompactAppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Code" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="IssuesButton" Style="{StaticResource CompactAppButtonStyle}" Click="IssuesButton_Click" Margin="0,0,8,6">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Comment" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="FaqButton" Style="{StaticResource CompactAppButtonStyle}" Click="FaqButton_Click" Margin="0,0,8,6">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Question" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="SponsorButton" Style="{StaticResource CompactAppButtonStyle}" Click="SponsorButton_Click" Margin="0,0,8,6">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Heart" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource CompactAppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,6">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="History" />
+                            </ui:Button.Icon>
+                        </ui:Button>
                     </WrapPanel>
                 </StackPanel>
             </Border>
 
-            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="340" MaxColumns="2" Margin="0,12,0,0">
-                <Border x:Name="DonationCard" Style="{StaticResource CardStyle}">
+            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="340" MaxColumns="2"
+                                        StretchRows="True" Margin="0,12,0,0">
+                <Border x:Name="DeveloperCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="DonationTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
-                        <Border Width="190" Height="190" HorizontalAlignment="Left" CornerRadius="{DynamicResource PopupCornerRadius}"
-                                Background="#FF1E1E1E" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                ClipToBounds="True">
-                            <Image x:Name="DonationImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"
-                                   Source="pack://application:,,,/ClevoOpenControl.Views;component/Assets/Donate/donate.png" />
-                        </Border>
-                        <TextBlock x:Name="DonationText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
-                        <TextBlock x:Name="DonationNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="User" />
+                            <TextBlock x:Name="DeveloperTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="44" Height="44" VerticalAlignment="Center">
+                                <Ellipse Fill="{DynamicResource ControlFillColorSecondaryBrush}"
+                                         Stroke="{DynamicResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" />
+                                <Image x:Name="DeveloperAvatar" Stretch="UniformToFill" Visibility="Collapsed"
+                                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True">
+                                    <Image.Clip>
+                                        <EllipseGeometry Center="22,22" RadiusX="21.5" RadiusY="21.5" />
+                                    </Image.Clip>
+                                </Image>
+                                <controls:VectorIcon x:Name="DeveloperAvatarFallback" Kind="User" Width="22" Height="22"
+                                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="DeveloperName" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="DeveloperDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                        <ui:Button x:Name="DeveloperButton" Style="{StaticResource CompactAppButtonStyle}" Click="DeveloperButton_Click" HorizontalAlignment="Left">
+                            <ui:Button.Icon>
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
+                            </ui:Button.Icon>
+                        </ui:Button>
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="ProjectCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="OpenSourceCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="ProjectTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="ProjectDesc" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                        <TextBlock x:Name="CreditsTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,4" />
-                        <TextBlock x:Name="CreditsText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ShieldCheck" />
+                            <TextBlock x:Name="OpenSourceTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="OpenSourceDesc" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
                         <WrapPanel>
-                            <ui:Button x:Name="ThirdPartyButton" Style="{StaticResource AppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="UpstreamButton" Style="{StaticResource AppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="CcReferenceButton" Style="{StaticResource AppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,6" />
+                            <ui:Button x:Name="LicenseButton" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,6,6">
+                                <ui:Button.Icon>
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="License" />
+                                </ui:Button.Icon>
+                            </ui:Button>
+                            <ui:Button x:Name="ThirdPartyButton" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,6,6">
+                                <ui:Button.Icon>
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Document" />
+                                </ui:Button.Icon>
+                            </ui:Button>
+                            <ui:Button x:Name="UpstreamButton" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,6,6">
+                                <ui:Button.Icon>
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
+                                </ui:Button.Icon>
+                            </ui:Button>
+                            <ui:Button x:Name="CcReferenceButton" Style="{StaticResource CompactAppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,6">
+                                <ui:Button.Icon>
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Book" />
+                                </ui:Button.Icon>
+                            </ui:Button>
                         </WrapPanel>
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,6,0,8" />
+                        <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>
 
-            <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="2,12,2,0" />
+            <Border x:Name="FaqCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Question" />
+                        <TextBlock x:Name="FaqTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,12">
+                            <TextBlock x:Name="Faq1Q" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Faq1A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,12">
+                            <TextBlock x:Name="Faq2Q" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Faq2A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="0">
+                            <TextBlock x:Name="Faq3Q" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Faq3A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="2">
+                            <TextBlock x:Name="Faq4Q" FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Faq4A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

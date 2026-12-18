@@ -539,18 +539,28 @@ public partial class PowerPage : UserControl
             GpuLimitBox.IsEnabled = editable;
             GpuLimitBox.Text = $"{current:0.#}";
             GpuDefaultButton.IsEnabled = editable;
-            GpuApplyButton.IsEnabled = editable;
-            GpuLimitDesc.Text = string.Format(AppServices.Loc["Power.GpuLimitDesc"], _gpuInfo.MinW, _gpuInfo.MaxW);
+            GpuApplyButton.IsEnabled = false;
             GpuCurrentLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
             GpuDefaultLimitValue.Text = $"{_gpuInfo.DefaultW:0.#} W";
         }
         finally { _loading = previous; }
+        UpdateGpuLimitApplyState();
+    }
+
+    private void UpdateGpuLimitApplyState()
+    {
+        if (GpuApplyButton is null || GpuLimitSlider is null) return;
+        bool editable = _gpuInfo is not null && _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5;
+        double selected = Math.Round(GpuLimitSlider.Value, 1);
+        double current = _gpuInfo is null ? 0 : Math.Round(_gpuInfo.CurrentW, 1);
+        GpuApplyButton.IsEnabled = editable && Math.Abs(selected - current) >= 0.05;
     }
 
     private void GpuLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (GpuLimitBox is null) return;
         GpuLimitBox.Text = $"{e.NewValue:0.#}";
+        if (!_loading) UpdateGpuLimitApplyState();
     }
 
     private void GpuLimitBox_LostFocus(object sender, RoutedEventArgs e) => CommitGpuLimitBox();
@@ -575,6 +585,7 @@ public partial class PowerPage : UserControl
         {
             GpuLimitBox.Text = $"{GpuLimitSlider.Value:0.#}";
         }
+        UpdateGpuLimitApplyState();
     }
 
     private static bool TryParseNumber(string text, out double value)
@@ -589,10 +600,15 @@ public partial class PowerPage : UserControl
         if (_gpuInfo is null || _gpuInfo.MaxW - _gpuInfo.MinW < 0.5) return;
         CommitGpuLimitBox();
         double watts = Math.Round(GpuLimitSlider.Value, 1);
+        if (Math.Abs(watts - Math.Round(_gpuInfo.CurrentW, 1)) < 0.05)
+        {
+            UpdateGpuLimitApplyState();
+            return;
+        }
         GpuApplyButton.IsEnabled = false;
         bool ok;
         try { ok = AppServices.Hardware.SetGpuPowerLimit(watts); }
-        finally { GpuApplyButton.IsEnabled = _gpuInfo is not null && _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5; }
+        catch (Exception ex) { AppEnvironment.Log("GPU power limit apply failed", ex); ok = false; }
         if (ok)
         {
             ReloadGpuLimit(refresh: true);
@@ -664,9 +680,6 @@ public partial class PowerPage : UserControl
         EppApplyButton.Content = loc["Common.Apply"];
 
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
-        GpuLimitDesc.Text = _gpuInfo is { } gpuInfo
-            ? string.Format(loc["Power.GpuLimitDesc"], gpuInfo.MinW, gpuInfo.MaxW)
-            : string.Empty;
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
         GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
         GpuApplyButton.Content = loc["Common.Apply"];

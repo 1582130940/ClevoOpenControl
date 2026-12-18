@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:sys="clr-namespace:System;assembly=mscorlib"
-                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                     xmlns:controls="clr-namespace:ClevoOpenControl.Controls">
 
             <!-- Unified page grid: 20/14 page padding and 12 px gaps between every card. -->
             <Thickness x:Key="PagePadding">20,14,20,14</Thickness>
@@ -97,6 +98,24 @@
                 <Setter Property="Background" Value="{DynamicResource TextFillColorTertiaryBrush}" />
                 <Setter Property="Opacity" Value="0.35" />
                 <Setter Property="SnapsToDevicePixels" Value="True" />
+            </Style>
+
+            <!-- Unified header icon: 16x16 line glyph, 8 px gap, secondary colour, centered with the title. -->
+            <Style x:Key="CardTitleIconStyle" TargetType="{x:Type controls:VectorIcon}">
+                <Setter Property="Width" Value="16" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="Margin" Value="0,0,8,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+
+            <Style x:Key="SubSectionTitleIconStyle" TargetType="{x:Type controls:VectorIcon}" BasedOn="{StaticResource CardTitleIconStyle}" />
+
+            <Style x:Key="ButtonIconStyle" TargetType="{x:Type controls:VectorIcon}">
+                <Setter Property="Width" Value="16" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             </Style>
 
             <Style x:Key="PillStyle" TargetType="Border">
@@ -271,6 +290,13 @@
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+
+            <!-- Compact inline action button for dense button rows. -->
+            <Style x:Key="CompactAppButtonStyle" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource AppButtonStyle}">
+                <Setter Property="Padding" Value="8,1" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="MinHeight" Value="28" />
             </Style>
 
 </ResourceDictionary>

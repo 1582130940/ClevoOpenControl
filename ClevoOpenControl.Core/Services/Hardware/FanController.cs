@@ -18,6 +18,10 @@ public sealed class FanController : IDisposable
     private readonly DgpuPowerService _dgpu = new();
 
     private const double HysteresisBandC = 3.0;
+    private const double TempAttackAlpha = 0.65;
+    private const double TempReleaseAlpha = 0.25;
+    private const double MaxSlopeCPerSecond = 10.0;
+    private const double PredictionSeconds = 0.5;
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
@@ -33,6 +37,12 @@ public sealed class FanController : IDisposable
     private DateTime _lastGpuPollUtc = DateTime.MinValue;
     private DateTime _lastModeCheckUtc = DateTime.MinValue;
     private double? _cachedGpuTemp;
+    private double? _cpuSmoothedTemp;
+    private double? _gpuSmoothedTemp;
+    private double _cpuTempSlope;
+    private double _gpuTempSlope;
+    private DateTime _lastCpuSampleUtc = DateTime.MinValue;
+    private DateTime _lastGpuSampleUtc = DateTime.MinValue;
     private double? _cpuHysteresisTemp;
     private double? _gpuHysteresisTemp;
     private bool _gpuAwake;
@@ -79,6 +89,12 @@ public sealed class FanController : IDisposable
         _gpuAwake = false;
         _cpuHysteresisTemp = null;
         _gpuHysteresisTemp = null;
+        _cpuSmoothedTemp = null;
+        _gpuSmoothedTemp = null;
+        _cpuTempSlope = 0;
+        _gpuTempSlope = 0;
+        _lastCpuSampleUtc = DateTime.MinValue;
+        _lastGpuSampleUtc = DateTime.MinValue;
         _consecutiveWriteFailures = 0;
         _lastTickUtc = DateTime.UtcNow;
         _lastModeCheckUtc = DateTime.MinValue;
@@ -186,6 +202,9 @@ public sealed class FanController : IDisposable
             {
                 // Never wake a sleeping hybrid dGPU just to read its temperature.
                 _cachedGpuTemp = null;
+                _gpuSmoothedTemp = null;
+                _gpuTempSlope = 0;
+                _lastGpuSampleUtc = DateTime.MinValue;
                 _gpuHysteresisTemp = null;
             }
             else if (caps.HasNvidiaGpu &&
@@ -193,10 +212,18 @@ public sealed class FanController : IDisposable
                      gpuTemp is >= 15 and <= 115)
             {
                 _cachedGpuTemp = gpuTemp;
+                double sampleDt = _lastGpuSampleUtc == DateTime.MinValue
+                    ? 0
+                    : (now - _lastGpuSampleUtc).TotalSeconds;
+                _lastGpuSampleUtc = now;
+                _gpuSmoothedTemp = UpdateTemperatureFilter(gpuTemp.Value, sampleDt, ref _gpuSmoothedTemp, ref _gpuTempSlope);
             }
             else
             {
                 _cachedGpuTemp = null;
+                _gpuSmoothedTemp = null;
+                _gpuTempSlope = 0;
+                _lastGpuSampleUtc = DateTime.MinValue;
             }
         }
 
@@ -214,20 +241,33 @@ public sealed class FanController : IDisposable
         }
         _missedCpuReads = 0;
         LastCpuTemperatureC = cpuTemp;
+        double cpuSampleDt = _lastCpuSampleUtc == DateTime.MinValue
+            ? 0
+            : (now - _lastCpuSampleUtc).TotalSeconds;
+        _lastCpuSampleUtc = now;
+        double cpuSmoothed = UpdateTemperatureFilter(cpuTemp.Value, cpuSampleDt, ref _cpuSmoothedTemp, ref _cpuTempSlope);
 
-        // Runtime hysteresis: rising temperatures act immediately, while a small cool-down
-        // must cross a 3 °C band before the curve target drops. This prevents duty chatter from
-        // sensor noise around a breakpoint; the thermal guard below still uses the real temps.
-        double cpuControlTemp = ApplyHysteresis(cpuTemp.Value, ref _cpuHysteresisTemp);
-        double? gpuControlTemp = _cachedGpuTemp.HasValue
-            ? ApplyHysteresis(_cachedGpuTemp.Value, ref _gpuHysteresisTemp)
-            : null;
+        // Asymmetric filtering reacts quickly to rising temperatures and slowly to falling ones.
+        // A short trend prediction lifts the target before a load spike reaches the next curve
+        // point, while 3 °C hysteresis stops duty chatter when temperature hovers near a point.
+        // The hard thermal guard below still uses the raw temperature reading.
+        double cpuControlTemp = ApplyHysteresis(cpuSmoothed, ref _cpuHysteresisTemp);
+        double cpuPredicted = cpuSmoothed + Math.Clamp(_cpuTempSlope, 0, MaxSlopeCPerSecond) * PredictionSeconds;
+        double cpuEvalTemp = Math.Max(cpuControlTemp, cpuPredicted);
+        double? gpuEvalTemp = null;
+        if (_cachedGpuTemp.HasValue)
+        {
+            double gpuSmoothed = _gpuSmoothedTemp ?? _cachedGpuTemp.Value;
+            double gpuControlTemp = ApplyHysteresis(gpuSmoothed, ref _gpuHysteresisTemp);
+            double gpuPredicted = gpuSmoothed + Math.Clamp(_gpuTempSlope, 0, MaxSlopeCPerSecond) * PredictionSeconds;
+            gpuEvalTemp = Math.Max(gpuControlTemp, gpuPredicted);
+        }
         double cpuDuty;
         double gpuDuty;
         lock (_curveLock)
         {
-            cpuDuty = _cpuCurve.Evaluate(cpuControlTemp);
-            gpuDuty = gpuControlTemp.HasValue ? _gpuCurve.Evaluate(gpuControlTemp.Value) : 0;
+            cpuDuty = _cpuCurve.Evaluate(cpuEvalTemp);
+            gpuDuty = gpuEvalTemp.HasValue ? _gpuCurve.Evaluate(gpuEvalTemp.Value) : 0;
         }
         // An awake dGPU whose temperature cannot be read must not receive a low duty.
         if (caps.HasGpuFan && _gpuAwake && !_cachedGpuTemp.HasValue) gpuDuty = 100;
@@ -240,6 +280,9 @@ public sealed class FanController : IDisposable
 
         double dt = Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.1, 1.5);
         _lastTickUtc = now;
+        double risingSlope = Math.Max(0, Math.Max(_cpuTempSlope, _gpuTempSlope));
+        double upRate = 85.0 + Math.Min(55.0, risingSlope * 25.0);
+        double downRate = maxTemp >= 80 ? 6.0 : 12.0;
         int count = Math.Clamp(caps.FanCount, 1, 4);
         double[] targets = new double[count];
         for (int i = 0; i < count; i++) targets[i] = target;
@@ -257,7 +300,7 @@ public sealed class FanController : IDisposable
             {
                 double cur = _currentDuties[i];
                 double diff = targets[i] - cur;
-                double rate = diff > 0 ? 85.0 : 12.0; // % per second: fast rise, gentle fall
+                double rate = diff > 0 ? upRate : downRate; // % per second: fast rise, gentle fall
                 double maxStep = rate * dt;
                 _currentDuties[i] = Math.Clamp(cur + Math.Clamp(diff, -maxStep, maxStep), 0, 100);
             }
@@ -293,6 +336,28 @@ public sealed class FanController : IDisposable
                 }
             }
         }
+    }
+
+    private static double UpdateTemperatureFilter(double rawC, double dtSeconds, ref double? smoothed, ref double slope)
+    {
+        if (smoothed is null)
+        {
+            smoothed = rawC;
+            slope = 0;
+            return rawC;
+        }
+        double previous = smoothed.Value;
+        double alpha = rawC > previous ? TempAttackAlpha : TempReleaseAlpha;
+        double next = previous + alpha * (rawC - previous);
+        smoothed = next;
+        if (dtSeconds > 0.05)
+        {
+            double instant = Math.Clamp((next - previous) / dtSeconds, -MaxSlopeCPerSecond, MaxSlopeCPerSecond);
+            slope = slope * 0.5 + instant * 0.5;
+            // Never keep a positive prediction while the reading is already falling.
+            if (rawC <= previous && slope > 0) slope = 0;
+        }
+        return next;
     }
 
     private static double ApplyHysteresis(double temperatureC, ref double? anchorC)

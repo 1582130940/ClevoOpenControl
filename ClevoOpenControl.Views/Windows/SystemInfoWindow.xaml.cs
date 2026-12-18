@@ -100,7 +100,7 @@ public partial class SystemInfoWindow : FluentWindow
             Add("SysInfo.Board", string.Join(" / ", parts));
         }
 
-        Add("SysInfo.Os", info.OsVersion);
+        Add("SysInfo.Os", FormatOsVersion(info, loc));
         Add("SysInfo.Acpi", info.AcpiBridges);
 
         RowsPanel.Children.Clear();
@@ -108,7 +108,7 @@ public partial class SystemInfoWindow : FluentWindow
         foreach (var (label, value) in entries)
         {
             var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SysInfoLabel" });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var l = new TextBlock
             {
@@ -134,6 +134,49 @@ public partial class SystemInfoWindow : FluentWindow
             sb.AppendLine($"{label}: {value}");
         }
         _formattedText = sb.ToString();
+    }
+
+    private static string FormatOsVersion(SystemInfoSnapshot info, LocalizationService loc)
+    {
+        if (string.IsNullOrWhiteSpace(info.OsProduct))
+            return info.OsVersion;
+        string product = LocalizeWindowsProduct(info.OsProduct.Trim(), loc);
+        string display = info.OsDisplayVersion?.Trim() ?? string.Empty;
+        string build = info.OsBuild?.Trim() ?? string.Empty;
+        string suffix = string.IsNullOrWhiteSpace(build) ? string.Empty : $" ({build})";
+        return $"{product} {display}{suffix}".Replace("  ", " ").Trim();
+    }
+
+    private static string LocalizeWindowsProduct(string product, LocalizationService loc)
+    {
+        if (!product.StartsWith("Windows", StringComparison.OrdinalIgnoreCase)) return product;
+        int editionStart = product.IndexOf("Windows 11", StringComparison.OrdinalIgnoreCase);
+        int prefixLength = editionStart >= 0 ? "Windows 11".Length
+            : product.IndexOf("Windows 10", StringComparison.OrdinalIgnoreCase) >= 0 ? "Windows 10".Length
+            : product.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) + "Windows".Length;
+        string prefix = product[..prefixLength].Trim();
+        string edition = product[prefixLength..].Trim();
+        if (edition.Length == 0) return product;
+        (string Term, string Key)[] replacements =
+        [
+            ("Pro for Workstations", "Os.Edition.ProWorkstations"),
+            ("IoT Enterprise", "Os.Edition.IoTEnterprise"),
+            ("Pro Education", "Os.Edition.ProEducation"),
+            ("Single Language", "Os.Edition.SingleLanguage"),
+            ("Enterprise", "Os.Edition.Enterprise"),
+            ("Education", "Os.Edition.Education"),
+            ("Professional", "Os.Edition.Pro"),
+            ("Pro", "Os.Edition.Pro"),
+            ("Home", "Os.Edition.Home"),
+        ];
+        foreach (var (term, key) in replacements)
+        {
+            if (!edition.Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
+            string localized = loc.Get(key);
+            if (string.Equals(localized, key, StringComparison.Ordinal)) continue;
+            edition = edition.Replace(term, localized, StringComparison.OrdinalIgnoreCase);
+        }
+        return $"{prefix} {edition}".Trim();
     }
 
     private void CopyButton_Click(object sender, RoutedEventArgs e)

@@ -26,11 +26,17 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="PowerStatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Zap" />
+                                <TextBlock x:Name="PowerStatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
                             <ui:Button x:Name="PlRefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="PlRefreshButton_Click" />
                         </Grid>
 
-                        <TextBlock x:Name="LiveCurrentTitle" Style="{StaticResource SubSectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Gauge" />
+                            <TextBlock x:Name="LiveCurrentTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LivePl1Label" Style="{StaticResource MetricLabelStyle}" />
@@ -54,7 +60,10 @@
 
                         <Border Style="{StaticResource SectionDividerStyle}" />
 
-                        <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="ChartLine" />
+                            <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="PkgPowerLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -75,7 +84,10 @@
                 <Border x:Name="PowerSavedCard" Style="{StaticResource CardStyle}"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="DchuCurrentTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Save" />
+                            <TextBlock x:Name="DchuCurrentTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="DchuPl1Label" Style="{StaticResource MetricLabelStyle}" />
@@ -99,7 +111,10 @@
 
                         <Border Style="{StaticResource SectionDividerStyle}" />
 
-                        <TextBlock x:Name="FwDefaultsSectionTitle" Style="{StaticResource SubSectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Settings" />
+                            <TextBlock x:Name="FwDefaultsSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="FwDefaultPl1Label" Style="{StaticResource MetricLabelStyle}" />
@@ -125,7 +140,10 @@
                 <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Cpu" />
+                            <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid x:Name="PStateRow">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -158,7 +176,10 @@
                 <Border x:Name="PlCard" Style="{StaticResource CardStyle}"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Sliders" />
+                            <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
 
                         <!-- Fixed-width fields keep the values compact instead of stretching the row. -->
@@ -188,7 +209,10 @@
                 <Border x:Name="WindowsFeaturesCard" Style="{StaticResource CardStyle}"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Window" />
+                            <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Grid x:Name="HagsRow">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -217,8 +241,10 @@
                 <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}"
                         Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
-                        <TextBlock x:Name="GpuLimitDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
+                            <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
                         <WrapPanel Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal" Margin="0,0,18,4">
                                 <TextBlock x:Name="GpuCurrentLimitLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -259,7 +285,10 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="PowerTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
+                                <TextBlock x:Name="PowerTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
                             <ui:Button x:Name="PowerTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="PowerTrendResetButton_Click" />
                             <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <ComboBox x:Name="PowerTrendRangeCombo" Grid.Column="3" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
