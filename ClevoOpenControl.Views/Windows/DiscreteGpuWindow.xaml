@@ -11,7 +11,8 @@
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}">
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 PreviewKeyDown="Window_PreviewKeyDown">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -74,25 +75,44 @@
                             <ItemsControl x:Name="ProcessList" Margin="0,0,10,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,0,0,8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                      VerticalAlignment="Center" Margin="0,0,8,0"
-                                                      AutomationProperties.Name="{Binding Name}" />
-                                            <StackPanel Grid.Column="1">
-                                                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                           TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Path}" Style="{StaticResource CaptionTextStyle}"
-                                                           TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Path}" />
-                                            </StackPanel>
-                                            <TextBlock Grid.Column="2" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
-                                                       VerticalAlignment="Center" Margin="12,0,0,0" />
-                                        </Grid>
+                                        <Border Margin="0,0,0,4" Padding="6,5" CornerRadius="4" Cursor="Hand"
+                                                MouseLeftButtonDown="ProcessRow_MouseLeftButtonDown">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Setter Property="BorderThickness" Value="1" />
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          VerticalAlignment="Center" Margin="0,0,8,0"
+                                                          AutomationProperties.Name="{Binding Name}" />
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Path}" Style="{StaticResource CaptionTextStyle}"
+                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Path}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
+                                                           VerticalAlignment="Center" Margin="12,0,0,0" />
+                                            </Grid>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

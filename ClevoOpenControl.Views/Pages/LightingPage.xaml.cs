@@ -91,6 +91,7 @@ public partial class LightingPage : UserControl
         var caps = AppServices.Hardware.Capabilities;
         KeyboardCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
         LightBarCard.Visibility = caps.HasLightBar ? Visibility.Visible : Visibility.Collapsed;
+        SleepTimerCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
         UnsupportedCard.Visibility = (!caps.HasKeyboardLed && !caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
 
         _loading = true;
@@ -951,6 +952,8 @@ public partial class LightingPage : UserControl
         KeyboardResetButton.Content = loc["Lighting.Reset"];
         KeyboardResetButton.ToolTip = loc["Lighting.ResetTip"];
         SleepTitle.Text = loc["Lighting.SleepTimer"];
+        SleepNote.Text = loc["Lighting.SleepTimer.Note"];
+        SleepEnableLabel.Text = loc["Lighting.SleepTimer.Enable"];
         SleepHoursLabel.Text = loc["Lighting.SleepTimer.Hours"];
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
         SleepSecondsLabel.Text = loc["Lighting.SleepTimer.Seconds"];

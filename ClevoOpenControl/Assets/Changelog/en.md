@@ -1,3 +1,10 @@
+## 0.0.2.19
+- Fan controls now resolve conflicts automatically: turning on Noiseless turns off Turbo fan and switches to Automatic mode; turning on Turbo fan turns off Noiseless and leaves Custom mode; changing the fan mode turns off both. Reason hints remain visible.
+- GPU management apps can be selected by clicking anywhere on a row, and Ctrl+A selects all listed apps.
+- The window title and Task Manager entry now use one consistent name without the version number; the version remains visible in the app title bar and About page.
+- The keyboard sleep timer moved into its own card on the Lighting page with a clearer enable row and duration fields.
+- Battery status now distinguishes plugged in and charging, plugged in and not charging, fully charged, and running on battery.
+
 ## 0.0.2.18
 - GPU management can close selected apps: tick one or more apps in the list and use Close selected, while Close all apps remains available.
 - Disabled fan controls and a blocked Custom fan mode now show a visible caution reason below the card header instead of only a tooltip.

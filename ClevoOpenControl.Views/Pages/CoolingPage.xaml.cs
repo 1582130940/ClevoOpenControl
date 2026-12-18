@@ -71,8 +71,7 @@ public partial class CoolingPage : UserControl
     private void ReloadFanOptions()
     {
         var loc = AppServices.Loc;
-        bool turboFanOn = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
-        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo, turboFanOn);
+        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
         var current = AppServices.Hardware.GetFanMode();
         if (options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
@@ -255,10 +254,23 @@ public partial class CoolingPage : UserControl
     private void TurboFanToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        var hw = AppServices.Hardware;
         bool enabled = TurboFanToggle.IsChecked == true;
         TurboFanToggle.IsEnabled = false;
-        bool ok;
-        try { ok = AppServices.Hardware.SetTurboFan(enabled); }
+        bool ok = true;
+        try
+        {
+            if (enabled)
+            {
+                if (hw.TryReadNoiselessMode(out var noiselessOn) && noiselessOn)
+                {
+                    ok = hw.SetNoiselessMode(false);
+                    if (hw.TryReadNoiselessMode(out var noiselessAfter)) NoiselessToggle.IsChecked = noiselessAfter;
+                }
+                if (ok && hw.GetFanMode() == FanMode.Custom && !EnsureAutomaticFanMode()) ok = false;
+            }
+            if (ok) ok = hw.SetTurboFan(enabled);
+        }
         finally { TurboFanToggle.IsEnabled = true; }
         if (ok)
         {
@@ -267,9 +279,9 @@ public partial class CoolingPage : UserControl
         else
         {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            if (AppServices.Hardware.TryReadTurboFan(out var actual)) TurboFanToggle.IsChecked = actual;
+            if (hw.TryReadTurboFan(out var actual)) TurboFanToggle.IsChecked = actual;
+            if (hw.TryReadNoiselessMode(out var noiselessActual)) NoiselessToggle.IsChecked = noiselessActual;
         }
-        UpdateFanControlInterlocks(AppServices.Hardware.GetFanMode());
         ReloadFanOptions();
     }
 
@@ -471,31 +483,35 @@ public partial class CoolingPage : UserControl
     private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
-        if (option.Mode == FanMode.Custom && AppServices.Hardware.TryReadTurboFan(out var turboOn) && turboOn)
-        {
-            FluentDialog.Warn(AppServices.Loc["Fan.Custom.TurboOn"]);
-            ReloadFanOptions();
-            return;
-        }
-        UpdateNoiselessEnabled(option.Mode);
+        var hw = AppServices.Hardware;
         FanModeCombo.IsEnabled = false;
         bool ok;
         try
         {
-            if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
-            ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
-            if (ok) AppServices.Settings.Save();
-            if (option.Mode == FanMode.Custom)
+            bool cleared = hw.ClearFanEnhancements();
+            if (hw.TryReadNoiselessMode(out var noiselessNow)) NoiselessToggle.IsChecked = noiselessNow;
+            if (hw.TryReadTurboFan(out var turboNow)) TurboFanToggle.IsChecked = turboNow;
+            if (!cleared)
             {
-                LoadCurvesForPowerMode();
-                // Apply this power mode's saved curve so the firmware table matches the editor
-                // (Control Center does the same when switching into the Custom mode).
-                AppServices.ApplyCustomFanCurvesForMode(_powerMode);
-                AppServices.SyncFanController(FanMode.Custom);
+                ok = false;
             }
             else
             {
-                AppServices.FanController?.Deactivate();
+                if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
+                ok = hw.SetFanModeForPowerMode(_powerMode, option.Mode);
+                if (ok) AppServices.Settings.Save();
+                if (ok && option.Mode == FanMode.Custom)
+                {
+                    LoadCurvesForPowerMode();
+                    // Apply this power mode's saved curve so the firmware table matches the editor
+                    // (Control Center does the same when switching into the Custom mode).
+                    AppServices.ApplyCustomFanCurvesForMode(_powerMode);
+                    AppServices.SyncFanController(FanMode.Custom);
+                }
+                else
+                {
+                    AppServices.FanController?.Deactivate();
+                }
             }
         }
         finally
@@ -505,7 +521,7 @@ public partial class CoolingPage : UserControl
         if (ok)
         {
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
-            UpdateNoiselessEnabled(option.Mode);
+            UpdateFanControlInterlocks(option.Mode);
             UpdateFanCurveEditingState(option.Mode);
         }
         else
@@ -518,51 +534,82 @@ public partial class CoolingPage : UserControl
     private void UpdateNoiselessEnabled(FanMode mode) => UpdateFanControlInterlocks(mode);
 
     /// <summary>
-    /// Applies fan-mode mutual exclusions so controls never send a rejected write: Noiseless
-    /// only runs in Automatic mode and conflicts with Turbo fan; Turbo fan conflicts with Custom
-    /// and Noiseless. Disabled controls show a warning glyph with the reason as tooltip.
+    /// Keeps the reason hints visible without blocking the controls. Enabling Noiseless or
+    /// Turbo fan or changing the fan mode automatically turns off conflicting overlays first.
     /// </summary>
     private void UpdateFanControlInterlocks(FanMode mode)
     {
-        if (NoiselessToggle is null || TurboFanToggle is null) return;
+        if (NoiselessToggle is null || TurboFanToggle is null || NoiselessWarning is null || TurboFanWarning is null) return;
         var loc = AppServices.Loc;
         bool auto = mode == FanMode.Auto;
         bool custom = mode == FanMode.Custom;
         bool noiselessOn = NoiselessToggle.IsChecked == true;
         bool turboOn = TurboFanToggle.IsChecked == true;
 
-        bool noiselessEnabled = auto && !turboOn;
-        string? noiselessTip = !auto ? loc["Fan.Noiseless.AutoOnly"]
-            : turboOn ? loc["Fan.Noiseless.TurboOn"]
+        string? noiselessTip = turboOn ? loc["Fan.Noiseless.TurboOn"]
+            : !auto ? loc["Fan.Noiseless.AutoSwitch"]
             : null;
-        NoiselessToggle.IsEnabled = noiselessEnabled;
+        NoiselessToggle.IsEnabled = true;
         NoiselessToggle.ToolTip = noiselessTip;
-        NoiselessWarning.Visibility = noiselessEnabled ? Visibility.Collapsed : Visibility.Visible;
+        NoiselessWarning.Visibility = noiselessTip is null ? Visibility.Collapsed : Visibility.Visible;
         NoiselessWarning.ToolTip = noiselessTip;
-        NoiselessHeader.Notice = noiselessEnabled ? null : noiselessTip;
+        NoiselessHeader.Notice = noiselessTip;
 
-        bool turboEnabled = !custom && !noiselessOn;
-        string? turboTip = custom ? loc["Fan.TurboFan.CustomOnly"]
-            : noiselessOn ? loc["Fan.TurboFan.NoiselessOn"]
+        string? turboTip = noiselessOn ? loc["Fan.TurboFan.NoiselessOn"]
+            : custom ? loc["Fan.TurboFan.CustomOnly"]
             : null;
-        TurboFanToggle.IsEnabled = turboEnabled;
+        TurboFanToggle.IsEnabled = true;
         TurboFanToggle.ToolTip = turboTip;
-        TurboFanWarning.Visibility = turboEnabled ? Visibility.Collapsed : Visibility.Visible;
+        TurboFanWarning.Visibility = turboTip is null ? Visibility.Collapsed : Visibility.Visible;
         TurboFanWarning.ToolTip = turboTip;
-        TurboFanHeader.Notice = turboEnabled ? null : turboTip;
+        TurboFanHeader.Notice = turboTip;
 
-        FanModeHeader.Notice = turboOn ? loc["Fan.Custom.TurboOn"] : null;
+        FanModeHeader.Notice = turboOn || noiselessOn ? loc["Fan.Mode.AutoClearsExtras"] : null;
+    }
+
+    private void SelectFanModeOption(FanMode mode)
+    {
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            FanModeCombo.SelectedItem = (FanModeCombo.ItemsSource as IEnumerable<FanOption>)
+                ?.FirstOrDefault(o => o.Mode == mode) ?? FanModeCombo.SelectedItem;
+        }
+        finally { _loading = previous; }
+        UpdateFanCurveEditingState(mode);
+    }
+
+    private bool EnsureAutomaticFanMode()
+    {
+        if (AppServices.Hardware.GetFanMode() == FanMode.Auto) return true;
+        AppServices.FanController?.Deactivate();
+        if (!AppServices.Hardware.SetFanModeForPowerMode(_powerMode, FanMode.Auto)) return false;
+        AppServices.Settings.Save();
+        SelectFanModeOption(FanMode.Auto);
+        UpdateFanControlInterlocks(FanMode.Auto);
+        return true;
     }
 
     private void NoiselessToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        var hw = AppServices.Hardware;
         bool enabled = NoiselessToggle.IsChecked == true;
         NoiselessToggle.IsEnabled = false;
-        bool ok;
+        bool ok = true;
         try
         {
-            ok = AppServices.Hardware.SetNoiselessMode(enabled);
+            if (enabled)
+            {
+                if (hw.TryReadTurboFan(out var turboOn) && turboOn)
+                {
+                    ok = hw.SetTurboFan(false);
+                    if (hw.TryReadTurboFan(out var turboAfter)) TurboFanToggle.IsChecked = turboAfter;
+                }
+                if (ok && !EnsureAutomaticFanMode()) ok = false;
+            }
+            if (ok) ok = hw.SetNoiselessMode(enabled);
         }
         finally
         {
@@ -575,9 +622,10 @@ public partial class CoolingPage : UserControl
         else
         {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            NoiselessToggle.IsChecked = AppServices.Hardware.TryReadNoiselessMode(out var actual) && actual;
+            NoiselessToggle.IsChecked = hw.TryReadNoiselessMode(out var actual) && actual;
+            if (hw.TryReadTurboFan(out var turboActual)) TurboFanToggle.IsChecked = turboActual;
         }
-        UpdateFanControlInterlocks(AppServices.Hardware.GetFanMode());
+        UpdateFanControlInterlocks(hw.GetFanMode());
     }
 
     private void FanSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

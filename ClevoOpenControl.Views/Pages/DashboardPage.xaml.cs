@@ -387,19 +387,20 @@ public partial class DashboardPage : UserControl
     private void ReloadFanRuleOptions()
     {
         var loc = AppServices.Loc;
-        bool turboFanOn = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
-        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo, turboFanOn);
+        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
         var current = AppServices.Hardware.GetFanMode();
         if (options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
+        bool hasOverlay = (AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo) ||
+                          (AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless);
         bool previous = _loading;
         _loading = true;
         try
         {
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
-            FanRuleNotice.Text = turboFanOn ? loc["Fan.Custom.TurboOn"] : string.Empty;
-            FanRuleNotice.Visibility = turboFanOn ? Visibility.Visible : Visibility.Collapsed;
+            FanRuleNotice.Text = hasOverlay ? loc["Fan.Mode.AutoClearsExtras"] : string.Empty;
+            FanRuleNotice.Visibility = hasOverlay ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = previous; }
     }
@@ -411,15 +412,19 @@ public partial class DashboardPage : UserControl
         bool ok;
         try
         {
-            // Leave the manual C1 scheduler before changing EC mode so a late duty write cannot
-            // override Auto/Max/Silent after the fan mode command is sent.
-            if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
-            ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
+            ok = AppServices.Hardware.ClearFanEnhancements();
             if (ok)
             {
-                if (option.Mode == FanMode.Custom) AppServices.ApplyCustomFanCurvesForMode(_powerMode);
-                AppServices.Settings.Save();
-                AppServices.SyncFanController(option.Mode);
+                // Leave the manual C1 scheduler before changing EC mode so a late duty write cannot
+                // override Auto/Max/Silent after the fan mode command is sent.
+                if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
+                ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
+                if (ok)
+                {
+                    if (option.Mode == FanMode.Custom) AppServices.ApplyCustomFanCurvesForMode(_powerMode);
+                    AppServices.Settings.Save();
+                    AppServices.SyncFanController(option.Mode);
+                }
             }
         }
         finally
@@ -429,6 +434,7 @@ public partial class DashboardPage : UserControl
         if (ok)
         {
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
+            ReloadFanRuleOptions();
         }
         else
         {

@@ -141,15 +141,7 @@
                         <TextBlock x:Name="FanRuleNotice" Style="{StaticResource CaptionTextStyle}"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,8" Visibility="Collapsed" />
-                        <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged">
-                            <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                                    <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-                                    <Setter Property="ToolTip" Value="{Binding ToolTip}" />
-                                    <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
-                                </Style>
-                            </ComboBox.ItemContainerStyle>
-                        </ComboBox>
+                        <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
                     </StackPanel>
                 </Border>
 
