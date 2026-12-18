@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
 
@@ -17,17 +18,25 @@ public static class AppEnvironment
     public static bool IsSafeMode { get; private set; }
     public static bool IsAutoStartLaunch { get; private set; }
 
-    public static string AppDataDir { get; } = Path.Combine(
+    public static string BaseDirectory { get; } = AppContext.BaseDirectory;
+    public static string InstallDirectory { get; } = TrimDirectory(Path.GetFullPath(AppContext.BaseDirectory));
+    /// <summary>
+    /// True when running from an installed copy registered by the installer. Local source/build
+    /// outputs keep their data and logs beside the binaries so they never mix with installed logs.
+    /// </summary>
+    public static bool IsInstalledCopy { get; } = DetectInstalledCopy();
+    public static string UserDataRoot { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppId);
-
-    public static string LogDir { get; } = Path.Combine(AppDataDir, "logs");
+    public static string AppDataDir { get; } = IsInstalledCopy ? UserDataRoot : Path.Combine(InstallDirectory, "data");
+    public static string LogDir { get; } = IsInstalledCopy ? Path.Combine(UserDataRoot, "logs") : Path.Combine(InstallDirectory, "logs");
     public static string SettingsFile { get; } = Path.Combine(AppDataDir, "settings.json");
     private const long MaxLogBytes = 512 * 1024;
     private const int MaxLogBackups = 1;
-    private static readonly TimeSpan LogDedupWindow = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LogDedupWindow = TimeSpan.FromMinutes(5);
     private static readonly object LogGate = new();
-    private static string _lastLogKey = string.Empty;
-    private static DateTime _lastLogUtc = DateTime.MinValue;
+    private static readonly Dictionary<string, DateTime> RecentLogKeys = new(StringComparer.Ordinal);
+    private static readonly object LogOnceGate = new();
+    private static readonly HashSet<string> LoggedOnceKeys = new(StringComparer.Ordinal);
     private static int _logRetentionDays = 3;
 
     /// <summary>Number of days to keep log files; configurable in Settings (3 / 7 / 15 / 30).</summary>
@@ -39,7 +48,6 @@ public static class AppEnvironment
 
     /// <summary>Deletes logs older than the current retention setting.</summary>
     public static void ApplyLogRetention() => CleanupLogs();
-    public static string BaseDirectory { get; } = AppContext.BaseDirectory;
     public static string ComboKeyDir { get; } = @"C:\ComboKey";
 
     public static void ParseArgs(string[] args)
@@ -48,7 +56,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.2.10 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.2.16 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -68,7 +76,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.2.10" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.2.16" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -114,9 +122,10 @@ public static class AppEnvironment
     }
 
     /// <summary>
-    /// Appends one log line with size rotation (one .1 backup) and short duplicate suppression
-    /// so repeated errors do not spam the disk or grow logs unbounded. Logging is event-driven;
-    /// there is no periodic telemetry logging.
+    /// Appends one diagnostic line. Use this for failures, incomplete/partial results and
+    /// exceptional state changes; normal successful actions stay silent because the UI already
+    /// confirms them. Duplicate messages are suppressed for five minutes so polling failures do
+    /// not flood the file.
     /// </summary>
     public static void Log(string message, Exception? ex = null)
     {
@@ -126,9 +135,14 @@ public static class AppEnvironment
             lock (LogGate)
             {
                 var now = DateTime.UtcNow;
-                if (key == _lastLogKey && now - _lastLogUtc < LogDedupWindow) return;
-                _lastLogKey = key;
-                _lastLogUtc = now;
+                if (RecentLogKeys.TryGetValue(key, out var last) && now - last < LogDedupWindow) return;
+                if (RecentLogKeys.Count > 256)
+                {
+                    foreach (var stale in RecentLogKeys.Where(pair => now - pair.Value >= LogDedupWindow)
+                                 .Select(pair => pair.Key).ToArray())
+                        RecentLogKeys.Remove(stale);
+                }
+                RecentLogKeys[key] = now;
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
                 if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
                 var path = Path.Combine(LogDir, "app.log");
@@ -152,6 +166,61 @@ public static class AppEnvironment
             }
         }
         catch { }
+    }
+
+    /// <summary>Logs a diagnostic once per process; used for repeated unhandled hotkey events.</summary>
+    public static void LogOnce(string key, string message, Exception? ex = null)
+    {
+        lock (LogOnceGate)
+        {
+            if (!LoggedOnceKeys.Add(key)) return;
+        }
+        Log(message, ex);
+    }
+
+    private static bool DetectInstalledCopy()
+    {
+        try
+        {
+            string current = InstallDirectory;
+            foreach (RegistryHive hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+            {
+                foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                {
+                    try
+                    {
+                        using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                        using var key = baseKey.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}");
+                        if (key?.GetValue("InstallLocation") is string location && !string.IsNullOrWhiteSpace(location))
+                        {
+                            string installDir = TrimDirectory(Path.GetFullPath(location.Trim()));
+                            if (string.Equals(current, installDir, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            if (File.Exists(Path.Combine(current, "uninstall.exe"))) return true;
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return IsSameOrUnder(current, programFiles) || IsSameOrUnder(current, programFilesX86);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string TrimDirectory(string path) =>
+        path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    private static bool IsSameOrUnder(string path, string root)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return false;
+        string normalizedPath = TrimDirectory(Path.GetFullPath(path));
+        string normalizedRoot = TrimDirectory(Path.GetFullPath(root));
+        return normalizedPath.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
+               normalizedPath.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -181,6 +250,54 @@ public static class AppEnvironment
     {
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { Log("OpenUrl failed", ex); }
+    }
+
+    /// <summary>
+    /// Resolves a Windows system tool from System32 instead of relying on PATH or the current
+    /// directory, so a working-directory or PATH hijack cannot substitute sc.exe/pnputil.exe.
+    /// </summary>
+    public static string SystemTool(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || Path.IsPathRooted(fileName)) return fileName;
+        string system = Path.Combine(Environment.SystemDirectory, fileName);
+        if (File.Exists(system)) return system;
+        if (fileName.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            string legacy = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (File.Exists(legacy)) return legacy;
+        }
+        return fileName;
+    }
+
+    public static bool RestartSystem()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(SystemTool("shutdown.exe"), "/r /t 0")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log("Restart request failed", ex);
+            return false;
+        }
+    }
+
+    public static void OpenFolder(string path)
+    {
+        try
+        {
+            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            var psi = File.Exists(explorer)
+                ? new ProcessStartInfo(explorer, $"\"{path}\"") { UseShellExecute = true }
+                : new ProcessStartInfo(path) { UseShellExecute = true };
+            Process.Start(psi);
+        }
+        catch (Exception ex) { Log("Open folder failed", ex); }
     }
 
     public static string HexColor(int rgb) => $"#{rgb & 0xFFFFFF:X6}";

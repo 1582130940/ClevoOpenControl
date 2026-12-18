@@ -232,24 +232,24 @@ public sealed class LightBarPreview : FrameworkElement
                 intensity = 0.35 + 0.65 * (0.5 + 0.5 * Math.Sin(time * 2.4));
                 return baseColor;
             case LightBarEffect.Wave:
-            {
-                double wave = 0.5 + 0.5 * Math.Sin(xNorm * 9 - time * 3.2);
-                intensity = 0.22 + 0.78 * wave;
-                return ShiftHue(baseColor, xNorm * 70 + time * 35);
-            }
+                {
+                    double wave = 0.5 + 0.5 * Math.Sin(xNorm * 9 - time * 3.2);
+                    intensity = 0.22 + 0.78 * wave;
+                    return ShiftHue(baseColor, xNorm * 70 + time * 35);
+                }
             case LightBarEffect.Random:
-            {
-                int tick = (int)(time * 1.4);
-                intensity = 0.85;
-                return Hsv(Hash(index, tick) * 360, 0.86, 1.0);
-            }
+                {
+                    int tick = (int)(time * 1.4);
+                    intensity = 0.85;
+                    return Hsv(Hash(index, tick) * 360, 0.86, 1.0);
+                }
             case LightBarEffect.Scan:
-            {
-                double band = (time * 0.5) % 1.3 - 0.15;
-                double d = Math.Abs(xNorm - band);
-                intensity = 0.12 + 0.88 * Math.Exp(-(d * d) / 0.012);
-                return baseColor;
-            }
+                {
+                    double band = (time * 0.5) % 1.3 - 0.15;
+                    double d = Math.Abs(xNorm - band);
+                    intensity = 0.12 + 0.88 * Math.Exp(-(d * d) / 0.012);
+                    return baseColor;
+                }
             case LightBarEffect.Color:
                 intensity = 0.9;
                 return Hsv((xNorm * 300 + time * 80) % 360, 0.86, 1.0);

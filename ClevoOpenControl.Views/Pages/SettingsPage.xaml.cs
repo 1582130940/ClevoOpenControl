@@ -43,6 +43,13 @@ public sealed class LogRetentionOption
     public override string ToString() => Display;
 }
 
+public sealed class UpdateIntervalOption
+{
+    public int Hours { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
 public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
@@ -52,6 +59,7 @@ public partial class SettingsPage : UserControl
     private readonly List<StartupOption> _startupOptions = [];
     private readonly List<IntervalOption> _intervalOptions = [];
     private readonly List<LogRetentionOption> _logRetentionOptions = [];
+    private readonly List<UpdateIntervalOption> _updateIntervalOptions = [];
 
     public SettingsPage()
     {
@@ -84,11 +92,20 @@ public partial class SettingsPage : UserControl
             new LogRetentionOption { Days = 15 },
             new LogRetentionOption { Days = 30 },
         });
+        _updateIntervalOptions.AddRange(new[]
+        {
+            new UpdateIntervalOption { Hours = 12 },
+            new UpdateIntervalOption { Hours = 24 },
+            new UpdateIntervalOption { Hours = 72 },
+            new UpdateIntervalOption { Hours = 168 },
+        });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
         StartupBehaviorCombo.ItemsSource = _startupOptions;
         IntervalCombo.ItemsSource = _intervalOptions;
         LogRetentionCombo.ItemsSource = _logRetentionOptions;
+        UpdateIntervalCombo.ItemsSource = _updateIntervalOptions;
+        AppServices.UpdateScheduler.Checked += OnUpdateCheckCompleted;
         ThemeService.ThemeApplied += (_, _) => SyncThemeSelection();
         Loaded += (_, _) =>
         {
@@ -136,9 +153,21 @@ public partial class SettingsPage : UserControl
             }
             LogRetentionCombo.SelectedItem = _logRetentionOptions.First(o => o.Days == retention);
             AppEnvironment.LogRetentionDays = retention;
+            int updateHours = s.UpdateCheckIntervalHours is 12 or 24 or 72 or 168
+                ? s.UpdateCheckIntervalHours
+                : AppSettings.DefaultUpdateCheckIntervalHours;
+            if (updateHours != s.UpdateCheckIntervalHours)
+            {
+                s.UpdateCheckIntervalHours = updateHours;
+                AppServices.Settings.Save();
+            }
+            AutoUpdateToggle.IsChecked = s.AutoUpdateCheck;
+            UpdateIntervalCombo.SelectedItem = _updateIntervalOptions.First(o => o.Hours == updateHours);
+            UpdateIntervalCombo.IsEnabled = s.AutoUpdateCheck;
+            RefreshUpdateStatus();
             CloseToTrayToggle.IsChecked = s.CloseToTray;
             OsdToggle.IsChecked = s.OsdEnabled;
-            OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 20, 100);
+            OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 0, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
             OsdDurationSlider.Value = Math.Clamp(Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
             OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value);
@@ -177,7 +206,6 @@ public partial class SettingsPage : UserControl
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var idText = new TextBlock { Text = deviceId, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
         idText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -185,6 +213,7 @@ public partial class SettingsPage : UserControl
         {
             Text = device?.Name ?? loc["Settings.AcpiMissing"],
             Style = (Style)FindResource("CaptionTextStyle"),
+            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 1, 0, 0),
         };
         var namePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -193,19 +222,6 @@ public partial class SettingsPage : UserControl
         grid.Children.Add(namePanel);
 
         bool present = device is not null;
-        string version = present && !string.IsNullOrWhiteSpace(device!.DriverVersion) &&
-                         !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase)
-            ? $"v{device.DriverVersion}"
-            : loc["Common.NotAvailable"];
-        var versionText = new TextBlock
-        {
-            Text = version,
-            Style = (Style)FindResource("MetricLabelStyle"),
-            Margin = new Thickness(12, 0, 0, 0),
-        };
-        Grid.SetColumn(versionText, 1);
-        grid.Children.Add(versionText);
-
         bool ok = present && device!.Status.Equals("OK", StringComparison.OrdinalIgnoreCase) &&
                   !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase);
         string statusText = ok ? loc["Settings.AcpiReady"]
@@ -227,13 +243,32 @@ public partial class SettingsPage : UserControl
         var statusPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
         };
         statusPanel.Children.Add(glyph);
         statusPanel.Children.Add(status);
-        Grid.SetColumn(statusPanel, 2);
-        grid.Children.Add(statusPanel);
+
+        string version = present && !string.IsNullOrWhiteSpace(device!.DriverVersion) &&
+                         !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            ? $"v{device.DriverVersion}"
+            : loc["Common.NotAvailable"];
+        var versionText = new TextBlock
+        {
+            Text = version,
+            Style = (Style)FindResource("MetricLabelStyle"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+
+        var rightPanel = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        rightPanel.Children.Add(statusPanel);
+        rightPanel.Children.Add(versionText);
+        Grid.SetColumn(rightPanel, 1);
+        grid.Children.Add(rightPanel);
         return grid;
     }
 
@@ -263,6 +298,54 @@ public partial class SettingsPage : UserControl
             string format = option.Days == 3 ? logDefaultFormat : logFormat;
             option.Display = string.Format(format, option.Days);
         }
+        string updateFormat = loc["Settings.UpdateInterval.Value"];
+        string updateDefaultFormat = loc["Settings.UpdateInterval.ValueDefault"];
+        foreach (var option in _updateIntervalOptions)
+        {
+            string format = option.Hours == AppSettings.DefaultUpdateCheckIntervalHours ? updateDefaultFormat : updateFormat;
+            option.Display = string.Format(format, option.Hours);
+        }
+    }
+
+    private void OnUpdateCheckCompleted(object? sender, UpdateCheckResult result)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(RefreshUpdateStatus));
+            return;
+        }
+        RefreshUpdateStatus();
+    }
+
+    private void RefreshUpdateStatus()
+    {
+        if (UpdateStatusText is null) return;
+        var loc = AppServices.Loc;
+        var s = AppServices.Settings.Current;
+        string knownVersion = s.LastKnownUpdateVersion;
+        if (string.IsNullOrWhiteSpace(knownVersion) &&
+            AppServices.Updates.Cached is { Success: true, UpdateAvailable: true } cached &&
+            !string.IsNullOrWhiteSpace(cached.LatestVersion))
+            knownVersion = cached.LatestVersion!;
+        bool hasUpdate = !string.IsNullOrWhiteSpace(knownVersion) &&
+                         UpdateService.CompareVersions(knownVersion, AppEnvironment.VersionOnly) > 0;
+        if (hasUpdate)
+        {
+            UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusAvailable"], knownVersion);
+            UpdateStatusText.ToolTip = string.IsNullOrWhiteSpace(s.LastKnownUpdateTitle) ? null : s.LastKnownUpdateTitle;
+        }
+        else if (s.LastUpdateCheckUtc != default)
+        {
+            UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusChecked"],
+                s.LastUpdateCheckUtc.ToLocalTime().ToString("g"), AppEnvironment.VersionOnly);
+            UpdateStatusText.ToolTip = null;
+        }
+        else
+        {
+            UpdateStatusText.Text = loc["Settings.UpdateNeverChecked"];
+            UpdateStatusText.ToolTip = null;
+        }
+        OpenUpdateButton.IsEnabled = hasUpdate;
     }
 
     private void SyncThemeSelection()
@@ -315,7 +398,7 @@ public partial class SettingsPage : UserControl
         if (OsdOpacityValue is null) return;
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
         if (_loading) return;
-        int value = (int)Math.Round(e.NewValue);
+        int value = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
         AppServices.Settings.Current.OsdOpacity = value;
         AppServices.Settings.Save();
         AppServices.Osd.OpacityPercent = value;
@@ -371,6 +454,69 @@ public partial class SettingsPage : UserControl
         AppEnvironment.ApplyLogRetention();
     }
 
+    private void AutoUpdateToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool value = AutoUpdateToggle.IsChecked == true;
+        AppServices.Settings.Current.AutoUpdateCheck = value;
+        AppServices.Settings.Save();
+        UpdateIntervalCombo.IsEnabled = value;
+        if (value) AppServices.UpdateScheduler.Wake();
+    }
+
+    private void UpdateIntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || UpdateIntervalCombo.SelectedItem is not UpdateIntervalOption option) return;
+        AppServices.Settings.Current.UpdateCheckIntervalHours = option.Hours;
+        AppServices.Settings.Save();
+        if (AppServices.Settings.Current.AutoUpdateCheck) AppServices.UpdateScheduler.Wake();
+    }
+
+    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        var loc = AppServices.Loc;
+        if (AppEnvironment.IsSafeMode)
+        {
+            ShowResult(false, loc["Common.SafeMode"], loc["Overview.SafeMode"]);
+            return;
+        }
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButton.Content = loc["Common.Checking"];
+        try
+        {
+            var result = await AppServices.UpdateScheduler.CheckAsync(manual: true);
+            RefreshUpdateStatus();
+            if (!result.Success)
+                ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
+            else if (!result.HasRelease)
+                ShowResult(true, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
+            else if (result.UpdateAvailable)
+                ShowResult(true, string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty),
+                    result.ReleaseTitle ?? string.Empty);
+            else
+                ShowResult(true, string.Format(loc["Settings.UpToDate"], result.CurrentVersion),
+                    result.ReleaseTitle ?? string.Empty);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Manual update check failed", ex);
+            ShowResult(false, loc["Settings.UpdateFailed"], ex.Message);
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+            CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
+        }
+    }
+
+    private void OpenUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        string url = AppServices.Settings.Current.LastKnownUpdateUrl;
+        if (string.IsNullOrWhiteSpace(url)) url = AppServices.Updates.Cached?.ReleaseUrl ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(url)) url = AppEnvironment.ReleaseUrl;
+        AppEnvironment.OpenUrl(url);
+    }
+
     private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -398,7 +544,6 @@ public partial class SettingsPage : UserControl
         {
             var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
             AppServices.CcGuard.Start();
-            AppEnvironment.Log("CC shield actions: " + string.Join("; ", result.Actions));
             if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
             ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"],
                 result.Errors.Count == 0 ? AppServices.Loc["Settings.Saved"] : AppServices.Loc["Settings.ActionPartial"]);
@@ -428,7 +573,6 @@ public partial class SettingsPage : UserControl
             AppServices.Settings.Current.UnsupportedConfigsCleaned = true;
             AppServices.Settings.Current.CcConfigImported = true;
             AppServices.Settings.Save();
-            AppEnvironment.Log("CC cleanup actions: " + string.Join("; ", result.Actions));
             if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
             bool clean = result.Errors.Count == 0;
             ShowResult(clean, loc["Settings.ImportClean"], clean ? loc["Settings.CleanupDone"] : loc["Settings.CleanupPartial"]);
@@ -454,11 +598,7 @@ public partial class SettingsPage : UserControl
             RequestRestart();
     }
 
-    public static void RequestRestart()
-    {
-        try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true }); }
-        catch (Exception ex) { AppEnvironment.Log("Restart request failed", ex); }
-    }
+    public static void RequestRestart() => AppEnvironment.RestartSystem();
 
     private void SetupHelperButton_Click(object sender, RoutedEventArgs e)
     {
@@ -484,20 +624,13 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private void OpenInstallButton_Click(object sender, RoutedEventArgs e)
-    {
-        try { Process.Start(new ProcessStartInfo("explorer.exe", AppEnvironment.BaseDirectory) { UseShellExecute = true }); }
-        catch (Exception ex) { AppEnvironment.Log("Open install folder failed", ex); }
-    }
+    private void OpenInstallButton_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenFolder(AppEnvironment.BaseDirectory);
 
     private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            Directory.CreateDirectory(AppEnvironment.LogDir);
-            Process.Start(new ProcessStartInfo("explorer.exe", AppEnvironment.LogDir) { UseShellExecute = true });
-        }
-        catch (Exception ex) { AppEnvironment.Log("Open log folder failed", ex); }
+        try { Directory.CreateDirectory(AppEnvironment.LogDir); } catch { }
+        AppEnvironment.OpenFolder(AppEnvironment.LogDir);
     }
 
     public void ApplyLanguage()
@@ -510,6 +643,14 @@ public partial class SettingsPage : UserControl
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
         IntervalLabel.Text = loc["Settings.Interval"];
+        UpdateTitle.Text = loc["Settings.Updates"];
+        UpdateTitle.ToolTip = loc["Settings.Updates.Desc"];
+        AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];
+        AutoUpdateToggle.ToolTip = loc["Settings.AutoUpdate.Desc"];
+        UpdateIntervalLabel.Text = loc["Settings.UpdateInterval"];
+        CheckUpdateButton.Content = loc["Settings.CheckUpdateNow"];
+        OpenUpdateButton.Content = loc["Settings.OpenRelease"];
+        RefreshUpdateStatus();
         OsdTitle.Text = loc["Settings.Osd"];
         OsdEnableLabel.Text = loc["Settings.Osd.Enable"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
@@ -519,16 +660,16 @@ public partial class SettingsPage : UserControl
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
         CloseToTrayLabel.Text = loc["Settings.CloseToTray"];
-        CloseToTrayDesc.Text = loc["Settings.CloseToTray.Desc"];
+        CloseToTrayToggle.ToolTip = loc["Settings.CloseToTray.Desc"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
-        AutoStartDesc.Text = loc["Settings.AutoStart.Desc"];
+        AutoStartToggle.ToolTip = loc["Settings.AutoStart.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
-        ImportCleanDesc.Text = loc["Settings.ImportClean.Desc"];
+        ImportCleanButton.ToolTip = loc["Settings.ImportClean.Desc"];
         ImportCleanButton.Content = loc["Settings.ImportClean"];
         DriversTitle.Text = loc["Settings.Drivers"];
-        DriversDesc.Text = loc["Settings.Drivers.Desc"];
+        DriversTitle.ToolTip = loc["Settings.Drivers.Desc"];
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
@@ -547,11 +688,13 @@ public partial class SettingsPage : UserControl
             var startupIndex = StartupBehaviorCombo.SelectedIndex;
             var intervalIndex = IntervalCombo.SelectedIndex;
             var logRetentionIndex = LogRetentionCombo.SelectedIndex;
+            var updateIntervalIndex = UpdateIntervalCombo.SelectedIndex;
             LanguageCombo.ItemsSource = null; LanguageCombo.ItemsSource = _languages; LanguageCombo.SelectedIndex = langIndex;
             ThemeCombo.ItemsSource = null; ThemeCombo.ItemsSource = _themes; ThemeCombo.SelectedIndex = themeIndex;
             StartupBehaviorCombo.ItemsSource = null; StartupBehaviorCombo.ItemsSource = _startupOptions; StartupBehaviorCombo.SelectedIndex = startupIndex;
             IntervalCombo.ItemsSource = null; IntervalCombo.ItemsSource = _intervalOptions; IntervalCombo.SelectedIndex = intervalIndex;
             LogRetentionCombo.ItemsSource = null; LogRetentionCombo.ItemsSource = _logRetentionOptions; LogRetentionCombo.SelectedIndex = logRetentionIndex;
+            UpdateIntervalCombo.ItemsSource = null; UpdateIntervalCombo.ItemsSource = _updateIntervalOptions; UpdateIntervalCombo.SelectedIndex = updateIntervalIndex;
         }
         finally { _loading = previous; }
     }

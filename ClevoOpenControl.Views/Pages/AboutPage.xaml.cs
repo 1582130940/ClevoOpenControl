@@ -5,26 +5,16 @@ using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
 
-public sealed class ChannelOption
-{
-    public UpdateChannel Channel { get; init; }
-    public string Display { get; set; } = string.Empty;
-    public override string ToString() => Display;
-}
-
 public partial class AboutPage : UserControl
 {
-    private bool _loading = true;
     private bool _initialized;
     private string? _latestReleaseUrl;
     private bool _releaseLoading;
-    private readonly List<ChannelOption> _channels = [];
 
     public AboutPage()
     {
         InitializeComponent();
-        _channels.Add(new ChannelOption { Channel = UpdateChannel.GitHubRelease });
-        UpdateChannelCombo.ItemsSource = _channels;
+        AppServices.UpdateScheduler.Checked += OnUpdateCheckCompleted;
         Loaded += (_, _) =>
         {
             if (!_initialized) { _initialized = true; LoadFromSettings(); }
@@ -39,19 +29,48 @@ public partial class AboutPage : UserControl
 
     private void LoadFromSettings()
     {
-        _loading = true;
-        try
-        {
-            BuildOptionDisplays();
-            UpdateChannelCombo.SelectedItem = _channels.FirstOrDefault(c => c.Channel == AppServices.Settings.Current.UpdateChannel) ?? _channels[0];
-            VersionValue.Text = AppEnvironment.VersionDisplay;
-        }
-        finally { _loading = false; }
+        VersionValue.Text = AppEnvironment.VersionDisplay;
+        RefreshUpdateStatus();
     }
 
-    private void BuildOptionDisplays()
+    private void OnUpdateCheckCompleted(object? sender, UpdateCheckResult result)
     {
-        _channels[0].Display = AppServices.Loc["Settings.UpdateChannel.GitHub"];
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(RefreshUpdateStatus));
+            return;
+        }
+        RefreshUpdateStatus();
+    }
+
+    private void RefreshUpdateStatus()
+    {
+        if (UpdateStatusText is null) return;
+        var loc = AppServices.Loc;
+        var settings = AppServices.Settings.Current;
+        string knownVersion = settings.LastKnownUpdateVersion;
+        if (string.IsNullOrWhiteSpace(knownVersion) &&
+            AppServices.Updates.Cached is { Success: true, UpdateAvailable: true } cached &&
+            !string.IsNullOrWhiteSpace(cached.LatestVersion))
+            knownVersion = cached.LatestVersion!;
+        bool hasUpdate = !string.IsNullOrWhiteSpace(knownVersion) &&
+                         UpdateService.CompareVersions(knownVersion, AppEnvironment.VersionOnly) > 0;
+        if (hasUpdate)
+        {
+            UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusAvailable"], knownVersion);
+            UpdateStatusText.ToolTip = string.IsNullOrWhiteSpace(settings.LastKnownUpdateTitle) ? null : settings.LastKnownUpdateTitle;
+        }
+        else if (settings.LastUpdateCheckUtc != default)
+        {
+            UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusChecked"],
+                settings.LastUpdateCheckUtc.ToLocalTime().ToString("g"), AppEnvironment.VersionOnly);
+            UpdateStatusText.ToolTip = null;
+        }
+        else
+        {
+            UpdateStatusText.Text = loc["Settings.UpdateNeverChecked"];
+            UpdateStatusText.ToolTip = null;
+        }
     }
 
     private void ShowResult(bool success, string title, string message)
@@ -60,13 +79,6 @@ public partial class AboutPage : UserControl
         ResultBar.Title = title;
         ResultBar.Message = message;
         ResultBar.IsOpen = true;
-    }
-
-    private void UpdateChannelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || UpdateChannelCombo.SelectedItem is not ChannelOption option) return;
-        AppServices.Settings.Current.UpdateChannel = option.Channel;
-        AppServices.Settings.Save();
     }
 
     private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
@@ -78,9 +90,9 @@ public partial class AboutPage : UserControl
         CheckUpdateButton.Content = loc["Common.Checking"];
         try
         {
-            var result = await AppServices.Updates.CheckAsync(force: true);
+            var result = await AppServices.UpdateScheduler.CheckAsync(manual: true);
             _latestReleaseUrl = result.ReleaseUrl ?? AppEnvironment.ReleaseUrl;
-            OpenReleaseButton.IsEnabled = true;
+            RefreshUpdateStatus();
             if (!result.Success)
                 ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
             else if (!result.HasRelease)
@@ -127,30 +139,16 @@ public partial class AboutPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
+        AboutTitle.Text = loc["App.Name"];
+        AboutSubtitle.Text = loc["About.Tagline"];
+        VersionLabel.Text = loc["Settings.Version"];
+        GitHubButton.Content = loc["Settings.GitHub"];
+        DonationButton.Content = loc["About.DonationButton"];
         UpdatesTitle.Text = loc["Settings.Updates"];
-        UpdateChannelLabel.Text = loc["Settings.UpdateChannel"];
         CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
         OpenReleaseButton.Content = loc["Settings.OpenRelease"];
         ChangelogButton.Content = loc["Settings.ViewChangelog"];
-        AboutTitle.Text = loc["App.Name"];
-        AboutSubtitle.Text = loc["Title.AltName"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];
-        VersionLabel.Text = loc["Settings.Version"];
-        GitHubButton.Content = loc["Settings.GitHub"];
-        DonationTitle.Text = loc["About.DonationTitle"];
-        DonationText.Text = loc["About.DonationShort"];
-        DonationButton.Content = loc["About.DonationButton"];
-
-        bool previous = _loading;
-        _loading = true;
-        try
-        {
-            BuildOptionDisplays();
-            var index = UpdateChannelCombo.SelectedIndex;
-            UpdateChannelCombo.ItemsSource = null;
-            UpdateChannelCombo.ItemsSource = _channels;
-            UpdateChannelCombo.SelectedIndex = index < 0 ? 0 : index;
-        }
-        finally { _loading = previous; }
+        RefreshUpdateStatus();
     }
 }

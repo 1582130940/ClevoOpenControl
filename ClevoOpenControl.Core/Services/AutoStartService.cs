@@ -59,7 +59,6 @@ public static class AutoStartService
                 var task = BuildTask(ts, exe, author, description, usersSid, anyUser: true);
                 ts.RootFolder.RegisterTaskDefinition(TaskName, task, TaskCreation.CreateOrUpdate,
                     null, null, TaskLogonType.Group);
-                AppEnvironment.Log("Autostart task registered for all users (highest privileges)");
                 return true;
             }
             catch (Exception ex)
@@ -77,7 +76,6 @@ public static class AutoStartService
             trigger.UserId = currentUser;
             ts.RootFolder.RegisterTaskDefinition(TaskName, currentTask, TaskCreation.CreateOrUpdate,
                 currentUser, null, TaskLogonType.InteractiveToken);
-            AppEnvironment.Log("Autostart task registered for current user (highest privileges)");
             return true;
         }
         catch (Exception ex)

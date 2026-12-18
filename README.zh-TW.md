@@ -31,8 +31,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 | <img src="docs/screenshots/dashboard.png" width="100%" alt="總覽" /> | <img src="docs/screenshots/cooling.png" width="100%" alt="散熱" /> |
 | **效能** | **燈光** |
 | <img src="docs/screenshots/power.png" width="100%" alt="效能" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="燈光" /> |
-| **溫度** | **Fn 快捷鍵** |
-| <img src="docs/screenshots/temperature.png" width="100%" alt="溫度" /> | <img src="docs/screenshots/fn.png" width="100%" alt="Fn 快捷鍵" /> |
+| **溫度** | **其他** |
+| <img src="docs/screenshots/temperature.png" width="100%" alt="溫度" /> | <img src="docs/screenshots/misc.png" width="100%" alt="其他" /> |
 | **淺色佈景主題** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="淺色佈景主題" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -67,8 +67,10 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
    並還原已複製的檔案。其他機型或 Clevo AMI 機型暫不支援。缺少 .NET 11 Desktop Runtime 時，安裝程式會從 Microsoft 官方
    下載並安裝；失敗時會提供官方下載連結，手動安裝後可重新執行安裝程式。
 3. 安裝輔助程式檢查必要元件，並從隨附的 `drivers\` 還原缺少項目：AcpiBridge 與 AcpiBridge1 驅動程式、裝置
-   `ACPI\CLV0001` 與 `ACPI\CLV0002`、`CCDCHUService`、應用程式內建的 `InsydeDCHU.dll`，以及 PawnIO 與已簽署的模組
-   `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`。依提示重新啟動 Windows。
+   `ACPI\CLV0001` 與 `ACPI\CLV0002`、`CCDCHUService` 以及應用程式內建的 `InsydeDCHU.dll`。在 Intel CPU 上還會安裝
+   PawnIO 與已簽署的模組 `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`；在 AMD 17h–1Ah 系列 CPU 上會
+   安裝 PawnIO 與唯讀的 `AMDFamily17` 模組，用於讀取 CPU 溫度、封裝功耗與電壓；其他 CPU 略過 PawnIO 並使用
+   ACPI/EC/Windows 備援。依提示重新啟動 Windows。
 4. 首次啟動會顯示使用須知，說明直接讀寫 ACPI、EC 與硬體設定的風險。確認後進入主介面；啟動時會複核 ACPI 橋接裝置
    與機型資訊，偵測到硬體變更或裝置缺失時顯示提示。若元件仍有缺失，總覽頁會顯示警告，可在「設定 → 驅動與相依套件」
    中執行安裝輔助程式修復。
@@ -80,72 +82,101 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   效能模式清單。偵測到 Control Center 處理程序仍在執行時顯示警告。
 - **自適應版面** — 各頁面使用統一的自適應卡片版面，卡片保持自然高度，視窗變寬或最大化時自動增加欄數並利用橫向
   空間，不會把單張卡片拉成長條。總覽頁在預設寬度下維持原版面，最大化後顯示卡切換併入上方一列。
-- **溫度** — 顯示處理器封裝與各核心溫度、顯示卡核心與顯示記憶體溫度、全部記憶體模組溫度、所有硬碟溫度與 PCH 溫度；
-  無法讀取時顯示 N/A。核心隨卡片寬度自動分欄，封裝溫度與數值欄對齊。底部趨勢圖可切換最近 15 分鐘、1 小時或 3 小時。
+- **溫度** — 顯示處理器封裝溫度，Intel CPU 另提供各核心溫度與 PCH 溫度；此外顯示顯示卡核心與顯示記憶體溫度、Intel
+  SMBus 平台的記憶體模組溫度和硬碟溫度。不支援的卡片與感測器會自動隱藏，無法讀取的感測器顯示 N/A。核心隨卡片寬度
+  自動分欄，封裝溫度與數值欄對齊。底部趨勢圖可切換最近 15 分鐘、1 小時或 3 小時。
+- **顯示卡活動** — 各顯示卡模式下顯示卡切換卡片都會顯示 GPU 活動並提供顯示卡管理入口。視窗可依內顯或獨立顯示卡
+  分別檢視正在使用對應顯示卡的應用程式（清單來自 Windows GPU Engine 計數器，有 NVIDIA 驅動時還會合併其處理程序
+  清單）並關閉應用程式；在混合或動態模式下還可短暫重新啟動獨立顯示卡裝置，讓 Windows 將應用程式移到內顯、使獨立
+  顯示卡進入低耗電狀態。系統殼層處理程序不會被關閉，裝置也不會被永久停用。電源狀態偵測與管理支援 NVIDIA、AMD
+  與 Intel 顯示卡；重新啟動需要 Windows 10 2004 或更新版本、系統管理員權限、混合或動態模式，且沒有顯示器連接在
+  獨立顯示卡上。
 - **散熱控制** — 依效能模式儲存風扇策略，支援寂靜模式、渦輪風扇、風扇轉速補償與低延遲主動控制，以及 10 點
   PCHIP 風扇曲線。EC 風扇表固定為 10 級，自訂曲線依效能模式與風扇分別儲存，僅在「自訂」模式下可編輯；
   「恢復預設」載入內建平滑範本，範圍為 35–90°C、20–100%。最大與 MAX-Q 模式在 EC 忽略模式位元時透過
   PK04(1)/0xC1 佔空比通道強制滿載，切回自動、結束或休眠恢復時還原韌體控制。
-- **效能** — 顯示 MSR 0x610 與 RAPL 目前功耗限制、PL1 與 PL2 及時間視窗、即時 CPU 封裝功耗、GPU 功耗及兩者合計、
-  Control Center 儲存值及 BIOS 預設值。可設定 PL1、PL2 與 PL1 時間，有效範圍為 1–330 W、1–128 秒；PL2 時間
-  未由 DCHU 單獨儲存，顯示 N/A。提供 SpeedStep、Speed Shift EPP、NVIDIA 顯示卡功耗上限與 Dynamic Boost 餘量。
-  「Windows 功能」卡片包含硬體加速 GPU 排程（HAGS）與處理器核心解除停泊，底部為功耗趨勢圖。
-- **遙測來源** — CPU 溫度與封裝功耗透過簽署的 PawnIO `IntelMSR` 讀取；PCH 溫度使用 `IntelPCHThermal`，以
-  `IntelOOBMSM` PMT 作為備援；硬碟溫度優先讀取原生 NVMe SMART；DDR5 記憶體溫度透過 PawnIO `SmbusI801` 讀取
-  SPD5118。LibreHardwareMonitor 僅用於補充 GPU 顯示記憶體結溫等感測器。混合顯示卡處於 D3 休眠或停用時不喚醒顯示卡，
-  暫停相關輪詢，並在總覽頁標註狀態。取樣間隔可選 1、2、3、5 秒，預設 2 秒。
+- **效能** — 顯示 PL1、PL2 及時間視窗、Control Center 儲存值、BIOS 預設值、即時 CPU 與 GPU 功耗，並在平台支援時
+  顯示 RAPL 即時限制與處理器原則控制。可設定 PL1、PL2 與 PL1 時間，有效範圍為 1–330 W、1–128 秒；PL2 時間
+  未由 DCHU 單獨儲存，顯示 N/A。Intel CPU 顯示 Intel SpeedStep 與 Speed Shift EPP；AMD 及其他 CPU 使用同一組
+  Windows 處理器原則（P-State 範圍與 EPP，受支援的 AMD CPU 對應到 CPPC），標題不標註廠商名稱，系統未提供時自動
+  隱藏。NVIDIA 顯示卡在驅動提供可寫入範圍時額外提供顯示卡功耗上限與加速餘量。「Windows 功能」卡片包含硬體加速
+  GPU 排程（HAGS）與處理器核心解除停泊，底部為功耗趨勢圖。
+- **遙測來源** — 在 Intel CPU 上，CPU 溫度、封裝功耗、電壓與即時限制透過簽署的 PawnIO `IntelMSR` 讀取；PCH 溫度
+  使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作為備援；DDR5 記憶體溫度透過 PawnIO `SmbusI801` 讀取 SPD5118。
+  在 AMD 17h–1Ah 系列 CPU 上，透過簽署的 PawnIO `AMDFamily17` 模組以唯讀方式讀取 Tctl/Tdie 溫度、封裝功耗與
+  SVI2 電壓，不執行 SMU/PM 表寫入；其他 CPU 及不可用的 AMD 感測器備援到 ACPI 熱區或 EC 遙測封包，無法讀取的
+  項目保持隱藏。硬碟溫度優先讀取原生 NVMe SMART；LibreHardwareMonitor 用於補充 GPU 顯示記憶體結溫等感測器。GPU 遙測優先使用已安裝
+  NVIDIA 驅動的 `nvidia-smi` 並相容舊驅動的欄位備援；AMD 感測器在驅動支援時透過 LibreHardwareMonitor 的 AMD 顯示
+  驅動介面讀取，所有顯示卡都會備援到依介面卡 LUID 過濾的 Windows GPU 計數器。NPU 使用率透過 Windows 的神經網路
+  GPU Engine 計數器讀取，支援 Intel AI Boost 與 AMD NPU；驅動未提供計數器時隱藏該列。混合顯示卡處於 D3 休眠
+  或停用時不喚醒顯示卡，暫停相關輪詢，並在總覽頁標註狀態。取樣間隔可選 1、2、3、5 秒，預設 2 秒。
 - **燈光** — 支援單鍵 RGB、3 區、4 區與 6 區 RGB 以及舊款 DCHU 15 色鍵盤，必要時改以 `CLEVO_GET` WMI 作為備援。修改即時生效；
   單鍵 RGB 支援逐鍵閃爍，按鍵波紋與淡入淡出透過鍵盤鉤子驅動。預覽跟隨硬體並遵循 Windows 顯示動畫設定。
   內嵌取色器包含色域、色相條、16 色預設與 R/G/B/HEX 輸入；目前效果不支援自訂顏色時自動變灰。
   預覽下方顯示目前效果、亮度、速度與顏色或分區數的設定摘要。
-- **Fn 快捷鍵** — 取代原版 Fn hotkeys and OSD 的功能，支援 Fn 鎖、Win 鎖、Fn 與 Win 交換以及 Caps、Num、Scroll
-  狀態。Fn 頁面顯示韌體讀取的 EC 版本、Fn 鎖狀態和目前機型的快捷鍵定義；Fn 鍵無法重新對應。效能模式、觸控板、
-  Fn 鎖與鍵盤背光使用應用程式 OSD，亮度、音量、靜音與飛航模式使用 Windows 原生 OSD。
-- **顯示與音訊** — 藍光濾鏡預設關閉，提供亮度、音量與靜音控制。OSD 透明度預設 50%，顯示時長可選 1–5 秒並預設
-  2 秒，所有提示都帶有置中圖示徽章。
+- **其他** — 「其他」頁集中放置裝置的次要資訊，並取代原版 Fn hotkeys and OSD 的功能，支援 Fn 鎖、Win 鎖、
+  Fn 與 Win 交換以及 Caps、Num、Scroll 狀態。頁面將韌體讀取結果（EC 版本與 Fn 鎖狀態）和目前裝置的韌體 Fn
+  快捷鍵定義合併到同一面板；Fn 鍵無法重新對應。效能模式、觸控板、Fn 鎖與鍵盤背光使用應用程式 OSD，亮度、音量、
+  靜音與飛航模式使用 Windows 原生 OSD。
+- **顯示與音訊** — 藍光濾鏡預設關閉，提供亮度、音量與靜音控制。OSD 透明度可選 0–100%，預設 50%；顯示時長可選
+  1–5 秒，預設 2 秒；所有提示都帶有置中圖示徽章。
 - **電池** — 顯示電池圖示、容量詳情、充放電功率、電壓與充電模式，設定後會重新讀取確認；底部為電池與充放電功率趨勢圖。
-- **記憶體與 NPU** — 顯示插槽使用情形、記憶體類型與頻率以及 Intel NPU 使用率。
+- **記憶體與 NPU** — 顯示插槽使用情形、記憶體類型與頻率，以及偵測到可用的運算加速器並能讀取時顯示 NPU 使用率。
 - **系統資訊** — 點擊標題列型號徽章查看 BIOS、EC、序號、UUID、主機板與 ACPI 橋接資訊。
-- **設定** — 介面支援簡體中文、繁體中文與英文，提供佈景主題切換、取樣間隔、獨立的螢幕顯示（OSD）卡片、啟動行為、
-  關閉時最小化至系統匣、開機自動啟動工作、Control Center 隔離、匯入並清理舊設定、統一的驅動程式與相依套件狀態清單、
-  日誌保留時間以及日誌目錄入口。
+- **設定** — 採用緊湊的自適應卡片網格，介面支援簡體中文、繁體中文與英文，提供佈景主題切換、取樣間隔、獨立的螢幕
+  顯示（OSD）卡片、啟動行為、關閉時最小化至系統匣、開機自動啟動工作、Control Center 隔離、匯入並清理舊設定、統一的
+  驅動程式與相依套件狀態清單、自動檢查更新（預設開啟，每 24 小時檢查一次，可調整間隔；發現新版本時顯示非模態更新
+  橫幅與系統匣提示，也可手動檢查並開啟發佈頁面）、日誌保留時間以及日誌目錄入口。次要說明改為懸停提示，不再常駐佔用
+  版面。
+- **關於** — 以兩張緊湊卡片顯示應用程式資訊、版本、更新狀態、手動檢查更新、發佈頁、內建更新日誌與贊賞入口。
 - **安裝輔助程式** — 提供在地化介面，負責元件檢查、驅動程式安裝更新與修復。
 - **資源佔用** — 無常駐服務，也不上傳遙測。視窗隱藏或最小化時暫停遙測輪詢，啟用 Windows EcoQoS 並回收工作集；
-  日誌自動輪替清理。
+  自動檢查更新只讀取 GitHub 的公開版本資訊；日誌自動輪替清理。
 
 ## 使用說明
 
 - **總覽與遙測** — 僅顯示目前機型支援且可讀取的指標，隱藏項目不佔空間。混合顯示卡處於 D3 休眠時不會為了讀取感測器
   而喚醒顯示卡，顯示卡卡片顯示「D3 休眠」，系統或應用程式正常喚醒後恢復。顯示卡切換需要重新啟動，操作前會先確認。關閉視窗
   預設最小化至系統匣，可在設定中改為直接結束。
-- **效能與溫度** — PL1、PL2 與 PL1 時間透過 DCHU 寫入；PL2 時間沒有獨立的 DCHU 欄位，顯示 N/A。MSR 0x610
-  的即時值取決於韌體是否開放 RAPL 及 BIOS 鎖定狀態，無法使用或未設定的項目顯示 N/A。SpeedStep、EPP 與核心解除
-  停泊只修改 Windows 電源計畫，不寫入 MSR；核心解除停泊僅修改交流供電，恢復值為 4%。EC 韌體在高溫下可能忽略過低的
-  自訂風扇曲線，這是硬體保護，切回自動模式即可恢復預設策略。
+- **效能與溫度** — PL1、PL2 與 PL1 時間透過 DCHU 寫入；PL2 時間沒有獨立的 DCHU 欄位，顯示 N/A。Intel 平台的
+  MSR 0x610/RAPL 即時值取決於韌體是否開放及 BIOS 鎖定狀態，無法使用或未設定的項目顯示 N/A。P-State 範圍與 EPP 等
+  處理器原則只修改 Windows 電源計畫，不寫入 MSR；標題隨 CPU 廠商調整，Windows 未提供時自動隱藏。核心解除停泊僅修改
+  交流供電，恢復值為 4%。EC 韌體在高溫下可能忽略過低的自訂風扇曲線，這是硬體保護，切回自動模式即可恢復預設策略。
 - **燈光與電池** — 取色器與設定摘要即時更新。藍光濾鏡透過顯示 Gamma 校準實現，在顯示設定變更、解析度或更新率
   切換、系統喚醒後會自動重新套用。電池充電閾值僅在韌體支援時顯示。
 - **趨勢圖** — 將游標停留在圖表上時顯示時間、曲線名稱與數值。在圖表上拖曳可框選時間範圍放大，點擊「重設縮放」按鈕或雙擊圖表
   恢復完整範圍。歷史資料依所選範圍儲存在本機，過期樣本自動清理，解除安裝時隨使用者資料刪除，不會上傳。應用程式重新啟動、
   最小化或睡眠恢復後若取樣中斷，只保留最新連續曲線。
 - **驅動程式與解除安裝** — 安裝要求同時具備 `ACPI\CLV0001` 與 `ACPI\CLV0002`，不支援的機型會收到提示並取消安裝。
-  首次安裝和每次更新都會執行安裝輔助程式，檢查並安裝 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU 與 PawnIO。
-  程式執行期間也會偵測元件狀態，缺失時在總覽頁和設定頁提示，可隨時執行安裝輔助程式修復。不要與原版 Control Center
-  或 Fn hotkeys and OSD 同時執行。
+  首次安裝和每次更新都會執行安裝輔助程式，檢查並安裝 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU，在 Intel CPU
+  和 AMD 17h–1Ah 系列 CPU 上安裝 PawnIO。程式執行期間也會偵測元件狀態，缺失時在總覽頁和設定頁提示，可隨時執行安裝
+  輔助程式修復。不要與原版 Control Center 或 Fn hotkeys and OSD 同時執行。
 
 ## 相容性
 
 Clevo Open Control 面向同時提供 `ACPI\CLV0001` 與 `ACPI\CLV0002` ACPI 橋接裝置的 Clevo Insyde 機型及其 OEM
-機型，安裝程式會檢查這兩項並拒絕其他機型，包括 Clevo AMI 機型。頁面、開關、風扇模式、效能控制與燈光後端都由
-能力偵測決定，無法確認的項目一律隱藏。Flexikey 巨集與超頻功能不實作。
+機型，涵蓋 Intel 與 AMD 平台；安裝程式會檢查這兩項並拒絕其他機型，包括 Clevo AMI 機型。所有功能都會依 CPU 廠商、
+顯示卡廠商、韌體旗標與系統原則進行能力判斷，Intel 專用感測器、NVIDIA 專用功耗控制及系統未提供的處理器設定會隱藏
+而非報錯。Flexikey 巨集與超頻功能不實作。
+
+部分功能依賴本機已安裝的驅動程式與 Windows 版本：Intel 遙測與 AMD 17h–1Ah CPU 遙測需要隨安裝程式提供的 PawnIO
+驅動程式；NVIDIA 遙測與功耗上限需要 NVIDIA 驅動程式中的 `nvidia-smi`；AMD GPU 感測器依賴 AMD 顯示驅動程式；NPU
+使用率需要 Windows 11 及提供 ComputeAccelerator 計數器的 NPU 驅動程式；HAGS 與顯示卡裝置重新啟動需要 Windows 10
+2004 或更新版本。藍光濾鏡使用標準 Windows GDI Gamma 校準，對 Intel、AMD 與 NVIDIA 顯示卡通用。內建套件的授權、
+驅動程式備援與各廠商差異見 [docs/PLATFORM.md](docs/PLATFORM.md)。
 
 ## 下載
 
 [![下載](https://img.shields.io/badge/Download-Latest%20Installer-success?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1582130940/ClevoOpenControl/releases/latest)
 
+**建議始終使用最新版本。** 舊版本可能缺少硬體能力判斷修正、驅動程式相容更新與安全性修正，且不再提供支援。COC
+預設會自動檢查 GitHub Releases（每 24 小時一次），可在「設定 → 更新」中調整間隔或立即手動檢查；關於頁面也提供手動
+檢查與開啟發佈頁面的入口。
+
 從 GitHub Releases 下載最新安裝程式。請先解除安裝原版 Control Center 與 Fn hotkeys and OSD，再執行安裝程式。安裝程式會在
 安裝驅動程式前檢查 Clevo Insyde ACPI 橋接硬體。缺少 .NET 11 Desktop Runtime 時，安裝程式會從 Microsoft 官方下載並安裝，失敗時
-提供官方下載連結；隨後呼叫安裝輔助程式完成元件檢查與驅動程式修復。設定、趨勢歷史與日誌儲存在 `%LOCALAPPDATA%\ClevoOpenControl`，
-覆蓋安裝會保留這些資料，解除安裝時一併移除。
+提供官方下載連結；隨後呼叫安裝輔助程式完成元件檢查與驅動程式修復。正式安裝的版本將設定、趨勢歷史與日誌儲存在
+`%LOCALAPPDATA%\ClevoOpenControl`，本機編譯執行則儲存在可執行檔旁；覆蓋安裝會保留正式安裝的資料，解除安裝時一併移除。
 
 ## 編譯
 
@@ -183,8 +214,8 @@ scripts\                      環境與建置腳本
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式不載入硬體 DLL，也不寫入任何硬體或系統設定。執行環境要求 Windows 10 1809 或 Windows 11 x64，以及
-PowerShell 5.1 或更高版本。
+安全模式不載入硬體 DLL，也不寫入任何硬體或系統設定。執行環境要求 Windows 10 1809+（LTSC/Enterprise）或
+Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 PowerShell 5.1 或更高版本。
 
 ## 翻譯
 
@@ -222,20 +253,23 @@ PowerShell 5.1 或更高版本。
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 開機自動啟動工作 |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查詢與備援 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安裝程式建置 |
-| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | MSR、PCH 與 SMBus 遙測 |
+| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 與唯讀 AMD 17h–1Ah 遙測 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 補充 GPU 感測器 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 圖示字型 |
 | AcpiBridge、AcpiBridge1 與 DCHU 套件 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 橋接與 DCHU 元件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 與 `drivers\PawnIO_setup.exe` 是原樣分發的廠商或上游
 二進位檔案，著作權歸各自所有者所有，不屬於本專案的 GPL 授權範圍。本專案不主張對任何廠商二進位檔案、驅動程式、韌體或商標的
-所有權。
+所有權。LibreHardwareMonitor 會載入已安裝顯示卡驅動程式提供的廠商函式庫（`nvapi64.dll`/`nvml.dll`、`atiadlxx.dll`、
+`ControlLib.dll`），不隨軟體分發這些函式庫。詳見 [docs/PLATFORM.md](docs/PLATFORM.md)。
 
 ## 日誌與清理
 
-設定、趨勢歷史與日誌統一存放在 `%LOCALAPPDATA%\ClevoOpenControl`，包括 `settings.json`、`trend-history.bin`
-與 `logs\` 下的 `app.log`、`setup-helper.log`。日誌只在發生事件或錯誤時寫入，重複訊息會自動合併；超過大小上限後
-自動輪替並保留一個備份，過期日誌依設定中的保留時間清理，預設保留 3 天。設定頁的「開啟日誌目錄」可直接開啟該資料夾。
+正式安裝的版本將設定、趨勢歷史與日誌存放在 `%LOCALAPPDATA%\ClevoOpenControl`，包括 `settings.json`、
+`trend-history.bin` 與 `logs\` 下的 `app.log`、`setup-helper.log`。本機原始碼或建置輸出目錄執行的程式不屬於安裝副本，
+其 `data\` 與 `logs\` 保存在可執行檔旁，測試日誌不會與正式安裝的日誌混在一起。日誌只記錄啟動背景以及失敗或
+未完整執行的操作；正常完成的例行操作不寫入日誌。相同訊息在 5 分鐘內只記錄一次；超過大小上限後自動輪替並保留
+一個備份，過期日誌依設定中的保留時間清理，預設保留 3 天。設定頁的「開啟日誌目錄」可直接開啟目前日誌資料夾。
 
 「匯入並清理」優先呼叫 Control Center 與 Fn hotkeys and OSD 的解除安裝路徑，清除 UWP 與 MSI 套件、殘留服務、安裝目錄、
 捷徑、啟動項及不支援的設定檔案，並保留驅動程式存放區中的 `CCDCHUService`。其他使用者設定檔、`WindowsApps` 與系統管理
@@ -243,11 +277,13 @@ PowerShell 5.1 或更高版本。
 
 ## 注意事項
 
-- EC、ACPI 與 MSR 寫入可能導致筆記型電腦不穩定。請僅在自己擁有的硬體上使用應用程式提供的功能；風扇曲線、風扇偏移、功耗
-  限制、顯示卡功耗上限、顯示卡切換、充電閾值與驅動程式更新風險自負。
+- EC 與 ACPI 韌體寫入、顯示卡控制和驅動程式變更可能導致筆記型電腦不穩定。請僅在自己擁有的硬體上使用應用程式提供的
+  功能；風扇曲線、風扇偏移、功耗限制、顯示卡功耗上限、顯示卡切換、充電閾值與驅動程式更新風險自負。
 - 請先解除安裝原版 Control Center 與 Fn hotkeys and OSD 再安裝 COC，不要同時執行。
 - 解除安裝原版 Control Center 可能移除 AcpiBridge 或 DCHU 驅動程式元件，安裝輔助程式會在首次安裝、每次更新和手動執行時檢查並恢復。
 - 顯示卡切換、驅動程式安裝與清理可能需要重新啟動，重新啟動前都會先確認。
+- 顯示卡管理中的關閉應用程式和短暫重新啟動顯示卡裝置會導致佔用對應顯示卡的應用程式關閉，請先儲存工作。僅在沒有
+  顯示器連接到獨立顯示卡的混合或動態模式下才允許重新啟動獨立顯示卡裝置。
 
 ## 贊賞
 

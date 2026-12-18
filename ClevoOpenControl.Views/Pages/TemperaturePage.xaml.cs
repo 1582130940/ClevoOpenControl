@@ -254,6 +254,8 @@ public partial class TemperaturePage : UserControl
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
         GpuCard.Visibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu ? Visibility.Visible : Visibility.Collapsed;
+        MemoryCard.Visibility = caps.HasMemoryTemperature ? Visibility.Visible : Visibility.Collapsed;
+        BoardCard.Visibility = caps.HasPchTemperature ? Visibility.Visible : Visibility.Collapsed;
 
         CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
         for (int i = 0; i < _coreValues.Count; i++)

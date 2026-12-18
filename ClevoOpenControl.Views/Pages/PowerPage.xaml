@@ -126,28 +126,28 @@
                         Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid x:Name="SpeedStepRow" Margin="0,2,0,10">
+                        <Grid x:Name="PStateRow" Margin="0,2,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock x:Name="SpeedStepTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock x:Name="SpeedStepDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <TextBlock x:Name="PStateTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="PStateDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
-                            <ui:ToggleSwitch x:Name="SpeedStepToggle" Grid.Column="1" VerticalAlignment="Center" Click="SpeedStepToggle_Click" FocusVisualStyle="{x:Null}" />
+                            <ui:ToggleSwitch x:Name="PStateToggle" Grid.Column="1" VerticalAlignment="Center" Click="PStateToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
                         <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
-                        <StackPanel x:Name="SpeedShiftRow">
-                            <TextBlock x:Name="SpeedShiftTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <TextBlock x:Name="SpeedShiftDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,6" />
+                        <StackPanel x:Name="EppRow">
+                            <TextBlock x:Name="EppTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="EppDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,6" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
+                                <Slider x:Name="EppSlider" Grid.Column="0" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="EppSlider_ValueChanged" />
                                 <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Width="56" Margin="8,0,0,0" MaxLength="3"
                                          LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
                                 <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />

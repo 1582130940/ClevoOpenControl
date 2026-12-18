@@ -80,7 +80,6 @@ public sealed class FanController : IDisposable
         _stopRequested = false;
         _active = true;
         try { _timer.Change(TimeSpan.FromMilliseconds(120), TimeSpan.FromMilliseconds(500)); } catch { }
-        AppEnvironment.Log("Active fan scheduler started");
     }
 
     /// <summary>
@@ -118,9 +117,8 @@ public sealed class FanController : IDisposable
         _consecutiveWriteFailures = 0;
         bool restored = false;
         try { restored = _hardware.RestoreFirmwareFanAuto(); } catch { }
-        AppEnvironment.Log(restored
-            ? "Active fan scheduler stopped; fan auto restored"
-            : "Active fan scheduler stopped; fan auto restore failed");
+        if (!restored)
+            AppEnvironment.Log("Active fan scheduler stopped; fan auto restore failed");
     }
 
     private void Tick()
@@ -184,7 +182,8 @@ public sealed class FanController : IDisposable
                 // Never wake a sleeping hybrid dGPU just to read its temperature.
                 _cachedGpuTemp = null;
             }
-            else if (_hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
+            else if (caps.HasNvidiaGpu &&
+                     _hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var gpuTemp, out _, out _, out _, out _, out _) &&
                      gpuTemp is >= 15 and <= 115)
             {
                 _cachedGpuTemp = gpuTemp;

@@ -12,13 +12,22 @@ public static class WindowsGraphicsSettingsService
 {
     private const string GraphicsDriversKey = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
 
+    private readonly record struct HagsCaps(bool Supported, bool Enabled);
+    private static readonly Lazy<HagsCaps?> AdapterCaps = new(QueryAdapterHagsCaps);
+
+    /// <summary>
+    /// HAGS requires Windows 10 version 2004 (WDDM 2.7) and a driver whose adapter reports the
+    /// WDDM 2.7 hardware scheduling capability. Both are checked before showing the toggle.
+    /// </summary>
     public static bool IsSupported =>
-        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) &&
+        AdapterCaps.Value is { Supported: true };
 
     /// <summary>Returns the configured HAGS state from HwSchMode, or the live driver state when unset.</summary>
     public static bool TryReadHags(out bool enabled)
     {
         enabled = false;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) return false;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(GraphicsDriversKey);
@@ -29,10 +38,9 @@ public static class WindowsGraphicsSettingsService
             }
         }
         catch { }
-        bool? running = HagsRunning();
-        if (running.HasValue)
+        if (AdapterCaps.Value is { } caps)
         {
-            enabled = running.Value;
+            enabled = caps.Enabled;
             return true;
         }
         return false;
@@ -41,6 +49,7 @@ public static class WindowsGraphicsSettingsService
     public static bool SetHags(bool enabled)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        if (!IsSupported) return false;
         try
         {
             using var key = Registry.LocalMachine.CreateSubKey(GraphicsDriversKey);
@@ -97,7 +106,7 @@ public static class WindowsGraphicsSettingsService
     [DllImport("gdi32.dll")]
     private static extern int D3DKMTCloseAdapter(ref D3DKMT_CLOSEADAPTER args);
 
-    private static bool? HagsRunning()
+    private static HagsCaps? QueryAdapterHagsCaps()
     {
         try
         {
@@ -109,7 +118,7 @@ public static class WindowsGraphicsSettingsService
             try
             {
                 if (D3DKMTEnumAdapters2(ref args) != 0) return null;
-                bool found = false, any = false;
+                bool found = false, supported = false, enabled = false;
                 for (int i = 0; i < args.NumAdapters; i++)
                 {
                     var adapter = Marshal.PtrToStructure<D3DKMT_ADAPTERINFO>(IntPtr.Add(args.pAdapters, i * size));
@@ -130,7 +139,8 @@ public static class WindowsGraphicsSettingsService
                             if ((flags & 1) != 0)
                             {
                                 found = true;
-                                if ((flags & 2) != 0) any = true;
+                                supported = true;
+                                if ((flags & 2) != 0) enabled = true;
                             }
                         }
                     }
@@ -141,7 +151,7 @@ public static class WindowsGraphicsSettingsService
                         D3DKMTCloseAdapter(ref close);
                     }
                 }
-                return found ? any : null;
+                return found ? new HagsCaps(supported, enabled) : null;
             }
             finally { Marshal.FreeHGlobal(args.pAdapters); }
         }

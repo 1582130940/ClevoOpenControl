@@ -28,6 +28,7 @@ public static class AppServices
     public static CcCleanupService CcCleanup { get; } = new();
     public static CcShieldGuard CcGuard { get; } = new(CcCleanup, Settings);
     public static UpdateService Updates { get; } = new();
+    public static UpdateCheckScheduler UpdateScheduler { get; } = new(Updates, Settings);
     public static TrayService? Tray { get; set; }
     public static IShellWindow? Shell { get; set; }
 

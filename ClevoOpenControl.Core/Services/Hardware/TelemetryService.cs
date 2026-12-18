@@ -90,8 +90,8 @@ public sealed class TelemetryService : IDisposable
             else
             {
                 // Query the dGPU power state without waking it (CfgMgr32 DEVPKEY_Device_PowerData).
-                // While the dGPU is in D3 sleep or disabled, skip nvidia-smi and LHM GPU polling so
-                // the telemetry timer never wakes a sleeping hybrid GPU.
+                // While the dGPU is in D3 sleep or disabled, skip vendor telemetry and LHM GPU
+                // polling so the telemetry timer never wakes a sleeping hybrid GPU.
                 var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;
                 snap.GpuPowerState = gpuState;
                 bool gpuSleeping = caps.HasDiscreteGpu &&
@@ -109,10 +109,20 @@ public sealed class TelemetryService : IDisposable
                 }
                 else
                 {
-                    // NVIDIA's read-only SMI interface gives temp/power/VRAM when present.
+                    snap.GpuUsagePercent = null;
+                    snap.GpuClockMhz = null;
+                    snap.GpuMemoryClockMhz = null;
+                    snap.GpuTemperatureC = null;
+                    snap.GpuMemoryTemperatureC = null;
+                    snap.GpuPowerW = null;
+                    snap.GpuMemoryUsedMb = null;
+                    snap.GpuMemoryTotalMb = null;
+                    // NVIDIA's read-only SMI interface gives temp/power/VRAM when an NVIDIA GPU
+                    // is present; AMD/Intel-only machines skip it and use Windows/LHM sources.
                     double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
                     double? gpuMemClock = null, gpuMemTemp = null;
-                    if (os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
+                    if (caps.HasNvidiaGpu &&
+                        os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
                     {
                         snap.GpuUsagePercent = gpuUsage;
                         snap.GpuClockMhz = gpuClock;
@@ -125,35 +135,26 @@ public sealed class TelemetryService : IDisposable
                     }
                     else
                     {
-                        // Windows performance counters (Task Manager data source) as fallback.
-                        try
-                        {
-                            var cat = new PerformanceCounterCategory("GPU Engine");
-                            var instances = cat.GetInstanceNames();
-                            double max = 0;
-                            bool any = false;
-                            foreach (var inst in instances)
-                            {
-                                try
-                                {
-                                    using var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", inst, true);
-                                    var v = pc.NextValue();
-                                    if (v > max) max = v;
-                                    any = true;
-                                }
-                                catch { }
-                            }
-                            snap.GpuUsagePercent = any ? max : null;
-                        }
-                        catch { snap.GpuUsagePercent = null; }
+                        // Windows performance counters (Task Manager data source) filtered to the
+                        // selected adapter so iGPU/NPU engines are not mixed into the GPU reading.
+                        var adapter = os.FindGpuAdapter(snap.GpuName);
+                        snap.GpuUsagePercent = os.SampleGpuUtilization(adapter);
                         snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
-                        snap.GpuMemoryUsedMb = os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true) is { } bytes ? bytes / (1024.0 * 1024.0) : null;
+                        double? usedBytes = adapter is { Luid: not null }
+                            ? os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true,
+                                adapter.MatchesPerfCounterInstance)
+                            : os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true);
+                        snap.GpuMemoryUsedMb = usedBytes.HasValue ? usedBytes.Value / (1024.0 * 1024.0) : null;
                     }
 
-                    // Supplements nvidia-smi with LibreHardwareMonitorLib (NVAPI thermal sensors):
-                    // GPU memory junction temperature (VRAM) and GPU core voltage, plus fallbacks
-                    // when nvidia-smi is unavailable.
-                    if (caps.HasDiscreteGpu)
+                    // LibreHardwareMonitorLib supplements missing vendor telemetry (VRAM junction
+                    // temperature, clocks or power). Skip opening a session when nvidia-smi already
+                    // returned every field; LHM's NVIDIA group starts an internal polling task.
+                    bool needsLhm = !snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
+                                    !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
+                                    !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
+                                    !snap.GpuMemoryTotalMb.HasValue;
+                    if ((caps.HasDiscreteGpu || caps.HasIntegratedGpu) && needsLhm)
                     {
                         var lhm = _lhm.Sample();
                         if (lhm is not null)
@@ -184,10 +185,9 @@ public sealed class TelemetryService : IDisposable
                     snap.GpuTemperatureC = ecGpuTemp;
                 if (!_hardware.Capabilities.HasDiscreteGpu)
                 {
-                    // Integrated-only systems share system memory and do not expose dGPU telemetry.
-                    snap.GpuClockMhz = null;
+                    // Integrated-only systems share system memory; keep the core clock and
+                    // temperature when the EC or LHM provided them, but not dedicated VRAM fields.
                     snap.GpuMemoryClockMhz = null;
-                    snap.GpuTemperatureC = caps.HasGpuTemperature ? snap.GpuTemperatureC : null;
                     snap.GpuMemoryTemperatureC = null;
                     snap.GpuPowerW = null;
                     snap.GpuMemoryUsedMb = null;

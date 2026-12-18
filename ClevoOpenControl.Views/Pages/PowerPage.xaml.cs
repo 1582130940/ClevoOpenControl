@@ -314,7 +314,7 @@ public partial class PowerPage : UserControl
     }
 
     // -----------------------------------------------------------------
-    // CPU power policy switches (SpeedStep / Speed Shift EPP)
+    // CPU power policy switches (Windows P-state range and EPP)
     // -----------------------------------------------------------------
     private void ShowResult(bool success, string title, string message)
     {
@@ -352,20 +352,20 @@ public partial class PowerPage : UserControl
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasSpeedStepControl || cap.HasSpeedShiftControl;
+        bool any = cap.HasPStateControl || cap.HasEppControl;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
-        SpeedStepRow.Visibility = cap.HasSpeedStepControl ? Visibility.Visible : Visibility.Collapsed;
-        SpeedShiftRow.Visibility = cap.HasSpeedShiftControl ? Visibility.Visible : Visibility.Collapsed;
+        PStateRow.Visibility = cap.HasPStateControl ? Visibility.Visible : Visibility.Collapsed;
+        EppRow.Visibility = cap.HasEppControl ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
         {
-            if (cap.HasSpeedStepControl)
-                SpeedStepToggle.IsChecked = AppServices.Hardware.TryReadSpeedStep(out var ss) && ss;
-            if (cap.HasSpeedShiftControl)
+            if (cap.HasPStateControl)
+                PStateToggle.IsChecked = AppServices.Hardware.TryReadPStates(out var ss) && ss;
+            if (cap.HasEppControl)
             {
-                int epp = Math.Clamp(AppServices.Hardware.TryReadSpeedShiftEpp(out var ac, out var dc) ? ac : 50, 0, 100);
+                int epp = Math.Clamp(AppServices.Hardware.TryReadEpp(out var ac, out var dc) ? ac : 50, 0, 100);
                 EppSlider.Value = epp;
                 EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
             }
@@ -397,22 +397,22 @@ public partial class PowerPage : UserControl
         }
     }
 
-    private void SpeedStepToggle_Click(object sender, RoutedEventArgs e)
+    private void PStateToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool enabled = SpeedStepToggle.IsChecked == true;
-        SpeedStepToggle.IsEnabled = false;
+        bool enabled = PStateToggle.IsChecked == true;
+        PStateToggle.IsEnabled = false;
         bool ok;
-        try { ok = AppServices.Hardware.SetSpeedStep(enabled); }
-        finally { SpeedStepToggle.IsEnabled = true; }
+        try { ok = AppServices.Hardware.SetPStates(enabled); }
+        finally { PStateToggle.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.SpeedStep"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.Tuning, disabled: !enabled);
+            AppServices.Osd.Show(AppServices.Loc[PStateTitleKey()], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.Tuning, disabled: !enabled);
         }
         else
         {
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            if (AppServices.Hardware.TryReadSpeedStep(out var actual)) SpeedStepToggle.IsChecked = actual;
+            if (AppServices.Hardware.TryReadPStates(out var actual)) PStateToggle.IsChecked = actual;
         }
     }
 
@@ -452,11 +452,11 @@ public partial class PowerPage : UserControl
         int value = (int)Math.Round(EppSlider.Value);
         EppApplyButton.IsEnabled = false;
         bool ok;
-        try { ok = AppServices.Hardware.SetSpeedShiftEpp(value); }
+        try { ok = AppServices.Hardware.SetEpp(value); }
         finally { EppApplyButton.IsEnabled = true; }
         if (ok)
         {
-            AppServices.Osd.Show(AppServices.Loc["Power.SpeedShift"], $"EPP {value}", OsdGlyphs.Tuning);
+            AppServices.Osd.Show(AppServices.Loc[EppTitleKey()], $"EPP {value}", OsdGlyphs.Tuning);
             ReloadCpuFeatures();
         }
         else
@@ -529,11 +529,17 @@ public partial class PowerPage : UserControl
         _loading = true;
         try
         {
+            // Locked firmware limits report min == max; keep the readings visible but disable editing.
+            bool editable = _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5;
             GpuLimitSlider.Minimum = _gpuInfo.MinW;
             GpuLimitSlider.Maximum = _gpuInfo.MaxW;
             double current = Math.Clamp(_gpuInfo.CurrentW, _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuLimitSlider.Value = current;
+            GpuLimitSlider.IsEnabled = editable;
+            GpuLimitBox.IsEnabled = editable;
             GpuLimitBox.Text = $"{current:0.#}";
+            GpuDefaultButton.IsEnabled = editable;
+            GpuApplyButton.IsEnabled = editable;
             GpuLimitDesc.Text = string.Format(AppServices.Loc["Power.GpuLimitDesc"], _gpuInfo.MinW, _gpuInfo.MaxW);
             GpuCurrentLimitValue.Text = $"{_gpuInfo.CurrentW:0.#} W";
             GpuDefaultLimitValue.Text = $"{_gpuInfo.DefaultW:0.#} W";
@@ -585,13 +591,13 @@ public partial class PowerPage : UserControl
 
     private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_gpuInfo is null) return;
+        if (_gpuInfo is null || _gpuInfo.MaxW - _gpuInfo.MinW < 0.5) return;
         CommitGpuLimitBox();
         double watts = Math.Round(GpuLimitSlider.Value, 1);
         GpuApplyButton.IsEnabled = false;
         bool ok;
         try { ok = AppServices.Hardware.SetGpuPowerLimit(watts); }
-        finally { GpuApplyButton.IsEnabled = true; }
+        finally { GpuApplyButton.IsEnabled = _gpuInfo is not null && _gpuInfo.MaxW - _gpuInfo.MinW >= 0.5; }
         if (ok)
         {
             AppServices.Osd.Show(AppServices.Loc["Power.GpuLimit"], $"{watts:0.#} W", OsdGlyphs.Tuning);
@@ -622,14 +628,16 @@ public partial class PowerPage : UserControl
 
         PlTitle.Text = loc["Power.Title"];
         PlDesc.Text = string.Format(loc["Power.PlDesc"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
+        bool isIntel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
+        string dchuTip = loc[isIntel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"];
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
-        DchuCurrentTitle.ToolTip = loc["Power.DchuCurrentTip"];
-        PowerSavedCard.ToolTip = loc["Power.DchuCurrentTip"];
+        DchuCurrentTitle.ToolTip = dchuTip;
+        PowerSavedCard.ToolTip = dchuTip;
         DchuPl1Label.Text = loc["Power.DchuPl1"];
         DchuPl2Label.Text = loc["Power.DchuPl2"];
         DchuPl1TimeLabel.Text = loc["Power.DchuPl1Time"];
         DchuPl2TimeLabel.Text = loc["Power.DchuPl2Time"];
-        LiveCurrentTitle.Text = loc["Power.LiveCurrent"];
+        LiveCurrentTitle.Text = loc[isIntel ? "Power.LiveCurrent" : "Power.LiveCurrent.Generic"];
         LivePl1Label.Text = loc["Power.LivePl1"];
         LivePl2Label.Text = loc["Power.LivePl2"];
         LivePl1TimeLabel.Text = loc["Power.LivePl1Time"];
@@ -653,10 +661,10 @@ public partial class PowerPage : UserControl
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
 
         CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
-        SpeedStepTitle.Text = loc["Power.SpeedStep"];
-        SpeedStepDesc.Text = loc["Power.SpeedStepDesc"];
-        SpeedShiftTitle.Text = loc["Power.SpeedShift"];
-        SpeedShiftDesc.Text = loc["Power.SpeedShiftDesc"];
+        PStateTitle.Text = loc[PStateTitleKey()];
+        PStateDesc.Text = loc[IsIntelPlatform ? "Power.PStateDesc" : "Power.PStateDesc.Generic"];
+        EppTitle.Text = loc[EppTitleKey()];
+        EppDesc.Text = loc[IsIntelPlatform ? "Power.EppDesc" : "Power.EppDesc.Generic"];
         CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
         CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
         EppApplyButton.Content = loc["Common.Apply"];
@@ -691,4 +699,13 @@ public partial class PowerPage : UserControl
         if (!_initialized) return;
         ReloadAll();
     }
+
+    private static bool IsIntelPlatform =>
+        AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
+
+    private static string PStateTitleKey() =>
+        IsIntelPlatform ? "Power.PState" : "Power.PState.Generic";
+
+    private static string EppTitleKey() =>
+        IsIntelPlatform ? "Power.Epp" : "Power.Epp.Generic";
 }

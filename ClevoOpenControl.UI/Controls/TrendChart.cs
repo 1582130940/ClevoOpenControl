@@ -116,9 +116,6 @@ public sealed class TrendChart : FrameworkElement
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         bool hasRight = _series.Any(s => s.RightAxis);
-        double left = 44, right = hasRight ? 46 : 10, top = 8, bottom = 24;
-        var plot = new Rect(left, top, Math.Max(1, w - left - right), Math.Max(1, h - top - bottom));
-        if (plot.Width < 30 || plot.Height < 30) return;
 
         DateTime baseEnd = DateTime.Now;
         if (_points.Count > 0 && _points[^1].Timestamp > baseEnd) baseEnd = _points[^1].Timestamp;
@@ -126,11 +123,7 @@ public sealed class TrendChart : FrameworkElement
         DateTime windowStart = IsZoomed ? _zoomStart!.Value : baseStart;
         DateTime windowEnd = IsZoomed ? _zoomEnd!.Value : baseEnd;
         if (windowEnd <= windowStart) windowEnd = windowStart.AddSeconds(1);
-        _plot = plot;
-        _windowStart = windowStart;
-        _windowEnd = windowEnd;
         _totalSeconds = Math.Max(1, (windowEnd - windowStart).TotalSeconds);
-        _hasPlot = true;
 
         var visible = new List<TrendPoint>();
         foreach (var point in _points)
@@ -156,9 +149,38 @@ public sealed class TrendChart : FrameworkElement
         var (leftMin, leftMax) = ComputeBounds(leftValues, LeftZeroBased, LeftFixedMin, LeftFixedMax);
         var (rightMin, rightMax) = ComputeBounds(rightValues, RightZeroBased, RightFixedMin, RightFixedMax);
 
+        // Measure axis labels first so long values such as "4000 RPM" are never clipped.
+        const int divisions = 4;
+        const double axisFontSize = 10.5;
+        double leftLabelWidth = 0, rightLabelWidth = 0;
+        for (int i = 0; i <= divisions; i++)
+        {
+            double fraction = i / (double)divisions;
+            double leftValue = leftMax - (leftMax - leftMin) * fraction;
+            leftLabelWidth = Math.Max(leftLabelWidth, MeasureLabelWidth(FormatAxis(leftValue) + LeftUnit, typeface, axisFontSize, dpi));
+            if (hasRight)
+            {
+                double rightValue = rightMax - (rightMax - rightMin) * fraction;
+                rightLabelWidth = Math.Max(rightLabelWidth, MeasureLabelWidth(FormatAxis(rightValue) + RightUnit, typeface, axisFontSize, dpi));
+            }
+        }
+        double timeLabelWidth = MeasureLabelWidth("00:00", typeface, axisFontSize, dpi);
+        double axisLabelHeight = MeasureLabelHeight("0", typeface, axisFontSize, dpi);
+        const double axisGap = 6;
+        double left = Math.Ceiling(Math.Max(leftLabelWidth + axisGap + 2, timeLabelWidth / 2 + 2));
+        double right = Math.Ceiling(Math.Max(hasRight ? rightLabelWidth + axisGap + 2 : 0, timeLabelWidth / 2 + 2));
+        double top = 8;
+        double bottom = Math.Ceiling(axisLabelHeight + 10);
+        var plot = new Rect(left, top, Math.Max(1, w - left - right), Math.Max(1, h - top - bottom));
+        if (plot.Width < 30 || plot.Height < 30) return;
+
+        _plot = plot;
+        _windowStart = windowStart;
+        _windowEnd = windowEnd;
+        _hasPlot = true;
+
         // Horizontal grid and axis labels.
         var gridPen = new Pen(gridBrush, 1) { DashStyle = new DashStyle([3, 4], 0) };
-        const int divisions = 4;
         for (int i = 0; i <= divisions; i++)
         {
             double fraction = i / (double)divisions;
@@ -166,11 +188,11 @@ public sealed class TrendChart : FrameworkElement
             dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
 
             double leftValue = leftMax - (leftMax - leftMin) * fraction;
-            DrawLabel(dc, FormatAxis(leftValue) + LeftUnit, plot.Left - 6, y - 7, secondary, typeface, 10.5, dpi, TextAlignment.Right, plot.Left - 6);
+            DrawLabel(dc, FormatAxis(leftValue) + LeftUnit, plot.Left - axisGap, y - axisLabelHeight / 2, secondary, typeface, axisFontSize, dpi, TextAlignment.Right, plot.Left - axisGap);
             if (hasRight)
             {
                 double rightValue = rightMax - (rightMax - rightMin) * fraction;
-                DrawLabel(dc, FormatAxis(rightValue) + RightUnit, plot.Right + 6, y - 7, secondary, typeface, 10.5, dpi, TextAlignment.Left, plot.Right + 6);
+                DrawLabel(dc, FormatAxis(rightValue) + RightUnit, plot.Right + axisGap, y - axisLabelHeight / 2, secondary, typeface, axisFontSize, dpi, TextAlignment.Left, plot.Right + axisGap);
             }
         }
 
@@ -184,7 +206,7 @@ public sealed class TrendChart : FrameworkElement
                 dc.DrawLine(gridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
             DateTime labelTime = windowStart.AddSeconds(_totalSeconds * fraction);
             string label = labelTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-            DrawLabel(dc, label, x, plot.Bottom + 5, secondary, typeface, 10.5, dpi, TextAlignment.Center, x);
+            DrawLabel(dc, label, x, plot.Bottom + 5, secondary, typeface, axisFontSize, dpi, TextAlignment.Center, x);
         }
 
         // Series lines clipped to the plot rectangle.
@@ -470,6 +492,12 @@ public sealed class TrendChart : FrameworkElement
         }
         return best?.Timestamp;
     }
+
+    private static double MeasureLabelWidth(string text, Typeface typeface, double fontSize, double dpi) =>
+        new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, dpi).Width;
+
+    private static double MeasureLabelHeight(string text, Typeface typeface, double fontSize, double dpi) =>
+        new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, dpi).Height;
 
     private static void DrawLabel(DrawingContext dc, string text, double x, double y, Brush brush, Typeface typeface,
         double fontSize, double dpi, TextAlignment alignment, double anchorX)

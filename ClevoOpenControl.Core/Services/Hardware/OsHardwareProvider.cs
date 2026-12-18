@@ -14,10 +14,12 @@ namespace ClevoOpenControl.Services.Hardware;
 /// Read-mostly operating-system hardware access (WMI, GDI, CoreAudio, PDH).
 /// All methods swallow failures and return null/false so unsupported metrics stay hidden.
 /// </summary>
-public sealed class OsHardwareProvider
+public sealed class OsHardwareProvider : IDisposable
 {
     public const string CpuUsageCounter = "CPU";
 
+    private readonly GpuPerfCounterSampler _gpuPerfSampler = new();
+    private readonly GpuPerfCounterSampler _npuPerfSampler = new();
     private long _prevIdle, _prevKernel, _prevUser;
     private bool _hasCpuSample;
 
@@ -55,41 +57,102 @@ public sealed class OsHardwareProvider
         return preferred ?? "GPU";
     }
 
+    private readonly object _gpuNamesGate = new();
+    private List<string>? _gpuNames;
+
     /// <summary>Returns present, non-virtual display adapter names reported by Windows.</summary>
     public List<string> GetGpuNames()
     {
-        var names = new List<string>();
-        try
+        lock (_gpuNamesGate)
         {
-            using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
-            foreach (ManagementObject obj in searcher.Get())
+            if (_gpuNames is not null) return new List<string>(_gpuNames);
+            var names = new List<string>();
+            try
             {
-                var n = obj["Name"]?.ToString()?.Trim();
-                if (string.IsNullOrWhiteSpace(n)) continue;
-                if (n.Contains("Oray", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Basic Display", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Remote Display", StringComparison.OrdinalIgnoreCase) ||
-                    n.Contains("Parsec", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n);
+                using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    var n = obj["Name"]?.ToString()?.Trim();
+                    if (string.IsNullOrWhiteSpace(n)) continue;
+                    if (IsVirtualGpuName(n)) continue;
+                    if (!names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n);
+                }
             }
+            catch { }
+            _gpuNames = names;
+            return new List<string>(names);
         }
-        catch { }
-        return names;
+    }
+
+    public static bool IsVirtualGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return name.Contains("Oray", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Basic Display", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Remote Display", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Parsec", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Removes marketing suffixes such as (TM)/(R) so vendor and model checks match consistently.</summary>
+    public static string NormalizeGpuName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+        string text = System.Text.RegularExpressions.Regex.Replace(name, @"\((?:TM|R)\)|[®™]", string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    public static bool GpuNamesMatch(string? a, string? b)
+    {
+        string na = NormalizeGpuName(a), nb = NormalizeGpuName(b);
+        if (na.Length == 0 || nb.Length == 0) return false;
+        return na.Equals(nb, StringComparison.OrdinalIgnoreCase) ||
+               na.Contains(nb, StringComparison.OrdinalIgnoreCase) ||
+               nb.Contains(na, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsNvidiaGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string n = NormalizeGpuName(name);
+        return n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("Quadro", StringComparison.OrdinalIgnoreCase) ||
+               n.StartsWith("RTX ", StringComparison.OrdinalIgnoreCase) ||
+               n.StartsWith("GTX ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAmdGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string n = NormalizeGpuName(name);
+        return n.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("FirePro", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsIntelGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string n = NormalizeGpuName(name);
+        return n.Contains("Intel", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("Iris", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("UHD Graphics", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsDiscreteGpuName(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
-        return name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Quadro", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Radeon RX", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Radeon Pro", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("FirePro", StringComparison.OrdinalIgnoreCase) ||
-               System.Text.RegularExpressions.Regex.IsMatch(name, @"\bArc\s+[AB]\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (IsNvidiaGpuName(name)) return true;
+        string n = NormalizeGpuName(name);
+        if (n.Contains("FirePro", StringComparison.OrdinalIgnoreCase)) return true;
+        if (System.Text.RegularExpressions.Regex.IsMatch(n, @"\bRadeon\s+(?:RX|Pro)\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+        // Intel Arc A/B-series discrete cards; "Arc Graphics" without a model is an integrated GPU.
+        return System.Text.RegularExpressions.Regex.IsMatch(n, @"\bArc(?:\s+Pro)?\s+[AB]\d",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
 
     /// <summary>Reads present Insyde ACPI bridge devices (ACPI\CLV0001 and ACPI\CLV0002) from the PnP registry.</summary>
@@ -142,25 +205,59 @@ public sealed class OsHardwareProvider
             .OrderBy(d => d.DeviceId, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public string? FindNpuName()
+    private readonly object _npuGate = new();
+    private bool _npuProbed;
+    private GpuAdapterInfo? _npuDevice;
+
+    /// <summary>
+    /// Finds a present NPU/ComputeAccelerator device. Intel AI Boost and AMD NPU drivers both
+    /// register under the ComputeAccelerator class, so the class is authoritative and the name
+    /// keywords are only a fallback for drivers or Windows builds that do not expose it.
+    /// </summary>
+    public string? FindNpuName() => GetNpuDevice()?.Name;
+
+    private GpuAdapterInfo? GetNpuDevice()
     {
-        try
+        lock (_npuGate)
         {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT Name, PNPClass FROM Win32_PnPEntity WHERE PNPClass='ComputeAccelerator' OR Name LIKE '%NPU%' OR Name LIKE '%AI Boost%' OR Name LIKE '%Neural%'");
-            foreach (ManagementObject obj in searcher.Get())
+            if (_npuProbed) return _npuDevice;
+            _npuProbed = true;
+            try
             {
-                var name = obj["Name"]?.ToString();
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                if (name.Contains("NPU", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("AI Boost", StringComparison.OrdinalIgnoreCase) ||
-                    name.Contains("Neural", StringComparison.OrdinalIgnoreCase))
-                    return name.Trim();
+                var devices = GpuAdapterEnumerator.EnumerateComputeAccelerators();
+                if (devices.Count > 0) _npuDevice = devices[0];
             }
+            catch { }
+            if (_npuDevice is null)
+            {
+                try
+                {
+                    using var searcher = new ManagementObjectSearcher(
+                        "SELECT Name, PNPClass, DeviceID FROM Win32_PnPEntity WHERE PNPClass='ComputeAccelerator' OR Name LIKE '%NPU%' OR Name LIKE '%AI Boost%' OR Name LIKE '%Neural%' OR Name LIKE '%XDNA%'");
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        var name = obj["Name"]?.ToString()?.Trim();
+                        if (string.IsNullOrWhiteSpace(name)) continue;
+                        string pnpClass = obj["PNPClass"]?.ToString() ?? string.Empty;
+                        if (!pnpClass.Equals("ComputeAccelerator", StringComparison.OrdinalIgnoreCase) &&
+                            !LooksLikeNpuName(name))
+                            continue;
+                        string deviceId = obj["DeviceID"]?.ToString() ?? string.Empty;
+                        _npuDevice = new GpuAdapterInfo(deviceId, name, null, null);
+                        break;
+                    }
+                }
+                catch { }
+            }
+            return _npuDevice;
         }
-        catch { }
-        return null;
     }
+
+    private static bool LooksLikeNpuName(string name) =>
+        name.Contains("NPU", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("AI Boost", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Neural", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("XDNA", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Reads the Clevo model ID from PCI subsystem IDs (vendor 0x1558, model in the upper
@@ -698,28 +795,7 @@ public sealed class OsHardwareProvider
     // ---------------------------------------------------------------------
     // GPU / NPU telemetry (read-only)
     // ---------------------------------------------------------------------
-    private string? _nvidiaSmiPath;
-    private bool _nvidiaSmiChecked;
-
-    private string? ResolveNvidiaSmi()
-    {
-        if (_nvidiaSmiChecked) return _nvidiaSmiPath;
-        _nvidiaSmiChecked = true;
-        foreach (var candidate in new[]
-                 {
-                     Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
-                     @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
-                     "nvidia-smi.exe",
-                 })
-        {
-            if (candidate == "nvidia-smi.exe" || File.Exists(candidate))
-            {
-                _nvidiaSmiPath = candidate;
-                break;
-            }
-        }
-        return _nvidiaSmiPath;
-    }
+    private static string? ResolveNvidiaSmi() => NvidiaSmiLocator.Find();
 
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
         out double? memUsedMb, out double? memTotalMb, out double? memClockMhz, out double? memTempC)
@@ -915,6 +991,9 @@ public sealed class OsHardwareProvider
         {
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return false;
+            if (!TryGetNvidiaPowerLimits(out var before)) return false;
+            if (before.MaxW - before.MinW < 0.5) return false;
+            if (watts < before.MinW - 0.5 || watts > before.MaxW + 0.5) return false;
             if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out var output, out var exitCode) || exitCode != 0)
             {
                 if (!string.IsNullOrWhiteSpace(output))
@@ -1003,7 +1082,8 @@ public sealed class OsHardwareProvider
         catch { return null; }
     }
 
-    public double? TryGetPerfCounterSum(string categoryName, string counterName, bool isBytes = false)
+    public double? TryGetPerfCounterSum(string categoryName, string counterName, bool isBytes = false,
+        Func<string, bool>? instanceFilter = null)
     {
         try
         {
@@ -1014,6 +1094,7 @@ public sealed class OsHardwareProvider
             bool any = false;
             foreach (var instance in instances)
             {
+                if (instanceFilter is not null && !instanceFilter(instance)) continue;
                 try
                 {
                     using var counter = new PerformanceCounter(categoryName, counterName, instance, readOnly: true);
@@ -1027,79 +1108,61 @@ public sealed class OsHardwareProvider
         catch { return null; }
     }
 
-    private bool _npuProbeDone;
-    private string? _npuLuidHex;
-    private string? _npuPhyIdHex;
+    private readonly object _gpuAdaptersGate = new();
+    private List<GpuAdapterInfo>? _gpuAdaptersCached;
+    private DateTime _gpuAdaptersCheckedUtc = DateTime.MinValue;
 
-    private void EnsureNpuIdentifiers()
+    /// <summary>Present, non-virtual display adapters with their perf counter LUIDs (cached briefly).</summary>
+    public IReadOnlyList<GpuAdapterInfo> GetGpuAdapters()
     {
-        if (_npuProbeDone) return;
-        _npuProbeDone = true;
-        try
+        lock (_gpuAdaptersGate)
         {
-            var classGuid = new Guid("f01a9d53-3ff6-48d2-9f97-c8a7004be10c");
-            var propGuid = new Guid("60b193cb-5276-4d0f-96fc-f173abad3ec6");
-            IntPtr set = SetupDiGetClassDevsW(ref classGuid, IntPtr.Zero, IntPtr.Zero, 0x0A); // PRESENT|PROFILE
-            if (set == InvalidHandle || set == IntPtr.Zero) return;
-            try
-            {
-                var luidKey = new DEVPROPKEY { fmtid = propGuid, pid = 2 };
-                var phyKey = new DEVPROPKEY { fmtid = propGuid, pid = 3 };
-                for (uint index = 0; index < 64; index++)
-                {
-                    var data = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
-                    if (!SetupDiEnumDeviceInfo(set, index, ref data)) break;
-                    byte[] buffer = new byte[16];
-                    if (SetupDiGetDevicePropertyW(set, ref data, ref luidKey, out _, buffer, (uint)buffer.Length, out uint required, 0) && required >= 8)
-                    {
-                        ulong luid = BitConverter.ToUInt64(buffer, 0);
-                        if (luid != 0) _npuLuidHex = luid.ToString("X");
-                    }
-                    if (SetupDiGetDevicePropertyW(set, ref data, ref phyKey, out _, buffer, (uint)buffer.Length, out required, 0) && required >= 4)
-                    {
-                        uint phy = BitConverter.ToUInt32(buffer, 0);
-                        if (phy != 0) _npuPhyIdHex = phy.ToString("X");
-                    }
-                    if (_npuLuidHex is not null) break;
-                }
-            }
-            finally { SetupDiDestroyDeviceInfoList(set); }
+            if (_gpuAdaptersCached is not null &&
+                DateTime.UtcNow - _gpuAdaptersCheckedUtc < TimeSpan.FromSeconds(10))
+                return _gpuAdaptersCached;
+            _gpuAdaptersCached = GpuAdapterEnumerator.EnumerateDisplayAdapters();
+            _gpuAdaptersCheckedUtc = DateTime.UtcNow;
+            return _gpuAdaptersCached;
         }
-        catch { }
+    }
+
+    public GpuAdapterInfo? FindGpuAdapter(string? gpuName)
+    {
+        var adapters = GetGpuAdapters();
+        if (adapters.Count == 0) return null;
+        if (!string.IsNullOrWhiteSpace(gpuName))
+        {
+            var match = adapters.FirstOrDefault(a => GpuNamesMatch(a.Name, gpuName));
+            if (match is not null) return match;
+        }
+        return adapters.FirstOrDefault(a => a.IsDiscrete) ?? adapters[0];
+    }
+
+    /// <summary>Samples per-adapter GPU utilization when its LUID is known; otherwise all engines.</summary>
+    public double? SampleGpuUtilization(GpuAdapterInfo? adapter)
+    {
+        if (adapter is { Luid: not null })
+            return _gpuPerfSampler.SampleMaxUtilization(inst => adapter.MatchesPerfCounterInstance(inst));
+        return _gpuPerfSampler.SampleMaxUtilization(_ => true);
     }
 
     public double? TryGetNpuUsagePercent()
     {
-        EnsureNpuIdentifiers();
-        if (_npuLuidHex is null && _npuPhyIdHex is null) return null;
-        try
-        {
-            var category = new PerformanceCounterCategory("GPU Engine");
-            var instances = category.GetInstanceNames();
-            double max = -1;
-            bool any = false;
-            foreach (var instance in instances)
-            {
-                if (_npuLuidHex is not null && !instance.Contains(_npuLuidHex, StringComparison.OrdinalIgnoreCase)) continue;
-                bool neural = instance.Contains("engtype_Neural", StringComparison.OrdinalIgnoreCase);
-                bool compute = instance.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase) ||
-                               instance.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase);
-                if (!neural && !compute) continue;
-                try
-                {
-                    using var counter = new PerformanceCounter("GPU Engine", "Utilization Percentage", instance, readOnly: true);
-                    double value = counter.NextValue();
-                    if (value is >= 0 and <= 100)
-                    {
-                        max = Math.Max(max, value);
-                        any = true;
-                    }
-                }
-                catch { }
-            }
-            return any ? Math.Clamp(max, 0, 100) : null;
-        }
-        catch { return null; }
+        var npu = GetNpuDevice();
+        if (npu is null || npu.Luid is null) return null;
+        // Windows exposes NPU utilization through the same GPU Engine perf counters used for
+        // GPUs (engine type Neural) keyed by the ComputeAccelerator adapter LUID. Keep its counter
+        // cache separate from the GPU sampler so each filter does not prune the other's instances.
+        return _npuPerfSampler.SampleMaxUtilization(inst =>
+            npu.MatchesPerfCounterInstance(inst) &&
+            (inst.Contains("engtype_Neural", StringComparison.OrdinalIgnoreCase) ||
+             inst.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public void Dispose()
+    {
+        _gpuPerfSampler.Dispose();
+        _npuPerfSampler.Dispose();
     }
 
     private MemoryHardwareInfo? _memoryInfo;
@@ -1200,47 +1263,78 @@ public sealed class OsHardwareProvider
     {
         try
         {
-            if (TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total, out _, out _) && total.HasValue) return total;
+            if ((gpuName is null || IsNvidiaGpuName(gpuName)) &&
+                TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total, out _, out _) && total.HasValue)
+                return total;
         }
         catch { }
         try
         {
-            using var searcher = new ManagementObjectSearcher("SELECT AdapterRAM, Name FROM Win32_VideoController");
-            foreach (ManagementObject obj in searcher.Get())
+            var adapters = new List<(string Name, double? AdapterRamMb)>();
+            using (var searcher = new ManagementObjectSearcher("SELECT Name, AdapterRAM FROM Win32_VideoController"))
             {
-                var name = obj["Name"]?.ToString() ?? string.Empty;
-                var v = obj["AdapterRAM"];
-                if (v is null) continue;
-                if (TryToDouble(v, out var bytes) && bytes > 0)
+                foreach (ManagementObject obj in searcher.Get())
                 {
-                    var mb = bytes / (1024.0 * 1024.0);
-                    // AdapterRAM is uint32 and caps at 4096 MB on large VRAM cards; try the registry QWORD.
-                    var reg = ReadGpuMemoryFromRegistry(name);
-                    if (reg.HasValue && reg.Value > mb) return reg.Value;
-                    return mb;
+                    string name = obj["Name"]?.ToString()?.Trim() ?? string.Empty;
+                    if (name.Length == 0 || IsVirtualGpuName(name)) continue;
+                    double? mb = null;
+                    if (TryToDouble(obj["AdapterRAM"], out var bytes) && bytes > 0)
+                        mb = bytes / (1024.0 * 1024.0);
+                    adapters.Add((name, mb));
                 }
             }
+            if (adapters.Count == 0) return null;
+
+            (string? Name, double? AdapterRamMb) selected = (null, null);
+            if (!string.IsNullOrWhiteSpace(gpuName))
+            {
+                selected = adapters.FirstOrDefault(a => GpuNamesMatch(a.Name, gpuName));
+                if (selected.Name is null && IsDiscreteGpuName(gpuName))
+                    selected = adapters.FirstOrDefault(a => IsDiscreteGpuName(a.Name));
+                if (selected.Name is null) return null;
+            }
+            else
+            {
+                selected = adapters.FirstOrDefault(a => IsDiscreteGpuName(a.Name));
+                if (selected.Name is null) selected = adapters[0];
+            }
+
+            // Prefer the driver's QWORD memory size; AdapterRAM is a uint32 and saturates at 4 GB.
+            var reg = ReadGpuMemoryFromRegistry(selected.Name!);
+            if (reg is > 0) return reg;
+            if (selected.AdapterRamMb is { } ram && ram > 0 && ram < 4094) return ram;
+            return null;
         }
-        catch { }
-        return null;
+        catch { return null; }
     }
 
     private static double? ReadGpuMemoryFromRegistry(string name)
     {
         try
         {
+            string target = NormalizeGpuName(name);
+            if (target.Length == 0) return null;
             using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
             if (key is null) return null;
             foreach (var subName in key.GetSubKeyNames())
             {
                 if (!int.TryParse(subName, out _)) continue;
                 using var sub = key.OpenSubKey(subName);
-                var desc = sub?.GetValue("DriverDesc")?.ToString() ?? string.Empty;
-                if (!desc.Contains(name.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase) &&
-                    !name.Contains(desc.Split('(')[0].Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-                var qw = sub?.GetValue("HardwareInformation.qwMemorySize");
-                if (qw is long l && l > 0) return l / (1024.0 * 1024.0);
-                if (qw is byte[] bytes && bytes.Length >= 8) return BitConverter.ToUInt64(bytes, 0) / (1024.0 * 1024.0);
+                string desc = NormalizeGpuName(sub?.GetValue("DriverDesc")?.ToString());
+                if (desc.Length == 0) continue;
+                if (!desc.Equals(target, StringComparison.OrdinalIgnoreCase) &&
+                    !desc.Contains(target, StringComparison.OrdinalIgnoreCase) &&
+                    !target.Contains(desc, StringComparison.OrdinalIgnoreCase)) continue;
+                object? qw = sub?.GetValue("HardwareInformation.qwMemorySize");
+                double? mb = qw switch
+                {
+                    long l when l > 0 => l / (1024.0 * 1024.0),
+                    int i when i > 0 => i / (1024.0 * 1024.0),
+                    byte[] bytes when bytes.Length >= 8 => BitConverter.ToUInt64(bytes, 0) / (1024.0 * 1024.0),
+                    string s when ulong.TryParse(s, out var u) && u > 0 => u / (1024.0 * 1024.0),
+                    _ => null,
+                };
+                if (mb is > 0) return mb;
             }
         }
         catch { }
@@ -1447,14 +1541,13 @@ public sealed class OsHardwareProvider
     public bool TryGetBlueLightPercent(out double percent)
     {
         percent = 0;
+        var dcs = GetDisplayDcs();
         try
         {
             var ramp = new GAMMARAMP { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
-            IntPtr dc = GetDC(IntPtr.Zero);
-            if (dc == IntPtr.Zero) return false;
-            try
+            foreach (var (dc, _) in dcs)
             {
-                if (!GetDeviceGammaRamp(dc, ref ramp)) return false;
+                if (!GetDeviceGammaRamp(dc, ref ramp)) continue;
                 // Clevo CC uses gamma 1.0..2.0; estimate the continuous percent from the blue midpoint.
                 double b = ramp.Blue[127] / 65535.0;
                 double gamma = b > 0 ? Math.Log(b) / Math.Log(0.5) : 1.0;
@@ -1463,36 +1556,83 @@ public sealed class OsHardwareProvider
                 percent = value <= 2.0 ? 0 : value;
                 return true;
             }
-            finally { ReleaseDC(IntPtr.Zero, dc); }
+            return false;
         }
         catch { return false; }
+        finally { ReleaseDisplayDcs(dcs); }
     }
 
     public bool TrySetBlueLightPercent(double percent)
     {
         if (!double.IsFinite(percent)) return false;
         percent = Math.Clamp(percent, 0, 100);
+        var dcs = GetDisplayDcs();
         try
         {
-            var ramp = new GAMMARAMP { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
-            IntPtr dc = GetDC(IntPtr.Zero);
-            if (dc == IntPtr.Zero) return false;
-            try
+            if (dcs.Count == 0) return false;
+            // Continuous blue-channel gamma from 1.0 (off) to 2.0 (full filter), matching Clevo CC.
+            // At 0% gamma is 1.0, restoring a neutral identity ramp.
+            double gamma = 1.0 + percent / 100.0;
+            int applied = 0;
+            foreach (var (dc, _) in dcs)
             {
-                // Continuous blue-channel gamma from 1.0 (off) to 2.0 (full filter), matching Clevo CC.
-                // At 0% gamma is 1.0, restoring a neutral identity ramp.
-                double gamma = 1.0 + percent / 100.0;
+                var ramp = new GAMMARAMP { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
                 for (int i = 0; i < 256; i++)
                 {
                     ramp.Red[i] = (ushort)(256 * i);
                     ramp.Green[i] = (ushort)(256 * i);
                     ramp.Blue[i] = (ushort)Math.Clamp(256.0 / gamma * i, 0, 65535);
                 }
-                return SetDeviceGammaRamp(dc, ref ramp);
+                if (SetDeviceGammaRamp(dc, ref ramp)) applied++;
             }
-            finally { ReleaseDC(IntPtr.Zero, dc); }
+            return applied > 0;
         }
         catch (Exception ex) { AppEnvironment.Log("Set gamma ramp failed", ex); return false; }
+        finally { ReleaseDisplayDcs(dcs); }
+    }
+
+    /// <summary>
+    /// One DC per active Windows display device (\\\\.\\DISPLAYn), falling back to the desktop DC.
+    /// Gamma ramps are a driver-neutral GDI feature, so the same path works on Intel, AMD and
+    /// NVIDIA adapters and covers multi-monitor setups where GetDC(NULL) only addresses one screen.
+    /// </summary>
+    private static List<(IntPtr Dc, bool Created)> GetDisplayDcs()
+    {
+        var result = new List<(IntPtr Dc, bool Created)>();
+        try
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (uint index = 0; index < 32; index++)
+            {
+                var device = new DISPLAY_DEVICE { cb = (uint)Marshal.SizeOf<DISPLAY_DEVICE>() };
+                if (!EnumDisplayDevicesW(null, index, ref device, 0)) break;
+                if ((device.StateFlags & 0x1) == 0 || string.IsNullOrWhiteSpace(device.DeviceName)) continue;
+                if (!seen.Add(device.DeviceName)) continue;
+                IntPtr dc = CreateDCW("DISPLAY", device.DeviceName, null, IntPtr.Zero);
+                if (dc != IntPtr.Zero) result.Add((dc, true));
+            }
+        }
+        catch { }
+        if (result.Count == 0)
+        {
+            IntPtr desktop = GetDC(IntPtr.Zero);
+            if (desktop != IntPtr.Zero) result.Add((desktop, false));
+        }
+        return result;
+    }
+
+    private static void ReleaseDisplayDcs(List<(IntPtr Dc, bool Created)> dcs)
+    {
+        foreach (var (dc, created) in dcs)
+        {
+            try
+            {
+                if (created) DeleteDC(dc);
+                else ReleaseDC(IntPtr.Zero, dc);
+            }
+            catch { }
+        }
+        dcs.Clear();
     }
 
     // ---------------------------------------------------------------------
@@ -1527,6 +1667,12 @@ public sealed class OsHardwareProvider
 
     private static double? ParseDoubleOrNull(string text)
     {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text.Trim();
+        if (text.StartsWith('[') && text.EndsWith(']')) text = text[1..^1].Trim();
+        if (text.Length == 0 || text.Equals("N/A", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("Not Supported", StringComparison.OrdinalIgnoreCase))
+            return null;
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) return value;
         return null;
     }
@@ -1561,6 +1707,26 @@ public sealed class OsHardwareProvider
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)] public ushort[] Blue;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DISPLAY_DEVICE
+    {
+        public uint cb;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+        public uint StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateDCW(string? lpszDriver, string lpszDevice, string? lpszOutput, IntPtr lpInitData);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
 
@@ -1579,35 +1745,5 @@ public sealed class OsHardwareProvider
     [DllImport("gdi32.dll", SetLastError = true)]
     private static extern bool SetDeviceGammaRamp(IntPtr hDC, ref GAMMARAMP lpRamp);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SP_DEVINFO_DATA
-    {
-        public uint cbSize;
-        public Guid ClassGuid;
-        public uint DevInst;
-        public IntPtr Reserved;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DEVPROPKEY
-    {
-        public Guid fmtid;
-        public uint pid;
-    }
-
     private static readonly IntPtr InvalidHandle = new(-1);
-
-    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, uint flags);
-
-    [DllImport("setupapi.dll", SetLastError = true)]
-    private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
-
-    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool SetupDiGetDevicePropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData,
-        ref DEVPROPKEY propertyKey, out uint propertyType, byte[] propertyBuffer, uint propertyBufferSize,
-        out uint requiredSize, uint flags);
-
-    [DllImport("setupapi.dll", SetLastError = true)]
-    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 }

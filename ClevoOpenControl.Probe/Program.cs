@@ -74,11 +74,33 @@ internal static class Program
             ("PCH temperature", caps.HasPchTemperature),
             ("disk temperature", caps.HasDiskTemperature),
             ("NPU usage", caps.HasNpuUsage),
+            ("P-state control", caps.HasPStateControl),
+            ("EPP control", caps.HasEppControl),
             ("core unpark", caps.HasCoreUnparkControl),
+            ("HAGS", WindowsGraphicsSettingsService.IsSupported),
+            ("Windows power mode", WindowsPowerModeService.IsSupported),
         };
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
         Console.WriteLine($"  power mode mask       0x{caps.PowerModeMask:X} ({string.Join(", ", hardware.GetAvailablePowerModes())})");
+        Console.WriteLine($"  CPU vendor            {caps.CpuVendor} (family 0x{CpuIdentity.Family:X}, model 0x{CpuIdentity.Model:X}, PawnIO needed={CpuIdentity.NeedsPawnIo})");
+        Console.WriteLine($"  GPU vendors           nvidia={caps.HasNvidiaGpu} amd={caps.HasAmdGpu} intel={caps.HasIntelGpu} discrete={caps.HasDiscreteGpu} integrated={caps.HasIntegratedGpu}");
+        Console.WriteLine($"  NPU device            {caps.NpuName ?? "none"}");
+        var gpuSwitch = hardware.GetGpuSwitchInfo();
+        if (gpuSwitch is not null)
+            Console.WriteLine($"  GPU mode              {gpuSwitch.CurrentMode} (iGPU={gpuSwitch.SupportsIntegrated}, hybrid={gpuSwitch.SupportsHybrid}, dynamic={gpuSwitch.SupportsDynamic}, dGPU={gpuSwitch.SupportsDiscrete})");
+        if (caps.HasDiscreteGpu || caps.HasIntegratedGpu)
+        {
+            bool restartOs = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
+            Console.WriteLine($"  GPU activity          supported={hardware.DiscreteGpu.IsSupported}, modeEligible={hardware.DiscreteGpu.IsModeEligible}, restartOs={restartOs}");
+            foreach (var activity in await hardware.DiscreteGpu.GetAdapterActivitiesAsync())
+            {
+                string display = activity.DisplayStateKnown
+                    ? (activity.DisplayConnected ? "attached" : "none")
+                    : "unknown";
+                Console.WriteLine($"    {activity.Name} ({(activity.IsDiscrete ? "discrete" : "integrated")}): power={activity.PowerState}, display={display}, apps={activity.Processes.Count}, restartBlock={hardware.DiscreteGpu.GetRestartBlockReason(activity)}");
+            }
+        }
 
         if (telemetry is not null)
         {

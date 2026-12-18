@@ -112,7 +112,6 @@ public static class DchuProtocol
         if (RecentMutations.TryGetValue(key, out var last) &&
             last.Hash == hash && now - last.Tick < duplicateWindowMs)
         {
-            AppEnvironment.Log($"EC fence: duplicate {key} write skipped");
             return true;
         }
         return false;
@@ -331,7 +330,6 @@ public static class DchuProtocol
                     _writeSettings = writeApp;
                     _setData = setData;
                     _setDataEx = setDataEx;
-                    AppEnvironment.Log($"Loaded InsydeDCHU from {candidate} (packageEx={setDataEx is not null})");
                     return true;
                 }
                 catch (Exception ex)

@@ -9,154 +9,164 @@
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
-            <controls:AdaptiveCardPanel x:Name="SettingsPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="520" MaxColumns="3">
-            <!-- General -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LanguageLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="LanguageCombo_SelectionChanged" />
-                    </Grid>
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
-                    </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- OSD -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="OsdTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="OsdEnableLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:Button x:Name="OsdPreviewButton" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
-                            <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center" Click="OsdToggle_Click" FocusVisualStyle="{x:Null}" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="OsdOpacityLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                        <Grid Grid.Column="1">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
-                            <Slider x:Name="OsdOpacitySlider" Minimum="20" Maximum="100" SmallChange="1" LargeChange="10"
-                                    ValueChanged="OsdOpacitySlider_ValueChanged" VerticalAlignment="Center" />
-                            <TextBlock x:Name="OsdOpacityValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+            <controls:AdaptiveCardPanel x:Name="SettingsPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
+                <!-- General -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="GeneralTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LanguageLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="LanguageCombo_SelectionChanged" />
                         </Grid>
-                    </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                        <Grid Grid.Column="1">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
-                            <Slider x:Name="OsdDurationSlider" Minimum="1" Maximum="5" SmallChange="1" LargeChange="1"
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Window & startup -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CloseToTrayLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" VerticalAlignment="Center" Click="CloseToTrayToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoStartToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Updates -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="UpdateTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AutoUpdateLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoUpdateToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="UpdateIntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="UpdateIntervalCombo" Grid.Column="1" SelectionChanged="UpdateIntervalCombo_SelectionChanged" />
+                        </Grid>
+                        <TextBlock x:Name="UpdateStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <ui:Button x:Name="CheckUpdateButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                                       Click="CheckUpdateButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="OpenUpdateButton" Style="{StaticResource AppButtonStyle}"
+                                       Click="OpenUpdateButton_Click" IsEnabled="False" Margin="0,0,0,6" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- OSD -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="OsdTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="OsdEnableLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button x:Name="OsdPreviewButton" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
+                                <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center" Click="OsdToggle_Click" FocusVisualStyle="{x:Null}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="OsdOpacityLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                            <Slider x:Name="OsdOpacitySlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    ValueChanged="OsdOpacitySlider_ValueChanged" VerticalAlignment="Center" />
+                            <TextBlock x:Name="OsdOpacityValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                            <Slider x:Name="OsdDurationSlider" Grid.Column="1" Minimum="1" Maximum="5" SmallChange="1" LargeChange="1"
                                     TickFrequency="1" IsSnapToTickEnabled="True" TickPlacement="BottomRight"
                                     ValueChanged="OsdDurationSlider_ValueChanged" VerticalAlignment="Center" />
-                            <TextBlock x:Name="OsdDurationValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+                            <TextBlock x:Name="OsdDurationValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- Window & startup -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="WindowTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="StartupBehaviorLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="StartupBehaviorCombo" Grid.Column="1" SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
-                    </Grid>
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock x:Name="CloseToTrayLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock x:Name="CloseToTrayDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" VerticalAlignment="Center" Click="CloseToTrayToggle_Click" FocusVisualStyle="{x:Null}" />
-                    </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock x:Name="AutoStartDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center" Click="AutoStartToggle_Click" FocusVisualStyle="{x:Null}" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- CC coexistence -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock x:Name="CcShieldLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock x:Name="CcShieldDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="CcShieldToggle" Grid.Column="1" VerticalAlignment="Center" Click="CcShieldToggle_Click" FocusVisualStyle="{x:Null}" />
-                    </Grid>
-                    <ui:Button x:Name="ImportCleanButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                               HorizontalAlignment="Left" Click="ImportCleanButton_Click" />
-                    <TextBlock x:Name="ImportCleanDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                </StackPanel>
-            </Border>
-
-            <!-- Drivers -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <TextBlock x:Name="DriversDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
-
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ComponentsStatusGlyph" FontFamily="{StaticResource IconFontFamily}" FontSize="14"
-                                   VerticalAlignment="Top" Margin="0,1,8,0" />
-                        <StackPanel Grid.Column="1">
-                            <TextBlock x:Name="ComponentsStatusLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock x:Name="ComponentsStatusText" Style="{StaticResource SubtleTextStyle}"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
-                    <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,6" />
-                    <StackPanel x:Name="AcpiDevicePanel" Margin="0,0,0,10" />
-
-                    <StackPanel Orientation="Horizontal">
-                        <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
-                        <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" />
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
 
-            <!-- Logs -->
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel>
-                    <TextBlock x:Name="LogsTitle" Style="{StaticResource SectionTitleStyle}" />
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LogRetentionLabel" Style="{StaticResource MetricLabelStyle}" />
-                        <ComboBox x:Name="LogRetentionCombo" Grid.Column="1" SelectionChanged="LogRetentionCombo_SelectionChanged" />
-                    </Grid>
-                    <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" HorizontalAlignment="Left" />
-                </StackPanel>
-            </Border>
+                <!-- Control Center coexistence -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="CcTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock x:Name="CcShieldLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="CcShieldDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                            </StackPanel>
+                            <ui:ToggleSwitch x:Name="CcShieldToggle" Grid.Column="1" VerticalAlignment="Center" Click="CcShieldToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
+                        <ui:Button x:Name="ImportCleanButton" Style="{StaticResource AppButtonStyle}"
+                                   HorizontalAlignment="Left" Click="ImportCleanButton_Click" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Drivers & prerequisites -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="DriversTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ComponentsStatusGlyph" FontFamily="{StaticResource IconFontFamily}" FontSize="14"
+                                       VerticalAlignment="Top" Margin="0,1,8,0" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="ComponentsStatusLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="ComponentsStatusText" Style="{StaticResource SubtleTextStyle}"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
+                        <TextBlock x:Name="AcpiStatusLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,6" />
+                        <StackPanel x:Name="AcpiDevicePanel" Margin="0,0,0,8" />
+
+                        <WrapPanel>
+                            <ui:Button x:Name="SetupHelperButton" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="OpenInstallButton" Style="{StaticResource AppButtonStyle}" Click="OpenInstallButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Logs -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="LogsTitle" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LogRetentionLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="LogRetentionCombo" Grid.Column="1" SelectionChanged="LogRetentionCombo_SelectionChanged" />
+                        </Grid>
+                        <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Border>
             </controls:AdaptiveCardPanel>
         </StackPanel>
     </ScrollViewer>

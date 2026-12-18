@@ -34,6 +34,7 @@ public sealed class PawnIoPmtPchTemperature : IDisposable
             if (_initAttempted) return _device is not null;
             _initAttempted = true;
             if (AppEnvironment.IsSafeMode) return false;
+            if (!CpuIdentity.IsIntel) return false;
 
             var device = PawnIoDevice.TryLoadModule("IntelOOBMSM.bin", out var error);
             if (device is null)
@@ -68,7 +69,6 @@ public sealed class PawnIoPmtPchTemperature : IDisposable
             _device = device;
             _pchByteOffset = pchOffset;
             _barSize = barSize;
-            AppEnvironment.Log($"PCH temperature: PMT aggregator mapped (bar=0x{barSize:X}, PchTemp offset=0x{pchOffset:X})");
             return true;
         }
     }
