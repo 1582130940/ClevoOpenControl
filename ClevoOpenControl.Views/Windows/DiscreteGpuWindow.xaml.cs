@@ -33,20 +33,24 @@ public partial class DiscreteGpuWindow : FluentWindow
     {
         InitializeComponent();
         ApplyLanguage();
-        Loaded += async (_, _) => await RefreshInternalAsync();
+        Loaded += async (_, _) =>
+        {
+            double maxHeight = SystemParameters.WorkArea.Height - 40;
+            if (maxHeight > 320) MaxHeight = maxHeight;
+            await RefreshInternalAsync();
+        };
     }
 
     private void ApplyLanguage()
     {
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["Gpu.Manage.Title"];
-        HeadingText.Text = loc["Gpu.Manage.Title"];
         SubtitleText.Text = loc["Gpu.Manage.Subtitle"];
         AdapterLabel.Text = loc["Gpu.Manage.Adapter"];
         StatusTitle.Text = loc["Gpu.Manage.StatusTitle"];
         ProcessTitle.Text = loc["Gpu.Manage.ProcessTitle"];
         RefreshButton.Content = loc["Gpu.Manage.Refresh"];
-        CloseAppsButton.Content = loc["Gpu.Manage.CloseApps"];
+        CloseAppsButton.Content = loc["Gpu.Manage.CloseAllApps"];
         RestartGpuButton.Content = loc["Gpu.Manage.RestartGpu"];
         CloseButton.Content = loc["Common.OK"];
         RestartHintText.Text = loc["Gpu.Manage.RestartHint"];
@@ -158,19 +162,12 @@ public partial class DiscreteGpuWindow : FluentWindow
         StateDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrush);
 
         bool active = activity.PowerState == GpuPowerState.Active;
-        DisplayText.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        DisplayText.Text = !activity.DisplayStateKnown
-            ? loc["Gpu.Manage.DisplayUnknown"]
-            : activity.DisplayConnected
-                ? loc["Gpu.Manage.DisplayConnected"]
-                : loc["Gpu.Manage.DisplayDisconnected"];
-
         bool showBlock = active && reason != DiscreteGpuBlockReason.None;
         BlockReasonText.Visibility = showBlock ? Visibility.Visible : Visibility.Collapsed;
         BlockReasonText.Text = showBlock
             ? string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(reason))
             : string.Empty;
-        RestartHintText.Visibility = activity.IsDiscrete ? Visibility.Visible : Visibility.Collapsed;
+        RestartHintText.Visibility = activity.IsDiscrete && !showBlock ? Visibility.Visible : Visibility.Collapsed;
 
         ProcessTitle.Text = activity.Processes.Count > 0
             ? $"{loc["Gpu.Manage.ProcessTitle"]} ({activity.Processes.Count})"

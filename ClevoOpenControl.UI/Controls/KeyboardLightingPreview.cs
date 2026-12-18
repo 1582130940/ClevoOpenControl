@@ -256,13 +256,23 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         PerKeyChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double width = double.IsInfinity(availableSize.Width)
+            ? PerKeyLayout.Width
+            : Math.Max(120, availableSize.Width);
+        double natural = width * PerKeyLayout.Height / PerKeyLayout.Width + 12;
+        double height = double.IsInfinity(availableSize.Height) ? natural : Math.Min(availableSize.Height, natural);
+        return new Size(width, Math.Max(64, height));
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
         if (w < 20 || h < 20) return;
 
-        double padX = Math.Max(10, w * 0.026);
-        double padY = Math.Max(8, h * 0.055);
+        double padX = Math.Max(6, w * 0.02);
+        double padY = Math.Max(4, h * 0.03);
         double availW = w - padX * 2;
         double availH = h - padY * 2;
         if (availW <= 10 || availH <= 10) return;

@@ -22,8 +22,8 @@
                             <TextBlock x:Name="KeyboardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </DockPanel>
 
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,4">
-                            <controls:KeyboardLightingPreview x:Name="KeyboardPreview" Height="218" Margin="0,0,0,4" />
+                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,6">
+                            <controls:KeyboardLightingPreview x:Name="KeyboardPreview" />
                         </Border>
                         <TextBlock x:Name="KeyboardSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
@@ -94,11 +94,11 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <ui:ToggleSwitch x:Name="SleepToggle" Margin="0,0,10,0" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
                                 <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepHoursBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
+                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepMinutesBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
+                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <TextBox x:Name="SleepSecondsBox" Width="44" Margin="0,0,8,0" MaxLength="2" Padding="0" TextAlignment="Center" />
+                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Width="42" Margin="0,0,8,0" MaxLength="2" />
                                 <ui:Button x:Name="SleepApplyButton" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" />
                             </StackPanel>
                         </Grid>

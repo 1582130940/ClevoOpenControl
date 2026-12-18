@@ -335,6 +335,7 @@
 
             <!-- Compact numeric field: fixed 32px height, centered text, consistent font size. -->
             <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                <Setter Property="Width" Value="64" />
                 <Setter Property="Height" Value="32" />
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="Padding" Value="4,0" />
@@ -496,14 +497,27 @@
                 </Setter>
             </Style>
 
-            <!-- Fluent slider: rounded track, accent fill, optional bottom tick/detent marks. -->
-            <Style x:Key="SliderTrackSegmentStyle" TargetType="RepeatButton">
+            <!-- Fluent slider: rounded outer track ends and square inner ends meeting the thumb. -->
+            <Style x:Key="SliderDecreaseTrackStyle" TargetType="RepeatButton">
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="IsTabStop" Value="False" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="RepeatButton">
-                            <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"
+                            <Border Height="4" CornerRadius="2,0,0,2" Background="{TemplateBinding Background}"
+                                    VerticalAlignment="Center" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="SliderIncreaseTrackStyle" TargetType="RepeatButton">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="IsTabStop" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RepeatButton">
+                            <Border Height="4" CornerRadius="0,2,2,0" Background="{TemplateBinding Background}"
                                     VerticalAlignment="Center" />
                         </ControlTemplate>
                     </Setter.Value>
@@ -518,8 +532,7 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Thumb">
                             <Grid Background="Transparent">
-                                <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}"
-                                         Stroke="{DynamicResource SolidBackgroundFillColorBaseBrush}" StrokeThickness="2" />
+                                <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}" />
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
                             </Grid>
                             <ControlTemplate.Triggers>
@@ -551,7 +564,7 @@
                                 <Track x:Name="PART_Track" Grid.Row="0" Height="22" VerticalAlignment="Center" Focusable="False">
                                     <Track.DecreaseRepeatButton>
                                         <RepeatButton Command="{x:Static Slider.DecreaseLarge}"
-                                                      Style="{StaticResource SliderTrackSegmentStyle}"
+                                                      Style="{StaticResource SliderDecreaseTrackStyle}"
                                                       Background="{DynamicResource AccentFillColorDefaultBrush}" />
                                     </Track.DecreaseRepeatButton>
                                     <Track.Thumb>
@@ -559,7 +572,7 @@
                                     </Track.Thumb>
                                     <Track.IncreaseRepeatButton>
                                         <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
-                                                      Style="{StaticResource SliderTrackSegmentStyle}"
+                                                      Style="{StaticResource SliderIncreaseTrackStyle}"
                                                       Background="{DynamicResource SliderTrackFill}" />
                                     </Track.IncreaseRepeatButton>
                                 </Track>

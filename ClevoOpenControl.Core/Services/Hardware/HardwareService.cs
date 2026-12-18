@@ -475,7 +475,10 @@ public sealed partial class HardwareService : IDisposable
         // CPU temperature and package power are read through PawnIO IntelMSR first; the EC/thermal zone
         // readings are only a capability fallback.
         bool hasFanOffset = hasDchu && fanOffsetAllowed && DchuProtocol.TryReadApp(4, 7, 1, out _);
-        bool hasTurboSwitch = hasDchu && DchuProtocol.TryReadApp(4, 8, 1, out _);
+        // Turbo fan switch requires the v1.0 capability packet flag byte 16 bit 4 and a readable
+        // AppSettings slot; a readable AppSettings byte alone does not prove firmware support.
+        bool turboSwitchCap = extendedCap && cap is not null && cap.Length > 16 && (cap[16] & 0x10) != 0;
+        bool hasTurboSwitch = hasDchu && turboSwitchCap && DchuProtocol.TryReadApp(4, 8, 1, out _);
         // Power mode support comes from the live BIOS capability packet (never the stale page-7
         // cache): byte 17 low nibble is a bitmask for hardware modes 0-3. When the packet has
         // no explicit mask, WMI16 bit0 declares the base four modes (upstream DCHU contract).

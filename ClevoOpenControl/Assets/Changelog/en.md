@@ -1,3 +1,10 @@
+## 0.0.2.17
+- Turbo fan now requires the v1.0 capability packet flag byte 16 bit 4 and a readable AppSettings slot; unsupported controls stay hidden instead of failing after a click.
+- Fan mode restrictions apply before any write: Noiseless is limited to Automatic mode, Turbo fan is unavailable in Custom mode and while Noiseless is active, and Custom is unavailable while Turbo fan is on; blocked controls show a caution icon and explain why.
+- The GPU management window uses a single title, sizes its height to content, keeps process rows clear of the scrollbar and labels the bulk action Close all apps.
+- Misc Fn key badges are centered, fan curve headers align with their columns, numeric inputs share one compact size, keyboard preview height follows its width and the duplicate Updates card was removed from About.
+- Probe reports turbo fan switch and fan offset capabilities.
+
 ## 0.0.2.16
 - GPU activity management is now available in every GPU mode and covers both integrated and discrete adapters: the dialog lets you select each GPU and list or close the apps using it. Restarting the GPU device remains limited to a discrete GPU in Hybrid or Dynamic mode with no display attached.
 - Unified slider rendering across all pages: track segments no longer draw stray caps at the minimum or maximum and tick marks align with the thumb travel. Stepped sliders keep detent ticks while continuous ranges stay tick-free.

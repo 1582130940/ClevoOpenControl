@@ -387,7 +387,8 @@ public partial class DashboardPage : UserControl
     private void ReloadFanRuleOptions()
     {
         var loc = AppServices.Loc;
-        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
+        bool turboFanOn = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
+        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo, turboFanOn);
         var current = AppServices.Hardware.GetFanMode();
         if (options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });

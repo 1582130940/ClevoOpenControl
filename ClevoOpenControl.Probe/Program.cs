@@ -56,6 +56,8 @@ internal static class Program
             ("power modes", caps.HasPowerModes),
             ("fan control", caps.HasFanControl),
             ("fan turbo/maxq", caps.HasFanTurbo),
+            ("fan turbo switch", caps.HasTurboFanSwitch),
+            ("fan offset", caps.HasFanOffsetControl),
             ("noiseless mode", caps.HasNoiselessMode),
             ("PL1/PL2", caps.HasPl1Pl2),
             ("GPU switch", caps.HasGpuSwitch),
@@ -83,6 +85,8 @@ internal static class Program
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
         Console.WriteLine($"  power mode mask       0x{caps.PowerModeMask:X} ({string.Join(", ", hardware.GetAvailablePowerModes())})");
+        if (caps.HasPowerModes) Console.WriteLine($"  power mode             {hardware.GetPowerMode()}");
+        if (caps.HasFanControl) Console.WriteLine($"  fan mode               {hardware.GetFanMode()}");
         Console.WriteLine($"  CPU vendor            {caps.CpuVendor} (family 0x{CpuIdentity.Family:X}, model 0x{CpuIdentity.Model:X}, PawnIO needed={CpuIdentity.NeedsPawnIo})");
         Console.WriteLine($"  GPU vendors           nvidia={caps.HasNvidiaGpu} amd={caps.HasAmdGpu} intel={caps.HasIntelGpu} discrete={caps.HasDiscreteGpu} integrated={caps.HasIntegratedGpu}");
         Console.WriteLine($"  NPU device            {caps.NpuName ?? "none"}");

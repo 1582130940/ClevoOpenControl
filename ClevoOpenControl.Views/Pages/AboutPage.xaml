@@ -6,52 +6,32 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
-            <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
-
-            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="380" MaxColumns="2" StretchRows="True">
-                <!-- Application -->
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="44" Height="44"
-                                   VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
-                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="AboutTitle" FontSize="16" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock x:Name="AboutSubtitle" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            </StackPanel>
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="44" Height="44"
+                               VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="AboutTitle" FontSize="16" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="AboutSubtitle" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <WrapPanel>
-                            <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="DonationButton" Style="{StaticResource AppButtonStyle}" Click="DonationButton_Click" Margin="0,0,0,6" />
-                        </WrapPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
                     </StackPanel>
-                </Border>
-
-                <!-- Updates -->
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <TextBlock x:Name="UpdatesTitle" Style="{StaticResource SectionTitleStyle}" />
-                        <TextBlock x:Name="UpdateStatusText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                        <WrapPanel>
-                            <ui:Button x:Name="CheckUpdateButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                       Click="CheckUpdateButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="OpenReleaseButton" Style="{StaticResource AppButtonStyle}"
-                                       Click="OpenReleaseButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}"
-                                       Click="ChangelogButton_Click" Margin="0,0,0,6" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-            </controls:AdaptiveCardPanel>
+                    <WrapPanel>
+                        <ui:Button x:Name="GitHubButton" Style="{StaticResource AppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6" />
+                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource AppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,8,6" />
+                        <ui:Button x:Name="DonationButton" Style="{StaticResource AppButtonStyle}" Click="DonationButton_Click" Margin="0,0,0,6" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
 
             <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="2,10,2,0" />
         </StackPanel>
