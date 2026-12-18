@@ -489,7 +489,7 @@ public partial class DashboardPage : UserControl
     private void UpdateGpuActivityUi(GpuAdapterActivity activity)
     {
         var loc = AppServices.Loc;
-        string appsText = string.Format(loc["Gpu.Activity.Apps"], activity.Processes.Count);
+        string appsText = string.Format(loc["Gpu.Activity.Apps"], activity.AppCount);
         string status;
         string dotBrush;
         if (activity.PowerState == GpuPowerState.Active)

@@ -164,7 +164,10 @@
                             <TextBlock x:Name="LogRetentionLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="LogRetentionCombo" Grid.Column="1" SelectionChanged="LogRetentionCombo_SelectionChanged" />
                         </Grid>
-                        <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" HorizontalAlignment="Left" />
+                        <WrapPanel>
+                            <ui:Button x:Name="OpenLogsButton" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" Margin="0,0,8,6" />
+                            <ui:Button x:Name="ExportDiagnosticsButton" Style="{StaticResource AppButtonStyle}" Click="ExportDiagnosticsButton_Click" Margin="0,0,0,6" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

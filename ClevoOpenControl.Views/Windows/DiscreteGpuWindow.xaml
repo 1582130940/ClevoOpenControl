@@ -4,7 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="620" MinWidth="540" SizeToContent="Height"
+                 Width="720" MinWidth="620" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -65,9 +65,15 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
-                            <ui:Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="True" Click="AutoRefreshToggle_Click"
+                                                 VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
+                                <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <ui:Button x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
                         <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                         <ScrollViewer x:Name="ProcessScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -98,19 +104,31 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                                           VerticalAlignment="Center" Margin="0,0,8,0"
-                                                          AutomationProperties.Name="{Binding Name}" />
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                          AutomationProperties.Name="{Binding DisplayName}" />
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
                                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                                                TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding Path}" Style="{StaticResource CaptionTextStyle}"
-                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Path}" />
+                                                    <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}"
+                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding DetailText}" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="2" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
-                                                           VerticalAlignment="Center" Margin="12,0,0,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding UsageText}" Style="{StaticResource MetricLabelStyle}"
+                                                           FontWeight="SemiBold" TextAlignment="Right" MinWidth="52"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                           VerticalAlignment="Center" Margin="12,0,0,0"
+                                                           ToolTip="{Binding UsageText}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
+                                                           VerticalAlignment="Center" Margin="12,0,0,0"
+                                                           ToolTip="{Binding PidToolTip}" />
+                                                <ui:Button Grid.Column="4" Content="{Binding CloseLabel}" ToolTip="{Binding CloseToolTip}"
+                                                           Style="{StaticResource AppButtonStyle}" Click="CloseGroupButton_Click"
+                                                           Padding="8,0" MinHeight="26" FontSize="11.5"
+                                                           VerticalAlignment="Center" Margin="10,0,0,0" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>

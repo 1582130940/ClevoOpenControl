@@ -25,7 +25,9 @@ public sealed class DiscreteGpuProcessInfo
 {
     public int Pid { get; init; }
     public string Name { get; init; } = string.Empty;
+    public string DisplayName { get; init; } = string.Empty;
     public string Path { get; init; } = string.Empty;
+    public double? GpuUsagePercent { get; set; }
 }
 
 /// <summary>Power state, display attachment and user apps for one display adapter.</summary>
@@ -38,6 +40,10 @@ public sealed class GpuAdapterActivity
     public bool DisplayStateKnown { get; init; }
     public bool DisplayConnected { get; init; }
     public IReadOnlyList<DiscreteGpuProcessInfo> Processes { get; init; } = [];
+    public int AppCount => Processes
+        .Select(p => string.IsNullOrWhiteSpace(p.Path) ? p.Name : p.Path)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Count();
     public bool IsPoweredOff => PowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
 }
 
@@ -74,6 +80,7 @@ public sealed class DiscreteGpuService : IDisposable
 
     private readonly HardwareService _hardware;
     private readonly DgpuPowerService _power = new();
+    private readonly GpuPerfCounterSampler _perfSampler = new();
     private readonly SemaphoreSlim _restartGate = new(1, 1);
     private readonly object _adapterGate = new();
     private IReadOnlyList<GpuAdapterInfo> _adapters = [];
@@ -431,13 +438,17 @@ public sealed class DiscreteGpuService : IDisposable
             try
             {
                 string[] instances = new PerformanceCounterCategory("GPU Engine").GetInstanceNames();
+                var seenPids = new HashSet<int>();
                 foreach (string instance in instances)
                 {
                     if (!adapter.MatchesPerfCounterInstance(instance)) continue;
                     int pid = ParsePidFromInstance(instance);
-                    if (pid <= 4 || pid == Environment.ProcessId || result.ContainsKey(pid)) continue;
+                    if (pid <= 4 || pid == Environment.ProcessId || !seenPids.Add(pid)) continue;
                     if (TryResolveProcess(pid, null, out var info)) result[pid] = info;
                 }
+                var usage = _perfSampler.SampleProcessUtilization(inst => adapter.MatchesPerfCounterInstance(inst));
+                foreach (var (pid, percent) in usage)
+                    if (result.TryGetValue(pid, out var info)) info.GpuUsagePercent = percent;
             }
             catch { }
         }
@@ -477,7 +488,7 @@ public sealed class DiscreteGpuService : IDisposable
             if (string.IsNullOrWhiteSpace(path)) return false;
             string name = string.IsNullOrWhiteSpace(modulePath) ? process.ProcessName : Path.GetFileName(path);
             if (IsProtected(pid, name, path)) return false;
-            info = new DiscreteGpuProcessInfo { Pid = pid, Name = name, Path = path };
+            info = new DiscreteGpuProcessInfo { Pid = pid, Name = name, DisplayName = ResolveDisplayName(name, path), Path = path };
             return true;
         }
         catch
@@ -485,6 +496,18 @@ public sealed class DiscreteGpuService : IDisposable
             // Process exited between the GPU snapshot and this lookup.
             return false;
         }
+    }
+
+    private static string ResolveDisplayName(string name, string path)
+    {
+        try
+        {
+            var version = FileVersionInfo.GetVersionInfo(path);
+            if (!string.IsNullOrWhiteSpace(version.FileDescription)) return version.FileDescription.Trim();
+            if (!string.IsNullOrWhiteSpace(version.ProductName)) return version.ProductName.Trim();
+        }
+        catch { }
+        return name;
     }
 
     private static List<DiscreteGpuProcessInfo> QueryNvidiaProcesses(string nvidiaSmi)
@@ -581,6 +604,7 @@ public sealed class DiscreteGpuService : IDisposable
         if (_disposed) return;
         _disposed = true;
         try { _power.Dispose(); } catch { }
+        try { _perfSampler.Dispose(); } catch { }
         try { _restartGate.Dispose(); } catch { }
     }
 
@@ -596,8 +620,10 @@ public sealed class DiscreteGpuService : IDisposable
             DisplayConnected = false,
             Processes =
             [
-                new DiscreteGpuProcessInfo { Pid = 4200, Name = "example-game.exe", Path = @"C:\Program Files\Example\example-game.exe" },
-                new DiscreteGpuProcessInfo { Pid = 5120, Name = "example-browser.exe", Path = @"C:\Program Files\Example\example-browser.exe" },
+                new DiscreteGpuProcessInfo { Pid = 4200, Name = "example-game.exe", DisplayName = "Example Game", Path = @"C:\Program Files\Example\example-game.exe", GpuUsagePercent = 24.6 },
+                new DiscreteGpuProcessInfo { Pid = 1820, Name = "chrome.exe", DisplayName = "Google Chrome", Path = @"C:\Program Files\Google\Chrome\Application\chrome.exe", GpuUsagePercent = 8.4 },
+                new DiscreteGpuProcessInfo { Pid = 38904, Name = "chrome.exe", DisplayName = "Google Chrome", Path = @"C:\Program Files\Google\Chrome\Application\chrome.exe", GpuUsagePercent = 1.7 },
+                new DiscreteGpuProcessInfo { Pid = 5120, Name = "example-browser.exe", DisplayName = "Example Browser", Path = @"C:\Program Files\Example\example-browser.exe", GpuUsagePercent = 3.1 },
             ],
         },
         new GpuAdapterActivity
@@ -610,7 +636,7 @@ public sealed class DiscreteGpuService : IDisposable
             DisplayConnected = true,
             Processes =
             [
-                new DiscreteGpuProcessInfo { Pid = 5120, Name = "example-browser.exe", Path = @"C:\Program Files\Example\example-browser.exe" },
+                new DiscreteGpuProcessInfo { Pid = 5120, Name = "example-browser.exe", DisplayName = "Example Browser", Path = @"C:\Program Files\Example\example-browser.exe", GpuUsagePercent = 2.4 },
             ],
         },
     ];

@@ -96,6 +96,21 @@
                                 <TextBlock Grid.Column="1" x:Name="MinChargeValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </Grid>
+                        <Grid x:Name="BatteryHealthRow" Style="{StaticResource MetricRowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryHealthLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryHealthValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryCyclesLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryCyclesValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                        </Grid>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />

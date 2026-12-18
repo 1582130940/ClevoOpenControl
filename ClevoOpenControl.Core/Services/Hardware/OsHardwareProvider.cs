@@ -22,6 +22,8 @@ public sealed class OsHardwareProvider : IDisposable
     private readonly GpuPerfCounterSampler _npuPerfSampler = new();
     private long _prevIdle, _prevKernel, _prevUser;
     private bool _hasCpuSample;
+    private bool _batteryCycleQueried;
+    private int? _batteryCycleCount;
 
     // ---------------------------------------------------------------------
     // System identity
@@ -1344,6 +1346,26 @@ public sealed class OsHardwareProvider : IDisposable
     // ---------------------------------------------------------------------
     // Battery
     // ---------------------------------------------------------------------
+    private int? ReadBatteryCycleCount()
+    {
+        if (_batteryCycleQueried) return _batteryCycleCount;
+        _batteryCycleQueried = true;
+        try
+        {
+            using var cycleSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount");
+            foreach (ManagementObject obj in cycleSearcher.Get())
+            {
+                if (obj["CycleCount"] is not null && int.TryParse(obj["CycleCount"].ToString(), out var cycles) && cycles > 0)
+                {
+                    _batteryCycleCount = cycles;
+                    break;
+                }
+            }
+        }
+        catch { /* optional battery cycle class may be absent */ }
+        return _batteryCycleCount;
+    }
+
     public BatteryDetailedInfo? GetBatteryDetails()
     {
         try
@@ -1419,6 +1441,8 @@ public sealed class OsHardwareProvider : IDisposable
             }
             catch { /* optional WMI battery class may be absent */ }
 
+            int? cycleCount = ReadBatteryCycleCount();
+
             // Some ACPI batteries fail the static-data query; fall back to the design voltage
             // and capacity reported through the standard battery class when possible.
             double? designWh = designMWh.HasValue ? designMWh.Value / 1000.0 : null;
@@ -1432,6 +1456,10 @@ public sealed class OsHardwareProvider : IDisposable
                 // Keep design capacity visible as the full-charge capacity when ACPI omits it.
                 designWh = fullWh;
             }
+
+            double? healthPercent = designMWh is > 0 && fullMWh is > 0
+                ? Math.Clamp(fullMWh.Value / designMWh.Value * 100.0, 0, 150)
+                : null;
 
             // On AC without charging (e.g. charge protection holding at 70–80%), report OnAc
             // instead of claiming FullyCharged unless the battery is actually full.
@@ -1455,6 +1483,8 @@ public sealed class OsHardwareProvider : IDisposable
                 ChargeRateW = chargeRateW,
                 DischargeRateW = dischargeRateW,
                 VoltageV = voltageV ?? (designVoltageMv > 0 ? designVoltageMv / 1000.0 : null),
+                HealthPercent = healthPercent,
+                CycleCount = cycleCount,
                 Manufacturer = manufacturer,
                 Model = model,
             };

@@ -280,6 +280,10 @@ public partial class TemperaturePage : UserControl
         }
 
         BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
+        var missingReasons = DiagnosticsService.GetSensorUnavailableReasons(caps, s);
+        SensorHintBar.Title = loc["Sensor.Hint.Title"];
+        SensorHintBar.Message = string.Join(loc["Common.ListSeparator"], missingReasons);
+        SensorHintBar.IsOpen = missingReasons.Count > 0;
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
         string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
