@@ -3,10 +3,10 @@ using ClevoOpenControl.Models;
 namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
-/// Low-latency active fan scheduler for Custom fan mode.
-/// Polls temperatures every 500 ms, evaluates the smooth PCHIP fan curves and applies a
-/// slew-limited duty target. This avoids the 1–2 second lag of the original Control Center
-/// polling loop while keeping fan speed transitions smooth (fast rise, gentle fall).
+/// Active fan scheduler for Custom fan mode.
+/// Polls temperatures once per second, smooths readings and evaluates the PCHIP fan curves
+/// with a deadband and slew-limited duty target so relay-style fan speed oscillation and
+/// high-pitched ramping noise are avoided while staying responsive to sustained load.
 /// </summary>
 public sealed class FanController : IDisposable
 {
@@ -17,11 +17,14 @@ public sealed class FanController : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly DgpuPowerService _dgpu = new();
 
-    private const double HysteresisBandC = 3.0;
-    private const double TempAttackAlpha = 0.65;
-    private const double TempReleaseAlpha = 0.25;
-    private const double MaxSlopeCPerSecond = 10.0;
+    private const int SampleIntervalMs = 1000;
+    private const double HysteresisBandC = 4.0;
+    private const double TempAttackAlpha = 0.45;
+    private const double TempReleaseAlpha = 0.15;
+    private const double MaxSlopeCPerSecond = 6.0;
     private const double PredictionSeconds = 0.5;
+    private const double PredictionMinSlopeCPerSecond = 0.5;
+    private const double TargetDutyDeadbandPercent = 2.5;
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
@@ -32,6 +35,7 @@ public sealed class FanController : IDisposable
     private double _currentDuty = -1;
     private double _lastWrittenDuty = -1;
     private double[] _currentDuties = [];
+    private double[] _targetDuties = [];
     private double[] _lastWrittenDuties = [];
     private DateTime _lastTickUtc = DateTime.UtcNow;
     private DateTime _lastGpuPollUtc = DateTime.MinValue;
@@ -100,7 +104,7 @@ public sealed class FanController : IDisposable
         _lastModeCheckUtc = DateTime.MinValue;
         _stopRequested = false;
         _active = true;
-        try { _timer.Change(TimeSpan.FromMilliseconds(120), TimeSpan.FromMilliseconds(500)); } catch { }
+        try { _timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(SampleIntervalMs)); } catch { }
     }
 
     /// <summary>
@@ -134,6 +138,7 @@ public sealed class FanController : IDisposable
         _currentDuty = -1;
         _lastWrittenDuty = -1;
         _currentDuties = [];
+        _targetDuties = [];
         _lastWrittenDuties = [];
         _consecutiveWriteFailures = 0;
         bool restored = false;
@@ -184,7 +189,7 @@ public sealed class FanController : IDisposable
         }
 
         var caps = _hardware.Capabilities;
-        // PawnIO IntelMSR first; never poll the EC telemetry package from the 500 ms scheduler.
+        // PawnIO IntelMSR first; never poll the EC telemetry package from the 1 s scheduler.
         double? cpuTemp = _hardware.TryReadCpuTemperature(out var msrCpuTemp) ? msrCpuTemp : null;
         if (cpuTemp is null) cpuTemp = _hardware.Os.GetThermalZoneTemperatureC();
         if (cpuTemp is null || cpuTemp < 15 || cpuTemp > 115) cpuTemp = null;
@@ -247,20 +252,24 @@ public sealed class FanController : IDisposable
         _lastCpuSampleUtc = now;
         double cpuSmoothed = UpdateTemperatureFilter(cpuTemp.Value, cpuSampleDt, ref _cpuSmoothedTemp, ref _cpuTempSlope);
 
-        // Asymmetric filtering reacts quickly to rising temperatures and slowly to falling ones.
-        // A short trend prediction lifts the target before a load spike reaches the next curve
-        // point, while 3 °C hysteresis stops duty chatter when temperature hovers near a point.
+        // Asymmetric filtering reacts to rising temperatures faster than falling ones while
+        // damping sensor jitter. A trend prediction is only added when the smoothed slope is
+        // sustained; 4 °C hysteresis stops duty chatter when temperature hovers near a point.
         // The hard thermal guard below still uses the raw temperature reading.
         double cpuControlTemp = ApplyHysteresis(cpuSmoothed, ref _cpuHysteresisTemp);
-        double cpuPredicted = cpuSmoothed + Math.Clamp(_cpuTempSlope, 0, MaxSlopeCPerSecond) * PredictionSeconds;
-        double cpuEvalTemp = Math.Max(cpuControlTemp, cpuPredicted);
+        double cpuPrediction = _cpuTempSlope >= PredictionMinSlopeCPerSecond
+            ? Math.Min(MaxSlopeCPerSecond, _cpuTempSlope) * PredictionSeconds
+            : 0;
+        double cpuEvalTemp = cpuControlTemp + cpuPrediction;
         double? gpuEvalTemp = null;
         if (_cachedGpuTemp.HasValue)
         {
             double gpuSmoothed = _gpuSmoothedTemp ?? _cachedGpuTemp.Value;
             double gpuControlTemp = ApplyHysteresis(gpuSmoothed, ref _gpuHysteresisTemp);
-            double gpuPredicted = gpuSmoothed + Math.Clamp(_gpuTempSlope, 0, MaxSlopeCPerSecond) * PredictionSeconds;
-            gpuEvalTemp = Math.Max(gpuControlTemp, gpuPredicted);
+            double gpuPrediction = _gpuTempSlope >= PredictionMinSlopeCPerSecond
+                ? Math.Min(MaxSlopeCPerSecond, _gpuTempSlope) * PredictionSeconds
+                : 0;
+            gpuEvalTemp = gpuControlTemp + gpuPrediction;
         }
         double cpuDuty;
         double gpuDuty;
@@ -274,33 +283,44 @@ public sealed class FanController : IDisposable
         double target = Math.Max(cpuDuty, gpuDuty);
 
         // Hard thermal guard in case a user curve is too low.
-        double maxTemp = Math.Max(cpuTemp ?? 0, _cachedGpuTemp ?? 0);
+        double maxTemp = Math.Max(cpuTemp.Value, _cachedGpuTemp ?? 0);
         if (maxTemp >= 92) target = 100;
         else if (maxTemp >= 86) target = Math.Max(target, 80);
 
         double dt = Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.1, 1.5);
         _lastTickUtc = now;
         double risingSlope = Math.Max(0, Math.Max(_cpuTempSlope, _gpuTempSlope));
-        double upRate = 85.0 + Math.Min(55.0, risingSlope * 25.0);
-        double downRate = maxTemp >= 80 ? 6.0 : 12.0;
+        double upRate = 25.0 + Math.Min(20.0, risingSlope * 8.0);
+        double downRate = maxTemp >= 80 ? 2.5 : 4.5;
         int count = Math.Clamp(caps.FanCount, 1, 4);
         double[] targets = new double[count];
         for (int i = 0; i < count; i++) targets[i] = target;
-        if (count >= 1 && caps.HasCpuFan) targets[0] = mathGuard(cpuDuty, maxTemp);
-        if (count >= 2 && caps.HasGpuFan) targets[1] = mathGuard(gpuDuty, maxTemp);
-        if (_currentDuties.Length != count)
+        if (count >= 1 && caps.HasCpuFan) targets[0] = MathGuard(cpuDuty, maxTemp);
+        if (count >= 2 && caps.HasGpuFan) targets[1] = MathGuard(gpuDuty, maxTemp);
+        if (_currentDuties.Length != count || _targetDuties.Length != count)
         {
             _currentDuties = (double[])targets.Clone(); // immediate initial response, no startup lag
+            _targetDuties = (double[])targets.Clone();
             _lastWrittenDuties = new double[count];
             for (int i = 0; i < count; i++) _lastWrittenDuties[i] = -1;
         }
         else
         {
+            bool guardActive = maxTemp >= 86;
+            for (int i = 0; i < count; i++)
+            {
+                // A small deadband keeps the target steady when temperature hovers around a
+                // curve knee; thermal guard steps bypass it.
+                if (guardActive || Math.Abs(targets[i] - _targetDuties[i]) >= TargetDutyDeadbandPercent)
+                    _targetDuties[i] = targets[i];
+            }
             for (int i = 0; i < count; i++)
             {
                 double cur = _currentDuties[i];
-                double diff = targets[i] - cur;
-                double rate = diff > 0 ? upRate : downRate; // % per second: fast rise, gentle fall
+                double diff = _targetDuties[i] - cur;
+                double rate = diff > 0
+                    ? (guardActive ? Math.Max(60.0, upRate) : upRate)
+                    : downRate; // % per second: responsive rise, gentle fall
                 double maxStep = rate * dt;
                 _currentDuties[i] = Math.Clamp(cur + Math.Clamp(diff, -maxStep, maxStep), 0, 100);
             }
@@ -312,7 +332,7 @@ public sealed class FanController : IDisposable
             double value = _currentDuties[i];
             if (!double.IsFinite(value)) value = 100;
             rounded[i] = Math.Clamp((int)Math.Round(value), FanCurve.MinDutyPercent, 100);
-            if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 1.0) changed = true;
+            if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 2.0) changed = true;
         }
         _currentDuty = _currentDuties.Length > 0 ? _currentDuties.Max() : 0;
         if (!_active || _stopRequested) return;
@@ -353,7 +373,7 @@ public sealed class FanController : IDisposable
         if (dtSeconds > 0.05)
         {
             double instant = Math.Clamp((next - previous) / dtSeconds, -MaxSlopeCPerSecond, MaxSlopeCPerSecond);
-            slope = slope * 0.5 + instant * 0.5;
+            slope = slope * 0.6 + instant * 0.4;
             // Never keep a positive prediction while the reading is already falling.
             if (rawC <= previous && slope > 0) slope = 0;
         }
@@ -367,7 +387,7 @@ public sealed class FanController : IDisposable
         return anchorC.Value;
     }
 
-    private static double mathGuard(double curveDuty, double maxTemp)
+    private static double MathGuard(double curveDuty, double maxTemp)
     {
         double duty = curveDuty;
         if (maxTemp >= 92) duty = 100;
@@ -383,6 +403,7 @@ public sealed class FanController : IDisposable
         try { Deactivate(); } catch { }
         _active = false;
         try { _timer.Dispose(); } catch { }
+        try { _dgpu.Dispose(); } catch { }
         // Keep _gate alive; a timer callback may still be unwinding during application exit.
     }
 }

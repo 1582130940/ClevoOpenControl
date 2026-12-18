@@ -154,7 +154,7 @@
 
             <Style x:Key="ModeButtonStyle" TargetType="RadioButton">
                 <Setter Property="Margin" Value="0,0,6,6" />
-                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="Padding" Value="8,5" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="FontSize" Value="12.5" />
@@ -333,13 +333,14 @@
                 </Setter>
             </Style>
 
-            <!-- Compact numeric field: fixed 32px height, centered text, consistent font size. -->
+            <!-- Compact numeric field: 54x28 with larger centered digits for readability. -->
             <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                <Setter Property="Width" Value="64" />
-                <Setter Property="Height" Value="32" />
-                <Setter Property="MinHeight" Value="32" />
-                <Setter Property="Padding" Value="4,0" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Width" Value="54" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Padding" Value="2,0" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="TextAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />

@@ -31,7 +31,6 @@ public sealed class FnHotkeyService : IDisposable
     private CancellationTokenSource? _cts;
     private Thread? _thread;
     private bool _disposed;
-    private DateTime _lastModeCycle = DateTime.MinValue;
 
     public event EventHandler<FnHotkeyEventArgs>? HotkeyReceived;
     public bool IsRunning { get; private set; }
@@ -73,16 +72,19 @@ public sealed class FnHotkeyService : IDisposable
     public void Stop()
     {
         Thread? thread;
+        CancellationTokenSource? cts;
         lock (_gate)
         {
-            if (!IsRunning) return;
+            if (!IsRunning && _thread is null && _cts is null) return;
             try { _cts?.Cancel(); } catch { }
             thread = _thread;
+            cts = _cts;
             _thread = null;
             _cts = null;
             IsRunning = false;
         }
         try { if (thread is not null && thread.IsAlive) thread.Join(1500); } catch { }
+        try { cts?.Dispose(); } catch { }
     }
 
     private void Run(CancellationToken token)
@@ -317,8 +319,11 @@ public sealed class FnHotkeyService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
         Stop();
     }
 

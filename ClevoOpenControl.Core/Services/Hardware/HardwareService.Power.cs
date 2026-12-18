@@ -91,6 +91,15 @@ public sealed partial class HardwareService
     public bool TryReadLivePl1Pl2(out double pl1, out double pl2) =>
         TryReadLivePl1Pl2(out pl1, out pl2, out _, out _);
 
+    /// <summary>Reads the firmware-managed PL4 peak power limit from MSR 0x601 (read-only).</summary>
+    public bool TryReadLivePl4(out double pl4)
+    {
+        if (AppEnvironment.IsSafeMode) { pl4 = 240; return true; }
+        pl4 = 0;
+        if (!CpuIdentity.IsIntel) return false;
+        return Msr.TryReadRapPl4PowerLimit(out pl4);
+    }
+
     public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null)
     {
         if (pl1 < PowerLimitMinWatts || pl1 > PowerLimitMaxWatts ||

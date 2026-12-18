@@ -563,10 +563,10 @@ public partial class LightingPage : UserControl
         var icon = new VectorIcon
         {
             Kind = kind,
-            Width = 16,
-            Height = 16,
+            Width = 15,
+            Height = 15,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0),
+            Margin = new Thickness(0, 2, 6, 0),
         };
         icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorPrimaryBrush");
         panel.Children.Add(icon);
@@ -1333,7 +1333,6 @@ public partial class LightingPage : UserControl
         KeyboardResetButton.ToolTip = loc["Lighting.ResetTip"];
         SleepTitle.Text = loc["Lighting.SleepTimer"];
         SleepNote.Text = loc["Lighting.SleepTimer.Note"];
-        SleepEnableLabel.Text = loc["Lighting.SleepTimer.Enable"];
         SleepHoursLabel.Text = loc["Lighting.SleepTimer.Hours"];
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
         SleepSecondsLabel.Text = loc["Lighting.SleepTimer.Seconds"];

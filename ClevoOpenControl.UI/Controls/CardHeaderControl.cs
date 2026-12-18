@@ -21,7 +21,7 @@ public sealed class CardHeaderControl : StackPanel
     {
         Width = 16,
         Height = 16,
-        Margin = new Thickness(0, 0, 8, 0),
+        Margin = new Thickness(0, 1.5, 8, 0),
         VerticalAlignment = VerticalAlignment.Center,
         Visibility = Visibility.Collapsed,
     };

@@ -107,13 +107,22 @@ public partial class SettingsPage : UserControl
         IntervalCombo.ItemsSource = _intervalOptions;
         LogRetentionCombo.ItemsSource = _logRetentionOptions;
         UpdateIntervalCombo.ItemsSource = _updateIntervalOptions;
-        AppServices.UpdateScheduler.Checked += OnUpdateCheckCompleted;
-        ThemeService.ThemeApplied += (_, _) => SyncThemeSelection();
         Loaded += (_, _) =>
         {
+            AppServices.UpdateScheduler.Checked -= OnUpdateCheckCompleted;
+            AppServices.UpdateScheduler.Checked += OnUpdateCheckCompleted;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
             if (!_initialized) { _initialized = true; LoadFromSettings(); }
         };
+        Unloaded += (_, _) =>
+        {
+            AppServices.UpdateScheduler.Checked -= OnUpdateCheckCompleted;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+        };
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => SyncThemeSelection();
 
     public void OnNavigatedTo()
     {
@@ -235,7 +244,7 @@ public partial class SettingsPage : UserControl
             Width = 16,
             Height = 16,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 2, 6, 0),
         };
         glyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");

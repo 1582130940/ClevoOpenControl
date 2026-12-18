@@ -62,8 +62,9 @@ The following community projects were studied for protocol details, hardware cap
 - **[THRM](https://github.com/TIANLI0/THRM)** by TIANLI0 — trend hover readout, drag-selected time range, zoom reset and
   append-only history persistence.
 - **[clevo-cc-linux](https://github.com/aipno/clevo-cc-linux)** by aipno — page 7 V0/V1 capability layout, read-only GCMD
-  fallback and Rust workspace structure. **[Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux)**
-  shares the same protocol findings.
+  fallback and Rust workspace structure.
+- **[Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux)** by BoringNeko — Clevo Control Center 3.0
+  Linux protocol reference.
 - **[custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app)**
   by Ömer Faruk BORAN — page 7 capability bit map used to cross-check turbo fan and fan offset gating.
 - **[ClevoThermal](https://github.com/ren85688/ClevoThermal)** by ren85688 — WMI fan backend reference and PCIe ASPM cooling

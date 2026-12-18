@@ -257,6 +257,7 @@ public partial class BatteryPage : UserControl
     private void RenderChargeInfo(ChargeModeInfo? info)
     {
         _loading = true;
+        ChargeApplyButton.IsEnabled = false;
         try
         {
             if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode)
@@ -289,29 +290,70 @@ public partial class BatteryPage : UserControl
             if (!info.Enabled)
             {
                 RbMaximum.IsChecked = true;
-                CustomPanel.Visibility = Visibility.Collapsed;
             }
             else if (info.StartPercent == 70 && info.StopPercent == 80 && starts.Contains(70) && stops.Contains(80))
             {
                 RbRecommended.IsChecked = true;
-                CustomPanel.Visibility = Visibility.Collapsed;
             }
             else
             {
                 RbCustom.IsChecked = true;
-                CustomPanel.Visibility = Visibility.Visible;
             }
             RbCustom.IsEnabled = starts.Count > 0 && stops.Count > 0;
             var hasRecommended = starts.Contains(70) && stops.Contains(80);
             RbRecommended.IsEnabled = hasRecommended;
+            UpdateCustomPanelState();
         }
-        finally { _loading = false; }
+        finally
+        {
+            _loading = false;
+            UpdateChargeApplyState();
+        }
+    }
+
+    private void UpdateCustomPanelState()
+    {
+        if (CustomPanel is null) return;
+        bool enabled = RbCustom.IsChecked == true && RbCustom.IsEnabled;
+        CustomPanel.IsEnabled = enabled;
+        CustomPanel.IsHitTestVisible = enabled;
+    }
+
+    private void UpdateChargeApplyState()
+    {
+        if (ChargeApplyButton is null) return;
+        if (_loading || _chargeInfo is null || ChargeOptionsPanel.Visibility != Visibility.Visible)
+        {
+            ChargeApplyButton.IsEnabled = false;
+            return;
+        }
+        var info = _chargeInfo;
+        var starts = info.AllowedStarts;
+        var stops = info.AllowedStops;
+        bool hasRecommended = starts.Contains(70) && stops.Contains(80);
+        var currentMode = !info.Enabled ? BatteryChargeMode.Maximum
+            : info.StartPercent == 70 && info.StopPercent == 80 && hasRecommended
+                ? BatteryChargeMode.Recommended
+                : BatteryChargeMode.Custom;
+        var selectedMode = RbMaximum.IsChecked == true ? BatteryChargeMode.Maximum
+            : RbRecommended.IsChecked == true ? BatteryChargeMode.Recommended
+            : BatteryChargeMode.Custom;
+        bool customValid = selectedMode != BatteryChargeMode.Custom ||
+                           (CustomStartCombo.SelectedItem is int start &&
+                            CustomStopCombo.SelectedItem is int stop &&
+                            start < stop && starts.Contains(start) && stops.Contains(stop));
+        bool customChanged = selectedMode == BatteryChargeMode.Custom &&
+                             currentMode == BatteryChargeMode.Custom &&
+                             (CustomStartCombo.SelectedItem is not int s || s != info.StartPercent ||
+                              CustomStopCombo.SelectedItem is not int t || t != info.StopPercent);
+        bool changed = selectedMode != currentMode || customChanged;
+        ChargeApplyButton.IsEnabled = changed && customValid;
     }
 
     private void ChargeMode_Checked(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        CustomPanel.Visibility = RbCustom.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCustomPanelState();
+        if (!_loading) UpdateChargeApplyState();
     }
 
     private void CustomThreshold_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -324,6 +366,7 @@ public partial class BatteryPage : UserControl
             var next = stops.FirstOrDefault(v => v > start);
             if (next != 0) CustomStopCombo.SelectedItem = next;
         }
+        UpdateChargeApplyState();
     }
 
     private void ChargeApplyButton_Click(object sender, RoutedEventArgs e)

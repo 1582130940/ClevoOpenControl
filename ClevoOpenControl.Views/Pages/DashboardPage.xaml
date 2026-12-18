@@ -13,7 +13,7 @@
             <ui:InfoBar x:Name="ComponentsBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Live telemetry: cards reflow between 4, 2 and 1 columns -->
-            <controls:AdaptiveCardPanel x:Name="TelemetryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="210" MaxColumns="4" StretchRows="True" Margin="{StaticResource CardGap}">
+            <controls:AdaptiveCardPanel x:Name="TelemetryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="225" MaxColumns="4" StretchRows="True" Margin="{StaticResource CardGap}">
                 <!-- CPU -->
                 <Border x:Name="CpuCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -238,7 +238,7 @@
                             <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="GpuActivityTitle" Style="{StaticResource MetricLabelStyle}" />
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                            <Ellipse x:Name="GpuActivityDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <Border x:Name="GpuActivityDot" Style="{StaticResource LegendDotStyle}" />
                             <TextBlock x:Name="GpuActivityStatus" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             </StackPanel>

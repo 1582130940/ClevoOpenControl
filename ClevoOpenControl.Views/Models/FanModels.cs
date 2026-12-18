@@ -7,6 +7,7 @@ public sealed class FanPointRow : ObservableObject
 {
     private int _temperature;
     private int _duty;
+    private int _offsetPercent;
     public event EventHandler? Changed;
     public int Index { get; init; }
     public int Temperature
@@ -17,7 +18,26 @@ public sealed class FanPointRow : ObservableObject
     public int Duty
     {
         get => _duty;
-        set { if (SetProperty(ref _duty, Math.Clamp(value, 0, 100))) Changed?.Invoke(this, EventArgs.Empty); }
+        set
+        {
+            if (!SetProperty(ref _duty, Math.Clamp(value, 0, 100))) return;
+            OnPropertyChanged(nameof(EffectiveDuty));
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+    /// <summary>Curve duty after the EC fan offset is applied, capped at 100%.</summary>
+    public int EffectiveDuty => Math.Clamp(_duty + _offsetPercent, 0, 100);
+    public bool OffsetActive => _offsetPercent > 0;
+    public int OffsetPercent
+    {
+        get => _offsetPercent;
+        set
+        {
+            int clamped = Math.Clamp(value, 0, 100);
+            if (!SetProperty(ref _offsetPercent, clamped)) return;
+            OnPropertyChanged(nameof(EffectiveDuty));
+            OnPropertyChanged(nameof(OffsetActive));
+        }
     }
 }
 

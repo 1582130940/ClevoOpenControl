@@ -284,7 +284,7 @@ public sealed partial class HardwareService
     }
 
     /// <summary>
-    /// Direct per-fan duty override used by the low-latency custom fan scheduler.
+    /// Direct per-fan duty override used by the custom fan scheduler.
     /// Uses the SetDCHU_Data(4) PK04(1) packet with EC command 0xC1, matching
     /// ClevoFanControl: [1, fanIndex+1, rawDuty, 0, 0, 0, 0xC1, ...]. The fan offset
     /// field (AppSettings 4/7) is a separate EC setting and is never written here.

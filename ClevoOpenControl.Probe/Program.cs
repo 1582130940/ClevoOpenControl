@@ -12,6 +12,12 @@ namespace ClevoOpenControl.Probe;
 /// </summary>
 internal static class Program
 {
+    private static readonly JsonSerializerOptions ReportJsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
     private static async Task<int> Main(string[] args)
     {
         AppEnvironment.ParseArgs(args);
@@ -33,11 +39,7 @@ internal static class Program
 
         if (json)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { capabilities = caps, telemetry }, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
-            }));
+            Console.WriteLine(JsonSerializer.Serialize(new { capabilities = caps, telemetry }, ReportJsonOptions));
             return 0;
         }
 

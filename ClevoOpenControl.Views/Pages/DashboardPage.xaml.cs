@@ -691,7 +691,7 @@ public partial class DashboardPage : UserControl
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         GpuActivityStatus.Text = status;
         GpuActivityStatus.ToolTip = status;
-        GpuActivityDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, dotBrush);
+        GpuActivityDot.SetResourceReference(Border.BackgroundProperty, dotBrush);
         GpuActivityPanel.Visibility = Visibility.Visible;
     }
 
@@ -892,7 +892,7 @@ public partial class DashboardPage : UserControl
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 4, 0, 4),
         };
-        var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 8, 0) };
         var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var state = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
