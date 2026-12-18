@@ -92,7 +92,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         ApplyLanguage();
         UpdateWindowStateVisuals();
         TitleVersion.Text = AppEnvironment.VersionDisplay;
-        Title = $"{AppServices.Loc["App.Name"]} {AppEnvironment.VersionDisplay}";
+        Title = AppEnvironment.AppName;
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
         UpdateThemeVisuals();
         if (!AppEnvironment.IsSafeMode)
@@ -129,7 +129,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         TitleAppName.Text = loc["App.Name"];
         TitleAltName.Text = loc["Title.AltName"];
         TitleVersion.Text = AppEnvironment.VersionDisplay;
-        Title = $"{loc["App.Name"]} {AppEnvironment.VersionDisplay}";
+        Title = AppEnvironment.AppName;
         CcWarningButton.ToolTip = loc["CcWarning.Tip"];
         UpdateThemeVisuals();
         NavDashboardText.Text = loc["Nav.Dashboard"];
