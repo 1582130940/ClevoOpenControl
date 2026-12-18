@@ -158,6 +158,8 @@ public partial class BatteryPage : UserControl
                         ChargeRateW = 0,
                         DischargeRateW = 0,
                         VoltageV = 15.18,
+                        HealthPercent = 99.1,
+                        CycleCount = 128,
                         Manufacturer = "Example",
                         Model = "Li-ion Battery",
                     };
@@ -197,7 +199,10 @@ public partial class BatteryPage : UserControl
             MaxChargeValue.Text = loc["Common.Dash"];
             MinChargeValue.Text = loc["Common.Dash"];
             BatteryVoltageValue.Text = loc["Common.Dash"];
+            BatteryHealthValue.Text = loc["Common.Dash"];
+            BatteryCyclesValue.Text = loc["Common.Dash"];
             ChargeLimitsRow.Visibility = Visibility.Collapsed;
+            BatteryHealthRow.Visibility = Visibility.Collapsed;
             return;
         }
         PercentText.Text = $"{info.Percent}%";
@@ -225,6 +230,13 @@ public partial class BatteryPage : UserControl
         MaxChargeValue.Text = info.MaxChargeW.HasValue ? $"{info.MaxChargeW.Value:0.##} W" : loc["Common.Dash"];
         MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
         BatteryVoltageValue.Text = info.VoltageV.HasValue ? $"{info.VoltageV.Value:0.##} V" : loc["Common.Dash"];
+        BatteryHealthRow.Visibility = Visibility.Visible;
+        BatteryHealthValue.Text = info.HealthPercent.HasValue ? $"{info.HealthPercent.Value:0.#}%" : loc["Common.Dash"];
+        BatteryHealthValue.ToolTip = info.HealthPercent.HasValue
+            ? string.Format(loc["Battery.HealthTip"], info.FullChargeCapacityWh ?? 0, info.DesignCapacityWh ?? 0)
+            : loc["Battery.HealthUnavailable"];
+        BatteryCyclesValue.Text = info.CycleCount.HasValue ? info.CycleCount.Value.ToString() : loc["Common.Dash"];
+        BatteryCyclesValue.ToolTip = info.CycleCount.HasValue ? loc["Battery.CycleTip"] : loc["Battery.CycleUnavailable"];
         SetPairVisible(MaxChargeLabel, MaxChargeValue, info.MaxChargeW.HasValue);
         SetPairVisible(MinChargeLabel, MinChargeValue, info.MinChargeW.HasValue);
         ChargeLimitsRow.Visibility = info.MaxChargeW.HasValue || info.MinChargeW.HasValue
@@ -373,6 +385,8 @@ public partial class BatteryPage : UserControl
         MaxChargeLabel.Text = loc["Battery.MaxChargePower"];
         MinChargeLabel.Text = loc["Battery.MinChargePower"];
         BatteryVoltageLabel.Text = loc["Battery.Voltage"];
+        BatteryHealthLabel.Text = loc["Battery.Health"];
+        BatteryCyclesLabel.Text = loc["Battery.CycleCount"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
