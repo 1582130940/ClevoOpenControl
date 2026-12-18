@@ -33,7 +33,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | NPU usage | Windows 11 + driver exposing `ComputeAccelerator` counters | NPU row hidden |
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
-| Discrete GPU restart | Windows 10 2004+, administrator, integrated GPU present, no display on dGPU | Restart disabled with reason; closing GPU apps remains |
+| Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
 | RGB lighting / light bar | Keyboard or light-bar HID collection | Feature hidden |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |

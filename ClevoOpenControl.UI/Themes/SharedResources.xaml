@@ -18,7 +18,7 @@
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="Margin" Value="0,0,0,6" />
+                <Setter Property="Margin" Value="0,0,0,8" />
             </Style>
 
             <Style x:Key="SubSectionTitleStyle" TargetType="TextBlock">
@@ -66,6 +66,12 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             </Style>
 
+            <!-- Label/value rows share one height and vertical rhythm across all pages. -->
+            <Style x:Key="MetricRowStyle" TargetType="Grid">
+                <Setter Property="MinHeight" Value="22" />
+                <Setter Property="Margin" Value="0,2" />
+            </Style>
+
             <!-- Shared page column: uses the full window width and lets each page adapt its cards. -->
             <Style x:Key="PageContentStyle" TargetType="StackPanel">
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -87,6 +93,7 @@
             <!-- Section separator inside cards: dark-mode CardStroke is nearly invisible on dark fills. -->
             <Style x:Key="SectionDividerStyle" TargetType="Border">
                 <Setter Property="Height" Value="1" />
+                <Setter Property="Margin" Value="0,10" />
                 <Setter Property="Background" Value="{DynamicResource TextFillColorTertiaryBrush}" />
                 <Setter Property="Opacity" Value="0.35" />
                 <Setter Property="SnapsToDevicePixels" Value="True" />

@@ -520,7 +520,7 @@ public partial class LightingPage : UserControl
             Symbol = symbol,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 0, 8, 0),
         };
         icon.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
         panel.Children.Add(icon);
@@ -548,7 +548,7 @@ public partial class LightingPage : UserControl
         for (int i = 0; i < zones; i++)
         {
             int captured = i;
-            var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 6), VerticalAlignment = VerticalAlignment.Center };
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 8), VerticalAlignment = VerticalAlignment.Center };
             var swatch = new Border
             {
                 Width = 28,
@@ -565,7 +565,7 @@ public partial class LightingPage : UserControl
             var label = new TextBlock
             {
                 Text = $"{AppServices.Loc["Lighting.Zone"]} {captured + 1}",
-                Margin = new Thickness(6, 0, 0, 0),
+                Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 11.5,
             };

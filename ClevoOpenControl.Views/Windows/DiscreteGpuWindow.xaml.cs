@@ -15,6 +15,20 @@ public sealed class GpuAdapterOption
     public override string ToString() => Activity.Name;
 }
 
+public sealed class GpuProcessItem : ObservableObject
+{
+    private bool _isSelected;
+    public DiscreteGpuProcessInfo Process { get; init; } = new();
+    public string Name => Process.Name;
+    public string Path => Process.Path;
+    public string PidText { get; init; } = string.Empty;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+}
+
 /// <summary>
 /// GPU activity and management dialog: shows every present display adapter's power state,
 /// display attachment and user apps; closes apps on the selected GPU and restarts the discrete
@@ -28,6 +42,7 @@ public partial class DiscreteGpuWindow : FluentWindow
     private bool _closing;
     private bool _updatingSelection;
     private string _selectedDeviceId = string.Empty;
+    private readonly List<GpuProcessItem> _processItems = new();
 
     public DiscreteGpuWindow()
     {
@@ -50,6 +65,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         StatusTitle.Text = loc["Gpu.Manage.StatusTitle"];
         ProcessTitle.Text = loc["Gpu.Manage.ProcessTitle"];
         RefreshButton.Content = loc["Gpu.Manage.Refresh"];
+        CloseSelectedButton.Content = string.Format(loc["Gpu.Manage.CloseSelected"], 0);
         CloseAppsButton.Content = loc["Gpu.Manage.CloseAllApps"];
         RestartGpuButton.Content = loc["Gpu.Manage.RestartGpu"];
         CloseButton.Content = loc["Common.OK"];
@@ -172,45 +188,22 @@ public partial class DiscreteGpuWindow : FluentWindow
         ProcessTitle.Text = activity.Processes.Count > 0
             ? $"{loc["Gpu.Manage.ProcessTitle"]} ({activity.Processes.Count})"
             : loc["Gpu.Manage.ProcessTitle"];
-        ProcessPanel.Children.Clear();
+        _processItems.Clear();
         foreach (var process in activity.Processes)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 7) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var textPanel = new StackPanel();
-            var name = new TextBlock
+            var item = new GpuProcessItem
             {
-                Text = process.Name,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Process = process,
+                PidText = string.Format(loc["Gpu.Manage.Pid"], process.Pid),
             };
-            name.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            var path = new TextBlock
+            item.PropertyChanged += (_, e) =>
             {
-                Text = process.Path,
-                Style = (Style)FindResource("CaptionTextStyle"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 1, 0, 0),
-                ToolTip = process.Path,
+                if (e.PropertyName == nameof(GpuProcessItem.IsSelected)) UpdateButtons();
             };
-            textPanel.Children.Add(name);
-            textPanel.Children.Add(path);
-            row.Children.Add(textPanel);
-
-            var pid = new TextBlock
-            {
-                Text = string.Format(loc["Gpu.Manage.Pid"], process.Pid),
-                Style = (Style)FindResource("MetricLabelStyle"),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(12, 0, 0, 0),
-            };
-            Grid.SetColumn(pid, 1);
-            row.Children.Add(pid);
-            ProcessPanel.Children.Add(row);
+            _processItems.Add(item);
         }
+        ProcessList.ItemsSource = null;
+        ProcessList.ItemsSource = _processItems;
         bool hasProcesses = activity.Processes.Count > 0;
         NoProcessesText.Visibility = hasProcesses ? Visibility.Collapsed : Visibility.Visible;
         ProcessScroll.Visibility = hasProcesses ? Visibility.Visible : Visibility.Collapsed;
@@ -221,6 +214,10 @@ public partial class DiscreteGpuWindow : FluentWindow
         var loc = AppServices.Loc;
         var activity = _selected?.Activity;
         bool hasProcesses = activity is { Processes.Count: > 0 } && !activity.IsPoweredOff;
+        int selectedCount = hasProcesses ? _processItems.Count(i => i.IsSelected) : 0;
+        CloseSelectedButton.Content = string.Format(loc["Gpu.Manage.CloseSelected"], selectedCount);
+        CloseSelectedButton.IsEnabled = !_busy && selectedCount > 0;
+        CloseSelectedButton.ToolTip = selectedCount > 0 ? null : loc["Gpu.Manage.CloseSelectedTip"];
         CloseAppsButton.IsEnabled = !_busy && hasProcesses;
         RestartGpuButton.IsEnabled = !_busy && activity is not null && _blockReason == DiscreteGpuBlockReason.None;
         RefreshButton.IsEnabled = !_busy;
@@ -265,16 +262,32 @@ public partial class DiscreteGpuWindow : FluentWindow
         await RefreshInternalAsync();
     }
 
+    private async void CloseSelectedButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _selected?.Activity is not { Processes.Count: > 0 } activity || activity.IsPoweredOff) return;
+        var loc = AppServices.Loc;
+        var selected = _processItems.Where(i => i.IsSelected).Select(i => i.Process).ToList();
+        if (selected.Count == 0) return;
+        if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmCloseSelected.Title"],
+                string.Format(loc["Gpu.ConfirmCloseSelected.Message"], selected.Count)))
+            return;
+        await CloseProcessesCoreAsync(selected);
+    }
+
     private async void CloseAppsButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _selected?.Activity is not { Processes.Count: > 0 } activity || activity.IsPoweredOff) return;
         var loc = AppServices.Loc;
         var processes = activity.Processes;
-        int count = processes.Count;
         if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmClose.Title"],
-                string.Format(loc["Gpu.ConfirmClose.Message"], count)))
+                string.Format(loc["Gpu.ConfirmClose.Message"], processes.Count)))
             return;
+        await CloseProcessesCoreAsync(processes);
+    }
 
+    private async Task CloseProcessesCoreAsync(IReadOnlyList<DiscreteGpuProcessInfo> processes)
+    {
+        var loc = AppServices.Loc;
         _busy = true;
         UpdateButtons();
         ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational, loc["Gpu.Manage.Closing"], string.Empty);

@@ -348,7 +348,7 @@ public sealed class OsdWindow : Window
             Child = iconHost,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 14, 0),
         };
 
         _title = new TextBlock
@@ -363,7 +363,7 @@ public sealed class OsdWindow : Window
         {
             FontSize = 12,
             Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0xBD, 0xCA)),
-            Margin = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 2, 0, 0),
             MaxWidth = 280,
         };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };

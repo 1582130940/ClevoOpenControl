@@ -25,7 +25,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                     <Border Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
                         <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFontFamily}" FontSize="22"
@@ -35,24 +35,24 @@
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>
                 </StackPanel>
 
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock x:Name="RiskTitleText" Style="{StaticResource SectionTitleStyle}" />
-                        <Grid Margin="0,0,0,7">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="RiskBullet1" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
                             <TextBlock x:Name="RiskText1" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
                         </Grid>
-                        <Grid Margin="0,0,0,7">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="RiskBullet2" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
                             <TextBlock x:Name="RiskText2" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
                         </Grid>
-                        <Grid Margin="0,0,0,7">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <TextBlock x:Name="RiskBullet3" Text="•" Style="{StaticResource SubtleTextStyle}" Margin="0,0,8,0" />
                             <TextBlock x:Name="RiskText3" Grid.Column="1" Style="{StaticResource SubtleTextStyle}" />
@@ -72,7 +72,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="SupportTitleText" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock x:Name="SupportTitleText" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
                             <TextBlock x:Name="SupportText" Style="{StaticResource SubtleTextStyle}" />
                         </StackPanel>
                         <ui:Button x:Name="DonateButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
@@ -80,7 +80,7 @@
                     </Grid>
                 </Border>
 
-                <CheckBox x:Name="AgreeCheck" Margin="2,14,0,0" FontSize="12.5"
+                <CheckBox x:Name="AgreeCheck" Margin="2,12,0,0" FontSize="12.5"
                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                           Checked="AgreeCheck_Changed" Unchecked="AgreeCheck_Changed" />
             </StackPanel>

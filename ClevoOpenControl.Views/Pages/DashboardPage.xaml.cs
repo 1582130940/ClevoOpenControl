@@ -398,6 +398,8 @@ public partial class DashboardPage : UserControl
         {
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
+            FanRuleNotice.Text = turboFanOn ? loc["Fan.Custom.TurboOn"] : string.Empty;
+            FanRuleNotice.Visibility = turboFanOn ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = previous; }
     }
@@ -749,7 +751,7 @@ public partial class DashboardPage : UserControl
     {
         int index = host.Children.Count;
         int columns = host is System.Windows.Controls.Primitives.UniformGrid uniform ? Math.Max(1, uniform.Columns) : 2;
-        var row = new Grid { Margin = new Thickness(0, 5, index % columns == columns - 1 ? 0 : 14, 5), MinHeight = 32 };
+        var row = new Grid { Margin = new Thickness(0, 4, index % columns == columns - 1 ? 0 : 14, 4), MinHeight = 32 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -758,7 +760,7 @@ public partial class DashboardPage : UserControl
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13,
-            Margin = new Thickness(0, 0, 6, 0),
+            Margin = new Thickness(0, 0, 8, 0),
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var status = new TextBlock

@@ -107,7 +107,7 @@ public partial class SystemInfoWindow : FluentWindow
         var sb = new StringBuilder();
         foreach (var (label, value) in entries)
         {
-            var row = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var l = new TextBlock

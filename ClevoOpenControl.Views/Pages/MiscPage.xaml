@@ -20,7 +20,7 @@
                             <TextBlock x:Name="FirmwareTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             <ui:Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
-                        <WrapPanel Margin="0,0,0,10">
+                        <WrapPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,28,2">
                                 <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="EcVersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="8,0,0,0" />
@@ -31,7 +31,7 @@
                             </StackPanel>
                         </WrapPanel>
 
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SectionDividerStyle}" />
 
                         <!-- Firmware-defined Fn shortcuts -->
                         <TextBlock x:Name="MappingTitle" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
