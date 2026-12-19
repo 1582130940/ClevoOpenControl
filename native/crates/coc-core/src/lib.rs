@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 1582130940
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Portable domain logic for Clevo Open Control.
+
+pub mod fan_curve;
