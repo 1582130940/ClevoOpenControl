@@ -18,6 +18,7 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 public sealed class CcCleanupService
 {
+    private readonly object _operationGate = new();
     private const string DefaultInstallDir = @"C:\Program Files (x86)\ControlCenter";
 
     private static readonly string[] UnsafeProfileFiles =
@@ -52,6 +53,11 @@ public sealed class CcCleanupService
 
     /// <summary>Stops Control Center user processes only (used by the startup shield guard).</summary>
     public int StopProcessesOnly(bool includePathScan = true)
+    {
+        lock (_operationGate) { return StopProcessesOnlyCore(includePathScan); }
+    }
+
+    private int StopProcessesOnlyCore(bool includePathScan)
     {
         if (AppEnvironment.IsSafeMode) return 0;
         var result = new CleanupResult();
@@ -119,6 +125,11 @@ public sealed class CcCleanupService
     /// <summary>Disables Control Center startup hooks and scheduled tasks without touching processes.</summary>
     public CleanupResult ApplyShieldHooks()
     {
+        lock (_operationGate) { return ApplyShieldHooksCore(); }
+    }
+
+    private CleanupResult ApplyShieldHooksCore()
+    {
         var result = new CleanupResult();
         if (AppEnvironment.IsSafeMode)
         {
@@ -132,6 +143,11 @@ public sealed class CcCleanupService
     }
 
     public CleanupResult ApplyShield()
+    {
+        lock (_operationGate) { return ApplyShieldCore(); }
+    }
+
+    private CleanupResult ApplyShieldCore()
     {
         var result = new CleanupResult();
         if (AppEnvironment.IsSafeMode)
@@ -149,6 +165,11 @@ public sealed class CcCleanupService
     }
 
     public CleanupResult DeepClean(bool removeUserConfigs)
+    {
+        lock (_operationGate) { return DeepCleanCore(removeUserConfigs); }
+    }
+
+    private CleanupResult DeepCleanCore(bool removeUserConfigs)
     {
         var result = new CleanupResult();
         if (AppEnvironment.IsSafeMode)
@@ -774,10 +795,13 @@ public sealed class CcCleanupService
     /// <summary>Removes Flexikey/CPU OC/GPU OC configuration that this project intentionally does not support.</summary>
     public CleanupResult CleanupUnsupportedConfigs()
     {
-        var result = new CleanupResult();
-        if (AppEnvironment.IsSafeMode) return result;
-        CleanupUnsupportedConfigs(result);
-        return result;
+        lock (_operationGate)
+        {
+            var result = new CleanupResult();
+            if (AppEnvironment.IsSafeMode) return result;
+            CleanupUnsupportedConfigs(result);
+            return result;
+        }
     }
 
     private void CleanupUnsupportedConfigs(CleanupResult result)

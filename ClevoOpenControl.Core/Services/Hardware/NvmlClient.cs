@@ -66,6 +66,12 @@ internal sealed class NvmlClient : IDisposable
     private delegate int GetClockInfoDelegate(IntPtr device, uint clockType, out uint megahertz);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetMaxClockInfoDelegate(IntPtr device, uint clockType, out uint megahertz);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetMemoryBusWidthDelegate(IntPtr device, out uint busWidthBits);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int GetMemoryInfoDelegate(IntPtr device, out NvmlMemory memory);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -93,6 +99,8 @@ internal sealed class NvmlClient : IDisposable
         public double? PowerW;
         public double? MemUsedMb;
         public double? MemTotalMb;
+        public uint? MaxMemClockMhz;
+        public uint? MemBusWidthBits;
 
         public bool HasAny =>
             Usage.HasValue || ClockMhz.HasValue || MemClockMhz.HasValue || TempC.HasValue ||
@@ -109,6 +117,8 @@ internal sealed class NvmlClient : IDisposable
     private GetPowerUsageDelegate? _getPowerUsage;
     private GetUtilizationDelegate? _getUtilization;
     private GetClockInfoDelegate? _getClockInfo;
+    private GetMaxClockInfoDelegate? _getMaxClockInfo;
+    private GetMemoryBusWidthDelegate? _getMemoryBusWidth;
     private GetMemoryInfoDelegate? _getMemoryInfo;
     private GetFieldValuesDelegate? _getFieldValues;
     private bool _initialized;
@@ -138,6 +148,11 @@ internal sealed class NvmlClient : IDisposable
                     if (_getClockInfo(device, NvmlClockMemory, out uint memoryClock) == 0 && memoryClock > 0)
                         result.MemClockMhz = memoryClock;
                 }
+                if (_getMaxClockInfo is not null &&
+                    _getMaxClockInfo(device, NvmlClockMemory, out uint maxMemoryClock) == 0 && maxMemoryClock > 0)
+                    result.MaxMemClockMhz = maxMemoryClock;
+                if (_getMemoryBusWidth is not null && _getMemoryBusWidth(device, out uint busWidth) == 0 && busWidth > 0)
+                    result.MemBusWidthBits = busWidth;
                 if (_getMemoryInfo is not null && _getMemoryInfo(device, out var memory) == 0 && memory.Total > 0)
                 {
                     result.MemTotalMb = memory.Total / (1024.0 * 1024.0);
@@ -182,6 +197,8 @@ internal sealed class NvmlClient : IDisposable
             _getPowerUsage = BindFirst<GetPowerUsageDelegate>(library, "nvmlDeviceGetPowerUsage");
             _getUtilization = BindFirst<GetUtilizationDelegate>(library, "nvmlDeviceGetUtilizationRates");
             _getClockInfo = BindFirst<GetClockInfoDelegate>(library, "nvmlDeviceGetClockInfo");
+            _getMaxClockInfo = BindFirst<GetMaxClockInfoDelegate>(library, "nvmlDeviceGetMaxClockInfo");
+            _getMemoryBusWidth = BindFirst<GetMemoryBusWidthDelegate>(library, "nvmlDeviceGetMemoryBusWidth");
             _getMemoryInfo = BindFirst<GetMemoryInfoDelegate>(library, "nvmlDeviceGetMemoryInfo");
             _getFieldValues = BindFirst<GetFieldValuesDelegate>(library, "nvmlDeviceGetFieldValues");
             if (_init is null || _getHandle is null || _init() != 0)
@@ -264,6 +281,8 @@ internal sealed class NvmlClient : IDisposable
         _getPowerUsage = null;
         _getUtilization = null;
         _getClockInfo = null;
+        _getMaxClockInfo = null;
+        _getMemoryBusWidth = null;
         _getMemoryInfo = null;
         _getFieldValues = null;
         if (_library != IntPtr.Zero)
