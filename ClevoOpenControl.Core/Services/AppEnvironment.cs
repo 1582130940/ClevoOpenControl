@@ -56,7 +56,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.3.24 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.3.25 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -76,7 +76,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.3.24" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.3.25" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -251,14 +251,26 @@ public static class AppEnvironment
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
+    /// <summary>Accepts only absolute http/https URLs for shell launching.</summary>
+    public static bool TryGetWebUri(string? url, out Uri uri)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var parsed) ||
+            (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
+        {
+            uri = null!;
+            return false;
+        }
+        uri = parsed;
+        return true;
+    }
+
     public static void OpenUrl(string url)
     {
         try
         {
             // Only hand web URLs to the shell; never pass file:, script or custom URI schemes
             // that could be supplied by release metadata or cached profile data.
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            if (!TryGetWebUri(url, out var uri))
             {
                 Log("OpenUrl rejected non-http(s) URL");
                 return;

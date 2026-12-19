@@ -8,11 +8,12 @@ use coc_core::fan_table;
 use coc_core::lighting_rules;
 use coc_core::power_rules;
 use coc_core::trend_codec;
+use coc_core::update_rules;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 9;
+pub const ABI_VERSION: u32 = 10;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -908,6 +909,100 @@ pub unsafe extern "C" fn coc_telemetry_decode_fan_status(
     }
 }
 
+unsafe fn utf8_arg<'a>(ptr: *const u8, len: i32) -> Option<&'a str> {
+    if len < 0 || len as usize > MAX_TREND_BYTES {
+        return None;
+    }
+    if len == 0 {
+        return Some("");
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    std::str::from_utf8(slice::from_raw_parts(ptr, len as usize)).ok()
+}
+
+unsafe fn write_utf8(
+    text: &str,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let bytes = text.as_bytes();
+    if capacity < 0 || capacity as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    if bytes.len() > capacity as usize {
+        return -1;
+    }
+    if !bytes.is_empty() {
+        if out.is_null() {
+            return -1;
+        }
+        slice::from_raw_parts_mut(out, bytes.len()).copy_from_slice(bytes);
+    }
+    bytes.len() as i32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_update_compare_versions(
+    a: *const u8,
+    a_len: i32,
+    b: *const u8,
+    b_len: i32,
+) -> i32 {
+    let (Some(left), Some(right)) = (utf8_arg(a, a_len), utf8_arg(b, b_len)) else {
+        return 0;
+    };
+    update_rules::compare_versions(left, right)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_update_normalize_version(
+    text: *const u8,
+    len: i32,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return -1;
+    };
+    match update_rules::normalize_version(value) {
+        // Length + 1 distinguishes a valid empty result (1) from a null result (0).
+        Some(normalized) => match write_utf8(&normalized, out, capacity) {
+            length if length >= 0 => length + 1,
+            _ => -1,
+        },
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_update_extract_tag(
+    url: *const u8,
+    len: i32,
+    out: *mut u8,
+    capacity: i32,
+    out_found: *mut i32,
+) -> i32 {
+    if out_found.is_null() {
+        return -1;
+    }
+    let Some(value) = utf8_arg(url, len) else {
+        *out_found = 0;
+        return -1;
+    };
+    match update_rules::extract_tag(value) {
+        Some(tag) => {
+            *out_found = 1;
+            write_utf8(&tag, out, capacity)
+        }
+        None => {
+            *out_found = 0;
+            0
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -1044,6 +1139,63 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn update_rules_abi_round_trip() {
+        let a = b"0.0.3.24";
+        let b = b"0.0.3.25";
+        assert_eq!(
+            unsafe { coc_update_compare_versions(a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32) },
+            -1
+        );
+        let text = b"Release v1.2.3";
+        let mut normalized = [0u8; 32];
+        let n = unsafe {
+            coc_update_normalize_version(
+                text.as_ptr(),
+                text.len() as i32,
+                normalized.as_mut_ptr(),
+                normalized.len() as i32,
+            )
+        };
+        assert_eq!(n, 6);
+        assert_eq!(&normalized[..(n - 1) as usize], b"1.2.3");
+        let v = b"v";
+        let mut empty = [0u8; 4];
+        assert_eq!(
+            unsafe {
+                coc_update_normalize_version(v.as_ptr(), v.len() as i32, empty.as_mut_ptr(), 4)
+            },
+            1
+        );
+        let url = b"https://github.com/o/r/releases/tag/v2.0.1?x=1";
+        let mut tag = [0u8; 32];
+        let mut found = 0;
+        let n = unsafe {
+            coc_update_extract_tag(
+                url.as_ptr(),
+                url.len() as i32,
+                tag.as_mut_ptr(),
+                tag.len() as i32,
+                &mut found,
+            )
+        };
+        assert_eq!(found, 1);
+        assert_eq!(&tag[..n as usize], b"v2.0.1");
+        let mut tiny = [0u8; 2];
+        assert_eq!(
+            unsafe {
+                coc_update_extract_tag(
+                    url.as_ptr(),
+                    url.len() as i32,
+                    tiny.as_mut_ptr(),
+                    tiny.len() as i32,
+                    &mut found,
+                )
+            },
+            -1
+        );
     }
 
     #[test]
