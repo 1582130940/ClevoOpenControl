@@ -1,3 +1,6 @@
+## 0.0.3.9
+- Prefer the EC temperature package over ACPI WMI queries and skip unnecessary thermal-zone probing at startup.
+
 ## 0.0.3.8
 - Keep fan control continuous across app updates and restore firmware control on uninstall.
 
