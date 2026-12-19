@@ -3,9 +3,10 @@
 
 use coc_core::fan_curve;
 use coc_protocol as protocol;
+use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 
@@ -271,6 +272,92 @@ pub unsafe extern "C" fn coc_dchu_hash_payload(seed: i32, data: *const u8, len: 
     protocol::hash_payload(seed, bytes, len)
 }
 
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CocFanFilterState {
+    pub has_smoothed: i32,
+    pub smoothed: f64,
+    pub slope: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CocFanHysteresisState {
+    pub has_anchor: i32,
+    pub anchor: f64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_filter_update(
+    raw_c: f64,
+    dt_seconds: f64,
+    state: *mut CocFanFilterState,
+) -> f64 {
+    let Some(state) = state.as_mut() else {
+        return f64::NAN;
+    };
+    let mut rust_state = safety::FilterState {
+        has_smoothed: state.has_smoothed != 0,
+        smoothed: state.smoothed,
+        slope: state.slope,
+    };
+    let result = safety::filter_update(raw_c, dt_seconds, &mut rust_state);
+    state.has_smoothed = if rust_state.has_smoothed { 1 } else { 0 };
+    state.smoothed = rust_state.smoothed;
+    state.slope = rust_state.slope;
+    result
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_hysteresis(
+    temperature_c: f64,
+    state: *mut CocFanHysteresisState,
+) -> f64 {
+    let Some(state) = state.as_mut() else {
+        return f64::NAN;
+    };
+    let mut rust_state = safety::HysteresisState {
+        has_anchor: state.has_anchor != 0,
+        anchor: state.anchor,
+    };
+    let result = safety::apply_hysteresis(temperature_c, &mut rust_state);
+    state.has_anchor = if rust_state.has_anchor { 1 } else { 0 };
+    state.anchor = rust_state.anchor;
+    result
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_prediction_offset(slope: f64) -> f64 {
+    safety::prediction_offset(slope)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_thermal_guard(duty: f64, max_temp: f64) -> f64 {
+    safety::thermal_guard(duty, max_temp)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_target_with_deadband(
+    previous_target: f64,
+    new_target: f64,
+    max_temp: f64,
+) -> f64 {
+    safety::target_with_deadband(previous_target, new_target, max_temp)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_slew_duty(
+    current: f64,
+    target: f64,
+    dt_seconds: f64,
+    cpu_slope: f64,
+    gpu_slope: f64,
+    max_temp: f64,
+) -> f64 {
+    safety::slew_duty(current, target, dt_seconds, cpu_slope, gpu_slope, max_temp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +376,23 @@ mod tests {
         let mut cam = [1u8, 0, 0, 0];
         assert_eq!(unsafe { coc_dchu_validate_set_data(34, cam.as_mut_ptr(), 4) }, 1);
         assert_eq!(unsafe { coc_dchu_hash_payload(7, cam.as_ptr(), 4) }, protocol::hash_payload(7, &cam, 4));
+    }
+
+
+    #[test]
+    fn safety_abi_round_trip() {
+        let mut st = CocFanFilterState::default();
+        let v = unsafe { coc_fan_filter_update(50.0, 1.0, &mut st) };
+        assert_eq!(v, 50.0);
+        let v2 = unsafe { coc_fan_filter_update(60.0, 1.0, &mut st) };
+        assert!((v2 - 54.5).abs() < 1e-12);
+        let mut h = CocFanHysteresisState::default();
+        assert_eq!(unsafe { coc_fan_hysteresis(70.0, &mut h) }, 70.0);
+        assert_eq!(unsafe { coc_fan_hysteresis(66.5, &mut h) }, 70.0);
+        assert_eq!(coc_fan_thermal_guard(30.0, 92.0), 100.0);
+        assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
+        assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
+        assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
     }
 
     #[test]

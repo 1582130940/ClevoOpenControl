@@ -8,6 +8,7 @@ version = "0.0.3"
 dependencies = [
  "coc-core",
  "coc-protocol",
+ "coc-safety",
 ]
 
 [[package]]
@@ -16,4 +17,8 @@ version = "0.0.3"
 
 [[package]]
 name = "coc-protocol"
+version = "0.0.3"
+
+[[package]]
+name = "coc-safety"
 version = "0.0.3"
