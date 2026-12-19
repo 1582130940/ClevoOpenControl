@@ -107,8 +107,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作為備援；DDR5 記憶體溫度透過 PawnIO `SmbusI801` 讀取 SPD5118。
   在 AMD 17h–1Ah 系列 CPU 上，透過簽署的 PawnIO `AMDFamily17` 模組以唯讀方式讀取 Tctl/Tdie 溫度、封裝功耗與
   SVI2 電壓，不執行 SMU/PM 表寫入；其他 CPU 及不可用的 AMD 感測器備援到 ACPI 熱區或 EC 遙測封包，無法讀取的
-  項目保持隱藏。硬碟溫度優先讀取原生 NVMe SMART。GPU 遙測優先使用已安裝 NVIDIA 驅動的 `nvidia-smi` 並相容舊
-  驅動的欄位備援，所有顯示卡都會備援到依介面卡 LUID 過濾的 Windows GPU 計數器。設定中開啟後，LibreHardwareMonitor
+  項目保持隱藏。硬碟溫度優先讀取原生 NVMe SMART。GPU 遙測優先直接讀取 NVIDIA 驅動的 `nvml.dll`，不可用時備援到 `nvidia-smi` 並相容舊
+  驅動欄位，所有顯示卡都會備援到依介面卡 LUID 過濾的 Windows GPU 計數器。設定中開啟後，LibreHardwareMonitor
   僅作為備援補充這些介面未提供的 GPU 欄位（如顯示記憶體溫度）。NPU 使用率透過 Windows 的神經網路
   GPU Engine 計數器讀取，支援 Intel AI Boost 與 AMD NPU；驅動未提供計數器時隱藏該列。混合顯示卡處於 D3 休眠
   或停用時不喚醒顯示卡，暫停相關輪詢，並在總覽頁標註狀態。取樣間隔可選 1、2、3、5 秒，預設 2 秒。
@@ -166,7 +166,7 @@ Clevo Open Control 面向同時提供 `ACPI\CLV0001` 與 `ACPI\CLV0002` ACPI 橋
 而非報錯。Flexikey 巨集與超頻功能不實作。
 
 部分功能依賴本機已安裝的驅動程式與 Windows 版本：Intel 遙測與 AMD 17h–1Ah CPU 遙測需要隨安裝程式提供的 PawnIO
-驅動程式；NVIDIA 遙測與功耗上限需要 NVIDIA 驅動程式中的 `nvidia-smi`；AMD GPU 感測器依賴 AMD 顯示驅動程式；NPU
+驅動程式；NVIDIA 遙測使用驅動程式中的 `nvml.dll`（備援 `nvidia-smi`），功耗上限使用 `nvidia-smi`；AMD GPU 感測器依賴 AMD 顯示驅動程式；NPU
 使用率需要 Windows 11 及提供 ComputeAccelerator 計數器的 NPU 驅動程式；HAGS 與顯示卡裝置重新啟動需要 Windows 10
 2004 或更新版本。藍光濾鏡使用標準 Windows GDI Gamma 校準，對 Intel、AMD 與 NVIDIA 顯示卡通用。內建套件的授權、
 驅動程式備援與各廠商差異見 [docs/PLATFORM.md](docs/PLATFORM.md)。
@@ -222,7 +222,7 @@ scripts\                      環境與建置腳本
 ```
 
 安全模式不載入硬體 DLL，也不寫入任何硬體或系統設定。執行環境要求 Windows 10 1809+（LTSC/Enterprise）或
-Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 PowerShell 5.1 或更高版本。
+Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 Windows PowerShell 5.1 或 PowerShell 7。
 
 ## 翻譯
 

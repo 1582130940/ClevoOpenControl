@@ -124,9 +124,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
   temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
   module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are
   performed. Other CPUs and unavailable AMD sensors fall back to ACPI thermal zones or the EC telemetry package and
-  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART. GPU telemetry uses the installed
-  NVIDIA driver's `nvidia-smi` with older-driver field fallbacks, and all vendors fall back to Windows GPU counters
-  filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
+  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART. GPU telemetry reads the NVIDIA driver's
+  `nvml.dll` directly and falls back to `nvidia-smi` with older-driver field fallbacks, and all vendors fall back to
+  Windows GPU counters filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
   fields such as VRAM temperature that these interfaces do not report. NPU usage is read from the Windows neural GPU Engine
   counter for Intel AI Boost or AMD NPU devices when the installed driver exposes it; otherwise the row is hidden.
   When a hybrid GPU is in D3 sleep or disabled it is not woken for polling, and the Dashboard marks the state. The
@@ -204,7 +204,7 @@ policies, so Intel-only sensors, NVIDIA-only power controls and unavailable proc
 of failing. Flexikey macros and overclocking are not implemented.
 
 Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
-need the bundled PawnIO driver; NVIDIA telemetry and power limits need `nvidia-smi` from the NVIDIA driver; AMD GPU
+need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits use `nvidia-smi`; AMD GPU
 sensors depend on the AMD display driver; NPU usage needs Windows 11 and an NPU driver exposing ComputeAccelerator
 counters; HAGS and GPU device restart need Windows 10 2004 or later. The blue-light filter uses standard Windows GDI
 gamma ramps and is vendor-neutral across Intel, AMD and NVIDIA adapters. Bundled payload licensing, driver fallbacks
@@ -265,7 +265,7 @@ To preview the UI locally:
 ```
 
 Safe mode loads no hardware DLL and writes no hardware or system settings. Requirements: Windows 10 1809+
-(LTSC/Enterprise) or Windows 11 23H2+ (x64), matching .NET 11 support, and PowerShell 5.1 or later.
+(LTSC/Enterprise) or Windows 11 23H2+ (x64), matching .NET 11 support, and Windows PowerShell 5.1 or PowerShell 7.
 
 ## Translations
 

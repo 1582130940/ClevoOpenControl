@@ -1,0 +1,233 @@
+using System.IO;
+using System.Runtime.InteropServices;
+
+namespace ClevoOpenControl.Services.Hardware;
+
+/// <summary>
+/// Direct read-only NVIDIA Management Library (nvml.dll) telemetry access. Replaces the
+/// nvidia-smi process spawn on the hot telemetry path; the management CLI stays as fallback
+/// and for power-limit writes. The DLL is loaded only from trusted driver locations.
+/// </summary>
+internal sealed class NvmlClient : IDisposable
+{
+    private const int RetryDelaySeconds = 30;
+    private const uint NvmlTemperatureGpu = 0;
+    private const uint NvmlClockGraphics = 0;
+    private const uint NvmlClockMemory = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NvmlUtilization
+    {
+        public uint Gpu;
+        public uint Memory;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NvmlMemory
+    {
+        public ulong Total;
+        public ulong Free;
+        public ulong Used;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int InitDelegate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ShutdownDelegate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetCountDelegate(out uint count);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetHandleDelegate(uint index, out IntPtr device);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetTemperatureDelegate(IntPtr device, uint sensor, out uint temperature);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetPowerUsageDelegate(IntPtr device, out uint milliwatts);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetUtilizationDelegate(IntPtr device, out NvmlUtilization utilization);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetClockInfoDelegate(IntPtr device, uint clockType, out uint megahertz);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetMemoryInfoDelegate(IntPtr device, out NvmlMemory memory);
+
+    internal struct NvmlSample
+    {
+        public double? Usage;
+        public double? ClockMhz;
+        public double? MemClockMhz;
+        public double? TempC;
+        public double? PowerW;
+        public double? MemUsedMb;
+        public double? MemTotalMb;
+
+        public bool HasAny =>
+            Usage.HasValue || ClockMhz.HasValue || MemClockMhz.HasValue || TempC.HasValue ||
+            PowerW.HasValue || MemUsedMb.HasValue || MemTotalMb.HasValue;
+    }
+
+    private readonly object _gate = new();
+    private IntPtr _library;
+    private InitDelegate? _init;
+    private ShutdownDelegate? _shutdown;
+    private GetCountDelegate? _getCount;
+    private GetHandleDelegate? _getHandle;
+    private GetTemperatureDelegate? _getTemperature;
+    private GetPowerUsageDelegate? _getPowerUsage;
+    private GetUtilizationDelegate? _getUtilization;
+    private GetClockInfoDelegate? _getClockInfo;
+    private GetMemoryInfoDelegate? _getMemoryInfo;
+    private bool _initialized;
+    private bool _disposed;
+    private DateTime _nextAttemptUtc = DateTime.MinValue;
+
+    internal bool TrySample(out NvmlSample sample)
+    {
+        sample = default;
+        lock (_gate)
+        {
+            if (!EnsureInitialized() || _getHandle is null) return false;
+            try
+            {
+                if (_getHandle(0, out var device) != 0 || device == IntPtr.Zero) return false;
+                var result = new NvmlSample();
+                if (_getTemperature is not null && _getTemperature(device, NvmlTemperatureGpu, out uint temp) == 0 && temp is > 0 and < 150)
+                    result.TempC = temp;
+                if (_getPowerUsage is not null && _getPowerUsage(device, out uint milliwatts) == 0)
+                    result.PowerW = milliwatts / 1000.0;
+                if (_getUtilization is not null && _getUtilization(device, out var utilization) == 0 && utilization.Gpu <= 100)
+                    result.Usage = utilization.Gpu;
+                if (_getClockInfo is not null)
+                {
+                    if (_getClockInfo(device, NvmlClockGraphics, out uint graphics) == 0 && graphics > 0)
+                        result.ClockMhz = graphics;
+                    if (_getClockInfo(device, NvmlClockMemory, out uint memoryClock) == 0 && memoryClock > 0)
+                        result.MemClockMhz = memoryClock;
+                }
+                if (_getMemoryInfo is not null && _getMemoryInfo(device, out var memory) == 0 && memory.Total > 0)
+                {
+                    result.MemTotalMb = memory.Total / (1024.0 * 1024.0);
+                    result.MemUsedMb = memory.Used / (1024.0 * 1024.0);
+                }
+                if (!result.HasAny) return false;
+                sample = result;
+                return true;
+            }
+            catch
+            {
+                InvalidateInitialized();
+                return false;
+            }
+        }
+    }
+
+    private bool EnsureInitialized()
+    {
+        if (_disposed) return false;
+        if (_initialized) return true;
+        var now = DateTime.UtcNow;
+        if (now < _nextAttemptUtc) return false;
+        _nextAttemptUtc = now.AddSeconds(RetryDelaySeconds);
+        try
+        {
+            string? path = ResolveLibraryPath();
+            if (path is null) return false;
+            if (!NativeLibrary.TryLoad(path, out var library)) return false;
+            _library = library;
+            _init = BindFirst<InitDelegate>(library, "nvmlInit_v2", "nvmlInit");
+            _shutdown = BindFirst<ShutdownDelegate>(library, "nvmlShutdown");
+            _getCount = BindFirst<GetCountDelegate>(library, "nvmlDeviceGetCount_v2", "nvmlDeviceGetCount");
+            _getHandle = BindFirst<GetHandleDelegate>(library, "nvmlDeviceGetHandleByIndex_v2", "nvmlDeviceGetHandleByIndex");
+            _getTemperature = BindFirst<GetTemperatureDelegate>(library, "nvmlDeviceGetTemperature");
+            _getPowerUsage = BindFirst<GetPowerUsageDelegate>(library, "nvmlDeviceGetPowerUsage");
+            _getUtilization = BindFirst<GetUtilizationDelegate>(library, "nvmlDeviceGetUtilizationRates");
+            _getClockInfo = BindFirst<GetClockInfoDelegate>(library, "nvmlDeviceGetClockInfo");
+            _getMemoryInfo = BindFirst<GetMemoryInfoDelegate>(library, "nvmlDeviceGetMemoryInfo");
+            if (_init is null || _getHandle is null || _init() != 0)
+            {
+                ReleaseLibrary();
+                return false;
+            }
+            _initialized = true;
+            return true;
+        }
+        catch
+        {
+            ReleaseLibrary();
+            return false;
+        }
+    }
+
+    private void InvalidateInitialized()
+    {
+        _initialized = false;
+        _nextAttemptUtc = DateTime.UtcNow.AddSeconds(RetryDelaySeconds);
+    }
+
+    private static T? BindFirst<T>(IntPtr library, params string[] names) where T : Delegate
+    {
+        foreach (string name in names)
+        {
+            if (NativeLibrary.TryGetExport(library, name, out var address) && address != IntPtr.Zero)
+                return Marshal.GetDelegateForFunctionPointer<T>(address);
+        }
+        return null;
+    }
+
+    private static string? ResolveLibraryPath()
+    {
+        string system = Path.Combine(Environment.SystemDirectory, "nvml.dll");
+        if (File.Exists(system)) return system;
+        foreach (string? root in new[]
+                 {
+                     Environment.GetEnvironmentVariable("ProgramW6432"),
+                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                 })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            string candidate = Path.Combine(root, "NVIDIA Corporation", "NVSMI", "nvml.dll");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private void ReleaseLibrary()
+    {
+        try
+        {
+            if (_initialized && _shutdown is not null) _shutdown();
+        }
+        catch { }
+        _initialized = false;
+        _init = null;
+        _shutdown = null;
+        _getCount = null;
+        _getHandle = null;
+        _getTemperature = null;
+        _getPowerUsage = null;
+        _getUtilization = null;
+        _getClockInfo = null;
+        _getMemoryInfo = null;
+        if (_library != IntPtr.Zero)
+        {
+            try { NativeLibrary.Free(_library); } catch { }
+            _library = IntPtr.Zero;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            ReleaseLibrary();
+        }
+    }
+}
