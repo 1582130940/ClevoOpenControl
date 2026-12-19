@@ -257,6 +257,7 @@ public sealed partial class OsHardwareProvider
 
     public BatteryDetailedInfo? GetBatteryDetails()
     {
+        if (AppEnvironment.IsSafeMode) return SafeModeData.CreateBatteryDetails();
         try
         {
             int percent = 0;

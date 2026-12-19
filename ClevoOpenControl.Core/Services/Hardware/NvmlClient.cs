@@ -169,7 +169,7 @@ internal sealed class NvmlClient : IDisposable
 
     private void InvalidateInitialized()
     {
-        _initialized = false;
+        ReleaseLibrary();
         _nextAttemptUtc = DateTime.UtcNow.AddSeconds(RetryDelaySeconds);
     }
 
@@ -187,14 +187,11 @@ internal sealed class NvmlClient : IDisposable
     {
         string system = Path.Combine(Environment.SystemDirectory, "nvml.dll");
         if (File.Exists(system)) return system;
-        foreach (string? root in new[]
-                 {
-                     Environment.GetEnvironmentVariable("ProgramW6432"),
-                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                 })
+        // Never consult environment-controlled roots in this elevated process.
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(programFiles))
         {
-            if (string.IsNullOrWhiteSpace(root)) continue;
-            string candidate = Path.Combine(root, "NVIDIA Corporation", "NVSMI", "nvml.dll");
+            string candidate = Path.Combine(programFiles, "NVIDIA Corporation", "NVSMI", "nvml.dll");
             if (File.Exists(candidate)) return candidate;
         }
         return null;

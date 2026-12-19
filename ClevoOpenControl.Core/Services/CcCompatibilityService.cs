@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.IO;
+using System.Xml;
 using System.Xml.Linq;
 using ClevoOpenControl.Models;
 using Microsoft.Win32;
@@ -84,7 +85,7 @@ public sealed class CcCompatibilityService
         try
         {
             var profile = Path.Combine(AppEnvironment.ComboKeyDir, "profile_Fan.xml");
-            if (File.Exists(profile)) ReadFanXml(profile, s);
+            if (File.Exists(profile) && !AppEnvironment.IsReparsePoint(profile)) ReadFanXml(profile, s);
         }
         catch (Exception ex) { s.Warnings.Add("profile_Fan.xml: " + ex.Message); }
         return s;
@@ -117,11 +118,24 @@ public sealed class CcCompatibilityService
 
     private static void ReadFanXml(string path, Snapshot s)
     {
-        var doc = XDocument.Load(path);
+        var fileInfo = new FileInfo(path);
+        if (!fileInfo.Exists || fileInfo.Length > 2 * 1024 * 1024)
+        {
+            s.Warnings.Add("profile_Fan.xml: file missing or larger than 2 MB");
+            return;
+        }
+        using var reader = XmlReader.Create(path, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = 2 * 1024 * 1024,
+        });
+        var doc = XDocument.Load(reader);
         var root = doc.Root;
         if (root is null) return;
         foreach (var node in root.Elements())
         {
+            if (s.FanProfiles.Count >= 256) break;
             var profile = new ImportedFanProfile
             {
                 PowerModeId = int.TryParse(node.Attribute("PowerModeID")?.Value, out var pm) ? pm : 0,
