@@ -10,8 +10,8 @@ system-wide.
 | Path | Responsibility |
 |---|---|
 | `native/crates/coc-core` | Pure portable domain logic: fan curve templates, normalization, smoothing and PCHIP evaluation |
+| `native/crates/coc-protocol` | DCHU packet allow-lists, range checks, fan-table validation, EC request checks and payload hashing |
 | `native/crates/coc-abi` | Stable C ABI cdylib (`coc_native.dll`) with caller-owned buffers and `coc_abi_version` |
-| `native/crates/coc-protocol` | Planned: DCHU/ACPI packet validation, write-fence rules and protocol codecs |
 | `native/crates/coc-safety` | Planned: capability derivation and fan mode interlock rules |
 | `native/crates/coc-probe` | Planned: read-only diagnostic CLI matching `ClevoOpenControl.Probe` |
 | `scripts/build-native.ps1` | Builds the workspace with the portable toolchain; called by the Core MSBuild target |

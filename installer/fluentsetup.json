@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.3.3",
+    "Version": "0.0.3.4",
     "PawnIOVersion": "2.2.0.0"
   },
   "app": {

@@ -1,3 +1,6 @@
+## 0.0.3.4
+- Moved DCHU packet validation and payload hashing to the Rust native core.
+
 ## 0.0.3.3
 - Reduced memory and CPU use with lazy page creation and paused hidden-window polling.
 - Cached NVIDIA, LibreHardwareMonitor, thermal and WMI readings and throttled background scans.
