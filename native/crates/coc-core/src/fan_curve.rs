@@ -107,31 +107,46 @@ pub fn smooth_duties(points: &mut [FanCurvePoint], passes: i32) {
     }
 }
 
+const STACK_POINTS: usize = 16;
+
 /// Evaluates the monotone cubic Hermite (PCHIP) curve at a temperature in C.
 pub fn evaluate(points: &[FanCurvePoint], temperature_c: f64) -> f64 {
-    let mut ordered: Vec<FanCurvePoint> = points
-        .iter()
-        .map(|p| FanCurvePoint {
-            temperature: p.temperature,
-            duty: p.duty.clamp(MIN_DUTY_PERCENT, 100),
-        })
-        .collect();
-    ordered.sort_by_key(|p| p.temperature);
-
-    // Merge duplicate temperatures by averaging their duties.
-    let mut unique: Vec<FanCurvePoint> = Vec::with_capacity(ordered.len());
-    for p in ordered {
-        if let Some(last) = unique.last_mut() {
-            if last.temperature == p.temperature {
-                last.duty = ((last.duty + p.duty) as f64 / 2.0).round_ties_even() as i32;
-                continue;
-            }
-        }
-        unique.push(p);
-    }
-    if unique.is_empty() {
+    if points.is_empty() {
         return apply_thermal_guard(temperature_c, MIN_DUTY_PERCENT as f64);
     }
+
+    // Curves are normally 10 points; keep the working buffers on the stack for small inputs.
+    let mut stack_ordered = [FanCurvePoint { temperature: 0, duty: 0 }; STACK_POINTS];
+    let mut heap_ordered = Vec::new();
+    let ordered: &mut [FanCurvePoint] = if points.len() <= STACK_POINTS {
+        let slice = &mut stack_ordered[..points.len()];
+        for (dst, src) in slice.iter_mut().zip(points.iter()) {
+            dst.temperature = src.temperature;
+            dst.duty = src.duty.clamp(MIN_DUTY_PERCENT, 100);
+        }
+        slice
+    } else {
+        heap_ordered.extend(points.iter().map(|p| FanCurvePoint {
+            temperature: p.temperature,
+            duty: p.duty.clamp(MIN_DUTY_PERCENT, 100),
+        }));
+        &mut heap_ordered[..]
+    };
+    ordered.sort_by_key(|p| p.temperature);
+
+    // Merge duplicate temperatures by averaging their duties (stable input order preserved).
+    let mut unique_len = 0usize;
+    for i in 0..ordered.len() {
+        let current = ordered[i];
+        if unique_len > 0 && ordered[unique_len - 1].temperature == current.temperature {
+            let last = &mut ordered[unique_len - 1];
+            last.duty = ((last.duty + current.duty) as f64 / 2.0).round_ties_even() as i32;
+        } else {
+            ordered[unique_len] = current;
+            unique_len += 1;
+        }
+    }
+    let unique = &ordered[..unique_len];
     if unique.len() == 1 {
         return apply_thermal_guard(temperature_c, unique[0].duty as f64);
     }
@@ -143,21 +158,57 @@ pub fn evaluate(points: &[FanCurvePoint], temperature_c: f64) -> f64 {
     }
 
     let n = unique.len();
-    let mut x = vec![0.0_f64; n];
-    let mut y = vec![0.0_f64; n];
+    if n <= STACK_POINTS {
+        let mut xs = [0.0_f64; STACK_POINTS];
+        let mut ys = [0.0_f64; STACK_POINTS];
+        let mut hs = [0.0_f64; STACK_POINTS];
+        let mut ds = [0.0_f64; STACK_POINTS];
+        let mut ms = [0.0_f64; STACK_POINTS];
+        evaluate_pchip(
+            unique,
+            temperature_c,
+            &mut xs[..n],
+            &mut ys[..n],
+            &mut hs[..n - 1],
+            &mut ds[..n - 1],
+            &mut ms[..n],
+        )
+    } else {
+        let mut xs = vec![0.0_f64; n];
+        let mut ys = vec![0.0_f64; n];
+        let mut hs = vec![0.0_f64; n - 1];
+        let mut ds = vec![0.0_f64; n - 1];
+        let mut ms = vec![0.0_f64; n];
+        evaluate_pchip(
+            unique,
+            temperature_c,
+            &mut xs,
+            &mut ys,
+            &mut hs,
+            &mut ds,
+            &mut ms,
+        )
+    }
+}
+
+fn evaluate_pchip(
+    unique: &[FanCurvePoint],
+    temperature_c: f64,
+    x: &mut [f64],
+    y: &mut [f64],
+    h: &mut [f64],
+    delta: &mut [f64],
+    m: &mut [f64],
+) -> f64 {
+    let n = unique.len();
     for i in 0..n {
         x[i] = unique[i].temperature as f64;
         y[i] = unique[i].duty as f64;
     }
-
-    let mut h = vec![0.0_f64; n - 1];
-    let mut delta = vec![0.0_f64; n - 1];
     for i in 0..n - 1 {
         h[i] = x[i + 1] - x[i];
         delta[i] = (y[i + 1] - y[i]) / h[i];
     }
-
-    let mut m = vec![0.0_f64; n];
     if n == 2 {
         m[0] = delta[0];
         m[1] = delta[0];
@@ -174,7 +225,6 @@ pub fn evaluate(points: &[FanCurvePoint], temperature_c: f64) -> f64 {
             }
         }
     }
-
     let mut k = 0_usize;
     while k < n - 2 && temperature_c > x[k + 1] {
         k += 1;
@@ -290,6 +340,110 @@ mod tests {
         assert_eq!(evaluate(&single, 40.0), 42.0);
         assert_eq!(evaluate(&single, 86.0), 80.0);
         assert_eq!(evaluate(&[], 40.0), 20.0);
+    }
+
+    #[test]
+    fn evaluate_matches_reference_across_curve_shapes() {
+        fn reference(points: &[FanCurvePoint], temperature_c: f64) -> f64 {
+            let mut ordered: Vec<FanCurvePoint> = points
+                .iter()
+                .map(|p| FanCurvePoint {
+                    temperature: p.temperature,
+                    duty: p.duty.clamp(MIN_DUTY_PERCENT, 100),
+                })
+                .collect();
+            ordered.sort_by_key(|p| p.temperature);
+            let mut unique: Vec<FanCurvePoint> = Vec::new();
+            for p in ordered {
+                if let Some(last) = unique.last_mut() {
+                    if last.temperature == p.temperature {
+                        last.duty = ((last.duty + p.duty) as f64 / 2.0).round_ties_even() as i32;
+                        continue;
+                    }
+                }
+                unique.push(p);
+            }
+            if unique.is_empty() {
+                return apply_thermal_guard(temperature_c, MIN_DUTY_PERCENT as f64);
+            }
+            if unique.len() == 1 {
+                return apply_thermal_guard(temperature_c, unique[0].duty as f64);
+            }
+            if temperature_c <= unique[0].temperature as f64 {
+                return apply_thermal_guard(temperature_c, unique[0].duty as f64);
+            }
+            if temperature_c >= unique[unique.len() - 1].temperature as f64 {
+                return apply_thermal_guard(temperature_c, unique[unique.len() - 1].duty as f64);
+            }
+            let n = unique.len();
+            let mut x = vec![0.0_f64; n];
+            let mut y = vec![0.0_f64; n];
+            for i in 0..n {
+                x[i] = unique[i].temperature as f64;
+                y[i] = unique[i].duty as f64;
+            }
+            let mut h = vec![0.0_f64; n - 1];
+            let mut delta = vec![0.0_f64; n - 1];
+            for i in 0..n - 1 {
+                h[i] = x[i + 1] - x[i];
+                delta[i] = (y[i + 1] - y[i]) / h[i];
+            }
+            let mut m = vec![0.0_f64; n];
+            if n == 2 {
+                m[0] = delta[0];
+                m[1] = delta[0];
+            } else {
+                m[0] = endpoint_slope(h[0], h[1], delta[0], delta[1]);
+                m[n - 1] = endpoint_slope(h[n - 2], h[n - 3], delta[n - 2], delta[n - 3]);
+                for i in 1..n - 1 {
+                    if delta[i - 1] * delta[i] <= 0.0 {
+                        m[i] = 0.0;
+                    } else {
+                        let w1 = 2.0 * h[i] + h[i - 1];
+                        let w2 = h[i] + 2.0 * h[i - 1];
+                        m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
+                    }
+                }
+            }
+            let mut k = 0_usize;
+            while k < n - 2 && temperature_c > x[k + 1] {
+                k += 1;
+            }
+            let t = (temperature_c - x[k]) / h[k];
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+            let h10 = t3 - 2.0 * t2 + t;
+            let h01 = -2.0 * t3 + 3.0 * t2;
+            let h11 = t3 - t2;
+            let value = h00 * y[k] + h10 * h[k] * m[k] + h01 * y[k + 1] + h11 * h[k] * m[k + 1];
+            apply_thermal_guard(temperature_c, value)
+        }
+
+        let mut state = 0x9E37_79B9u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state
+        };
+        for case in 0..200 {
+            let count = 1 + (next() as usize % 24);
+            let mut pts = Vec::with_capacity(count);
+            for _ in 0..count {
+                let temperature = (next() % 121) as i32 - 10;
+                let duty = (next() % 141) as i32 - 20;
+                pts.push(FanCurvePoint { temperature, duty });
+            }
+            for step in 0..30 {
+                let temp = -20.0 + step as f64 * 5.0 + (case % 7) as f64 * 0.37;
+                let expected = reference(&pts, temp);
+                let actual = evaluate(&pts, temp);
+                assert_eq!(
+                    actual.to_bits(),
+                    expected.to_bits(),
+                    "mismatch case={case} temp={temp} points={pts:?}"
+                );
+            }
+        }
     }
 
     #[test]
