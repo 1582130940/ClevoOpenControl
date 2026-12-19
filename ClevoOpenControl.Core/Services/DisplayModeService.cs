@@ -241,7 +241,7 @@ public static class DisplayModeService
         {
             Available = true,
             DeviceName = @"\\.\DISPLAY1",
-            DisplayName = "LQ180D1JW01",
+            DisplayName = SafeModeData.DisplayPanelName,
             Width = 2560,
             Height = 1600,
             RefreshRate = 165,

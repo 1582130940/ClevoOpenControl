@@ -49,15 +49,6 @@ public partial class SystemInfoWindow : FluentWindow
             AppEnvironment.Log("System info read failed", ex);
             info = new SystemInfoSnapshot { Model = AppServices.Hardware.Capabilities.Model };
         }
-        if (AppEnvironment.IsSafeMode && string.IsNullOrWhiteSpace(info.ProductName))
-        {
-            info.Manufacturer = "Notebook";
-            info.ProductName = AppServices.Hardware.Capabilities.Model;
-            info.BiosVendor = "INSYDE Corp.";
-            info.BiosVersion = "SAFE-MODE-SIM";
-            info.BiosDate = string.Empty;
-            info.EcFirmware = "1.00.00";
-        }
         var loc = AppServices.Loc;
         var entries = new List<(string Label, string Value)>();
         void Add(string key, string? value)

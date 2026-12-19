@@ -25,7 +25,7 @@ public sealed class DgpuPowerService : IDisposable
     public GpuAdapterInfo? GetAdapter()
     {
         if (AppEnvironment.IsSafeMode)
-            return new GpuAdapterInfo(@"PCI\VEN_10DE&DEV_0000", "NVIDIA GeForce RTX (safe mode)", null, null);
+            return new GpuAdapterInfo(@"PCI\SAFE\GPU0", SafeModeData.GpuName, null, null);
         lock (_gate)
         {
             if (_disposed) return null;

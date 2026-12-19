@@ -50,8 +50,8 @@ public static class DiagnosticsService
         sb.AppendLine($"{AppEnvironment.AppName} {AppEnvironment.VersionDisplay}");
         sb.AppendLine($"Generated: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         sb.AppendLine($"Safe mode: {AppEnvironment.IsSafeMode}");
-        sb.AppendLine($"Data directory: {AppEnvironment.AppDataDir}");
-        sb.AppendLine($"Log directory: {AppEnvironment.LogDir}");
+        sb.AppendLine($"Data directory: {(AppEnvironment.IsSafeMode ? "(safe mode)" : AppEnvironment.AppDataDir)}");
+        sb.AppendLine($"Log directory: {(AppEnvironment.IsSafeMode ? "(safe mode)" : AppEnvironment.LogDir)}");
         sb.AppendLine();
 
         sb.AppendLine("[System]");
@@ -149,7 +149,7 @@ public static class DiagnosticsService
         AddText(archive, "capabilities.json", BuildCapabilitiesJson(hardware, telemetry));
         AddText(archive, "telemetry.json", JsonSerializer.Serialize(telemetry, JsonOptions));
         AddText(archive, "settings.json", JsonSerializer.Serialize(settings.Current, JsonOptions));
-        if (Directory.Exists(AppEnvironment.LogDir))
+        if (!AppEnvironment.IsSafeMode && Directory.Exists(AppEnvironment.LogDir))
         {
             foreach (string file in Directory.EnumerateFiles(AppEnvironment.LogDir, "*.log*").OrderBy(f => f))
             {

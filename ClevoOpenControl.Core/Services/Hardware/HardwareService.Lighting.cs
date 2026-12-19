@@ -771,6 +771,7 @@ public sealed partial class HardwareService
 
     public static (bool Caps, bool Num, bool Scroll) GetLockKeyStates()
     {
+        if (AppEnvironment.IsSafeMode) return (false, false, false);
         bool caps = (GetKeyState(0x14) & 0x0001) != 0;
         bool num = (GetKeyState(0x90) & 0x0001) != 0;
         bool scroll = (GetKeyState(0x91) & 0x0001) != 0;

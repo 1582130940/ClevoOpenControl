@@ -221,7 +221,7 @@ scripts\                      環境與建置腳本
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式不載入硬體 DLL，也不寫入任何硬體或系統設定。執行環境要求 Windows 10 1809+（LTSC/Enterprise）或
+安全模式不載入硬體 DLL，也不寫入任何硬體或系統設定，介面僅顯示合成的範例資料，不會揭露真實型號、序號、UUID、BIOS 或感測器讀數。執行環境要求 Windows 10 1809+（LTSC/Enterprise）或
 Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 Windows PowerShell 5.1 或 PowerShell 7。
 
 ## 翻譯

@@ -415,7 +415,8 @@ public sealed partial class OsHardwareProvider
     // ---------------------------------------------------------------------
     public bool TryGetBrightness(out int brightness)
     {
-        brightness = 0;
+        brightness = AppEnvironment.IsSafeMode ? SafeModeData.BrightnessPercent : 0;
+        if (AppEnvironment.IsSafeMode) return true;
         try
         {
             var scope = new ManagementScope(@"\\.\root\wmi");
@@ -439,6 +440,7 @@ public sealed partial class OsHardwareProvider
 
     public bool TrySetBrightness(int value)
     {
+        if (AppEnvironment.IsSafeMode) return true;
         value = Math.Clamp(value, 0, 100);
         try
         {
@@ -460,6 +462,12 @@ public sealed partial class OsHardwareProvider
 
     public bool TryGetVolume(out int volume, out bool muted)
     {
+        if (AppEnvironment.IsSafeMode)
+        {
+            volume = SafeModeData.VolumePercent;
+            muted = false;
+            return true;
+        }
         volume = 0; muted = false;
         try
         {
@@ -476,6 +484,7 @@ public sealed partial class OsHardwareProvider
 
     public bool TrySetVolume(int volume, bool? mute = null)
     {
+        if (AppEnvironment.IsSafeMode) return true;
         volume = Math.Clamp(volume, 0, 100);
         try
         {
@@ -492,6 +501,11 @@ public sealed partial class OsHardwareProvider
 
     public bool TryGetBlueLightPercent(out double percent)
     {
+        if (AppEnvironment.IsSafeMode)
+        {
+            percent = SafeModeData.BlueLightPercent;
+            return true;
+        }
         percent = 0;
         var dcs = GetDisplayDcs();
         try
@@ -516,6 +530,7 @@ public sealed partial class OsHardwareProvider
 
     public bool TrySetBlueLightPercent(double percent)
     {
+        if (AppEnvironment.IsSafeMode) return true;
         if (!double.IsFinite(percent)) return false;
         percent = Math.Clamp(percent, 0, 100);
         var dcs = GetDisplayDcs();

@@ -32,18 +32,21 @@ public sealed partial class OsHardwareProvider : IDisposable
     // ---------------------------------------------------------------------
     public string GetSystemModel()
     {
+        if (AppEnvironment.IsSafeMode) return SafeModeData.Model;
         var model = QueryFirstString("Win32_ComputerSystem", "Model");
         if (!string.IsNullOrWhiteSpace(model) && !model.Equals("System Product Name", StringComparison.OrdinalIgnoreCase))
             return model.Trim();
         return QueryFirstString("Win32_BaseBoard", "Product") ?? "Unknown";
     }
 
-    public (string BoardName, string BoardVendor) GetBoardInfo() =>
-        (QueryFirstString("Win32_BaseBoard", "Product") ?? string.Empty,
-         QueryFirstString("Win32_BaseBoard", "Manufacturer") ?? string.Empty);
+    public (string BoardName, string BoardVendor) GetBoardInfo() => AppEnvironment.IsSafeMode
+        ? (SafeModeData.BoardName, SafeModeData.BoardVendor)
+        : (QueryFirstString("Win32_BaseBoard", "Product") ?? string.Empty,
+           QueryFirstString("Win32_BaseBoard", "Manufacturer") ?? string.Empty);
 
     public string GetCpuName()
     {
+        if (AppEnvironment.IsSafeMode) return SafeModeData.CpuName;
         var name = QueryFirstString("Win32_Processor", "Name");
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -55,6 +58,7 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     public string GetGpuName()
     {
+        if (AppEnvironment.IsSafeMode) return SafeModeData.GpuName;
         var names = GetGpuNames();
         // Prefer a discrete GPU over integrated or virtual display adapters.
         var preferred = names.FirstOrDefault(IsDiscreteGpuName) ?? names.FirstOrDefault();
@@ -67,6 +71,7 @@ public sealed partial class OsHardwareProvider : IDisposable
     /// <summary>Returns present, non-virtual display adapter names reported by Windows.</summary>
     public List<string> GetGpuNames()
     {
+        if (AppEnvironment.IsSafeMode) return [SafeModeData.GpuName];
         lock (_gpuNamesGate)
         {
             if (_gpuNames is not null) return new List<string>(_gpuNames);
@@ -377,6 +382,7 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     public SystemInfoSnapshot GetSystemInfo()
     {
+        if (AppEnvironment.IsSafeMode) return SafeModeData.CreateSystemInfo();
         var info = new SystemInfoSnapshot
         {
             Model = GetSystemModel(),
@@ -792,6 +798,7 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     public double? GetThermalZoneTemperatureC()
     {
+        if (AppEnvironment.IsSafeMode) return null;
         // The ACPI thermal-zone WMI query costs ~100 ms and is only a fallback when PawnIO/MSR
         // is unavailable; cache it briefly so the 2 s telemetry poll does not hammer WMI.
         lock (_thermalZoneGate)
