@@ -52,22 +52,14 @@ internal sealed class GpuPerfCounterSampler : IDisposable
             foreach (var (name, value) in _sample)
             {
                 if (value <= 0 || !instanceFilter(name)) continue;
-                int pid = ParsePid(name);
+                int pid = GpuRulesNative.ParsePerfCounterPid(name);
                 if (pid <= 4) continue;
                 result[pid] = result.TryGetValue(pid, out var sum) ? sum + value : value;
             }
             foreach (int pid in result.Keys.ToList())
-                result[pid] = Math.Clamp(result[pid], 0, 100);
+                result[pid] = GpuRulesNative.ClampPercent(result[pid]);
             return result;
         }
-    }
-
-    private static int ParsePid(string instance)
-    {
-        if (!instance.StartsWith("pid_", StringComparison.OrdinalIgnoreCase)) return 0;
-        int end = instance.IndexOf('_', 4);
-        if (end <= 4) return 0;
-        return int.TryParse(instance.AsSpan(4, end - 4), out int pid) ? pid : 0;
     }
 
     /// <summary>
@@ -88,7 +80,7 @@ internal sealed class GpuPerfCounterSampler : IDisposable
                 accessible = true;
                 if (value > max) max = value;
             }
-            return accessible ? Math.Clamp(max, 0, 100) : null;
+            return accessible ? GpuRulesNative.ClampPercent(max) : null;
         }
     }
 

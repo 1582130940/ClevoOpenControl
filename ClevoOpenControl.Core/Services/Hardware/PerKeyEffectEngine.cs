@@ -19,7 +19,6 @@ public sealed class PerKeyEffectEngine : IDisposable
     private const int WmKeyUp = 0x0101;
     private const int WmSysKeyDown = 0x0104;
     private const int WmSysKeyUp = 0x0105;
-    private const int LlkhfExtended = 0x01;
     private const int QueueCapacity = 128;
 
     private readonly object _gate = new();
@@ -570,26 +569,10 @@ public sealed class PerKeyEffectEngine : IDisposable
         try { events.TryAdd(key); } catch { }
     }
 
-    private static int DecodeScan(KBDLLHOOKSTRUCT info)
-    {
-        uint raw = info.scanCode;
-        if (raw == 0 || raw > 255) return 0;
-        if (info.vkCode == 19) return 0xE11D;
-        uint scan = raw;
-        if ((info.vkCode == 255 || (info.flags & LlkhfExtended) != 0) &&
-            info.vkCode != 144 && info.vkCode != 161)
-        {
-            scan |= 0xE000;
-        }
-        return (int)scan;
-    }
+    private static int DecodeScan(KBDLLHOOKSTRUCT info) =>
+        LightingRulesNative.DecodeKeyboardScan(info.scanCode, info.vkCode, info.flags);
 
-    private static int MapScanKey(int scan)
-    {
-        if (scan == 0xE036) return 0x36;
-        if ((scan >> 8) == 0xE0) return (scan & 0xFF) | 0x80;
-        return scan & 0xFF;
-    }
+    private static int MapScanKey(int scan) => LightingRulesNative.MapScanKey(scan);
 
     public void Dispose()
     {

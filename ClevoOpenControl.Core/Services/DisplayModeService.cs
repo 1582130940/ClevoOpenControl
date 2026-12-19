@@ -30,11 +30,6 @@ public static class DisplayModeService
     private const int ErrorInsufficientBuffer = 122;
     private const uint DisplayConfigDeviceInfoGetSourceName = 1;
     private const uint DisplayConfigDeviceInfoGetTargetName = 2;
-    private const uint TargetFlagIsInternal = 0x00000002;
-    private const uint OutputTechnologyInternal = 0x80000000;
-    private const uint OutputTechnologyDisplayPortEmbedded = 0x0000000B;
-    private const uint OutputTechnologyUdiEmbedded = 0x0000000D;
-    private const uint OutputTechnologyLvds = 6;
     private const int EnumCurrentSettings = -1;
     private const uint DmPelsWidth = 0x00080000;
     private const uint DmPelsHeight = 0x00100000;
@@ -193,35 +188,26 @@ public static class DisplayModeService
         return null;
     }
 
-    private static bool IsInternalTarget(uint outputTechnology, uint flags)
-    {
-        if ((flags & TargetFlagIsInternal) != 0) return true;
-        return outputTechnology is OutputTechnologyInternal or OutputTechnologyDisplayPortEmbedded
-            or OutputTechnologyUdiEmbedded or OutputTechnologyLvds;
-    }
+    private static bool IsInternalTarget(uint outputTechnology, uint flags) =>
+        DisplayRulesNative.IsInternalTarget(outputTechnology, flags);
 
     private static List<DisplayModeOption> EnumerateModes(string deviceName)
     {
-        var modes = new List<DisplayModeOption>();
-        var seen = new HashSet<(int, int, int)>();
+        var candidates = new List<DisplayRulesNative.ModeCandidate>();
         var dm = new DEVMODEW { dmSize = (ushort)Marshal.SizeOf<DEVMODEW>() };
         for (int i = 0; i < 2000; i++)
         {
             dm.dmSize = (ushort)Marshal.SizeOf<DEVMODEW>();
             if (!EnumDisplaySettingsExW(deviceName, i, ref dm, 0)) break;
-            int width = (int)dm.dmPelsWidth;
-            int height = (int)dm.dmPelsHeight;
-            int refresh = (int)dm.dmDisplayFrequency;
-            if (width < 640 || height < 480 || refresh < 1 || refresh > 1000) continue;
-            if (dm.dmBitsPerPel != 32) continue;
-            if (!seen.Add((width, height, refresh))) continue;
-            modes.Add(new DisplayModeOption(width, height, refresh));
+            candidates.Add(new DisplayRulesNative.ModeCandidate
+            {
+                Width = (int)dm.dmPelsWidth,
+                Height = (int)dm.dmPelsHeight,
+                RefreshRate = (int)dm.dmDisplayFrequency,
+                BitsPerPel = dm.dmBitsPerPel,
+            });
         }
-        return modes
-            .OrderByDescending(m => m.Width * m.Height)
-            .ThenByDescending(m => m.Width)
-            .ThenByDescending(m => m.RefreshRate)
-            .ToList();
+        return [.. DisplayRulesNative.SelectModes(candidates)];
     }
 
     private static DisplayModeSnapshot CreateSafeModeSnapshot()

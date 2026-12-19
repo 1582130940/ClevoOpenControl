@@ -13,28 +13,13 @@ public sealed record GpuAdapterInfo(string DeviceInstanceId, string Name, ulong?
 {
     public bool IsDiscrete => OsHardwareProvider.IsDiscreteGpuName(Name);
 
-    public string? LuidToken => Luid is { } luid
-        ? $"luid_0x{(uint)(luid >> 32):X8}_0x{(uint)luid:X8}"
-        : null;
+    public string? LuidToken => GpuRulesNative.LuidToken(Luid);
 
-    public bool MatchesPerfCounterInstance(string instanceName)
-    {
-        if (string.IsNullOrEmpty(instanceName)) return false;
-        string? token = LuidToken;
-        if (token is null || !instanceName.Contains(token, StringComparison.OrdinalIgnoreCase)) return false;
-        if (PhysAddr is { } phys)
-        {
-            string physToken = $"phys_{phys}";
-            int at = instanceName.IndexOf(physToken, StringComparison.OrdinalIgnoreCase);
-            if (at < 0) return false;
-            int end = at + physToken.Length;
-            if (end < instanceName.Length && char.IsDigit(instanceName[end])) return false;
-        }
-        return true;
-    }
+    public bool MatchesPerfCounterInstance(string instanceName) =>
+        GpuRulesNative.MatchesPerfCounterInstance(Luid, PhysAddr, instanceName);
 
     public bool MatchesLuid(uint lowPart, int highPart) =>
-        Luid is { } luid && (int)(luid >> 32) == highPart && (uint)luid == lowPart;
+        GpuRulesNative.MatchesLuid(Luid, lowPart, highPart);
 }
 
 internal static class GpuAdapterEnumerator

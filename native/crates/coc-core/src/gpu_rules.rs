@@ -250,6 +250,140 @@ pub fn is_discrete_gpu_name(name: &str) -> bool {
     has_radeon_rx_or_pro(&chars) || has_arc_discrete(&chars)
 }
 
+fn find_ignore_ascii_case(haystack: &str, needle: &str) -> Option<usize> {
+    let haystack = haystack.as_bytes();
+    let needle = needle.as_bytes();
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    for start in 0..=haystack.len() - needle.len() {
+        if haystack[start..start + needle.len()]
+            .iter()
+            .zip(needle.iter())
+            .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase())
+        {
+            return Some(start);
+        }
+    }
+    None
+}
+
+fn parse_dotnet_int(text: &str) -> Option<i32> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut chars = trimmed.chars().peekable();
+    let mut negative = false;
+    match chars.peek() {
+        Some('+') => {
+            chars.next();
+        }
+        Some('-') => {
+            negative = true;
+            chars.next();
+        }
+        _ => {}
+    }
+    let mut saw_digit = false;
+    let mut value: i64 = 0;
+    for c in chars {
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        saw_digit = true;
+        value = value * 10 + (c as u8 - b'0') as i64;
+        if value > 0x8000_0000 {
+            return None;
+        }
+    }
+    if !saw_digit {
+        return None;
+    }
+    if negative {
+        if value > 0x8000_0000 {
+            return None;
+        }
+        Some((-value) as i32)
+    } else if value > 0x7FFF_FFFF {
+        None
+    } else {
+        Some(value as i32)
+    }
+}
+
+/// Extracts the process ID from a "GPU Engine" instance name (`pid_<n>_...`).
+/// Returns 0 when the name does not start with `pid_` or the number is invalid.
+pub fn parse_perf_counter_pid(instance: &str) -> i32 {
+    let bytes = instance.as_bytes();
+    if bytes.len() < 5 || !starts_with_ignore_ascii_case(instance, "pid_") {
+        return 0;
+    }
+    let Some(relative_end) = bytes[4..].iter().position(|&b| b == b'_') else {
+        return 0;
+    };
+    let end = 4 + relative_end;
+    if end <= 4 {
+        return 0;
+    }
+    parse_dotnet_int(&instance[4..end]).unwrap_or(0)
+}
+
+/// Clamps a utilization percentage to 0..100 (NaN is preserved, matching Math.Clamp).
+pub fn clamp_percent(value: f64) -> f64 {
+    value.clamp(0.0, 100.0)
+}
+
+/// Formats the LUID token used by Windows GPU performance counter instances.
+pub fn luid_token(luid: u64) -> String {
+    format!(
+        "luid_0x{:08X}_0x{:08X}",
+        (luid >> 32) as u32,
+        luid as u32
+    )
+}
+
+pub fn matches_luid(luid: u64, low_part: u32, high_part: i32) -> bool {
+    (luid >> 32) as u32 as i32 == high_part && luid as u32 == low_part
+}
+
+/// Checks whether a GPU Engine counter instance belongs to an adapter with the given
+/// LUID and (optionally) physical address.
+pub fn matches_perf_counter_instance(
+    luid: Option<u64>,
+    phys_addr: Option<u32>,
+    instance: &str,
+) -> bool {
+    if instance.is_empty() {
+        return false;
+    }
+    let Some(luid) = luid else {
+        return false;
+    };
+    let token = luid_token(luid);
+    if find_ignore_ascii_case(instance, &token).is_none() {
+        return false;
+    }
+    if let Some(phys) = phys_addr {
+        let phys_token = format!("phys_{}", phys);
+        let Some(at) = find_ignore_ascii_case(instance, &phys_token) else {
+            return false;
+        };
+        let end = at + phys_token.len();
+        if end < instance.len() {
+            if let Some(next) = instance.get(end..).and_then(|rest| rest.chars().next()) {
+                if next.is_numeric() {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +433,59 @@ mod tests {
         assert!(is_discrete_gpu_name("Radeon RX"));
         assert!(!is_discrete_gpu_name("Radeon RXSeries"));
         assert!(!is_discrete_gpu_name("Arc ProB60"));
+    }
+
+    #[test]
+    fn perf_counter_pid_parsing() {
+        assert_eq!(parse_perf_counter_pid("pid_1234_luid_0x00000000_0x0000ABCD_phys_0_eng_0_engtype_3D"), 1234);
+        assert_eq!(parse_perf_counter_pid("PID_42_foo"), 42);
+        assert_eq!(parse_perf_counter_pid("pid_ 77 _foo"), 77);
+        assert_eq!(parse_perf_counter_pid("pid_+9_foo"), 9);
+        assert_eq!(parse_perf_counter_pid("pid_-9_foo"), -9);
+        assert_eq!(parse_perf_counter_pid("pid_2147483647_foo"), 2147483647);
+        assert_eq!(parse_perf_counter_pid("pid_2147483648_foo"), 0);
+        assert_eq!(parse_perf_counter_pid("pid_-2147483648_foo"), i32::MIN);
+        assert_eq!(parse_perf_counter_pid("pid_12x_foo"), 0);
+        assert_eq!(parse_perf_counter_pid("pid__foo"), 0);
+        assert_eq!(parse_perf_counter_pid("pid_12"), 0);
+        assert_eq!(parse_perf_counter_pid("pid_foo"), 0);
+        assert_eq!(parse_perf_counter_pid("xxx_12_foo"), 0);
+        assert_eq!(parse_perf_counter_pid(""), 0);
+    }
+
+    #[test]
+    fn luid_tokens_and_instance_matching() {
+        let luid = 0x00000001_0000ABCDu64;
+        assert_eq!(luid_token(luid), "luid_0x00000001_0x0000ABCD");
+        assert_eq!(luid_token(0x00000000_00000000), "luid_0x00000000_0x00000000");
+        assert!(matches_luid(luid, 0x0000ABCD, 1));
+        assert!(!matches_luid(luid, 0x0000ABCD, 2));
+        assert!(!matches_luid(luid, 0x0000ABCE, 1));
+        let instance = "pid_1234_luid_0x00000001_0x0000ABCD_phys_134217728_eng_0";
+        assert!(matches_perf_counter_instance(Some(luid), Some(134217728), instance));
+        assert!(matches_perf_counter_instance(Some(luid), None, instance));
+        assert!(!matches_perf_counter_instance(Some(luid), Some(134217729), instance));
+        assert!(matches_perf_counter_instance(
+            Some(luid),
+            Some(134217728),
+            "pid_1_LUID_0x00000001_0x0000abcd_PHYS_134217728"
+        ));
+        let digit_following = "pid_1_luid_0x00000001_0x0000ABCD_phys_1342177289";
+        assert!(!matches_perf_counter_instance(Some(luid), Some(134217728), digit_following));
+        assert!(!matches_perf_counter_instance(None, None, instance));
+        assert!(!matches_perf_counter_instance(Some(luid), None, ""));
+        assert!(matches_perf_counter_instance(
+            Some(luid),
+            Some(134217728),
+            "pid_1_luid_0x00000001_0x0000ABCD_phys_134217728_eng"
+        ));
+    }
+
+    #[test]
+    fn clamp_percent_bounds() {
+        assert_eq!(clamp_percent(-5.0), 0.0);
+        assert_eq!(clamp_percent(42.5), 42.5);
+        assert_eq!(clamp_percent(250.0), 100.0);
+        assert!(clamp_percent(f64::NAN).is_nan());
     }
 }

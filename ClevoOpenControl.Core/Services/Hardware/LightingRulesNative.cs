@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class LightingRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 17;
+    private const uint ExpectedAbiVersion = 18;
     internal const int PerKeyMatrixSize = 384;
     internal const int MultiZonePayloadSize = 37;
 
@@ -63,6 +63,12 @@ internal static class LightingRulesNative
 
     [DllImport(Library, EntryPoint = "coc_lighting_lightbar_valid", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int LightBarValidNative(byte* state, int length);
+
+    [DllImport(Library, EntryPoint = "coc_lighting_decode_scan", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int DecodeScanNative(uint rawScan, uint vkCode, uint flags);
+
+    [DllImport(Library, EntryPoint = "coc_lighting_map_scan", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int MapScanNative(int scan);
 
     internal static int PerKeyMatrixOffset(int ledIndex) => PerKeyMatrixOffsetNative(ledIndex);
 
@@ -130,4 +136,9 @@ internal static class LightingRulesNative
                 return LightBarValidNative(ptr, state.Length) != 0;
         }
     }
+
+    internal static int DecodeKeyboardScan(uint rawScan, uint vkCode, uint flags) =>
+        DecodeScanNative(rawScan, vkCode, flags);
+
+    internal static int MapScanKey(int scan) => MapScanNative(scan);
 }
