@@ -1,3 +1,6 @@
+## 0.0.3.32
+- Moved battery charge-mode decoding and policy validation to the Rust native core.
+
 ## 0.0.3.31
 - Changed the OSD display duration control from a slider to a dropdown selector with the 2-second default marked.
 

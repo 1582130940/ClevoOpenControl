@@ -1,6 +1,7 @@
 //! Stable C ABI consumed by ClevoOpenControl.Core through P/Invoke.
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
+use coc_core::battery_rules;
 use coc_core::fan_curve;
 use coc_core::hardware_rules;
 use coc_core::fan_rules;
@@ -15,7 +16,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1250,6 +1251,171 @@ pub extern "C" fn coc_hw_missing_components(
     )
 }
 
+const MAX_CHARGE_CANDIDATES: i32 = battery_rules::MAX_ALLOWED_VALUES as i32;
+
+unsafe fn int_slice<'a>(ptr: *const i32, count: i32) -> Option<&'a [i32]> {
+    if count < 0 || count > MAX_CHARGE_CANDIDATES {
+        return None;
+    }
+    if count == 0 {
+        return Some(&[]);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, count as usize))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_decode_charge_mode(
+    packet: *const u8,
+    len: i32,
+    out_enabled: *mut i32,
+    out_start: *mut i32,
+    out_stop: *mut i32,
+    out_starts: *mut i32,
+    starts_capacity: i32,
+    out_starts_count: *mut i32,
+    out_stops: *mut i32,
+    stops_capacity: i32,
+    out_stops_count: *mut i32,
+) -> i32 {
+    if out_enabled.is_null()
+        || out_start.is_null()
+        || out_stop.is_null()
+        || out_starts_count.is_null()
+        || out_stops_count.is_null()
+        || starts_capacity < 0
+        || stops_capacity < 0
+    {
+        return 0;
+    }
+    *out_enabled = 0;
+    *out_start = 0;
+    *out_stop = 0;
+    *out_starts_count = 0;
+    *out_stops_count = 0;
+    let Some(bytes) = trend_bytes(packet, len) else {
+        return 0;
+    };
+    let Ok(Some(data)) = battery_rules::decode_charge_mode(bytes) else {
+        return 0;
+    };
+    let starts_count = data.allowed_starts_count as usize;
+    let stops_count = data.allowed_stops_count as usize;
+    if starts_count > starts_capacity as usize || stops_count > stops_capacity as usize {
+        return 0;
+    }
+    if starts_count > 0 {
+        if out_starts.is_null() {
+            return 0;
+        }
+        let dst = slice::from_raw_parts_mut(out_starts, starts_count);
+        dst.copy_from_slice(&data.allowed_starts[..starts_count]);
+    }
+    if stops_count > 0 {
+        if out_stops.is_null() {
+            return 0;
+        }
+        let dst = slice::from_raw_parts_mut(out_stops, stops_count);
+        dst.copy_from_slice(&data.allowed_stops[..stops_count]);
+    }
+    *out_enabled = if data.enabled { 1 } else { 0 };
+    *out_start = data.start;
+    *out_stop = data.stop;
+    *out_starts_count = data.allowed_starts_count;
+    *out_stops_count = data.allowed_stops_count;
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_select_charge_policy(
+    mode: i32,
+    requested_start: i32,
+    requested_stop: i32,
+    allowed_starts: *const i32,
+    starts_count: i32,
+    allowed_stops: *const i32,
+    stops_count: i32,
+    out_enabled: *mut i32,
+    out_start: *mut i32,
+    out_stop: *mut i32,
+) -> i32 {
+    if out_enabled.is_null() || out_start.is_null() || out_stop.is_null() {
+        return -4;
+    }
+    let (Some(starts), Some(stops)) = (
+        int_slice(allowed_starts, starts_count),
+        int_slice(allowed_stops, stops_count),
+    ) else {
+        return -4;
+    };
+    let policy =
+        battery_rules::select_charge_policy(mode, requested_start, requested_stop, starts, stops);
+    *out_enabled = policy.enabled;
+    *out_start = policy.start;
+    *out_stop = policy.stop;
+    policy.status
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_nearest_allowed(
+    target: i32,
+    allowed: *const i32,
+    count: i32,
+) -> i32 {
+    match int_slice(allowed, count) {
+        Some(values) => battery_rules::nearest_allowed(values, target),
+        None => target,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_restore_valid(
+    enabled: i32,
+    start: i32,
+    stop: i32,
+    out_enabled: *mut i32,
+    out_start: *mut i32,
+    out_stop: *mut i32,
+) -> i32 {
+    if out_enabled.is_null() || out_start.is_null() || out_stop.is_null() {
+        return 0;
+    }
+    match battery_rules::restore_policy(enabled != 0, start, stop) {
+        Some((e, s, p)) => {
+            *out_enabled = if e { 1 } else { 0 };
+            *out_start = s;
+            *out_stop = p;
+            1
+        }
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_battery_verify_policy(
+    expected_enabled: i32,
+    expected_start: i32,
+    expected_stop: i32,
+    actual_enabled: i32,
+    actual_start: i32,
+    actual_stop: i32,
+) -> i32 {
+    if battery_rules::verify_policy(
+        expected_enabled != 0,
+        expected_start,
+        expected_stop,
+        actual_enabled != 0,
+        actual_start,
+        actual_stop,
+    ) {
+        1
+    } else {
+        0
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -1415,6 +1581,81 @@ mod tests {
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
         );
+    }
+
+    #[test]
+    fn battery_rules_abi_round_trip() {
+        let mut packet = [0u8; 256];
+        packet[0] = 1;
+        packet[1] = 70;
+        packet[2] = 80;
+        for (i, v) in [40u8, 50, 60, 70, 80, 90].iter().enumerate() {
+            packet[16 + i] = *v;
+            packet[32 + i] = 50 + (*v / 10);
+        }
+        let mut enabled = 0;
+        let mut start = 0;
+        let mut stop = 0;
+        let mut starts = [0i32; 16];
+        let mut stops = [0i32; 16];
+        let mut starts_count = 0;
+        let mut stops_count = 0;
+        assert_eq!(
+            unsafe {
+                coc_battery_decode_charge_mode(
+                    packet.as_ptr(),
+                    256,
+                    &mut enabled,
+                    &mut start,
+                    &mut stop,
+                    starts.as_mut_ptr(),
+                    16,
+                    &mut starts_count,
+                    stops.as_mut_ptr(),
+                    16,
+                    &mut stops_count,
+                )
+            },
+            1
+        );
+        assert_eq!(enabled, 1);
+        assert_eq!(start, 70);
+        assert_eq!(stop, 80);
+        assert_eq!(starts_count, 6);
+        assert_eq!(&starts[..6], &[40, 50, 60, 70, 80, 90]);
+        assert_eq!(stops_count, 6);
+
+        let mut p_enabled = 0;
+        let mut p_start = 0;
+        let mut p_stop = 0;
+        let status = unsafe {
+            coc_battery_select_charge_policy(
+                2,
+                65,
+                85,
+                starts.as_ptr(),
+                starts_count,
+                stops.as_ptr(),
+                stops_count,
+                &mut p_enabled,
+                &mut p_start,
+                &mut p_stop,
+            )
+        };
+        assert_eq!(status, battery_rules::POLICY_START_NOT_ALLOWED);
+        assert_eq!(unsafe { coc_battery_nearest_allowed(64, starts.as_ptr(), starts_count) }, 60);
+        let mut r_enabled = 0;
+        let mut r_start = 0;
+        let mut r_stop = 0;
+        assert_eq!(
+            unsafe {
+                coc_battery_restore_valid(1, 70, 80, &mut r_enabled, &mut r_start, &mut r_stop)
+            },
+            1
+        );
+        assert_eq!((r_enabled, r_start, r_stop), (1, 70, 80));
+        assert_eq!(coc_battery_verify_policy(1, 70, 80, 1, 70, 80), 1);
+        assert_eq!(coc_battery_verify_policy(1, 70, 80, 0, 70, 80), 0);
     }
 
     #[test]
