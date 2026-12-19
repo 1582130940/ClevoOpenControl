@@ -18,25 +18,6 @@ public sealed class CcCleanupService
 {
     private const string DefaultInstallDir = @"C:\Program Files (x86)\ControlCenter";
 
-    private static readonly string[] CcProcessNames =
-    [
-        "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
-        "KB_Perkey", "BatteryPackUtility", "BatteryUtility", "EnergySave", "FnKey", "LaunchFnkey",
-        "COUWP", "Flexikey", "CPUOC_BG", "CPU_OC", "GPUOverclocking", "GPUOC", "perkeyhook", "CClnk",
-        "WakePanelUp_Hook", "HkeyTray",
-    ];
-
-    private static readonly HashSet<string> CcProcessNameSet = new(CcProcessNames, StringComparer.OrdinalIgnoreCase);
-
-    // Processes that are intentionally kept alive during shielding: CCDCHUService/DCHUService
-    // provide the InsydeDCHU channel and HKClipSvc is a Windows service (stopped and removed
-    // through sc.exe during deep clean instead of being killed as a user process).
-    private static readonly HashSet<string> KeepProcessNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "ClevoOpenControl", "ClevoOpenControl.SetupHelper", "DCHUService", "CCDCHUService", "HKClipSvc",
-        "explorer", "dwm", "csrss", "winlogon",
-    };
-
     private static readonly string[] UnsafeProfileFiles =
     [
         "profile_Flexikey.xml", "profile_CPUOC.xml", "profile_GPUOC.xml", "profile_CPU_OC.xml", "profile_GPU_OC.xml",
@@ -94,20 +75,18 @@ public sealed class CcCleanupService
                 int pid = proc.Id;
                 if (pid == selfPid || seen.Contains(pid)) continue;
                 string name = proc.ProcessName;
-                if (CcProcessNameSet.Contains(name))
+                // Control Center process lists and path rules live in the Rust core
+                // (native/crates/coc-core/src/cleanup_rules.rs).
+                if (CleanupRulesNative.IsCcProcessName(name))
                 {
                     if (seen.Add(pid)) targets.Add((pid, name));
                     continue;
                 }
-                if (!includePathScan || KeepProcessNames.Contains(name)) continue;
+                if (!includePathScan || CleanupRulesNative.IsKeepProcessName(name)) continue;
                 if (!TryGetProcessPath(pid, out var path) || string.IsNullOrWhiteSpace(path)) continue;
-                bool inCcTree =
-                    path.Contains(@"\ControlCenter\", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains(@"\WindowsApps\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains(@"\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
-                if (!inCcTree) continue;
+                if (!CleanupRulesNative.IsCcTreePath(path)) continue;
                 // Never terminate driver services or our own binaries.
-                if (KeepProcessNames.Contains(Path.GetFileNameWithoutExtension(path))) continue;
+                if (CleanupRulesNative.IsKeepProcessName(Path.GetFileNameWithoutExtension(path))) continue;
                 if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase)) continue;
                 if (seen.Add(pid)) targets.Add((pid, name));
             }
@@ -323,16 +302,8 @@ public sealed class CcCleanupService
         return entries;
     }
 
-    private static bool IsControlCenterEntry(string display, string publisher)
-    {
-        if (display.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
-        if (display.Contains("Killer", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Rivet", StringComparison.OrdinalIgnoreCase)) return false;
-        if (display.Contains("Fn hotkeys", StringComparison.OrdinalIgnoreCase) ||
-            display.Contains("FnKeyPack", StringComparison.OrdinalIgnoreCase)) return true;
-        if (display.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase)) return true;
-        return display.Contains("Control Center", StringComparison.OrdinalIgnoreCase) &&
-               (publisher.Contains("Control Center", StringComparison.OrdinalIgnoreCase) || publisher.Contains("Clevo", StringComparison.OrdinalIgnoreCase));
-    }
+    private static bool IsControlCenterEntry(string display, string publisher) =>
+        CleanupRulesNative.IsControlCenterEntry(display, publisher);
 
     private static bool LooksLikeCcInstallDir(string? path)
     {
@@ -343,9 +314,7 @@ public sealed class CcCleanupService
             if (full.Length < 4) return false;
             string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            bool underProgramFiles = full.StartsWith(programFiles + "\\", StringComparison.OrdinalIgnoreCase) ||
-                                     full.StartsWith(programFilesX86 + "\\", StringComparison.OrdinalIgnoreCase);
-            return underProgramFiles && Path.GetFileName(full).Contains("ControlCenter", StringComparison.OrdinalIgnoreCase);
+            return CleanupRulesNative.LooksLikeCcInstallDir(full, programFiles, programFilesX86);
         }
         catch { return false; }
     }
@@ -393,16 +362,8 @@ public sealed class CcCleanupService
         }
     }
 
-    private static bool IsControlCenterProductName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (name.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) return false;
-        if (name.Contains("Killer", StringComparison.OrdinalIgnoreCase)) return false;
-        return name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Control Center", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Fn hotkeys", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("FnKeyPack", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsControlCenterProductName(string? name) =>
+        CleanupRulesNative.IsControlCenterProductName(name);
 
     /// <summary>
     /// Removes orphaned Windows Installer registrations left behind when Control Center's cached
