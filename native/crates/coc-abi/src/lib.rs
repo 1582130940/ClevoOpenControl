@@ -3,6 +3,7 @@
 
 use coc_core::battery_rules;
 use coc_core::cleanup_rules;
+use coc_core::display_rules;
 use coc_core::fan_curve;
 use coc_core::gpu_rules;
 use coc_core::hardware_rules;
@@ -18,9 +19,10 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 17;
+pub const ABI_VERSION: u32 = 18;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
+const MAX_DISPLAY_MODES: usize = 4096;
 const MAX_TREND_POINTS: usize = 1_000_000;
 const MAX_TREND_BYTES: usize = 64 * 1024 * 1024;
 
@@ -1741,6 +1743,139 @@ pub unsafe extern "C" fn coc_trend_decode_legacy_v1(
     trend_codec::decode_legacy_v1(bytes, direct)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CocDisplayModeCandidate {
+    pub width: i32,
+    pub height: i32,
+    pub refresh_rate: i32,
+    pub bits_per_pel: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CocDisplayMode {
+    pub width: i32,
+    pub height: i32,
+    pub refresh_rate: i32,
+}
+
+#[no_mangle]
+pub extern "C" fn coc_display_mode_allowed(
+    width: i32,
+    height: i32,
+    refresh_rate: i32,
+    bits_per_pel: u32,
+) -> i32 {
+    if display_rules::mode_allowed(width, height, refresh_rate, bits_per_pel) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_display_is_internal_target(output_technology: u32, flags: u32) -> i32 {
+    if display_rules::is_internal_target(output_technology, flags) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_display_select_modes(
+    input: *const CocDisplayModeCandidate,
+    count: i32,
+    out: *mut CocDisplayMode,
+    capacity: i32,
+) -> i32 {
+    if count < 0 || count as usize > MAX_DISPLAY_MODES || capacity < 0 || capacity as usize > MAX_DISPLAY_MODES {
+        return -1;
+    }
+    if count > 0 && input.is_null() {
+        return -1;
+    }
+    if capacity > 0 && out.is_null() {
+        return -1;
+    }
+    let input_slice: &[CocDisplayModeCandidate] = if count == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(input, count as usize)
+    };
+    let mut candidates = Vec::with_capacity(input_slice.len());
+    for item in input_slice {
+        candidates.push(display_rules::DisplayModeCandidate {
+            width: item.width,
+            height: item.height,
+            refresh_rate: item.refresh_rate,
+            bits_per_pel: item.bits_per_pel,
+        });
+    }
+    let mut selected = Vec::with_capacity(capacity as usize);
+    selected.resize(capacity as usize, display_rules::DisplayMode::default());
+    let n = display_rules::select_modes(&candidates, &mut selected);
+    if n < 0 {
+        return n;
+    }
+    for (index, mode) in selected.iter().take(n as usize).enumerate() {
+        *out.add(index) = CocDisplayMode {
+            width: mode.width,
+            height: mode.height,
+            refresh_rate: mode.refresh_rate,
+        };
+    }
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_parse_pid(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    gpu_rules::parse_perf_counter_pid(value)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_gpu_clamp_percent(value: f64) -> f64 {
+    gpu_rules::clamp_percent(value)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_luid_token(
+    luid: u64,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let token = gpu_rules::luid_token(luid);
+    write_utf8(&token, out, capacity)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_gpu_matches_luid(luid: u64, low_part: u32, high_part: i32) -> i32 {
+    if gpu_rules::matches_luid(luid, low_part, high_part) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_matches_perf_instance(
+    has_luid: i32,
+    luid: u64,
+    has_phys: i32,
+    phys: u32,
+    text: *const u8,
+    len: i32,
+) -> i32 {
+    let Some(instance) = utf8_arg(text, len) else {
+        return 0;
+    };
+    let luid = if has_luid != 0 { Some(luid) } else { None };
+    let phys = if has_phys != 0 { Some(phys) } else { None };
+    if gpu_rules::matches_perf_counter_instance(luid, phys, instance) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_decode_scan(raw_scan: u32, vk_code: u32, flags: u32) -> i32 {
+    lighting_rules::decode_keyboard_scan(raw_scan, vk_code, flags)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_map_scan(scan: i32) -> i32 {
+    lighting_rules::map_scan_key(scan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2430,5 +2565,54 @@ mod tests {
         assert_eq!(unsafe { coc_fan_curve_evaluate(std::ptr::null(), -1, 50.0) }.is_nan(), true);
         let mut buf = [CocFanCurvePoint { temperature: 0, duty: 0 }; 2];
         assert_eq!(unsafe { coc_fan_curve_default(0, buf.as_mut_ptr(), 2) }, -1);
+    }
+
+    #[test]
+    fn display_gpu_scan_abi_round_trip() {
+        assert_eq!(coc_display_mode_allowed(1920, 1080, 60, 32), 1);
+        assert_eq!(coc_display_mode_allowed(1920, 1080, 60, 16), 0);
+        assert_eq!(coc_display_is_internal_target(6, 0), 1);
+        let candidates = [
+            CocDisplayModeCandidate { width: 1920, height: 1080, refresh_rate: 60, bits_per_pel: 32 },
+            CocDisplayModeCandidate { width: 2560, height: 1600, refresh_rate: 165, bits_per_pel: 32 },
+            CocDisplayModeCandidate { width: 1920, height: 1080, refresh_rate: 60, bits_per_pel: 32 },
+            CocDisplayModeCandidate { width: 100, height: 100, refresh_rate: 60, bits_per_pel: 32 },
+        ];
+        let mut modes = [CocDisplayMode::default(); 4];
+        let n = unsafe {
+            coc_display_select_modes(
+                candidates.as_ptr(),
+                candidates.len() as i32,
+                modes.as_mut_ptr(),
+                modes.len() as i32,
+            )
+        };
+        assert_eq!(n, 2);
+        assert_eq!(modes[0], CocDisplayMode { width: 2560, height: 1600, refresh_rate: 165 });
+        assert_eq!(modes[1], CocDisplayMode { width: 1920, height: 1080, refresh_rate: 60 });
+
+        let name = b"pid_4321_luid_0x00000001_0x0000ABCD_phys_7";
+        assert_eq!(unsafe { coc_gpu_parse_pid(name.as_ptr(), name.len() as i32) }, 4321);
+        assert_eq!(coc_gpu_clamp_percent(140.0), 100.0);
+        let mut token = [0u8; 32];
+        let len =
+            unsafe { coc_gpu_luid_token(0x00000001_0000ABCDu64, token.as_mut_ptr(), token.len() as i32) };
+        assert_eq!(&token[..len as usize], b"luid_0x00000001_0x0000ABCD");
+        assert_eq!(coc_gpu_matches_luid(0x00000001_0000ABCD, 0x0000ABCD, 1), 1);
+        assert_eq!(
+            unsafe {
+                coc_gpu_matches_perf_instance(
+                    1,
+                    0x00000001_0000ABCD,
+                    1,
+                    7,
+                    name.as_ptr(),
+                    name.len() as i32,
+                )
+            },
+            1
+        );
+        assert_eq!(coc_lighting_decode_scan(0x1C, 13, 1), 0xE01C);
+        assert_eq!(coc_lighting_map_scan(0xE036), 0x36);
     }
 }

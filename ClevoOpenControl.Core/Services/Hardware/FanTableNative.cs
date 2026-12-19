@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class FanTableNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 17;
+    private const uint ExpectedAbiVersion = 18;
     internal const int TableSize = 112;
     internal const int PointCount = 10;
     internal const int InvalidTemperatures = -2;

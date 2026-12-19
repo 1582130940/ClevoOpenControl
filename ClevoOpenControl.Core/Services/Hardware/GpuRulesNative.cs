@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class GpuRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 17;
+    private const uint ExpectedAbiVersion = 18;
     private const int StackBufferLimit = 1024;
 
     private enum Rule
@@ -52,6 +52,22 @@ internal static class GpuRulesNative
 
     [DllImport(Library, EntryPoint = "coc_gpu_is_discrete_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int IsDiscreteNameNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_gpu_parse_pid", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int ParsePidNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_gpu_clamp_percent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern double ClampPercentNative(double value);
+
+    [DllImport(Library, EntryPoint = "coc_gpu_luid_token", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int LuidTokenNative(ulong luid, byte* output, int capacity);
+
+    [DllImport(Library, EntryPoint = "coc_gpu_matches_luid", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int MatchesLuidNative(ulong luid, uint lowPart, int highPart);
+
+    [DllImport(Library, EntryPoint = "coc_gpu_matches_perf_instance", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int MatchesPerfInstanceNative(int hasLuid, ulong luid, int hasPhys, uint phys,
+        byte* text, int length);
 
     private static unsafe bool Evaluate(string? name, Rule rule)
     {
@@ -135,5 +151,52 @@ internal static class GpuRulesNative
         fixed (byte* ptrA = bytesA)
         fixed (byte* ptrB = bytesB)
             return NamesMatchNative(ptrA, bytesA.Length, ptrB, bytesB.Length) != 0;
+    }
+
+    internal static unsafe int ParsePerfCounterPid(string? instance)
+    {
+        if (string.IsNullOrEmpty(instance)) return 0;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(instance.Length);
+        if (maxBytes <= StackBufferLimit)
+        {
+            byte* buffer = stackalloc byte[maxBytes];
+            int length = Encoding.UTF8.GetBytes(instance, new Span<byte>(buffer, maxBytes));
+            return ParsePidNative(buffer, length);
+        }
+        byte[] bytes = Encoding.UTF8.GetBytes(instance);
+        fixed (byte* ptr = bytes)
+            return ParsePidNative(ptr, bytes.Length);
+    }
+
+    internal static double ClampPercent(double value) => ClampPercentNative(value);
+
+    internal static unsafe string? LuidToken(ulong? luid)
+    {
+        if (luid is not { } value) return null;
+        byte* buffer = stackalloc byte[32];
+        int length = LuidTokenNative(value, buffer, 32);
+        return length < 0 ? null : Encoding.UTF8.GetString(new ReadOnlySpan<byte>(buffer, length));
+    }
+
+    internal static bool MatchesLuid(ulong? luid, uint lowPart, int highPart) =>
+        luid is { } value && MatchesLuidNative(value, lowPart, highPart) != 0;
+
+    internal static unsafe bool MatchesPerfCounterInstance(ulong? luid, uint? physAddr, string? instance)
+    {
+        if (string.IsNullOrEmpty(instance)) return false;
+        int hasLuid = luid.HasValue ? 1 : 0;
+        ulong luidValue = luid ?? 0;
+        int hasPhys = physAddr.HasValue ? 1 : 0;
+        uint physValue = physAddr ?? 0;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(instance.Length);
+        if (maxBytes <= StackBufferLimit)
+        {
+            byte* buffer = stackalloc byte[maxBytes];
+            int length = Encoding.UTF8.GetBytes(instance, new Span<byte>(buffer, maxBytes));
+            return MatchesPerfInstanceNative(hasLuid, luidValue, hasPhys, physValue, buffer, length) != 0;
+        }
+        byte[] bytes = Encoding.UTF8.GetBytes(instance);
+        fixed (byte* ptr = bytes)
+            return MatchesPerfInstanceNative(hasLuid, luidValue, hasPhys, physValue, ptr, bytes.Length) != 0;
     }
 }

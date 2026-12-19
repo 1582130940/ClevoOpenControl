@@ -482,7 +482,7 @@ public sealed class DiscreteGpuService : IDisposable
                 foreach (string instance in instances)
                 {
                     if (!adapter.MatchesPerfCounterInstance(instance)) continue;
-                    int pid = ParsePidFromInstance(instance);
+                    int pid = GpuRulesNative.ParsePerfCounterPid(instance);
                     if (pid <= 4 || pid == Environment.ProcessId || !seenPids.Add(pid)) continue;
                     if (TryResolveProcess(pid, null, out var info)) result[pid] = info;
                 }
@@ -508,14 +508,6 @@ public sealed class DiscreteGpuService : IDisposable
             .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Pid)
             .ToList();
-    }
-
-    private static int ParsePidFromInstance(string instance)
-    {
-        if (!instance.StartsWith("pid_", StringComparison.OrdinalIgnoreCase)) return 0;
-        int end = instance.IndexOf('_', 4);
-        if (end <= 4) return 0;
-        return int.TryParse(instance.AsSpan(4, end - 4), out int pid) ? pid : 0;
     }
 
     private static bool TryResolveProcess(int pid, string? fallbackPath, out DiscreteGpuProcessInfo info)
