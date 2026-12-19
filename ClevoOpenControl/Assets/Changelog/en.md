@@ -1,3 +1,6 @@
+## 0.0.3.20
+- Polled independent telemetry groups concurrently to shorten each update without increasing background polling.
+
 ## 0.0.3.19
 - Added a tray hover status tooltip with the active mode, CPU and GPU temperature/power, and fan speed.
 
