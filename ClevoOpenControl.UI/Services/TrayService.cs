@@ -44,6 +44,7 @@ public sealed class TrayService : IDisposable
     private bool _added;
     private bool _disposed;
     private string _tip = LocalizationService.Instance["App.Name"];
+    private string _status = string.Empty;
 
     public event EventHandler? ShowRequested;
     public event EventHandler<TrayMenuEventArgs>? MenuRequested;
@@ -125,9 +126,25 @@ public sealed class TrayService : IDisposable
     public void RefreshTexts()
     {
         if (_disposed) return;
-        _tip = $"{LocalizationService.Instance["App.Name"]} {AppEnvironment.VersionOnly}";
+        string title = $"{LocalizationService.Instance["App.Name"]} {AppEnvironment.VersionOnly}";
+        _tip = string.IsNullOrEmpty(_status) ? title : $"{title}" + "\n" + _status;
         var data = CreateData(NifTip);
         ModifyIcon(NifTip, data);
+    }
+
+    /// <summary>Sets the status lines shown under the app title/version in the tray tooltip.</summary>
+    public void SetStatus(string? status)
+    {
+        if (_disposed) return;
+        status ??= string.Empty;
+        if (!_source.Dispatcher.CheckAccess())
+        {
+            _source.Dispatcher.BeginInvoke(new Action(() => SetStatus(status)));
+            return;
+        }
+        if (_disposed || string.Equals(_status, status, StringComparison.Ordinal)) return;
+        _status = status;
+        RefreshTexts();
     }
 
     public void ShowBalloon(string title, string message)

@@ -296,6 +296,7 @@ public partial class App : Application
             if (lastActivityActive == active) return;
             lastActivityActive = active;
             AppServices.Telemetry.Paused = !active;
+            AppServices.TrayStatus?.SetForeground(active);
             ProcessPowerService.SetEcoQoS(!active);
             if (active)
             {
@@ -326,6 +327,9 @@ public partial class App : Application
         trimTimer.Start();
 
         AppServices.Tray = new TrayService();
+        AppServices.TrayStatus = new TrayStatusService(AppServices.Hardware, AppServices.Telemetry, AppServices.Settings);
+        AppServices.TrayStatus.Attach(AppServices.Tray);
+        AppServices.TrayStatus.SetForeground(window.IsVisible && window.WindowState != WindowState.Minimized);
         AppServices.Tray.ShowRequested += (_, _) => ShowMainWindow();
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
@@ -660,6 +664,7 @@ public partial class App : Application
         try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !keepFan); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
+        try { AppServices.TrayStatus?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
         try { AppServices.Hardware.Dispose(restoreFanAuto: !keepFan); } catch { }
@@ -821,6 +826,7 @@ public partial class App : Application
         try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !_keepFanOnExit); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
+        try { AppServices.TrayStatus?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
         try { AppServices.Hardware.Dispose(restoreFanAuto: !_keepFanOnExit); } catch { }

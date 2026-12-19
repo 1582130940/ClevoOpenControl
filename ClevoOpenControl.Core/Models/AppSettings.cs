@@ -12,11 +12,12 @@ public sealed class AppSettings
     public int OsdOpacity { get; set; } = 50; // 0..100 percent
     public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 12;
+    public int SettingsSchema { get; set; } = 13;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
+    public bool TrayStatusEnabled { get; set; } = true;
     public const int DefaultTelemetryIntervalMs = 2000;
     public int TelemetryIntervalMs { get; set; } = DefaultTelemetryIntervalMs;
     /// <summary>Optional LibreHardwareMonitor fallback for GPU fields the vendor/OS interfaces do not report.</summary>
