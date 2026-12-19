@@ -1,3 +1,6 @@
+## 0.0.3.12
+- Moved fan table validation and curve-to-table encoding to the Rust native core.
+
 ## 0.0.3.11
 - Moved trend history record encoding and decoding to the Rust native core.
 
