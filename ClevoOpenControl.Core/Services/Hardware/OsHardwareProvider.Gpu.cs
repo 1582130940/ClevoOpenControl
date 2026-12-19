@@ -90,6 +90,7 @@ public sealed partial class OsHardwareProvider
                 sample.ClockMhz = nvml.ClockMhz;
                 sample.MemClockMhz = nvml.MemClockMhz;
                 sample.TempC = nvml.TempC;
+                sample.MemTempC = nvml.MemTempC;
                 sample.PowerW = nvml.PowerW;
                 sample.MemUsedMb = nvml.MemUsedMb;
                 sample.MemTotalMb = nvml.MemTotalMb;

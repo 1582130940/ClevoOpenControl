@@ -94,9 +94,10 @@ public static class RadioManagementService
         coInitialized = false;
         // Ignore RPC_E_CHANGED_MODE when the caller is already in an STA apartment; only balance
         // CoUninitialize when this call actually initialized the apartment.
+        const int RpcEChangedMode = unchecked((int)0x80010106);
         int hr = CoInitializeEx(IntPtr.Zero, 0x0);
-        if (hr < 0) return null;
-        coInitialized = true;
+        if (hr < 0 && hr != RpcEChangedMode) return null;
+        coInitialized = hr >= 0;
         var type = Type.GetTypeFromCLSID(ClassId);
         if (type is null) return null;
         object? instance = Activator.CreateInstance(type);

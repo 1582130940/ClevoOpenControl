@@ -14,6 +14,14 @@ internal sealed class NvmlClient : IDisposable
     private const uint NvmlTemperatureGpu = 0;
     private const uint NvmlClockGraphics = 0;
     private const uint NvmlClockMemory = 2;
+    private const uint NvmlFieldMemoryTemp = 82;
+    private const uint NvmlFieldReturnSuccess = 0;
+    private const uint NvmlValueTypeDouble = 0;
+    private const uint NvmlValueTypeUnsignedInt = 1;
+    private const uint NvmlValueTypeUnsignedLongLong = 3;
+    private const uint NvmlValueTypeSignedLongLong = 4;
+    private const uint NvmlValueTypeSignedInt = 5;
+    private const uint NvmlValueTypeUnsignedShort = 6;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NvmlUtilization
@@ -57,19 +65,35 @@ internal sealed class NvmlClient : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int GetMemoryInfoDelegate(IntPtr device, out NvmlMemory memory);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NvmlFieldValue
+    {
+        public uint FieldId;
+        public uint ScopeId;
+        public long Timestamp;
+        public long LatencyUsec;
+        public uint ValueType;
+        public uint NvmlReturn;
+        public ulong Value;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetFieldValuesDelegate(IntPtr device, uint valuesCount, ref NvmlFieldValue values);
+
     internal struct NvmlSample
     {
         public double? Usage;
         public double? ClockMhz;
         public double? MemClockMhz;
         public double? TempC;
+        public double? MemTempC;
         public double? PowerW;
         public double? MemUsedMb;
         public double? MemTotalMb;
 
         public bool HasAny =>
             Usage.HasValue || ClockMhz.HasValue || MemClockMhz.HasValue || TempC.HasValue ||
-            PowerW.HasValue || MemUsedMb.HasValue || MemTotalMb.HasValue;
+            MemTempC.HasValue || PowerW.HasValue || MemUsedMb.HasValue || MemTotalMb.HasValue;
     }
 
     private readonly object _gate = new();
@@ -83,6 +107,7 @@ internal sealed class NvmlClient : IDisposable
     private GetUtilizationDelegate? _getUtilization;
     private GetClockInfoDelegate? _getClockInfo;
     private GetMemoryInfoDelegate? _getMemoryInfo;
+    private GetFieldValuesDelegate? _getFieldValues;
     private bool _initialized;
     private bool _disposed;
     private DateTime _nextAttemptUtc = DateTime.MinValue;
@@ -114,6 +139,12 @@ internal sealed class NvmlClient : IDisposable
                 {
                     result.MemTotalMb = memory.Total / (1024.0 * 1024.0);
                     result.MemUsedMb = memory.Used / (1024.0 * 1024.0);
+                }
+                if (_getFieldValues is not null)
+                {
+                    var field = new NvmlFieldValue { FieldId = NvmlFieldMemoryTemp };
+                    if (_getFieldValues(device, 1, ref field) == 0 && TryNvmlTemperature(field, out double memTemp))
+                        result.MemTempC = memTemp;
                 }
                 if (!result.HasAny) return false;
                 sample = result;
@@ -149,6 +180,7 @@ internal sealed class NvmlClient : IDisposable
             _getUtilization = BindFirst<GetUtilizationDelegate>(library, "nvmlDeviceGetUtilizationRates");
             _getClockInfo = BindFirst<GetClockInfoDelegate>(library, "nvmlDeviceGetClockInfo");
             _getMemoryInfo = BindFirst<GetMemoryInfoDelegate>(library, "nvmlDeviceGetMemoryInfo");
+            _getFieldValues = BindFirst<GetFieldValuesDelegate>(library, "nvmlDeviceGetFieldValues");
             if (_init is null || _getHandle is null || _init() != 0)
             {
                 ReleaseLibrary();
@@ -168,6 +200,25 @@ internal sealed class NvmlClient : IDisposable
     {
         ReleaseLibrary();
         _nextAttemptUtc = DateTime.UtcNow.AddSeconds(RetryDelaySeconds);
+    }
+
+    private static bool TryNvmlTemperature(NvmlFieldValue field, out double temperature)
+    {
+        temperature = 0;
+        if (field.NvmlReturn != NvmlFieldReturnSuccess) return false;
+        double? value = field.ValueType switch
+        {
+            NvmlValueTypeDouble => BitConverter.Int64BitsToDouble(unchecked((long)field.Value)),
+            NvmlValueTypeUnsignedInt => (uint)field.Value,
+            NvmlValueTypeUnsignedLongLong => field.Value,
+            NvmlValueTypeSignedLongLong => unchecked((long)field.Value),
+            NvmlValueTypeSignedInt => unchecked((int)(uint)field.Value),
+            NvmlValueTypeUnsignedShort => (ushort)field.Value,
+            _ => null,
+        };
+        if (value is not (> 0 and < 150)) return false;
+        temperature = value.Value;
+        return true;
     }
 
     private static T? BindFirst<T>(IntPtr library, params string[] names) where T : Delegate
@@ -211,6 +262,7 @@ internal sealed class NvmlClient : IDisposable
         _getUtilization = null;
         _getClockInfo = null;
         _getMemoryInfo = null;
+        _getFieldValues = null;
         if (_library != IntPtr.Zero)
         {
             try { NativeLibrary.Free(_library); } catch { }
