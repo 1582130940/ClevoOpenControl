@@ -20,6 +20,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 {
     private const int LedCount = 120;
     private const int IdlePollIntervalMs = 500;
+    private const double MinFrameIntervalSeconds = 1.0 / 30.0;
     private readonly DispatcherTimer _sleepTimer;
     private Window? _window;
     private double _phase; // animation clock in seconds
@@ -77,7 +78,12 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         Loaded += (_, _) =>
         {
             _window = Window.GetWindow(this);
-            if (_window is not null) _window.StateChanged += OnWindowStateChanged;
+            if (_window is not null)
+            {
+                _window.StateChanged += OnWindowStateChanged;
+                _window.Activated += OnWindowStateChanged;
+                _window.Deactivated += OnWindowStateChanged;
+            }
             ThemeService.ThemeApplied += OnThemeApplied;
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             IsVisibleChanged += OnIsVisibleChanged;
@@ -85,7 +91,12 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
-            if (_window is not null) _window.StateChanged -= OnWindowStateChanged;
+            if (_window is not null)
+            {
+                _window.StateChanged -= OnWindowStateChanged;
+                _window.Activated -= OnWindowStateChanged;
+                _window.Deactivated -= OnWindowStateChanged;
+            }
             _window = null;
             ThemeService.ThemeApplied -= OnThemeApplied;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
@@ -126,6 +137,9 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         }
         long now = Stopwatch.GetTimestamp();
         double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
+        // Cap redraws at 30 fps; on 120-165 Hz panels CompositionTarget.Rendering fires far more
+        // often than a small illustrative preview needs.
+        if (dt < MinFrameIntervalSeconds) return;
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
         _phase += dt;
@@ -141,7 +155,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
     /// <summary>Only dynamic effects redraw each composited frame; static/custom/off states stay idle.</summary>
     private bool IsAnimated =>
         SystemParameters.ClientAreaAnimation && IsVisible &&
-        _window?.WindowState != WindowState.Minimized &&
+        _window is { IsActive: true, WindowState: not WindowState.Minimized } &&
         (!EditingPerKey || PreviewEffect == KeyboardEffect.Blink) && Brightness > 0 &&
         PreviewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn);
 
@@ -173,7 +187,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         {
             StopRenderLoop();
             _sleepTimer.Stop();
-            _phase = 0;
+            if (!IsVisible) _phase = 0;
             InvalidateVisual();
         }
     }

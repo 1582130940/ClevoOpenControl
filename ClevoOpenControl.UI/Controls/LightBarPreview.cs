@@ -19,6 +19,7 @@ public sealed class LightBarPreview : FrameworkElement
 {
     private const int SegmentCount = 12;
     private const int IdlePollIntervalMs = 500;
+    private const double MinFrameIntervalSeconds = 1.0 / 30.0;
     private static readonly LinearGradientBrush DarkHousing = CreateHousing(true);
     private static readonly LinearGradientBrush LightHousing = CreateHousing(false);
     private readonly DispatcherTimer _sleepTimer;
@@ -65,7 +66,12 @@ public sealed class LightBarPreview : FrameworkElement
         Loaded += (_, _) =>
         {
             _window = Window.GetWindow(this);
-            if (_window is not null) _window.StateChanged += OnWindowStateChanged;
+            if (_window is not null)
+            {
+                _window.StateChanged += OnWindowStateChanged;
+                _window.Activated += OnWindowStateChanged;
+                _window.Deactivated += OnWindowStateChanged;
+            }
             ThemeService.ThemeApplied += OnThemeApplied;
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             IsVisibleChanged += OnIsVisibleChanged;
@@ -73,7 +79,12 @@ public sealed class LightBarPreview : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
-            if (_window is not null) _window.StateChanged -= OnWindowStateChanged;
+            if (_window is not null)
+            {
+                _window.StateChanged -= OnWindowStateChanged;
+                _window.Activated -= OnWindowStateChanged;
+                _window.Deactivated -= OnWindowStateChanged;
+            }
             _window = null;
             ThemeService.ThemeApplied -= OnThemeApplied;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
@@ -115,6 +126,7 @@ public sealed class LightBarPreview : FrameworkElement
         }
         long now = Stopwatch.GetTimestamp();
         double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
+        if (dt < MinFrameIntervalSeconds) return;
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
         _phase += dt;
@@ -128,7 +140,8 @@ public sealed class LightBarPreview : FrameworkElement
     }
 
     private bool IsAnimated =>
-        SystemParameters.ClientAreaAnimation && IsVisible && _window?.WindowState != WindowState.Minimized &&
+        SystemParameters.ClientAreaAnimation && IsVisible &&
+        _window is { IsActive: true, WindowState: not WindowState.Minimized } &&
         Brightness > 0 && PreviewEffect != LightBarEffect.Static;
 
     private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
@@ -155,7 +168,7 @@ public sealed class LightBarPreview : FrameworkElement
         {
             StopRenderLoop();
             _sleepTimer.Stop();
-            _phase = 0;
+            if (!IsVisible) _phase = 0;
             InvalidateVisual();
         }
     }
