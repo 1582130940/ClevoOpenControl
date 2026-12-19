@@ -65,21 +65,10 @@ public sealed partial class HardwareService
         return saved && acSaved && command;
     }
 
-    private static int FanSlotAddress(PowerMode mode) => mode switch
-    {
-        PowerMode.PowerSaving => AppFanModeSlotBase + 1,
-        PowerMode.Performance => AppFanModeSlotBase + 2,
-        PowerMode.Entertainment => AppFanModeSlotBase + 3,
-        _ => AppFanModeSlotBase,
-    };
+    private static int FanSlotAddress(PowerMode mode) => AppFanModeSlotBase + FanRulesNative.SlotIndex((int)mode);
 
-    public static bool IsFanModeAllowed(PowerMode powerMode, FanMode fanMode) => powerMode switch
-    {
-        PowerMode.Performance => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom or FanMode.MaxQ,
-        PowerMode.Entertainment => fanMode is FanMode.Auto or FanMode.Silent or FanMode.Max or FanMode.Custom,
-        PowerMode.PowerSaving => fanMode is FanMode.Auto or FanMode.Silent or FanMode.Max or FanMode.Custom,
-        _ => fanMode is FanMode.Auto or FanMode.Max or FanMode.Custom,
-    };
+    public static bool IsFanModeAllowed(PowerMode powerMode, FanMode fanMode) =>
+        FanRulesNative.IsModeAllowed((int)powerMode, (int)fanMode);
 
     /// <summary>
     /// Returns the fan mode linked to a power mode. Prefers the firmware per-mode slot
@@ -93,8 +82,8 @@ public sealed partial class HardwareService
         {
             byte value = slot[0];
             // FnKey stores full speed as 0 (automatic); 0xFF means uninitialised.
-            if (value != 0xFF && value != 1 && Enum.IsDefined(typeof(FanMode), (int)value))
-                saved = (FanMode)value;
+            int slotMode = FanRulesNative.ModeFromSlot(value);
+            if (slotMode >= 0) saved = (FanMode)slotMode;
         }
         if (!IsFanModeAllowed(powerMode, saved)) saved = FanMode.Auto;
         return saved;
@@ -109,7 +98,7 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) return ok;
         if (ok)
         {
-            byte stored = fanMode == FanMode.Max ? (byte)FanMode.Auto : (byte)fanMode;
+            byte stored = (byte)FanRulesNative.ModeSlotValue((int)fanMode);
             DchuProtocol.WriteAppLinearByte(FanSlotAddress(powerMode), stored);
         }
         return ok;
@@ -145,15 +134,11 @@ public sealed partial class HardwareService
     /// Decodes the live EC D7 fan-mode bitmap returned by cmd13[14]:
     /// Auto 0x02, Max 0x10, Silent 0x08, MaxQ 0x01, Custom 0x04. Unknown values return null.
     /// </summary>
-    private static FanMode? DecodeFanModeBits(byte bits) => bits switch
+    private static FanMode? DecodeFanModeBits(byte bits)
     {
-        0x02 => FanMode.Auto,
-        0x10 => FanMode.Max,
-        0x08 => FanMode.Silent,
-        0x01 => FanMode.MaxQ,
-        0x04 => FanMode.Custom,
-        _ => null,
-    };
+        int value = FanRulesNative.DecodeModeBits(bits);
+        return value < 0 ? null : (FanMode)value;
+    }
 
     /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
     public bool TryReadLiveFanMode(out FanMode mode)
@@ -201,7 +186,7 @@ public sealed partial class HardwareService
             AppEnvironment.Log("Fan mode: releasing manual fan override returned failure");
 
         static bool accepted(FanMode live, FanMode wanted) =>
-            live == wanted || (wanted == FanMode.Auto && live == FanMode.Silent);
+            FanRulesNative.IsModeAccepted((int)wanted, (int)live);
 
         bool cmdOk = DchuProtocol.SetSubCommand(121, 1, (uint)mode);
         bool liveKnown = false;
@@ -291,18 +276,11 @@ public sealed partial class HardwareService
     /// </summary>
     private int[] FanSlotIndices()
     {
-        int mask = Capabilities.FanChannelMask & 0x0F;
-        if (mask == 0)
-        {
-            int count = Math.Clamp(Capabilities.FanCount, 1, 4);
-            return Enumerable.Range(0, count).ToArray();
-        }
+        int mask = FanRulesNative.SlotMask(Capabilities.FanChannelMask, Capabilities.FanCount);
         var slots = new List<int>(4);
         for (int i = 0; i < 4; i++)
             if ((mask & (1 << i)) != 0) slots.Add(i);
-        return slots.Count > 0
-            ? slots.ToArray()
-            : Enumerable.Range(0, Math.Clamp(Capabilities.FanCount, 1, 4)).ToArray();
+        return slots.ToArray();
     }
 
     public bool ApplyManualFanDuty(int percent)
@@ -324,11 +302,7 @@ public sealed partial class HardwareService
         for (int k = 0; k < slots.Length; k++)
         {
             int percent = Math.Clamp(k < duties.Count ? duties[k] : duties[^1], FanCurve.MinDutyPercent, 100);
-            var packet = new byte[256];
-            packet[0] = 1;
-            packet[1] = (byte)(slots[k] + 1);
-            packet[2] = (byte)Math.Round(255.0 * percent / 100.0);
-            packet[6] = 0xC1;
+            var packet = FanRulesNative.ManualDutyPacket(slots[k], percent);
             // Mark the override before the call so a partial failure is still released on Dispose.
             _manualFanOverride = true;
             if (!DchuProtocol.TrySetData(4, packet, 256))
@@ -376,7 +350,7 @@ public sealed partial class HardwareService
         percent = Math.Clamp(percent, 0, 100);
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanOffsetControl) return false;
-        uint raw = (uint)Math.Round(255.0 * percent / 100.0);
+        uint raw = (uint)FanRulesNative.PercentToRaw(percent);
         if (!DchuProtocol.SetSubCommand(121, 14, raw))
         {
             AppEnvironment.Log($"Fan offset {percent}% rejected by EC");
@@ -493,13 +467,7 @@ public sealed partial class HardwareService
         return ok;
     }
 
-    private static int RpmFromCounter(int counter)
-    {
-        if (counter <= 0) return 0;
-        double rpm = 60.0 / (5.565217391304348E-05 * counter) * 2.0;
-        if (double.IsNaN(rpm) || double.IsInfinity(rpm) || rpm < 0 || rpm > 20000) return 0;
-        return (int)Math.Round(rpm, MidpointRounding.ToEven);
-    }
+    private static int RpmFromCounter(int counter) => FanRulesNative.RpmFromCounter(counter);
 
     public FanStatus GetFanStatus()
     {

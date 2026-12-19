@@ -2,13 +2,14 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::fan_curve;
+use coc_core::fan_rules;
 use coc_core::fan_table;
 use coc_core::trend_codec;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -516,6 +517,65 @@ pub unsafe extern "C" fn coc_fan_table_apply_curve(
 }
 
 #[no_mangle]
+pub extern "C" fn coc_fan_rule_mode_allowed(power_mode: i32, fan_mode: i32) -> i32 {
+    if fan_rules::is_fan_mode_allowed(power_mode, fan_mode) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_decode_mode_bits(bits: u8) -> i32 {
+    fan_rules::decode_fan_mode_bits(bits).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_mode_accepted(wanted: i32, live: i32) -> i32 {
+    if fan_rules::is_fan_mode_accepted(wanted, live) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_mode_from_slot(value: i32) -> i32 {
+    fan_rules::fan_mode_from_slot(value).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_mode_slot_value(fan_mode: i32) -> i32 {
+    fan_rules::fan_mode_slot_value(fan_mode)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_slot_index(power_mode: i32) -> i32 {
+    fan_rules::fan_slot_index(power_mode)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_slot_mask(channel_mask: i32, fan_count: i32) -> i32 {
+    fan_rules::fan_slot_selection_mask(channel_mask, fan_count)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_percent_raw(percent: i32) -> i32 {
+    fan_rules::percent_to_raw(percent)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_rule_duty_packet(
+    slot: i32,
+    percent: i32,
+    out: *mut u8,
+    len: i32,
+) -> i32 {
+    if out.is_null() || len < 0 || len > 256 {
+        return -1;
+    }
+    let out_slice = slice::from_raw_parts_mut(out, len as usize);
+    fan_rules::manual_duty_packet(slot, percent, out_slice)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_fan_rule_rpm_from_counter(counter: i32) -> i32 {
+    fan_rules::rpm_from_counter(counter)
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -651,6 +711,27 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn fan_rules_abi_round_trip() {
+        assert_eq!(coc_fan_rule_mode_allowed(2, 5), 1);
+        assert_eq!(coc_fan_rule_mode_allowed(2, 2), 0);
+        assert_eq!(coc_fan_rule_decode_mode_bits(0x10), 1);
+        assert_eq!(coc_fan_rule_decode_mode_bits(0x00), -1);
+        assert_eq!(coc_fan_rule_mode_accepted(0, 2), 1);
+        assert_eq!(coc_fan_rule_mode_from_slot(0xFF), -1);
+        assert_eq!(coc_fan_rule_mode_slot_value(1), 0);
+        assert_eq!(coc_fan_rule_slot_index(3), 1);
+        assert_eq!(coc_fan_rule_slot_mask(0, 2), 0x03);
+        assert_eq!(coc_fan_rule_percent_raw(50), 128);
+        assert_eq!(coc_fan_rule_rpm_from_counter(300), 7187);
+        let mut packet = [0u8; 7];
+        assert_eq!(
+            unsafe { coc_fan_rule_duty_packet(2, 50, packet.as_mut_ptr(), packet.len() as i32) },
+            0
+        );
+        assert_eq!(packet, [1, 3, 128, 0, 0, 0, 0xC1]);
     }
 
     #[test]
