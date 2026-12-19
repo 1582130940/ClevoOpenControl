@@ -1,3 +1,6 @@
+## 0.0.3.11
+- Moved trend history record encoding and decoding to the Rust native core.
+
 ## 0.0.3.10
 - Moved fan control smoothing, hysteresis, thermal guard and slew limiting to the Rust core.
 
