@@ -9,8 +9,8 @@ system-wide.
 
 | Path | Responsibility |
 |---|---|
-| `native/crates/coc-core` | Pure portable domain logic: fan curve templates, normalization, smoothing, PCHIP evaluation, fan mode rules, fan table layout rules and trend history record codec |
-| `native/crates/coc-protocol` | DCHU packet allow-lists, range checks, fan-table validation, EC request checks and payload hashing |
+| `native/crates/coc-core` | Pure portable domain logic: fan curve math, fan mode and fan table layout rules, keyboard lighting encoders, light bar rules and trend history record codec |
+| `native/crates/coc-protocol` | DCHU packet allow-lists, range checks, fan-table package-pair validation, EC request checks and payload hashing |
 | `native/crates/coc-safety` | Fan control temperature filter, hysteresis, thermal guard, target deadband and slew limiting |
 | `native/crates/coc-abi` | Stable C ABI cdylib (`coc_native.dll`) with caller-owned buffers and `coc_abi_version` |
 | `native/crates/coc-probe` | Planned: read-only diagnostic CLI matching `ClevoOpenControl.Probe` |
