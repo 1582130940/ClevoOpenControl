@@ -1,3 +1,6 @@
+## 0.0.3.36
+- Moved GPU adapter name normalization and vendor/model classification rules to the Rust native core.
+
 ## 0.0.3.35
 - Moved keyboard lock/swap policy decoding and package request encoding to the Rust native core.
 
