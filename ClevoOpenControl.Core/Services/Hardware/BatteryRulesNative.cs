@@ -11,6 +11,27 @@ internal sealed class ChargePolicyResult
     public int Stop { get; init; }
 }
 
+internal struct BatteryDerivedResult
+{
+    public int HasDesignWh;
+    public double DesignWh;
+    public int HasFullWh;
+    public double FullWh;
+    public int HasCurrentWh;
+    public double CurrentWh;
+    public int HasDesignMah;
+    public long DesignMah;
+    public int HasFullMah;
+    public long FullMah;
+    public int HasCurrentMah;
+    public long CurrentMah;
+    public int HasHealth;
+    public double HealthPercent;
+    public int HasVoltage;
+    public double VoltageV;
+    public int StatusCode;
+}
+
 /// <summary>
 /// P/Invoke surface for the pure battery charge-protection rules in the Rust core
 /// (native/crates/coc-core). EC/DCHU transport stays managed.
@@ -18,7 +39,7 @@ internal sealed class ChargePolicyResult
 internal static class BatteryRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 19;
+    private const uint ExpectedAbiVersion = 20;
     private const int MaxCandidates = 16;
     internal const int PolicyOk = 0;
     internal const int PolicyInvalidRange = -1;
@@ -57,6 +78,15 @@ internal static class BatteryRulesNative
     [DllImport(Library, EntryPoint = "coc_battery_verify_policy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int VerifyPolicyNative(int expectedEnabled, int expectedStart, int expectedStop,
         int actualEnabled, int actualStart, int actualStop);
+
+    [DllImport(Library, EntryPoint = "coc_battery_derive", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int DeriveBatteryNative(int hasDesignMwh, double designMwh, int hasFullMwh,
+        double fullMwh, int hasRemainingMwh, double remainingMwh, int hasVoltageV, double voltageV,
+        int designVoltageMv, int percent, int charging, int discharging, int online, int batteryStatus,
+        out BatteryDerivedResult result);
+
+    [DllImport(Library, EntryPoint = "coc_battery_decode_date_number", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int DecodeDateNumberNative(long value, out int year, out int month, out int day);
 
     internal static bool TryDecodeChargeMode(byte[] packet, out ChargeModeInfo info)
     {
@@ -144,4 +174,33 @@ internal static class BatteryRulesNative
         bool actualEnabled, int actualStart, int actualStop) =>
         VerifyPolicyNative(expectedEnabled ? 1 : 0, expectedStart, expectedStop,
             actualEnabled ? 1 : 0, actualStart, actualStop) != 0;
+
+    internal static BatteryDerivedResult DeriveBattery(double? designMwh, double? fullMwh,
+        double? remainingMwh, double? voltageV, int designVoltageMv, int percent,
+        bool charging, bool discharging, bool online, int batteryStatus)
+    {
+        int ok = DeriveBatteryNative(
+            designMwh.HasValue ? 1 : 0, designMwh ?? 0.0,
+            fullMwh.HasValue ? 1 : 0, fullMwh ?? 0.0,
+            remainingMwh.HasValue ? 1 : 0, remainingMwh ?? 0.0,
+            voltageV.HasValue ? 1 : 0, voltageV ?? 0.0,
+            designVoltageMv, percent,
+            charging ? 1 : 0, discharging ? 1 : 0, online ? 1 : 0, batteryStatus,
+            out var result);
+        if (ok == 0)
+            throw new InvalidOperationException("coc_native battery derivation failed.");
+        return result;
+    }
+
+    internal static bool TryDecodeBatteryDateNumber(long value, out int year, out int month, out int day) =>
+        DecodeDateNumberNative(value, out year, out month, out day) != 0;
+
+    internal static string StatusText(int statusCode) => statusCode switch
+    {
+        1 => "Charging",
+        2 => "Discharging",
+        3 => "OnAc",
+        4 => "FullyCharged",
+        _ => "Unknown",
+    };
 }

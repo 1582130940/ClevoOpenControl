@@ -247,19 +247,9 @@ public sealed partial class OsHardwareProvider
 
     private static DateTime DecodeBatteryDateNumber(long value)
     {
-        if (value is >= 19800101 and <= 21001231)
-        {
-            int year = (int)(value / 10000);
-            int month = (int)((value / 100) % 100);
-            int day = (int)(value % 100);
-            if (month is >= 1 and <= 12 && day is >= 1 and <= 31)
-            {
-                try { return new DateTime(year, month, day); } catch { }
-            }
-        }
-        if (value is > 0 and < 30000)
-            return new DateTime(1980, 1, 1).AddDays(value);
-        return DateTime.MinValue;
+        if (!BatteryRulesNative.TryDecodeBatteryDateNumber(value, out int year, out int month, out int day))
+            return DateTime.MinValue;
+        return new DateTime(year, month, day);
     }
 
     public BatteryDetailedInfo? GetBatteryDetails()
@@ -354,49 +344,24 @@ public sealed partial class OsHardwareProvider
 
             int? cycleCount = ReadBatteryCycleCount();
 
-            // Some ACPI batteries fail the static-data query; fall back to the design voltage
-            // and capacity reported through the standard battery class when possible.
-            double? designWh = designMWh.HasValue ? designMWh.Value / 1000.0 : null;
-            double? fullWh = fullMWh.HasValue ? fullMWh.Value / 1000.0 : null;
-            double? currentWh = remainingMWh.HasValue ? remainingMWh.Value / 1000.0 : null;
-            long? designMah = designMWh.HasValue && voltageV is > 0 ? (long)Math.Round(designMWh.Value / voltageV.Value) : null;
-            long? fullMah = fullMWh.HasValue && voltageV is > 0 ? (long)Math.Round(fullMWh.Value / voltageV.Value) : null;
-            long? currentMah = remainingMWh.HasValue && voltageV is > 0 ? (long)Math.Round(remainingMWh.Value / voltageV.Value) : null;
-            if (designMWh is null && fullMWh.HasValue && designVoltageMv > 0)
-            {
-                // Keep design capacity visible as the full-charge capacity when ACPI omits it.
-                designWh = fullWh;
-            }
-
-            // Some firmware reports a full-charge capacity slightly above the design value
-            // (new or re-calibrated cells). Health is capped at 100% so 102-103% never appears.
-            double? healthPercent = designMWh is > 0 && fullMWh is > 0
-                ? Math.Clamp(fullMWh.Value / designMWh.Value * 100.0, 0, 100)
-                : null;
-
-            // On AC without charging (e.g. charge protection holding at 70–80%), report OnAc
-            // instead of claiming FullyCharged unless the battery is actually full.
-            string statusText = charging ? "Charging"
-                : discharging ? "Discharging"
-                : online ? (percent >= 99 ? "FullyCharged" : "OnAc")
-                : batteryStatus is 2 or 3 ? (percent >= 99 ? "FullyCharged" : "OnAc")
-                : "Unknown";
+            var derived = BatteryRulesNative.DeriveBattery(designMWh, fullMWh, remainingMWh, voltageV,
+                designVoltageMv, percent, charging, discharging, online, batteryStatus);
             return new BatteryDetailedInfo
             {
                 Percent = percent,
-                StatusText = statusText,
+                StatusText = BatteryRulesNative.StatusText(derived.StatusCode),
                 IsCharging = charging,
                 IsOnAc = online,
-                CurrentCapacityMah = currentMah,
-                FullChargeCapacityMah = fullMah,
-                DesignCapacityMah = designMah,
-                CurrentCapacityWh = currentWh,
-                FullChargeCapacityWh = fullWh,
-                DesignCapacityWh = designWh,
+                CurrentCapacityMah = derived.HasCurrentMah != 0 ? derived.CurrentMah : null,
+                FullChargeCapacityMah = derived.HasFullMah != 0 ? derived.FullMah : null,
+                DesignCapacityMah = derived.HasDesignMah != 0 ? derived.DesignMah : null,
+                CurrentCapacityWh = derived.HasCurrentWh != 0 ? derived.CurrentWh : null,
+                FullChargeCapacityWh = derived.HasFullWh != 0 ? derived.FullWh : null,
+                DesignCapacityWh = derived.HasDesignWh != 0 ? derived.DesignWh : null,
                 ChargeRateW = chargeRateW,
                 DischargeRateW = dischargeRateW,
-                VoltageV = voltageV ?? (designVoltageMv > 0 ? designVoltageMv / 1000.0 : null),
-                HealthPercent = healthPercent,
+                VoltageV = derived.HasVoltage != 0 ? derived.VoltageV : null,
+                HealthPercent = derived.HasHealth != 0 ? derived.HealthPercent : null,
                 CycleCount = cycleCount,
                 ManufactureDate = manufactureDate,
                 Manufacturer = manufacturer,

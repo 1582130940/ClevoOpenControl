@@ -204,6 +204,178 @@ pub fn verify_policy(
     actual_enabled == expected_enabled && actual_start == expected_start && actual_stop == expected_stop
 }
 
+pub const BATTERY_STATUS_CHARGING: i32 = 1;
+pub const BATTERY_STATUS_DISCHARGING: i32 = 2;
+pub const BATTERY_STATUS_ON_AC: i32 = 3;
+pub const BATTERY_STATUS_FULLY_CHARGED: i32 = 4;
+pub const BATTERY_STATUS_UNKNOWN: i32 = 5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BatteryDerived {
+    pub design_wh: f64,
+    pub has_design_wh: bool,
+    pub full_wh: f64,
+    pub has_full_wh: bool,
+    pub current_wh: f64,
+    pub has_current_wh: bool,
+    pub design_mah: i64,
+    pub has_design_mah: bool,
+    pub full_mah: i64,
+    pub has_full_mah: bool,
+    pub current_mah: i64,
+    pub has_current_mah: bool,
+    pub health_percent: f64,
+    pub has_health: bool,
+    pub voltage_v: f64,
+    pub has_voltage: bool,
+    pub status_code: i32,
+}
+
+/// Derives battery capacities, health, voltage and status from the raw WMI values.
+/// Nullable WMI values are represented by their has_* flags.
+pub fn derive_battery(
+    has_design_mwh: bool,
+    design_mwh: f64,
+    has_full_mwh: bool,
+    full_mwh: f64,
+    has_remaining_mwh: bool,
+    remaining_mwh: f64,
+    has_voltage_v: bool,
+    voltage_v: f64,
+    design_voltage_mv: i32,
+    percent: i32,
+    charging: bool,
+    discharging: bool,
+    online: bool,
+    battery_status: i32,
+) -> BatteryDerived {
+    let mut derived = BatteryDerived::default();
+    if has_design_mwh {
+        derived.design_wh = design_mwh / 1000.0;
+        derived.has_design_wh = true;
+    }
+    if has_full_mwh {
+        derived.full_wh = full_mwh / 1000.0;
+        derived.has_full_wh = true;
+    }
+    if has_remaining_mwh {
+        derived.current_wh = remaining_mwh / 1000.0;
+        derived.has_current_wh = true;
+    }
+    let usable_voltage = has_voltage_v && voltage_v > 0.0;
+    if usable_voltage {
+        if has_design_mwh {
+            derived.design_mah = (design_mwh / voltage_v).round_ties_even() as i64;
+            derived.has_design_mah = true;
+        }
+        if has_full_mwh {
+            derived.full_mah = (full_mwh / voltage_v).round_ties_even() as i64;
+            derived.has_full_mah = true;
+        }
+        if has_remaining_mwh {
+            derived.current_mah = (remaining_mwh / voltage_v).round_ties_even() as i64;
+            derived.has_current_mah = true;
+        }
+    }
+    if !has_design_mwh && has_full_mwh && design_voltage_mv > 0 {
+        derived.design_wh = derived.full_wh;
+        derived.has_design_wh = derived.has_full_wh;
+    }
+    if has_design_mwh && design_mwh > 0.0 && has_full_mwh && full_mwh > 0.0 {
+        derived.health_percent = (full_mwh / design_mwh * 100.0).clamp(0.0, 100.0);
+        derived.has_health = true;
+    }
+    if has_voltage_v {
+        derived.voltage_v = voltage_v;
+        derived.has_voltage = true;
+    } else if design_voltage_mv > 0 {
+        derived.voltage_v = design_voltage_mv as f64 / 1000.0;
+        derived.has_voltage = true;
+    }
+    derived.status_code = if charging {
+        BATTERY_STATUS_CHARGING
+    } else if discharging {
+        BATTERY_STATUS_DISCHARGING
+    } else if online {
+        if percent >= 99 {
+            BATTERY_STATUS_FULLY_CHARGED
+        } else {
+            BATTERY_STATUS_ON_AC
+        }
+    } else if battery_status == 2 || battery_status == 3 {
+        if percent >= 99 {
+            BATTERY_STATUS_FULLY_CHARGED
+        } else {
+            BATTERY_STATUS_ON_AC
+        }
+    } else {
+        BATTERY_STATUS_UNKNOWN
+    };
+    derived
+}
+
+fn days_in_month(year: i32, month: i32) -> i32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn civil_from_days(days_since_epoch: i64) -> (i32, i32, i32) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    (year as i32, month as i32, day as i32)
+}
+
+/// Decodes packed YYYYMMDD values or days since 1980-01-01 into calendar parts.
+/// Returns false for invalid dates and out-of-range numbers.
+pub fn decode_battery_date_number(
+    value: i64,
+    out_year: &mut i32,
+    out_month: &mut i32,
+    out_day: &mut i32,
+) -> bool {
+    if (19_800_101..=21_001_231).contains(&value) {
+        let year = (value / 10_000) as i32;
+        let month = ((value / 100) % 100) as i32;
+        let day = (value % 100) as i32;
+        if (1..=12).contains(&month)
+            && (1..=31).contains(&day)
+            && day <= days_in_month(year, month)
+        {
+            *out_year = year;
+            *out_month = month;
+            *out_day = day;
+            return true;
+        }
+    }
+    if value > 0 && value < 30_000 {
+        // 1980-01-01 is 3652 days after the 1970-01-01 civil epoch.
+        let (year, month, day) = civil_from_days(3652 + value);
+        *out_year = year;
+        *out_month = month;
+        *out_day = day;
+        return true;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +435,96 @@ mod tests {
         assert!(restore_policy(true, 80, 80).is_none());
         assert!(verify_policy(true, 70, 80, true, 70, 80));
         assert!(!verify_policy(true, 70, 80, false, 70, 80));
+    }
+
+    #[test]
+    fn battery_derivation() {
+        let d = derive_battery(
+            true, 80_000.0,
+            true, 78_000.0,
+            true, 39_000.0,
+            true, 15.2,
+            15_200,
+            50,
+            true, false, true,
+            6,
+        );
+        assert!(d.has_design_wh && d.has_full_wh && d.has_current_wh);
+        assert_eq!(d.design_wh, 80.0);
+        assert_eq!(d.full_wh, 78.0);
+        assert_eq!(d.current_wh, 39.0);
+        assert!(d.has_design_mah && d.has_full_mah && d.has_current_mah);
+        assert_eq!(d.design_mah, 5263);
+        assert_eq!(d.full_mah, 5132);
+        assert_eq!(d.current_mah, 2566);
+        assert!(d.has_health);
+        assert_eq!(d.health_percent, 97.5);
+        assert!(d.has_voltage);
+        assert_eq!(d.voltage_v, 15.2);
+        assert_eq!(d.status_code, BATTERY_STATUS_CHARGING);
+
+        let fallback = derive_battery(
+            false, 0.0,
+            true, 60_000.0,
+            false, 0.0,
+            false, 0.0,
+            15_200,
+            100,
+            false, false, true,
+            2,
+        );
+        assert!(fallback.has_design_wh);
+        assert_eq!(fallback.design_wh, 60.0);
+        assert!(!fallback.has_design_mah);
+        assert!(!fallback.has_full_mah);
+        assert!(!fallback.has_health);
+        assert!(fallback.has_voltage);
+        assert_eq!(fallback.voltage_v, 15.2);
+        assert_eq!(fallback.status_code, BATTERY_STATUS_FULLY_CHARGED);
+
+        let capped = derive_battery(
+            true, 50_000.0,
+            true, 52_000.0,
+            true, 10_000.0,
+            true, 12.0,
+            12_000,
+            80,
+            false, true, false,
+            1,
+        );
+        assert_eq!(capped.health_percent, 100.0);
+        assert_eq!(capped.status_code, BATTERY_STATUS_DISCHARGING);
+        let on_ac = derive_battery(
+            false, 0.0, false, 0.0, false, 0.0, false, 0.0, 0,
+            70, false, false, true, 0,
+        );
+        assert_eq!(on_ac.status_code, BATTERY_STATUS_ON_AC);
+        let unknown = derive_battery(
+            false, 0.0, false, 0.0, false, 0.0, false, 0.0, 0,
+            50, false, false, false, 4,
+        );
+        assert_eq!(unknown.status_code, BATTERY_STATUS_UNKNOWN);
+    }
+
+    #[test]
+    fn battery_date_decoding() {
+        let mut y = 0;
+        let mut m = 0;
+        let mut d = 0;
+        assert!(decode_battery_date_number(20_240_517, &mut y, &mut m, &mut d));
+        assert_eq!((y, m, d), (2024, 5, 17));
+        assert!(decode_battery_date_number(20_240_229, &mut y, &mut m, &mut d));
+        assert_eq!((y, m, d), (2024, 2, 29));
+        assert!(!decode_battery_date_number(20_230_229, &mut y, &mut m, &mut d));
+        assert!(!decode_battery_date_number(20_241_301, &mut y, &mut m, &mut d));
+        assert!(!decode_battery_date_number(0, &mut y, &mut m, &mut d));
+        assert!(!decode_battery_date_number(-5, &mut y, &mut m, &mut d));
+        assert!(!decode_battery_date_number(30_000, &mut y, &mut m, &mut d));
+        assert!(decode_battery_date_number(1, &mut y, &mut m, &mut d));
+        assert_eq!((y, m, d), (1980, 1, 2));
+        assert!(decode_battery_date_number(365, &mut y, &mut m, &mut d));
+        assert_eq!((y, m, d), (1980, 12, 31));
+        assert!(decode_battery_date_number(366, &mut y, &mut m, &mut d));
+        assert_eq!((y, m, d), (1981, 1, 1));
     }
 }
