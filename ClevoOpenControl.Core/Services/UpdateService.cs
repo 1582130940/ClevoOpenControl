@@ -234,30 +234,9 @@ public sealed class UpdateService
         ReleaseUrl = $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases",
     };
 
-    private static string? ExtractTag(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return null;
-        int index = url.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
-        if (index < 0)
-        {
-            // Atom ids look like "tag:github.com,2008:Repository/123456/v1.2.3".
-            int slash = url.LastIndexOf('/');
-            if (url.StartsWith("tag:", StringComparison.OrdinalIgnoreCase) && slash >= 0 && slash + 1 < url.Length)
-                return Uri.UnescapeDataString(url[(slash + 1)..]);
-            return null;
-        }
-        string tail = url[(index + "/releases/tag/".Length)..];
-        int cut = tail.IndexOfAny(['?', '#', '/']);
-        if (cut >= 0) tail = tail[..cut];
-        return Uri.UnescapeDataString(tail);
-    }
+    private static string? ExtractTag(string? url) => UpdateRulesNative.ExtractTag(url);
 
-    private static string? NormalizeVersion(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        var match = Regex.Match(text, @"\d+(?:\.\d+){1,3}");
-        return match.Success ? match.Value : text.Trim().TrimStart('v', 'V');
-    }
+    private static string? NormalizeVersion(string? text) => UpdateRulesNative.NormalizeVersion(text);
 
     private static string HtmlToText(string html)
     {
@@ -269,26 +248,5 @@ public sealed class UpdateService
         return Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
     }
 
-    public static int CompareVersions(string? a, string? b)
-    {
-        var pa = Parse(a);
-        var pb = Parse(b);
-        for (int i = 0; i < 4; i++)
-        {
-            int cmp = pa[i].CompareTo(pb[i]);
-            if (cmp != 0) return cmp;
-        }
-        return 0;
-    }
-
-    private static int[] Parse(string? text)
-    {
-        var result = new int[4];
-        if (string.IsNullOrWhiteSpace(text)) return result;
-        var core = text.Split('-', '+')[0];
-        var parts = core.Split('.');
-        for (int i = 0; i < 4 && i < parts.Length; i++)
-            int.TryParse(parts[i], out result[i]);
-        return result;
-    }
+    public static int CompareVersions(string? a, string? b) => UpdateRulesNative.CompareVersions(a, b);
 }
