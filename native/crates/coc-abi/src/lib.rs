@@ -5,12 +5,13 @@ use coc_core::fan_curve;
 use coc_core::fan_rules;
 use coc_core::fan_table;
 use coc_core::lighting_rules;
+use coc_core::power_rules;
 use coc_core::trend_codec;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 7;
+pub const ABI_VERSION: u32 = 8;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -692,6 +693,160 @@ pub unsafe extern "C" fn coc_lighting_lightbar_valid(state: *const u8, len: i32)
     if lighting_rules::lightbar_validate_persisted(bytes) { 1 } else { 0 }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CocPlState {
+    pub pl1: i32,
+    pub pl2: i32,
+    pub pl1_time: f32,
+    pub pl2_time: f32,
+    pub pl1_set: i32,
+    pub pl2_set: i32,
+    pub pl1_time_set: i32,
+    pub pl2_time_set: i32,
+}
+
+impl From<power_rules::PlState> for CocPlState {
+    fn from(s: power_rules::PlState) -> Self {
+        Self {
+            pl1: s.pl1,
+            pl2: s.pl2,
+            pl1_time: s.pl1_time,
+            pl2_time: s.pl2_time,
+            pl1_set: s.pl1_set,
+            pl2_set: s.pl2_set,
+            pl1_time_set: s.pl1_time_set,
+            pl2_time_set: s.pl2_time_set,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CocGpuSwitch {
+    pub valid: i32,
+    pub current_mode: i32,
+    pub supports_integrated: i32,
+    pub supports_discrete: i32,
+    pub supports_hybrid: i32,
+    pub supports_dynamic: i32,
+}
+
+impl From<power_rules::GpuSwitch> for CocGpuSwitch {
+    fn from(s: power_rules::GpuSwitch) -> Self {
+        Self {
+            valid: s.valid,
+            current_mode: s.current_mode,
+            supports_integrated: s.supports_integrated,
+            supports_discrete: s.supports_discrete,
+            supports_hybrid: s.supports_hybrid,
+            supports_dynamic: s.supports_dynamic,
+        }
+    }
+}
+
+unsafe fn fixed_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, len))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_power_decode_app_state(
+    pl1: *const u8,
+    pl2: *const u8,
+    time: *const u8,
+    out_state: *mut CocPlState,
+) -> i32 {
+    if out_state.is_null() {
+        return 0;
+    }
+    let (Some(a), Some(b), Some(t)) = (fixed_bytes(pl1, 4), fixed_bytes(pl2, 4), fixed_bytes(time, 4)) else {
+        return 0;
+    };
+    match power_rules::decode_app_state(a, b, t) {
+        Some(state) => {
+            *out_state = state.into();
+            1
+        }
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_power_decode_package_defaults(
+    package: *const u8,
+    len: i32,
+    out_state: *mut CocPlState,
+) -> i32 {
+    if package.is_null() || out_state.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(package, len as usize);
+    match power_rules::decode_package_defaults(bytes) {
+        Some(state) => {
+            *out_state = state.into();
+            1
+        }
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_validate_pl_set(pl1: i32, pl2: i32, has_time: i32, time: f32) -> i32 {
+    power_rules::validate_pl_set(pl1, pl2, has_time, time)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_power_verify_pl_readback(
+    block: *const u8,
+    len: i32,
+    pl1: i32,
+    pl2: i32,
+    has_time: i32,
+    time: f32,
+) -> i32 {
+    if block.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(block, len as usize);
+    power_rules::verify_pl_readback(bytes, pl1, pl2, has_time, time)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_plausible_live_pl(pl1: f64, pl2: f64) -> i32 {
+    power_rules::plausible_live_pl(pl1, pl2)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_power_decode_gpu_switch(
+    current: u8,
+    mask: u8,
+    out_switch: *mut CocGpuSwitch,
+) -> i32 {
+    if out_switch.is_null() {
+        return 0;
+    }
+    *out_switch = power_rules::decode_gpu_switch(current, mask).into();
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_gpu_mode_hardware(mode: i32) -> i32 {
+    power_rules::gpu_mode_hardware(mode)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_gpu_mode_supported(mode: i32, mask: i32) -> i32 {
+    if power_rules::gpu_mode_supported(mode, mask) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_validate_gpu_limit(watts: f64, min_w: f64, max_w: f64) -> i32 {
+    if power_rules::validate_gpu_power_limit(watts, min_w, max_w) { 1 } else { 0 }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -828,6 +983,54 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn power_rules_abi_round_trip() {
+        let a = 55i32.to_le_bytes();
+        let b = 90i32.to_le_bytes();
+        let t = 28.0f32.to_le_bytes();
+        let mut state = CocPlState::default();
+        assert_eq!(
+            unsafe {
+                coc_power_decode_app_state(a.as_ptr(), b.as_ptr(), t.as_ptr(), &mut state)
+            },
+            1
+        );
+        assert_eq!(state.pl1, 55);
+        assert_eq!(state.pl2, 90);
+        assert_eq!(state.pl1_time, 28.0);
+        let mut pkg = [0u8; 256];
+        pkg[8..12].copy_from_slice(&55_000_000u32.to_le_bytes());
+        pkg[12..16].copy_from_slice(&90_000u32.to_le_bytes());
+        pkg[219..221].copy_from_slice(&28u16.to_le_bytes());
+        let mut defaults = CocPlState::default();
+        assert_eq!(
+            unsafe { coc_power_decode_package_defaults(pkg.as_ptr(), pkg.len() as i32, &mut defaults) },
+            1
+        );
+        assert_eq!(defaults.pl1, 55);
+        assert_eq!(defaults.pl2, 90);
+        assert_eq!(coc_power_validate_pl_set(55, 90, 0, 0.0), 1);
+        assert_eq!(coc_power_validate_pl_set(90, 55, 0, 0.0), 0);
+        let mut block = [0u8; 13];
+        block[0] = 1;
+        block[1..5].copy_from_slice(&55i32.to_le_bytes());
+        block[5..9].copy_from_slice(&90i32.to_le_bytes());
+        block[9..13].copy_from_slice(&28.0f32.to_le_bytes());
+        assert_eq!(
+            unsafe { coc_power_verify_pl_readback(block.as_ptr(), 13, 55, 90, 1, 28.0) },
+            1
+        );
+        assert_eq!(coc_power_plausible_live_pl(55.0, 90.0), 1);
+        let mut sw = CocGpuSwitch::default();
+        assert_eq!(unsafe { coc_power_decode_gpu_switch(3, 0x0F, &mut sw) }, 1);
+        assert_eq!(sw.current_mode, 3);
+        assert_eq!(sw.supports_dynamic, 1);
+        assert_eq!(coc_power_gpu_mode_hardware(2), 2);
+        assert_eq!(coc_power_gpu_mode_supported(4, 0x08), 1);
+        assert_eq!(coc_power_validate_gpu_limit(150.0, 5.0, 175.0), 1);
+        assert_eq!(coc_power_validate_gpu_limit(180.0, 5.0, 175.0), 0);
     }
 
     #[test]

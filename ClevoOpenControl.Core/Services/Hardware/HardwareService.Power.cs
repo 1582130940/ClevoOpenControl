@@ -42,12 +42,15 @@ public sealed partial class HardwareService
         if (!DchuProtocol.TryReadApp(6, 33, 4, out var b1) ||
             !DchuProtocol.TryReadApp(6, 37, 4, out var b2) ||
             !DchuProtocol.TryReadApp(6, 41, 4, out var b3)) return false;
-        int a = BitConverter.ToInt32(b1, 0);
-        int b = BitConverter.ToInt32(b2, 0);
-        float t = BitConverter.ToSingle(b3, 0);
-        if (a is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl1 = a; pl1Set = true; }
-        if (b is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) { pl2 = b; pl2Set = true; }
-        if (!float.IsNaN(t) && !float.IsInfinity(t) && t is >= 1 and <= 128) { pl1Time = t; pl1TimeSet = true; }
+        if (!PowerRulesNative.TryDecodeAppState(b1, b2, b3, out var state)) return false;
+        pl1 = state.Pl1;
+        pl2 = state.Pl2;
+        pl1Time = state.Pl1Time;
+        pl2Time = state.Pl2Time;
+        pl1Set = state.Pl1Set != 0;
+        pl2Set = state.Pl2Set != 0;
+        pl1TimeSet = state.Pl1TimeSet != 0;
+        pl2TimeSet = state.Pl2TimeSet != 0;
         return true;
     }
 
@@ -64,14 +67,14 @@ public sealed partial class HardwareService
         pl1TimeSet = pl2TimeSet = false;
         if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; pl1Time = 28; pl1TimeSet = true; return true; }
         if (!DchuProtocol.TryGetBuffer(18, out var pkg) || pkg.Length < 221) return false;
-        static double Scale(uint raw) => raw > 1_000_000 ? raw / 1_000_000.0 : raw > 1_000 ? raw / 1_000.0 : raw;
-        int d1 = (int)Math.Round(Scale(BitConverter.ToUInt32(pkg, 8)));
-        int d2 = (int)Math.Round(Scale(BitConverter.ToUInt32(pkg, 12)));
-        if (d1 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl1 = d1;
-        if (d2 is >= PowerLimitMinWatts and <= PowerLimitMaxWatts) pl2 = d2;
-        int t = BitConverter.ToUInt16(pkg, 219);
-        if (t is >= 1 and <= 128) { pl1Time = t; pl1TimeSet = true; }
-        return pl1 > 0 || pl2 > 0 || pl1TimeSet;
+        if (!PowerRulesNative.TryDecodePackageDefaults(pkg, out var state)) return false;
+        pl1 = state.Pl1;
+        pl2 = state.Pl2;
+        pl1Time = state.Pl1Time;
+        pl2Time = state.Pl2Time;
+        pl1TimeSet = state.Pl1TimeSet != 0;
+        pl2TimeSet = state.Pl2TimeSet != 0;
+        return true;
     }
 
     /// <summary>
@@ -84,8 +87,7 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; pl1Seconds = 28; pl2Seconds = 28; return true; }
         if (!CpuIdentity.IsIntel) return false;
         if (!Msr.TryReadRapPowerLimits(out pl1, out pl2, out pl1Seconds, out pl2Seconds)) return false;
-        if (pl1 is < PowerLimitMinWatts or > 1000 || pl2 is < PowerLimitMinWatts or > 1000) return false;
-        return true;
+        return PowerRulesNative.PlausibleLivePl(pl1, pl2);
     }
 
     public bool TryReadLivePl1Pl2(out double pl1, out double pl2) =>
@@ -102,13 +104,8 @@ public sealed partial class HardwareService
 
     public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null)
     {
-        if (pl1 < PowerLimitMinWatts || pl1 > PowerLimitMaxWatts ||
-            pl2 < PowerLimitMinWatts || pl2 > PowerLimitMaxWatts || pl1 > pl2) return false;
-        if (plTime.HasValue)
-        {
-            if (!float.IsFinite(plTime.Value) || plTime.Value < 1f || plTime.Value > 128f) return false;
-            plTime = Math.Clamp(plTime.Value, 1f, 128f);
-        }
+        if (!PowerRulesNative.ValidatePlSet(pl1, pl2, plTime)) return false;
+        if (plTime.HasValue) plTime = Math.Clamp(plTime.Value, 1f, 128f);
         if (AppEnvironment.IsSafeMode)
         {
             _settings.Current.Pl1Watts = pl1;
@@ -126,12 +123,7 @@ public sealed partial class HardwareService
         ok &= DchuProtocol.WriteAppByte(6, 32, 1);
         bool verified = false;
         if (ok && DchuProtocol.TryReadApp(6, 32, 13, out var verify))
-        {
-            verified = verify[0] == 1 &&
-                       BitConverter.ToInt32(verify, 1) == pl1 &&
-                       BitConverter.ToInt32(verify, 5) == pl2 &&
-                       (!plTime.HasValue || Math.Abs(BitConverter.ToSingle(verify, 9) - plTime.Value) <= 0.01f);
-        }
+            verified = PowerRulesNative.VerifyPlReadback(verify, pl1, pl2, plTime);
         if (!ok || !verified)
         {
             bool restored = false;
@@ -189,8 +181,7 @@ public sealed partial class HardwareService
         if (!Capabilities.HasGpuPowerLimit || !Capabilities.HasNvidiaGpu) return false;
         if (!double.IsFinite(watts) || watts <= 0) return false;
         if (!Os.TryGetNvidiaPowerLimits(out var info)) return false;
-        if (info.MaxW - info.MinW < 0.5) return false;
-        if (watts < info.MinW - 0.5 || watts > info.MaxW + 0.5) return false;
+        if (!PowerRulesNative.ValidateGpuPowerLimit(watts, info.MinW, info.MaxW)) return false;
         return Os.SetNvidiaPowerLimit(watts);
     }
 
@@ -202,24 +193,14 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) return _mockGpu;
         if (!Capabilities.HasGpuSwitch || !Capabilities.HasDiscreteGpu) return null;
         if (!DchuProtocol.TryPackage(21, null, out var o)) return null;
-        byte current = o[0];
-        byte mask = o[1];
-        if (current == 0 || mask == 0) return null;
-        GpuMode mode = current switch
-        {
-            1 => GpuMode.Integrated,
-            2 => GpuMode.Discrete,
-            3 => GpuMode.Hybrid,
-            4 => GpuMode.Dynamic,
-            _ => GpuMode.Hybrid,
-        };
+        if (!PowerRulesNative.TryDecodeGpuSwitch(o[0], o[1], out var sw)) return null;
         return new GpuSwitchInfo
         {
-            CurrentMode = mode,
-            SupportsIntegrated = (mask & 0x01) != 0,
-            SupportsDiscrete = (mask & 0x02) != 0,
-            SupportsHybrid = (mask & 0x04) != 0,
-            SupportsDynamic = (mask & 0x08) != 0,
+            CurrentMode = (GpuMode)sw.CurrentMode,
+            SupportsIntegrated = sw.SupportsIntegrated != 0,
+            SupportsDiscrete = sw.SupportsDiscrete != 0,
+            SupportsHybrid = sw.SupportsHybrid != 0,
+            SupportsDynamic = sw.SupportsDynamic != 0,
         };
     }
 
@@ -243,17 +224,10 @@ public sealed partial class HardwareService
             return false;
         }
         if (info.CurrentMode == mode) return true;
-        byte hardware = mode switch
-        {
-            GpuMode.Integrated => 1,
-            GpuMode.Discrete => 2,
-            GpuMode.Hybrid => 3,
-            GpuMode.Dynamic => 4,
-            _ => 0,
-        };
+        int hardware = PowerRulesNative.GpuModeHardware(mode);
         if (hardware == 0) return false;
         var payload = new byte[2];
-        payload[1] = hardware;
+        payload[1] = (byte)hardware;
         bool ok = DchuProtocol.TryPackage(22, payload, out _);
         if (!ok) AppEnvironment.Log($"GPU mode {mode} command failed");
         return ok;
