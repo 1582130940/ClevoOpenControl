@@ -65,7 +65,7 @@
                                 <TextBlock x:Name="GpuCoreTempLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="GpuCoreTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
-                            <Grid Style="{StaticResource MetricRowStyle}">
+                            <Grid x:Name="GpuMemoryTempRow" Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="GpuMemoryTempLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="GpuMemoryTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />

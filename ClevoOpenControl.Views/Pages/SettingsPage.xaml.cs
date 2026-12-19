@@ -184,6 +184,7 @@ public partial class SettingsPage : UserControl
             OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
+            SupplementalSensorsToggle.IsChecked = s.SupplementalGpuSensors;
             RefreshAcpiStatus();
         }
         finally { _loading = false; }
@@ -535,6 +536,15 @@ public partial class SettingsPage : UserControl
         AppServices.Settings.Save();
     }
 
+    private void SupplementalSensorsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool value = SupplementalSensorsToggle.IsChecked == true;
+        AppServices.Settings.Current.SupplementalGpuSensors = value;
+        AppServices.Settings.Save();
+        if (AppServices.Telemetry is not null) AppServices.Telemetry.SupplementalSensorsEnabled = value;
+    }
+
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -683,6 +693,9 @@ public partial class SettingsPage : UserControl
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
         IntervalLabel.Text = loc["Settings.Interval"];
+        SupplementalSensorsLabel.Text = loc["Settings.SupplementalSensors"];
+        SupplementalSensorsLabel.ToolTip = loc["Settings.SupplementalSensors.Desc"];
+        SupplementalSensorsToggle.ToolTip = loc["Settings.SupplementalSensors.Desc"];
         UpdateTitle.Text = loc["Settings.Updates"];
         UpdateTitle.ToolTip = loc["Settings.Updates.Desc"];
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];

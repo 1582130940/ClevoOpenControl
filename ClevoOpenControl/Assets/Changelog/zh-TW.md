@@ -1,3 +1,7 @@
+## 0.0.3.5
+- 保留 LibreHardwareMonitor 作為可選的 GPU 感測器備援，僅在 NVIDIA 或 Windows 未提供讀數時使用。
+- 啟動階段不再探測 GPU Engine 計數器，並延遲 NPU 使用率取樣。
+
 ## 0.0.3.4
 - DCHU 封包驗證與承載雜湊遷移至 Rust 原生核心。
 

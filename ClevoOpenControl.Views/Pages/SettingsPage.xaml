@@ -27,10 +27,15 @@
                             <TextBlock x:Name="ThemeLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="ThemeCombo_SelectionChanged" />
                         </Grid>
-                        <Grid MinHeight="32">
+                        <Grid Margin="0,0,0,8" MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
+                        </Grid>
+                        <Grid MinHeight="32">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="SupplementalSensorsLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="SupplementalSensorsToggle" Grid.Column="1" VerticalAlignment="Center" Click="SupplementalSensorsToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
                     </StackPanel>
                 </Border>

@@ -15,7 +15,11 @@ public sealed class TelemetryService : IDisposable
     private DateTime _lastBatteryPoll = DateTime.MinValue;
     private DateTime _lastFanPoll = DateTime.MinValue;
     private DateTime _lastLhmPoll = DateTime.MinValue;
+    private DateTime _lhmPollNotBefore = DateTime.UtcNow.AddSeconds(5);
     private LhmGpuSample? _cachedLhmSample;
+    private DateTime _lastNpuPoll = DateTime.MinValue;
+    private DateTime _npuPollNotBefore = DateTime.UtcNow.AddSeconds(8);
+    private volatile bool _supplementalSensorsEnabled = true;
     private FanStatus _cachedFans = new();
     private volatile bool _disposed;
     private volatile bool _paused;
@@ -26,6 +30,12 @@ public sealed class TelemetryService : IDisposable
     public event EventHandler<TelemetrySnapshot>? Updated;
     /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
     public bool Paused { get => _paused; set => _paused = value; }
+    /// <summary>Use LibreHardwareMonitor as a fallback for GPU fields missing from vendor/OS interfaces.</summary>
+    public bool SupplementalSensorsEnabled
+    {
+        get => _supplementalSensorsEnabled;
+        set => _supplementalSensorsEnabled = value;
+    }
 
     public TelemetryService(HardwareService hardware, int intervalMs = 2000)
     {
@@ -159,14 +169,19 @@ public sealed class TelemetryService : IDisposable
                     // temperature, clocks or power). Opening a Computer session takes ~200 ms and
                     // allocates heavily, so reuse one sample for 10 s and only create the provider
                     // when a field is actually missing.
-                    bool needsLhm = !snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
-                                    !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
-                                    !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
-                                    !snap.GpuMemoryTotalMb.HasValue;
+                    if (!SupplementalSensorsEnabled)
+                    {
+                        _cachedLhmSample = null;
+                    }
+                    bool needsLhm = SupplementalSensorsEnabled &&
+                                    (!snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
+                                     !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
+                                     !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
+                                     !snap.GpuMemoryTotalMb.HasValue);
                     if ((caps.HasDiscreteGpu || caps.HasIntegratedGpu) && needsLhm)
                     {
                         var now = DateTime.UtcNow;
-                        if (_cachedLhmSample is null || (now - _lastLhmPoll).TotalSeconds >= 10)
+                        if (now >= _lhmPollNotBefore && (_cachedLhmSample is null || (now - _lastLhmPoll).TotalSeconds >= 10))
                         {
                             _lastLhmPoll = now;
                             _lhm ??= new LhmSensorService();
@@ -210,7 +225,15 @@ public sealed class TelemetryService : IDisposable
                     snap.GpuMemoryUsedMb = null;
                     snap.GpuMemoryTotalMb = null;
                 }
-                if (caps.HasNpu) snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
+                if (caps.HasNpu)
+                {
+                    var nowNpu = DateTime.UtcNow;
+                    if (nowNpu >= _npuPollNotBefore && (nowNpu - _lastNpuPoll).TotalSeconds >= 10)
+                    {
+                        _lastNpuPoll = nowNpu;
+                        snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
+                    }
+                }
                 if (caps.HasPchTemperature &&
                     _hardware.TryReadPchTemperature(out var pch, out var pchSource))
                 {

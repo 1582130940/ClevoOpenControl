@@ -833,5 +833,7 @@
   "Controls.Fan.BaseCurve": "Base curve",
   "Controls.Fan.OffsetCurve": "With offset (+{0}%)",
   "Power.LivePl4": "PL4",
-  "Power.Pl4Tip": "PL4 peak power limit set by firmware, read-only"
+  "Power.Pl4Tip": "PL4 peak power limit set by firmware, read-only",
+  "Settings.SupplementalSensors": "Supplemental GPU sensors",
+  "Settings.SupplementalSensors.Desc": "Use LibreHardwareMonitor as a fallback when NVIDIA or Windows does not report a GPU sensor (higher memory and CPU use)"
 }

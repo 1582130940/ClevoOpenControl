@@ -12,7 +12,7 @@ feature is capability-gated; unsupported items are hidden instead of failing.
 | AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` and DCHU interface; used for driver repair |
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | DCHU API loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
-| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Supplemental GPU sensors (unmodified NuGet dependency) |
+| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional fallback for GPU sensors not reported by NVIDIA/Windows (unmodified NuGet dependency) |
 | .NET 11 Desktop Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
 
 The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
@@ -80,9 +80,10 @@ Core unparking applies to both AC and battery power; HAGS is a Windows graphics 
 ## GPU and NPU notes
 
 - **NVIDIA (GTX 10-series through RTX 50-series)** — `nvidia-smi` queries vary by driver/GPU: modern
-  CSV fields, legacy CSV then `-q -d POWER`. `N/A` fields stay hidden; NVAPI through
-  LibreHardwareMonitor supplements memory junction temperature. Power-limit editing requires a
-  writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
+  CSV fields, legacy CSV then `-q -d POWER`. `N/A` fields stay hidden. When the supplemental
+  GPU sensor option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
+  primary interface leaves empty (such as memory junction temperature). Power-limit editing
+  requires a writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
   display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
   paths first; a PATH fallback requires a valid Authenticode signature and NVIDIA metadata.
   NVIDIA Dynamic Boost is managed by the GPU driver/firmware and is not exposed as a separate
