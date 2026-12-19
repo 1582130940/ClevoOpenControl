@@ -31,7 +31,7 @@ public partial class App : Application
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
-    private bool _lastActivityActive;
+    private bool? _lastActivityActive;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -408,7 +408,7 @@ public partial class App : Application
         _lastActivityActive = active;
         AppServices.Telemetry.Paused = !active;
         AppServices.TrayStatus?.SetForeground(active);
-        ProcessPowerService.SetEcoQoS(!active);
+        ProcessPowerService.SetBackgroundMode(!active);
         if (active)
         {
             // Never run hardware polling inline on the UI thread: doing so inside StateChanged

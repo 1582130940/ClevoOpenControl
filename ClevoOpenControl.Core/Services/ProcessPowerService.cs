@@ -19,6 +19,23 @@ public static class ProcessPowerService
         public uint StateMask;
     }
 
+    private const uint NormalPriorityClass = 0x00000020;
+    private const uint BelowNormalPriorityClass = 0x00004000;
+
+    /// <summary>
+    /// Applies background scheduling state: EcoQoS execution-speed throttling plus
+    /// BelowNormal process priority while hidden; restores Normal priority when visible.
+    /// </summary>
+    public static void SetBackgroundMode(bool background)
+    {
+        try
+        {
+            SetPriorityClass(GetCurrentProcess(), background ? BelowNormalPriorityClass : NormalPriorityClass);
+        }
+        catch { }
+        SetEcoQoS(background);
+    }
+
     public static void SetEcoQoS(bool enabled)
     {
         try
@@ -36,6 +53,9 @@ public static class ProcessPowerService
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetPriorityClass(IntPtr hProcess, uint priorityClass);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetProcessInformation(IntPtr hProcess, int processInformationClass,
