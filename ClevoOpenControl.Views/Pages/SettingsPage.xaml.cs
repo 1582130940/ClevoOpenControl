@@ -645,12 +645,16 @@ public partial class SettingsPage : UserControl
         }
         try
         {
-            Process.Start(new ProcessStartInfo(helper, $"--interactive --lang {AppServices.Loc.CurrentLanguage}")
+            var psi = new ProcessStartInfo(helper)
             {
                 UseShellExecute = true,
                 WorkingDirectory = AppEnvironment.BaseDirectory,
                 Verb = "runas",
-            });
+            };
+            psi.ArgumentList.Add("--interactive");
+            psi.ArgumentList.Add("--lang");
+            psi.ArgumentList.Add(AppServices.Loc.CurrentLanguage);
+            Process.Start(psi);
         }
         catch (Exception ex)
         {

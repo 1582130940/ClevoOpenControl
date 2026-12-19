@@ -34,7 +34,11 @@ public static class GitHubProfileService
 
     private static HttpClient CreateApiClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(8),
+            MaxResponseContentBufferSize = 4 * 1024 * 1024,
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
@@ -42,7 +46,11 @@ public static class GitHubProfileService
 
     private static HttpClient CreateAvatarClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(8),
+            MaxResponseContentBufferSize = 2 * 1024 * 1024 + 64 * 1024,
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
         client.DefaultRequestHeaders.Accept.ParseAdd("image/*");
         return client;
@@ -90,11 +98,13 @@ public static class GitHubProfileService
             if (string.IsNullOrWhiteSpace(login)) login = AppEnvironment.GitHubOwner;
 
             string savedAvatar = string.Empty;
-            if (!string.IsNullOrWhiteSpace(avatarUrl))
+            if (!string.IsNullOrWhiteSpace(avatarUrl) &&
+                Uri.TryCreate(avatarUrl, UriKind.Absolute, out var avatarUri) &&
+                avatarUri.Scheme == Uri.UriSchemeHttps)
             {
                 try
                 {
-                    byte[] bytes = await AvatarHttp.GetByteArrayAsync(avatarUrl, cancellationToken).ConfigureAwait(false);
+                    byte[] bytes = await AvatarHttp.GetByteArrayAsync(avatarUri, cancellationToken).ConfigureAwait(false);
                     if (IsSupportedAvatar(bytes))
                     {
                         Directory.CreateDirectory(AppEnvironment.AppDataDir);
