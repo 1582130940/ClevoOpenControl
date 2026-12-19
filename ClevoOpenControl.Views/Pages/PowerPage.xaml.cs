@@ -671,7 +671,7 @@ public partial class PowerPage : UserControl
                double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
     }
 
-    private void GpuApplyButton_Click(object sender, RoutedEventArgs e)
+    private async void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_gpuInfo is null || _gpuInfo.MaxW - _gpuInfo.MinW < 0.5) return;
         CommitGpuLimitBox();
@@ -683,7 +683,7 @@ public partial class PowerPage : UserControl
         }
         GpuApplyButton.IsEnabled = false;
         bool ok;
-        try { ok = AppServices.Hardware.SetGpuPowerLimit(watts); }
+        try { ok = await Task.Run(() => AppServices.Hardware.SetGpuPowerLimit(watts)); }
         catch (Exception ex) { AppEnvironment.Log("GPU power limit apply failed", ex); ok = false; }
         if (ok)
         {

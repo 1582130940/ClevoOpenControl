@@ -40,6 +40,7 @@ public sealed class TrayService : IDisposable
     private readonly uint _taskbarCreatedMessage;
     private readonly int _iconId = 1;
     private IntPtr _hIcon;
+    private bool _ownsIcon;
     private bool _added;
     private bool _disposed;
     private string _tip = LocalizationService.Instance["App.Name"];
@@ -57,31 +58,37 @@ public sealed class TrayService : IDisposable
             PositionY = 0,
             WindowStyle = 0,
             ExtendedWindowStyle = 0,
-            ParentWindow = new IntPtr(-3), // HWND_MESSAGE
         };
+        // Keep a hidden top-level window rather than HWND_MESSAGE so the TaskbarCreated broadcast
+        // after an Explorer restart still reaches the tray icon.
         _source = new HwndSource(parameters);
         _hwnd = _source.Handle;
         _source.AddHook(WndProc);
         _taskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
 
-        _hIcon = LoadAppIcon();
+        _hIcon = LoadAppIcon(out _ownsIcon);
         AddIcon();
+        RefreshTexts();
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
-    private static IntPtr LoadAppIcon()
+    private static IntPtr LoadAppIcon(out bool ownsIcon)
     {
+        ownsIcon = false;
         try
         {
             string? exe = Environment.ProcessPath;
             if (!string.IsNullOrEmpty(exe))
             {
                 if (ExtractIconExW(exe, 0, out _, out var small, 1) > 0 && small != IntPtr.Zero)
+                {
+                    ownsIcon = true;
                     return small;
+                }
             }
         }
         catch { }
-        return LoadIconW(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION fallback
+        return LoadIconW(IntPtr.Zero, new IntPtr(32512)); // shared system icon, do not destroy
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e) => RefreshTexts();
@@ -182,7 +189,7 @@ public sealed class TrayService : IDisposable
         }
         catch { }
         try { _source.RemoveHook(WndProc); _source.Dispose(); } catch { }
-        try { if (_hIcon != IntPtr.Zero) DestroyIcon(_hIcon); } catch { }
+        try { if (_ownsIcon && _hIcon != IntPtr.Zero) DestroyIcon(_hIcon); } catch { }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -70,12 +70,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         };
         Closed += (_, _) => _ccWatchTimer.Stop();
         if (Application.Current is { } application)
-            application.SessionEnding += (_, _) =>
-            {
-                _reallyClose = true;
-                // If another app cancels the logoff/shutdown, return to normal close behavior.
-                Dispatcher.BeginInvoke(DispatcherPriority.SystemIdle, new Action(() => _reallyClose = false));
-            };
+            application.SessionEnding += (_, _) => (application as App)?.RequestExit();
         StateChanged += (_, _) => UpdateWindowStateVisuals();
         ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
@@ -101,7 +96,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
         _dashboardPage.UpdateTelemetry(AppServices.Telemetry.Current);
         NavList.SelectedItem = NavDashboard;
-        Navigate("dashboard");
+        if (PageHost.Content is null) Navigate("dashboard");
     }
 
     private void ApplyCapabilities()

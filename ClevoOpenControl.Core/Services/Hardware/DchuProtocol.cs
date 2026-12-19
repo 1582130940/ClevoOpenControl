@@ -48,9 +48,11 @@ public static class DchuProtocol
     private static long _appWriteBlockedUntil;
     private static long _lastFenceLog;
     private static readonly Dictionary<string, (uint Hash, long Tick)> RecentMutations = new();
+    private static readonly Dictionary<string, byte[]> RecentPackageOutputs = new(StringComparer.Ordinal);
     private static string _lastMutationKey = string.Empty;
     private static readonly Dictionary<(int Page, int Offset), (byte[] Data, long Tick)> RecentAppWrites = new();
-    private static bool _loaded;
+    private static bool _loadAttempted;
+    private static long _loadRetryAfterTicks;
     private static IntPtr _module;
     private static string? _loadedPath;
     private static GetIntegerFn? _getInteger;
@@ -126,9 +128,14 @@ public static class DchuProtocol
         if (!string.Equals(_lastMutationKey, key, StringComparison.Ordinal))
         {
             RecentMutations.Clear();
+            RecentPackageOutputs.Clear();
             _lastMutationKey = key;
         }
-        if (RecentMutations.Count > 256) RecentMutations.Clear();
+        if (RecentMutations.Count > 256)
+        {
+            RecentMutations.Clear();
+            RecentPackageOutputs.Clear();
+        }
         RecentMutations[key] = (hash, Environment.TickCount64);
     }
 
@@ -300,11 +307,12 @@ public static class DchuProtocol
 
     private static bool EnsureLoaded()
     {
-        if (_loaded) return _module != IntPtr.Zero;
         lock (LoadGate)
         {
-            if (_loaded) return _module != IntPtr.Zero;
-            _loaded = true;
+            if (_module != IntPtr.Zero) return true;
+            long now = Environment.TickCount64;
+            if (_loadAttempted && now < _loadRetryAfterTicks) return false;
+            _loadAttempted = true;
             foreach (var candidate in EnumerateCandidates())
             {
                 if (!File.Exists(candidate)) continue;
@@ -322,14 +330,14 @@ public static class DchuProtocol
                         continue;
                     }
                     var setDataEx = GetExport<SetDataExFn>(handle, "SetDCHU_DataEx");
-                    _module = handle;
-                    _loadedPath = candidate;
                     _getInteger = getInt;
                     _getBuffer = getBuf;
                     _readSettings = readApp;
                     _writeSettings = writeApp;
                     _setData = setData;
                     _setDataEx = setDataEx;
+                    _loadedPath = candidate;
+                    _module = handle;
                     return true;
                 }
                 catch (Exception ex)
@@ -338,6 +346,8 @@ public static class DchuProtocol
                     try { NativeLibrary.Free(handle); } catch { }
                 }
             }
+            // Allow a later retry (for example after the driver package finishes installing).
+            _loadRetryAfterTicks = now + 5000;
             AppEnvironment.Log("InsydeDCHU.dll not found or missing required exports");
             return false;
         }
@@ -647,7 +657,11 @@ public static class DchuProtocol
                     packageKey = $"pkg:{subCommand}";
                     packageHash = HashPayload(subCommand, inBuf, PacketSize);
                     if (IsDuplicateMutationLocked(packageKey, packageHash, PackageDuplicateWindow(subCommand)))
+                    {
+                        if (RecentPackageOutputs.TryGetValue(packageKey, out var cached) && cached.Length == PacketSize)
+                            Array.Copy(cached, output, PacketSize);
                         return true;
+                    }
                 }
                 else if (!AllowCommandReadLocked())
                 {
@@ -657,9 +671,12 @@ public static class DchuProtocol
                 if (status != 4) return false;
                 var raw = ReadOutput(native);
                 if (raw[PacketSize] != raw[0]) return false;
-                if (IsMutatingPackage(subCommand))
-                    RecordMutationLocked(packageKey, packageHash);
                 Array.Copy(raw, output, PacketSize);
+                if (IsMutatingPackage(subCommand))
+                {
+                    RecordMutationLocked(packageKey, packageHash);
+                    RecentPackageOutputs[packageKey] = output.ToArray();
+                }
                 return true;
             }
         }

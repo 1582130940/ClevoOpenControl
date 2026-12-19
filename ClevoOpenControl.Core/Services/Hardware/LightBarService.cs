@@ -52,7 +52,8 @@ public sealed class LightBarService : IDisposable
         catch { }
         try
         {
-            var flag = Registry.CurrentUser.OpenSubKey(@"Software\hotkey")?.GetValue("SupportLightbar")?.ToString();
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\hotkey");
+            var flag = key?.GetValue("SupportLightbar")?.ToString();
             if (flag == "1") return true;
         }
         catch { }

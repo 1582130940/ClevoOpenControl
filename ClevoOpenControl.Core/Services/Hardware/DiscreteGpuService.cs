@@ -420,14 +420,17 @@ public sealed class DiscreteGpuService : IDisposable
             psi.ArgumentList.Add(deviceId);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            string stdout = proc.StandardOutput.ReadToEnd();
-            string stderr = proc.StandardError.ReadToEnd();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(20000))
             {
                 try { proc.Kill(true); } catch { }
+                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 AppEnvironment.Log($"pnputil restart-device timed out: {deviceId}");
                 return false;
             }
+            string stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
+            string stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
             if (proc.ExitCode == 0) return true;
             string detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
             AppEnvironment.Log($"pnputil restart-device failed (exit {proc.ExitCode}): {detail.Trim()}");
@@ -625,13 +628,16 @@ public sealed class DiscreteGpuService : IDisposable
             foreach (string arg in arguments) psi.ArgumentList.Add(arg);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            output = proc.StandardOutput.ReadToEnd();
-            _ = proc.StandardError.ReadToEnd();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(2500))
             {
                 try { proc.Kill(true); } catch { }
+                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 return false;
             }
+            output = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
+            try { stderrTask.Wait(1000); } catch { }
             return proc.ExitCode == 0;
         }
         catch

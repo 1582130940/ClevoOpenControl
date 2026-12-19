@@ -84,7 +84,22 @@ public partial class LightingPage : UserControl
         {
             if (!_initialized) { _initialized = true; ReloadFromHardware(); }
         };
-        Unloaded += (_, _) => { _keyboardApplyTimer.Stop(); _lightBarApplyTimer.Stop(); };
+        Unloaded += (_, _) =>
+        {
+            // Flush a pending debounced edit instead of dropping it when navigating away.
+            if (_keyboardApplyTimer.IsEnabled)
+            {
+                _keyboardApplyTimer.Stop();
+                ApplyKeyboardSelection(showOsd: false);
+            }
+            else _keyboardApplyTimer.Stop();
+            if (_lightBarApplyTimer.IsEnabled)
+            {
+                _lightBarApplyTimer.Stop();
+                ApplyLightBarSelection(showOsd: false);
+            }
+            else _lightBarApplyTimer.Stop();
+        };
     }
 
     private void BuildPalette(WrapPanel panel, Action<int> onPick, int[]? colors = null)

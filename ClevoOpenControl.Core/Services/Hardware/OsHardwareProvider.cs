@@ -325,7 +325,11 @@ public sealed class OsHardwareProvider : IDisposable
 
     public bool HasPrecisionTouchpad()
     {
-        try { return Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status") is not null; }
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status");
+            return key is not null;
+        }
         catch { return false; }
     }
 
@@ -856,8 +860,20 @@ public sealed class OsHardwareProvider : IDisposable
         };
         using var proc = Process.Start(psi);
         if (proc is null) return false;
-        var line = proc.StandardOutput.ReadLine();
-        if (!proc.WaitForExit(1500)) { try { proc.Kill(true); } catch { } return false; }
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(1500))
+        {
+            try { proc.Kill(true); } catch { }
+            try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
+            return false;
+        }
+        if (proc.ExitCode != 0) { try { stderrTask.Wait(500); } catch { } return false; }
+        string text;
+        try { text = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty; }
+        catch { return false; }
+        try { stderrTask.Wait(500); } catch { }
+        var line = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         if (string.IsNullOrWhiteSpace(line)) return false;
         parts = line.Split(',', StringSplitOptions.TrimEntries);
         return parts.Length > 0;
@@ -1040,13 +1056,16 @@ public sealed class OsHardwareProvider : IDisposable
             foreach (var arg in arguments) psi.ArgumentList.Add(arg);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            output = proc.StandardOutput.ReadToEnd();
-            var error = proc.StandardError.ReadToEnd();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(2500))
             {
                 try { proc.Kill(true); } catch { }
+                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 return false;
             }
+            output = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
+            var error = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
             exitCode = proc.ExitCode;
             if (exitCode != 0)
             {

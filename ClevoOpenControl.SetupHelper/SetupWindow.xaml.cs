@@ -156,4 +156,15 @@ public partial class SetupWindow : FluentWindow
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        // Closing the window while a driver install is in progress would kill the helper mid-run.
+        if (_running)
+        {
+            e.Cancel = true;
+            return;
+        }
+        base.OnClosing(e);
+    }
 }

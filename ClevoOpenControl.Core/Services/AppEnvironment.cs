@@ -56,7 +56,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.2.23 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.3.0 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -76,7 +76,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.2.23" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.3.0" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -266,7 +266,9 @@ public static class AppEnvironment
             string legacy = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
             if (File.Exists(legacy)) return legacy;
         }
-        return fileName;
+        // Keep the absolute System32 path even when missing so Process.Start cannot fall back
+        // to a same-named executable from PATH or the current directory.
+        return system;
     }
 
     public static bool RestartSystem()

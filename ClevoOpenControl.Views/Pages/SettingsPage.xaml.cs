@@ -551,19 +551,25 @@ public partial class SettingsPage : UserControl
         bool value = CcShieldToggle.IsChecked == true;
         AppServices.Settings.Current.CcShieldEnabled = value;
         AppServices.Settings.Save();
-        if (value)
+        CcShieldToggle.IsEnabled = false;
+        try
         {
-            var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-            AppServices.CcGuard.Start();
-            if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
-            ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"],
-                result.Errors.Count == 0 ? AppServices.Loc["Settings.Saved"] : AppServices.Loc["Settings.ActionPartial"]);
+            if (value)
+            {
+                var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+                if (!AppServices.Settings.Current.CcShieldEnabled) return;
+                AppServices.CcGuard.Start();
+                if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
+                ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"],
+                    result.Errors.Count == 0 ? AppServices.Loc["Settings.Saved"] : AppServices.Loc["Settings.ActionPartial"]);
+            }
+            else
+            {
+                AppServices.CcGuard.Stop();
+                ShowResult(true, AppServices.Loc["Settings.Saved"], string.Empty);
+            }
         }
-        else
-        {
-            AppServices.CcGuard.Stop();
-            ShowResult(true, AppServices.Loc["Settings.Saved"], string.Empty);
-        }
+        finally { CcShieldToggle.IsEnabled = true; }
     }
 
     private async void ImportCleanButton_Click(object sender, RoutedEventArgs e)

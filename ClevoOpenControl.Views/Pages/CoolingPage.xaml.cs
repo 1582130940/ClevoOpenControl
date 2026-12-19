@@ -786,20 +786,18 @@ public partial class CoolingPage : UserControl
     {
         if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
         var curve = BuildCurveFromRows();
+        var previous = _fanCurves.TryGetValue(_selectedFanIndex, out var old) ? old : null;
         _fanCurves[_selectedFanIndex] = curve;
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
         if (!ok)
         {
+            // Keep the cached curve aligned with the firmware when the write is rejected.
+            if (previous is not null) _fanCurves[_selectedFanIndex] = previous;
+            else _fanCurves.Remove(_selectedFanIndex);
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
         AppServices.Settings.Current.SetFanCurves(_powerMode, _fanCurves);
-        // Applying a custom table implicitly selects Custom fan mode for the current power mode.
-        if (AppServices.Hardware.GetFanMode() != FanMode.Custom)
-        {
-            AppServices.Hardware.SetFanModeForPowerMode(_powerMode, FanMode.Custom);
-            ReloadFanOptions();
-        }
         AppServices.Settings.Save();
         ShowFanCurve(_selectedFanIndex);
         AppServices.SyncFanController(FanMode.Custom);

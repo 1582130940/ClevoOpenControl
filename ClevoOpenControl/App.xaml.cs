@@ -32,6 +32,19 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        try
+        {
+            await RunStartupAsync(e);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Startup failed", ex);
+            try { Shutdown(1); } catch { }
+        }
+    }
+
+    private async Task RunStartupAsync(StartupEventArgs e)
+    {
         AppEnvironment.ParseArgs(e.Args);
         // Installer/maintenance CLI switches: run silently and exit without showing a window.
         if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
@@ -56,11 +69,10 @@ public partial class App : Application
             return;
         }
         _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
-        AppEnvironment.EnsureDirectories();
-        AppServices.Trends.Load();
-        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
         // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
+        // Acquire it before touching logs or history so a second launch cannot rewrite files the
+        // running instance is appending to.
         var mutexName = AppEnvironment.IsSafeMode ? "Local\\ClevoOpenControl.SingleInstance.Safe" : "Local\\ClevoOpenControl.SingleInstance";
         _mutex = new Mutex(true, mutexName, out _ownsMutex);
         if (!_ownsMutex)
@@ -82,6 +94,10 @@ public partial class App : Application
             return;
         }
         SetupInstanceEvents();
+
+        AppEnvironment.EnsureDirectories();
+        AppServices.Trends.Load();
+        AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
         DispatcherUnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += (_, args) => { AppEnvironment.Log("Unobserved task exception", args.Exception); args.SetObserved(); };
@@ -593,13 +609,17 @@ public partial class App : Application
             });
         }
         catch (Exception ex) { AppEnvironment.Log("Tray power mode change failed", ex); }
+        if (!ok)
+        {
+            AppEnvironment.Log($"Tray power mode change failed: {mode}");
+            return;
+        }
         var settings = AppServices.Settings.Current;
         settings.LastPowerMode = mode;
         AppServices.Settings.Save();
         AppServices.SyncFanController(appliedFan);
         AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
         _ = Dispatcher.BeginInvoke(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
-        if (!ok) AppEnvironment.Log($"Tray power mode change failed: {mode}");
     }
 
     public void RequestExit() => ExitApplication();

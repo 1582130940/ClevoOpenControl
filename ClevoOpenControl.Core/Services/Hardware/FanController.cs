@@ -31,6 +31,8 @@ public sealed class FanController : IDisposable
     private volatile bool _stopRequested;
     private int _disposed;
     private int _inTick;
+    private int _generation;
+    private int _deactivateRetryPending;
 
     private double _currentDuty = -1;
     private double _lastWrittenDuty = -1;
@@ -87,24 +89,33 @@ public sealed class FanController : IDisposable
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0) return;
         if (!_hardware.Capabilities.HasFanControl) return;
         SetCurves(curves);
-        _currentDuty = -1;
-        _lastWrittenDuty = -1;
-        _missedCpuReads = 0;
-        _gpuAwake = false;
-        _cpuHysteresisTemp = null;
-        _gpuHysteresisTemp = null;
-        _cpuSmoothedTemp = null;
-        _gpuSmoothedTemp = null;
-        _cpuTempSlope = 0;
-        _gpuTempSlope = 0;
-        _lastCpuSampleUtc = DateTime.MinValue;
-        _lastGpuSampleUtc = DateTime.MinValue;
-        _consecutiveWriteFailures = 0;
-        _lastTickUtc = DateTime.UtcNow;
-        _lastModeCheckUtc = DateTime.MinValue;
-        _stopRequested = false;
-        _active = true;
-        try { _timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(SampleIntervalMs)); } catch { }
+        bool locked = false;
+        try { locked = _gate.Wait(3000); } catch { }
+        if (!locked) return;
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            _generation++;
+            _currentDuty = -1;
+            _lastWrittenDuty = -1;
+            _missedCpuReads = 0;
+            _gpuAwake = false;
+            _cpuHysteresisTemp = null;
+            _gpuHysteresisTemp = null;
+            _cpuSmoothedTemp = null;
+            _gpuSmoothedTemp = null;
+            _cpuTempSlope = 0;
+            _gpuTempSlope = 0;
+            _lastCpuSampleUtc = DateTime.MinValue;
+            _lastGpuSampleUtc = DateTime.MinValue;
+            _consecutiveWriteFailures = 0;
+            _lastTickUtc = DateTime.UtcNow;
+            _lastModeCheckUtc = DateTime.MinValue;
+            _stopRequested = false;
+            _active = true;
+            try { _timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(SampleIntervalMs)); } catch { }
+        }
+        finally { _gate.Release(); }
     }
 
     /// <summary>
@@ -115,19 +126,38 @@ public sealed class FanController : IDisposable
     public void Deactivate()
     {
         if (!_active && !_stopRequested) return;
+        int generation = Volatile.Read(ref _generation);
+        if (TryDeactivateOnce(generation)) return;
+        if (Interlocked.Exchange(ref _deactivateRetryPending, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    Thread.Sleep(250);
+                    if (Volatile.Read(ref _generation) != generation) return;
+                    if (TryDeactivateOnce(generation)) return;
+                }
+            }
+            finally { Volatile.Write(ref _deactivateRetryPending, 0); }
+        });
+    }
+
+    private bool TryDeactivateOnce(int generation)
+    {
         _stopRequested = true;
         try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
         bool locked = false;
+        try { locked = _gate.Wait(1500); } catch { }
+        if (!locked) return false;
         try
         {
-            try { locked = _gate.Wait(1500); } catch { locked = false; }
-            DeactivateLocked();
-        }
-        finally
-        {
-            if (locked) _gate.Release();
+            if (Volatile.Read(ref _generation) == generation) DeactivateLocked();
             _stopRequested = false;
+            return true;
         }
+        finally { _gate.Release(); }
     }
 
     /// <summary>Must be called while holding <see cref="_gate"/>.</summary>

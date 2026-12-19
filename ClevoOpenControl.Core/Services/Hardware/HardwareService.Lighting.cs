@@ -209,8 +209,9 @@ public sealed partial class HardwareService
     public bool ResetLightBarDefaults()
     {
         var defaults = CreateCcDefaultState();
-        if (Capabilities.HasLightBar)
-            ApplyLightBar(defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor);
+        if (Capabilities.HasLightBar &&
+            !ApplyLightBar(defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor))
+            return false;
         var saved = _settings.Current.Keyboard;
         saved.LightBarEffect = defaults.LightBarEffect;
         saved.LightBarBrightness = defaults.LightBarBrightness;
@@ -879,6 +880,13 @@ public sealed partial class HardwareService
 
     public void Dispose()
     {
+        PerKeyEffectEngine? perKeyEngine;
+        lock (_perKeyEngineGate)
+        {
+            perKeyEngine = _perKeyEngine;
+            _perKeyEngine = null;
+        }
+        try { perKeyEngine?.Dispose(); } catch { }
         try { StopPerKeyEffect(); } catch { }
         // Never leave a manual C1 override behind for the next process or after exiting.
         if (_manualFanOverride)

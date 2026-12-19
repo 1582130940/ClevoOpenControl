@@ -123,6 +123,17 @@ public sealed class SettingsService
                     if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100)
                         loaded.OsdOpacity = 50;
                     loaded.LegacyCustomFanCurves = null;
+                    // Explicit JSON nulls can bypass non-nullable defaults; repair the object graph
+                    // so later hardware and UI code can rely on these instances.
+                    if (loaded.FanModeByPowerMode is null) loaded.FanModeByPowerMode = new FanSelectionByMode();
+                    if (loaded.Keyboard is null) loaded.Keyboard = new KeyboardState();
+                    if (loaded.Keyboard.PerKeyColors is null || loaded.Keyboard.PerKeyColors.Length != 120)
+                        loaded.Keyboard.PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
+                    if (loaded.Keyboard.ZoneColors is null || loaded.Keyboard.ZoneColors.Count < 6)
+                    {
+                        loaded.Keyboard.ZoneColors ??= [];
+                        while (loaded.Keyboard.ZoneColors.Count < 6) loaded.Keyboard.ZoneColors.Add(0);
+                    }
                     if (loaded.CustomFanCurvesByMode is null || loaded.CustomFanCurvesByMode.Count == 0)
                         loaded.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
                     foreach (PowerMode mode in Enum.GetValues<PowerMode>())
