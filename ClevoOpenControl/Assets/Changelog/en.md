@@ -1,3 +1,6 @@
+## 0.0.3.10
+- Moved fan control smoothing, hysteresis, thermal guard and slew limiting to the Rust core.
+
 ## 0.0.3.9
 - Prefer the EC temperature package over ACPI WMI queries and skip unnecessary thermal-zone probing at startup.
 
