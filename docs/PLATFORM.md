@@ -28,7 +28,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | AcpiBridge + `CCDCHUService` + `InsydeDCHU.dll` | Feature hidden; setup helper restores bundled components |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
-| NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvidia-smi.exe`, `nvapi64.dll`, `nvml.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
+| NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry, `nvidia-smi.exe` fallback and power limits, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
 | AMD GPU temperature, clocks, power | AMD driver (`atiadlxx.dll` via LibreHardwareMonitor) | Usage/VRAM use Windows counters; other sensors stay hidden |
 | NPU usage | Windows 11 + driver exposing `ComputeAccelerator` counters | NPU row hidden |
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
@@ -45,8 +45,8 @@ or PCI subsystem vendor `0x1558`) in addition to each feature's own capability b
 Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or device paths are used.
 
 No additional driver is installed for WMI/CIM, PDH counters, CoreAudio (NAudio), SetupAPI/CfgMgr32,
-`powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry or the
-inbox `pnputil` and `sc` tools. Disk temperature prefers native NVMe SMART/health log pages and
+`powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry, the Service Control Manager API or the
+inbox `pnputil` tool. Disk temperature prefers native NVMe SMART/health log pages and
 falls back to WMI SMART classes; airplane mode uses the Radio Management COM service.
 
 ## Windows requirements
@@ -79,8 +79,9 @@ Core unparking applies to both AC and battery power; HAGS is a Windows graphics 
 
 ## GPU and NPU notes
 
-- **NVIDIA (GTX 10-series through RTX 50-series)** — `nvidia-smi` queries vary by driver/GPU: modern
-  CSV fields, legacy CSV then `-q -d POWER`. `N/A` fields stay hidden. When the supplemental
+- **NVIDIA (GTX 10-series through RTX 50-series)** — telemetry reads `nvml.dll` directly from the driver
+  locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power limits always use
+  `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the supplemental
   GPU sensor option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
   primary interface leaves empty (such as memory junction temperature). Power-limit editing
   requires a writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;

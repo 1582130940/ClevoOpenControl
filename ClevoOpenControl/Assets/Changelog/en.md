@@ -1,3 +1,6 @@
+## 0.0.3.18
+- Read NVIDIA telemetry through NVML with nvidia-smi fallback and replaced sc.exe service cleanup with native SCM calls.
+
 ## 0.0.3.17
 - Moved EC fan telemetry decoding and temperature plausibility filtering to the Rust native core.
 
