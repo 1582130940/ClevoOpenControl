@@ -1,0 +1,13 @@
+[package]
+name = "coc-abi"
+version = "0.0.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "coc_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+coc-core = { path = "../coc-core" }

@@ -68,7 +68,29 @@ Set-Content -Path $fsetupCmd -Encoding ASCII -Value @"
 set DOTNET_ROLL_FORWARD=Major
 "%~dp0..\dotnet\dotnet.exe" "%~dp0pkg\tools\net10.0\any\fsetup.dll" %*
 "@
-Write-Host "Environment ready: portable .NET SDK in .tools\dotnet and FluentSetup CLI in .tools\fluentsetup."
+# 3. Portable Rust toolchain inside .tools\cargo and .tools\rustup (builds native\coc_native.dll).
+$cargoHome = Join-Path $tools "cargo"
+$rustupHome = Join-Path $tools "rustup"
+$cargoExe = Join-Path $cargoHome "bin\cargo.exe"
+if ($Force -or -not (Test-Path $cargoExe)) {
+    $rustupInit = Join-Path $tools "rust-download\rustup-init.exe"
+    if ($Force -or -not (Test-Path $rustupInit)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $rustupInit) | Out-Null
+        Get-File "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe" $rustupInit
+    }
+    Write-Host "Installing portable Rust toolchain into .tools\cargo and .tools\rustup ..."
+    $env:RUSTUP_HOME = $rustupHome
+    $env:CARGO_HOME = $cargoHome
+    # Default to a fast official mirror; override RUSTUP_DIST_SERVER / RUSTUP_UPDATE_ROOT if needed.
+    if (-not $env:RUSTUP_DIST_SERVER) { $env:RUSTUP_DIST_SERVER = "https://rsproxy.cn" }
+    if (-not $env:RUSTUP_UPDATE_ROOT) { $env:RUSTUP_UPDATE_ROOT = "https://rsproxy.cn/rustup" }
+    & $rustupInit -y --no-modify-path --profile minimal --default-host x86_64-pc-windows-gnu --default-toolchain stable
+    if ($LASTEXITCODE -ne 0) { throw "Rust toolchain setup failed" }
+}
+$env:RUSTUP_HOME = $rustupHome
+$env:CARGO_HOME = $cargoHome
+& $cargoExe --version
+Write-Host "Environment ready: portable .NET SDK, Rust toolchain and FluentSetup CLI in .tools."
 
 if ($Build) {
     & (Join-Path $PSScriptRoot "build.ps1") -Installer:$Installer

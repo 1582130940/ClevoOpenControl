@@ -1,0 +1,10 @@
+[package]
+name = "coc-core"
+version = "0.0.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "coc_core"
+path = "src/lib.rs"

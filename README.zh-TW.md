@@ -196,6 +196,7 @@ ClevoOpenControl.Views\       功能頁面與對話方塊
 ClevoOpenControl\             應用程式入口與主視窗
 ClevoOpenControl.SetupHelper\ 在地化安裝輔助程式
 ClevoOpenControl.Probe\       唯讀能力與遙測探測工具
+native\                       Rust 工作區（可移植核心邏輯，產生 coc_native.dll）
 drivers\                      PawnIO、AcpiBridge 套件與 DCHU 檔案
 installer\                    FluentSetup 專案
 scripts\                      環境與建置腳本
@@ -207,8 +208,8 @@ scripts\                      環境與建置腳本
 .\scripts\setup-env.ps1 -Build -Installer
 ```
 
-腳本會將可攜版 .NET 11 SDK 和 FluentSetup CLI 下載到 `.tools\`，編譯主程式並產生安裝程式。已有工具鏈時，只需
-重建安裝程式：
+腳本會將可攜版 .NET 11 SDK、Rust 工具鏈和 FluentSetup CLI 下載到 `.tools\`，編譯原生核心、主程式並產生安裝程式。
+已有工具鏈時，只需重建安裝程式：
 
 ```powershell
 .\scripts\build.ps1 -Installer
@@ -256,6 +257,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 PowerShell 5.1
 | 元件 | 版本 | 授權 | 用途 |
 |---|---|---|---|
 | [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 執行階段與編譯工具鏈 |
+| [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | 原生核心編譯工具鏈 |
 | [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent 控制項、佈景主題與對話方塊 |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 22.0.0 | MIT | 音量與靜音控制 |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 開機自動啟動工作 |

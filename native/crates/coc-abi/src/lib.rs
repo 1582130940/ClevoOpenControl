@@ -1,0 +1,205 @@
+//! Stable C ABI consumed by ClevoOpenControl.Core through P/Invoke.
+//! All buffers are caller-owned; no allocation crosses the boundary.
+
+use coc_core::fan_curve;
+use std::slice;
+
+pub const ABI_VERSION: u32 = 1;
+const MAX_POINTS: usize = 256;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CocFanCurvePoint {
+    pub temperature: i32,
+    pub duty: i32,
+}
+
+impl From<CocFanCurvePoint> for fan_curve::FanCurvePoint {
+    fn from(p: CocFanCurvePoint) -> Self {
+        Self {
+            temperature: p.temperature,
+            duty: p.duty,
+        }
+    }
+}
+
+impl From<fan_curve::FanCurvePoint> for CocFanCurvePoint {
+    fn from(p: fan_curve::FanCurvePoint) -> Self {
+        Self {
+            temperature: p.temperature,
+            duty: p.duty,
+        }
+    }
+}
+
+unsafe fn input_slice<'a>(ptr: *const CocFanCurvePoint, count: i32) -> Option<&'a [CocFanCurvePoint]> {
+    if count < 0 || count as usize > MAX_POINTS {
+        return None;
+    }
+    if count == 0 {
+        return Some(&[]);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, count as usize))
+}
+
+unsafe fn output_slice<'a>(ptr: *mut CocFanCurvePoint, capacity: i32) -> Option<&'a mut [CocFanCurvePoint]> {
+    if capacity < 0 || capacity as usize > MAX_POINTS {
+        return None;
+    }
+    if capacity == 0 {
+        return Some(&mut []);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts_mut(ptr, capacity as usize))
+}
+
+fn write_points(
+    out: &mut [CocFanCurvePoint],
+    points: &[fan_curve::FanCurvePoint],
+) -> i32 {
+    if out.len() < points.len() {
+        return -1;
+    }
+    for (dst, src) in out.iter_mut().zip(points.iter()) {
+        *dst = (*src).into();
+    }
+    points.len() as i32
+}
+
+#[no_mangle]
+pub extern "C" fn coc_abi_version() -> u32 {
+    ABI_VERSION
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_default(
+    control_center: i32,
+    out_points: *mut CocFanCurvePoint,
+    capacity: i32,
+) -> i32 {
+    let Some(out) = output_slice(out_points, capacity) else {
+        return -1;
+    };
+    let points = if control_center != 0 {
+        fan_curve::control_center_default_points()
+    } else {
+        fan_curve::default_points()
+    };
+    write_points(out, &points)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_normalize(
+    points: *const CocFanCurvePoint,
+    count: i32,
+    out_points: *mut CocFanCurvePoint,
+    capacity: i32,
+) -> i32 {
+    let Some(input) = input_slice(points, count) else {
+        return -1;
+    };
+    let Some(out) = output_slice(out_points, capacity) else {
+        return -1;
+    };
+    let owned: Vec<fan_curve::FanCurvePoint> = input.iter().copied().map(Into::into).collect();
+    let normalized = fan_curve::normalized(&owned);
+    write_points(out, &normalized)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_evaluate(
+    points: *const CocFanCurvePoint,
+    count: i32,
+    temperature_c: f64,
+) -> f64 {
+    let Some(input) = input_slice(points, count) else {
+        return f64::NAN;
+    };
+    let owned: Vec<fan_curve::FanCurvePoint> = input.iter().copied().map(Into::into).collect();
+    fan_curve::evaluate(&owned, temperature_c)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_smooth(
+    points: *mut CocFanCurvePoint,
+    count: i32,
+    passes: i32,
+) -> i32 {
+    if count < 0 || count as usize > MAX_POINTS {
+        return -1;
+    }
+    if count == 0 {
+        return 0;
+    }
+    if points.is_null() {
+        return -1;
+    }
+    let slice = slice::from_raw_parts_mut(points, count as usize);
+    let mut owned: Vec<fan_curve::FanCurvePoint> = slice.iter().copied().map(Into::into).collect();
+    fan_curve::smooth_duties(&mut owned, passes);
+    for (dst, src) in slice.iter_mut().zip(owned.iter()) {
+        *dst = (*src).into();
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_is_builtin(
+    points: *const CocFanCurvePoint,
+    count: i32,
+) -> i32 {
+    let Some(input) = input_slice(points, count) else {
+        return 0;
+    };
+    let owned: Vec<fan_curve::FanCurvePoint> = input.iter().copied().map(Into::into).collect();
+    if fan_curve::is_built_in_template(&owned) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_curve_is_cc_default(
+    points: *const CocFanCurvePoint,
+    count: i32,
+) -> i32 {
+    let Some(input) = input_slice(points, count) else {
+        return 0;
+    };
+    let owned: Vec<fan_curve::FanCurvePoint> = input.iter().copied().map(Into::into).collect();
+    if fan_curve::is_control_center_default(&owned) {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abi_round_trip_default_and_evaluate() {
+        let mut buf = [CocFanCurvePoint { temperature: 0, duty: 0 }; 10];
+        let n = unsafe { coc_fan_curve_default(0, buf.as_mut_ptr(), buf.len() as i32) };
+        assert_eq!(n, 10);
+        assert_eq!(unsafe { coc_fan_curve_is_builtin(buf.as_ptr(), n) }, 1);
+        assert_eq!(unsafe { coc_fan_curve_is_cc_default(buf.as_ptr(), n) }, 0);
+        let v = unsafe { coc_fan_curve_evaluate(buf.as_ptr(), n, 90.0) };
+        assert_eq!(v, 100.0);
+    }
+
+    #[test]
+    fn abi_rejects_bad_pointers_and_lengths() {
+        assert_eq!(unsafe { coc_fan_curve_evaluate(std::ptr::null(), 10, 50.0) }.is_nan(), true);
+        assert_eq!(unsafe { coc_fan_curve_evaluate(std::ptr::null(), -1, 50.0) }.is_nan(), true);
+        let mut buf = [CocFanCurvePoint { temperature: 0, duty: 0 }; 2];
+        assert_eq!(unsafe { coc_fan_curve_default(0, buf.as_mut_ptr(), 2) }, -1);
+    }
+}
