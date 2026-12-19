@@ -1,4 +1,5 @@
 using ClevoOpenControl.Models;
+using ClevoOpenControl.Services.Hardware;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
@@ -17,17 +18,17 @@ public static class ComponentHealth
 
         var presentAcpiIds = caps.AcpiDevices.Select(d => d.DeviceId);
         bool acpiDeviceMissing = ClevoHardware.GetMissingCoreAcpiIds(presentAcpiIds).Count > 0;
-        if (acpiDeviceMissing ||
-            caps.AcpiDevices.Any(d => d.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
-                                      !d.Status.Equals("OK", StringComparison.OrdinalIgnoreCase)))
-        {
-            missing.Add("Component.AcpiBridge");
-        }
-        if (!caps.HasCcdchuService) missing.Add("Component.DchuService");
+        bool acpiDeviceBad = caps.AcpiDevices.Any(d =>
+            d.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
+            !d.Status.Equals("OK", StringComparison.OrdinalIgnoreCase));
         // PawnIO carries the Intel telemetry modules and the read-only AMDFamily17 module for
         // AMD family 17h-1Ah. Other CPU platforms do not need it.
-        if (CpuIdentity.NeedsPawnIo && !caps.HasPawnIo) missing.Add("Component.PawnIo");
-        if (!caps.HasDchu) missing.Add("Component.Dchu");
+        int mask = HardwareRulesNative.MissingComponents(acpiDeviceMissing, acpiDeviceBad,
+            caps.HasCcdchuService, CpuIdentity.NeedsPawnIo, caps.HasPawnIo, caps.HasDchu);
+        if ((mask & 1) != 0) missing.Add("Component.AcpiBridge");
+        if ((mask & 2) != 0) missing.Add("Component.DchuService");
+        if ((mask & 4) != 0) missing.Add("Component.PawnIo");
+        if ((mask & 8) != 0) missing.Add("Component.Dchu");
         return missing;
     }
 

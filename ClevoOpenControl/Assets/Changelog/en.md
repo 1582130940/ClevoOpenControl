@@ -1,3 +1,6 @@
+## 0.0.3.28
+- Moved ACPI bridge signature handling, hardware environment evaluation and component-health rules to the Rust native core.
+
 ## 0.0.3.27
 - Optimized trend history decoding to write directly into caller buffers without temporary allocations.
 

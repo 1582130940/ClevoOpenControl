@@ -2,6 +2,7 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::fan_curve;
+use coc_core::hardware_rules;
 use coc_core::fan_rules;
 use coc_core::fan_telemetry;
 use coc_core::fan_table;
@@ -14,7 +15,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1157,6 +1158,98 @@ pub unsafe extern "C" fn coc_nvidia_parse_power_details(
     if parsed.is_some() { 1 } else { 0 }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CocHardwareEnvironment {
+    pub acpi_complete: i32,
+    pub missing_mask: i32,
+    pub current_mask: i32,
+    pub previous_mask: i32,
+    pub previously_complete: i32,
+    pub had_snapshot: i32,
+    pub model_changed: i32,
+    pub board_changed: i32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_hw_core_id_index(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return -1;
+    };
+    hardware_rules::core_id_index(value)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_hw_core_mask_from_signature(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    hardware_rules::core_mask_from_signature(value)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_hw_build_core_signature(
+    mask: i32,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let signature = hardware_rules::build_core_signature(mask);
+    write_utf8(&signature, out, capacity)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_hw_evaluate_environment(
+    current_mask: i32,
+    previous_mask: i32,
+    had_previous_model: i32,
+    had_previous_board: i32,
+    model_changed: i32,
+    board_changed: i32,
+    out: *mut CocHardwareEnvironment,
+) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    let report = hardware_rules::evaluate_environment(
+        current_mask,
+        previous_mask,
+        had_previous_model != 0,
+        had_previous_board != 0,
+        model_changed != 0,
+        board_changed != 0,
+    );
+    *out = CocHardwareEnvironment {
+        acpi_complete: if report.acpi_complete { 1 } else { 0 },
+        missing_mask: report.missing_mask,
+        current_mask: report.current_mask,
+        previous_mask: report.previous_mask,
+        previously_complete: if report.previously_complete { 1 } else { 0 },
+        had_snapshot: if report.had_snapshot { 1 } else { 0 },
+        model_changed: if report.model_changed { 1 } else { 0 },
+        board_changed: if report.board_changed { 1 } else { 0 },
+    };
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn coc_hw_missing_components(
+    acpi_missing: i32,
+    acpi_bad: i32,
+    has_ccdchu_service: i32,
+    needs_pawnio: i32,
+    has_pawnio: i32,
+    has_dchu: i32,
+) -> i32 {
+    hardware_rules::missing_components(
+        acpi_missing != 0,
+        acpi_bad != 0,
+        has_ccdchu_service != 0,
+        needs_pawnio != 0,
+        has_pawnio != 0,
+        has_dchu != 0,
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -1321,6 +1414,38 @@ mod tests {
         assert_eq!(
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
+        );
+    }
+
+    #[test]
+    fn hardware_rules_abi_round_trip() {
+        let id = b"ACPI\\CLV0002";
+        assert_eq!(
+            unsafe { coc_hw_core_id_index(id.as_ptr(), id.len() as i32) },
+            1
+        );
+        let sig = b"ACPI\\CLV0002;ACPI\\CLV0001";
+        assert_eq!(
+            unsafe { coc_hw_core_mask_from_signature(sig.as_ptr(), sig.len() as i32) },
+            3
+        );
+        let mut out = [0u8; 64];
+        let n = unsafe { coc_hw_build_core_signature(1, out.as_mut_ptr(), 64) };
+        assert_eq!(&out[..n as usize], b"ACPI\\CLV0001");
+        let mut report = CocHardwareEnvironment::default();
+        assert_eq!(
+            unsafe {
+                coc_hw_evaluate_environment(1, 3, 1, 0, 0, 0, &mut report)
+            },
+            1
+        );
+        assert_eq!(report.acpi_complete, 0);
+        assert_eq!(report.missing_mask, 2);
+        assert_eq!(report.previously_complete, 1);
+        assert_eq!(report.had_snapshot, 1);
+        assert_eq!(
+            coc_hw_missing_components(0, 0, 1, 1, 0, 1),
+            hardware_rules::COMPONENT_PAWNIO
         );
     }
 
