@@ -30,6 +30,7 @@ public sealed class HardwareCapabilities
     public int PowerModeMask { get; set; } = 0x0F;
     public bool HasPStateControl { get; set; }
     public bool HasEppControl { get; set; }
+    public bool HasMaxFrequencyControl { get; set; }
     public bool HasCoreUnparkControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 
@@ -106,7 +107,7 @@ public sealed class HardwareCapabilities
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 
-    public bool HasPowerControls => HasPl1Pl2 || HasPStateControl || HasEppControl || HasGpuPowerLimit;
+    public bool HasPowerControls => HasPl1Pl2 || HasPStateControl || HasEppControl || HasMaxFrequencyControl || HasGpuPowerLimit;
     public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 }
 
