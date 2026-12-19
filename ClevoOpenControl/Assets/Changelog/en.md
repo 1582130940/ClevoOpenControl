@@ -1,3 +1,6 @@
+## 0.0.3.41
+- Restored GPU memory temperature on the NVML telemetry path and fixed airplane mode access from the UI thread.
+
 ## 0.0.3.40
 - Hardened native boundary validation, privileged path resolution, Control Center cleanup safety and local file handling, and fixed process output, COM and resource-lifetime edge cases.
 
