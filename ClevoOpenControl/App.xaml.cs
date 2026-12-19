@@ -142,6 +142,7 @@ public partial class App : Application
         {
             try
             {
+                ApplicationResourceLoader.EnsureLoaded();
                 var notice = new FirstRunNoticeWindow();
                 ThemeService.Apply(settings.Theme, notice);
                 if (notice.ShowDialog() != true)
@@ -362,6 +363,7 @@ public partial class App : Application
                 AppServices.Settings.Save();
                 try
                 {
+                    ApplicationResourceLoader.EnsureLoaded();
                     var changelog = new ChangelogWindow();
                     changelog.ShowForOwner(_mainWindow is { IsVisible: true } owner ? owner : null);
                 }
@@ -385,6 +387,7 @@ public partial class App : Application
     private MainWindow EnsureMainWindow()
     {
         if (_mainWindow is not null) return _mainWindow;
+        ApplicationResourceLoader.EnsureLoaded();
         var window = new MainWindow();
         _mainWindow = window;
         AppServices.Shell = window;
@@ -480,6 +483,7 @@ public partial class App : Application
             : $"Hardware notice: model/board changed, model={currentModel}, board={currentBoard}");
         try
         {
+            ApplicationResourceLoader.EnsureLoaded();
             var notice = new HardwareNoticeWindow(title, heading, subtitle, body, detail);
             ThemeService.Apply(settings.Theme, notice);
             notice.ShowDialog();
@@ -624,6 +628,7 @@ public partial class App : Application
     {
         try
         {
+            ApplicationResourceLoader.EnsureLoaded();
             var menu = new TrayMenuWindow();
             menu.PowerModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
             menu.ShowRequested += (_, _) => ShowMainWindow();

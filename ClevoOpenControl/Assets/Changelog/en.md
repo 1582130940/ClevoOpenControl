@@ -1,3 +1,6 @@
+## 0.0.3.29
+- Deferred WPF theme and control resource dictionaries until a window or dialog is shown, reducing tray-only memory use.
+
 ## 0.0.3.28
 - Moved ACPI bridge signature handling, hardware environment evaluation and component-health rules to the Rust native core.
 
