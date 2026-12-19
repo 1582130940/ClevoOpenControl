@@ -27,6 +27,8 @@ pub mod power_rules;
 
 pub mod fan_table;
 
+pub mod legacy_fan;
+
 pub mod trend_codec;
 
 pub mod update_rules;
