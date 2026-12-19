@@ -197,8 +197,9 @@ public sealed class TelemetryService : IDisposable
         // is present; AMD/Intel-only machines skip it and use Windows/LHM sources.
         double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
         double? gpuMemClock = null, gpuMemTemp = null;
-        if (caps.HasNvidiaGpu &&
-            os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
+        bool nvidiaTelemetry = caps.HasNvidiaGpu &&
+            os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp);
+        if (nvidiaTelemetry)
         {
             snap.GpuUsagePercent = gpuUsage;
             snap.GpuClockMhz = gpuClock;
@@ -208,6 +209,7 @@ public sealed class TelemetryService : IDisposable
             snap.GpuPowerW = gpuPower;
             snap.GpuMemoryUsedMb = gpuUsed;
             snap.GpuMemoryTotalMb = gpuTotal;
+            _hardware.ConfirmGpuCapabilitiesAfterWake(true, gpuTemp, gpuPower);
         }
         else
         {

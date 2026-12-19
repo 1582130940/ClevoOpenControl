@@ -60,6 +60,8 @@ public sealed partial class HardwareService : IDisposable
     private List<MemoryTemperatureReading>? _memoryTempListCached;
     private string _memoryTempSource = string.Empty;
     public HardwareCapabilities Capabilities { get; private set; } = new();
+    public event EventHandler? CapabilitiesChanged;
+    private int _gpuCapabilitiesDeferred;
     public bool IsInitialized { get; private set; }
     public bool HasManualFanOverride => _manualFanOverride;
 
@@ -107,6 +109,35 @@ public sealed partial class HardwareService : IDisposable
         var caps = await Task.Run(ProbeCapabilities);
         Capabilities = caps;
         IsInitialized = true;
+    }
+
+    /// <summary>
+    /// Confirms NVIDIA-derived capabilities after a discrete GPU that was sleeping during startup
+    /// wakes. Called from telemetry on its polling thread; never wakes the GPU itself.
+    /// </summary>
+    public void ConfirmGpuCapabilitiesAfterWake(bool telemetryOk, double? gpuTempC, double? gpuPowerW)
+    {
+        if (AppEnvironment.IsSafeMode || !Capabilities.HasNvidiaGpu || !telemetryOk) return;
+        bool changed = false;
+        if (gpuPowerW.HasValue && !Capabilities.HasGpuPower)
+        {
+            Capabilities.HasGpuPower = true;
+            changed = true;
+        }
+        if (gpuTempC.HasValue && !Capabilities.HasGpuTemperature)
+        {
+            Capabilities.HasGpuTemperature = true;
+            changed = true;
+        }
+        if (Interlocked.Exchange(ref _gpuCapabilitiesDeferred, 0) == 1)
+        {
+            if (Os.TryGetNvidiaPowerLimits(out _) && !Capabilities.HasGpuPowerLimit)
+            {
+                Capabilities.HasGpuPowerLimit = true;
+                changed = true;
+            }
+        }
+        if (changed) CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // ---------------------------------------------------------------------
@@ -235,12 +266,20 @@ public sealed partial class HardwareService : IDisposable
             bool wireless = Os.HasWirelessAdapter();
             double? disk = Os.GetDiskTemperatureC();
             bool hasNvidiaGpu = Os.GetGpuNames().Any(OsHardwareProvider.IsNvidiaGpuName);
+            // A dGPU in D3 sleep or disabled must not be woken by NVML or nvidia-smi during
+            // startup probing. Keep its PnP identity and confirm NVIDIA capabilities once awake.
+            GpuPowerState dgpuState = hasNvidiaGpu ? DiscreteGpu.GetDiscretePowerState() : GpuPowerState.Unknown;
+            bool gpuInactive = hasNvidiaGpu && dgpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
             double? gpuT = null, gpuP = null;
-            // AMD/Intel-only systems must not spawn nvidia-smi or report NVIDIA limits.
-            bool nv = hasNvidiaGpu && Os.TryGetNvidiaTelemetry(out _, out _, out gpuT, out gpuP, out _, out _, out _, out _);
-            bool gpuLimit = hasNvidiaGpu && Os.TryGetNvidiaPowerLimits(out _);
+            bool nv = false, gpuLimit = false;
+            if (hasNvidiaGpu && !gpuInactive)
+            {
+                // AMD/Intel-only systems must not spawn nvidia-smi or report NVIDIA limits.
+                nv = Os.TryGetNvidiaTelemetry(out _, out _, out gpuT, out gpuP, out _, out _, out _, out _);
+                gpuLimit = Os.TryGetNvidiaPowerLimits(out _);
+            }
             bool clevoWmi = ClevoWmiService.IsAvailable();
-            return (battery, brightness, volume, wireless, disk, nv, gpuT, gpuP, gpuLimit, clevoWmi);
+            return (battery, brightness, volume, wireless, disk, nv, gpuT, gpuP, gpuLimit, clevoWmi, gpuInactive);
         });
         var dchuRawTask = Task.Run(() =>
         {
@@ -303,6 +342,16 @@ public sealed partial class HardwareService : IDisposable
         double? gpuTemp = device.Item7;
         double? gpuPower = hasNvidiaGpu ? device.Item8 : null;
         bool gpuPowerLimit = hasNvidiaGpu && device.Item9;
+        bool gpuCapabilitiesDeferred = device.Item11;
+        if (gpuCapabilitiesDeferred)
+        {
+            Volatile.Write(ref _gpuCapabilitiesDeferred, 1);
+            AppEnvironment.Log("Discrete GPU inactive; deferred NVIDIA capability probing");
+        }
+        else
+        {
+            Volatile.Write(ref _gpuCapabilitiesDeferred, 0);
+        }
         // NPU presence is detected from PnP; usage is sampled lazily by telemetry so startup
         // never waits for the Windows GPU Engine counter provider.
         bool hasNpuUsage = npuName is not null;

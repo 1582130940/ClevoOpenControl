@@ -1,3 +1,9 @@
+## 0.0.4.0
+- Anchored the OSD to the active display work area and followed resolution and DPI changes.
+- Preserved the maximized state when restoring the main window from the tray.
+- Verified Control Center shield and cleanup results and showed specific failure reasons.
+- Prioritized LibreHardwareMonitor GPU power sensor names and skipped NVIDIA probes while the dGPU sleeps.
+
 ## 0.0.3.41
 - Restored GPU memory temperature on the NVML telemetry path and fixed airplane mode access from the UI thread.
 

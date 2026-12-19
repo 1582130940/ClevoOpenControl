@@ -70,6 +70,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
 
     private bool _initialCentered;
     private bool _placementRestored;
+    private WindowState _lastNonMinimizedState = WindowState.Normal;
     private bool _fittedOnLoad;
     private double _preferredHeight = 900;
     private const double DefaultWidth = 1080;
@@ -105,7 +106,12 @@ public partial class MainWindow : FluentWindow, IShellWindow
         if (Application.Current is { } application)
             application.SessionEnding += (_, _) => (application as App)?.RequestExit();
         IsVisibleChanged += (_, _) => UpdateCcWatchTimer();
-        StateChanged += (_, _) => { UpdateWindowStateVisuals(); UpdateCcWatchTimer(); };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized) _lastNonMinimizedState = WindowState;
+            UpdateWindowStateVisuals();
+            UpdateCcWatchTimer();
+        };
         ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
@@ -124,9 +130,18 @@ public partial class MainWindow : FluentWindow, IShellWindow
         UpdateCcWatchTimer();
 
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
+        AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
+        AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
+        Closed += (_, _) => AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
         Dashboard.UpdateTelemetry(AppServices.Telemetry.Current);
         NavList.SelectedItem = NavDashboard;
         if (PageHost.Content is null) Navigate("dashboard");
+    }
+
+    private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ApplyCapabilities); return; }
+        ApplyCapabilities();
     }
 
     private void ApplyCapabilities()
@@ -448,14 +463,19 @@ public partial class MainWindow : FluentWindow, IShellWindow
         if (!_initialized) Initialize();
         // The first time the main window is opened in a session, and always right after an
         // update/install, restore the default size and centre it so no stale or off-screen
-        // placement is carried over.
-        if (resetPlacement || !_placementRestored)
+        // placement is carried over. Normal tray restores keep the last normal/maximized state.
+        bool reset = resetPlacement || !_placementRestored;
+        if (reset)
         {
             _placementRestored = true;
             ResetWindowPlacement();
         }
         Show();
-        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        if (!reset)
+        {
+            WindowState target = _lastNonMinimizedState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+            if (WindowState != target) WindowState = target;
+        }
         Activate();
         Topmost = true;
         Topmost = false;
@@ -467,6 +487,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ResetWindowPlacement); return; }
         if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        _lastNonMinimizedState = WindowState.Normal;
         var workArea = SystemParameters.WorkArea;
         double maxWidth = Math.Max(640, workArea.Width - 24);
         double maxHeight = Math.Max(480, workArea.Height - 24);

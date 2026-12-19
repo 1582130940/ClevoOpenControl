@@ -28,6 +28,17 @@ public sealed class LhmGpuSample
 public sealed class LhmSensorService : IDisposable
 {
     private static readonly TimeSpan FailureCooldown = TimeSpan.FromMinutes(2);
+    private static readonly string[] PowerSensorPriority =
+    [
+        "GPU Package",
+        "GPU Board Power",
+        "GPU Power",
+        "GPU PPT",
+        "GPU Core",
+        "Board Power",
+        "Total Graphics Power",
+        "Power",
+    ];
     private readonly object _gate = new();
     private DateTime _lastFailureUtc = DateTime.MinValue;
     private bool _disposed;
@@ -69,6 +80,7 @@ public sealed class LhmSensorService : IDisposable
                 gpu.Update();
                 double? coreTemp = null, memoryTemp = null, voltage = null, coreClock = null, memoryClock = null;
                 double? power = null, usage = null, memUsed = null, memTotal = null;
+                int powerRank = int.MaxValue;
                 bool any = false;
                 foreach (var sensor in gpu.Sensors)
                 {
@@ -114,10 +126,11 @@ public sealed class LhmSensorService : IDisposable
                             }
                             break;
                         case SensorType.Power:
-                            if (sensor.Name.Contains("Package", StringComparison.OrdinalIgnoreCase) ||
-                                sensor.Name.Contains("GPU", StringComparison.OrdinalIgnoreCase))
+                            int rank = PowerSensorRank(sensor.Name);
+                            if (rank < powerRank)
                             {
-                                power ??= value;
+                                powerRank = rank;
+                                power = value;
                                 any = true;
                             }
                             break;
@@ -157,6 +170,13 @@ public sealed class LhmSensorService : IDisposable
                 }
             }
         }
+    }
+
+    private static int PowerSensorRank(string name)
+    {
+        for (int i = 0; i < PowerSensorPriority.Length; i++)
+            if (name.Contains(PowerSensorPriority[i], StringComparison.OrdinalIgnoreCase)) return i;
+        return int.MaxValue;
     }
 
     private static bool IsGpu(HardwareType type) =>

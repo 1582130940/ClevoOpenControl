@@ -22,6 +22,24 @@ public sealed class CcCleanupService
         "profile_Flexikey.xml", "profile_CPUOC.xml", "profile_GPUOC.xml", "profile_CPU_OC.xml", "profile_GPU_OC.xml",
     ];
 
+    private static readonly string[] CcAutoStartNeedles =
+    [
+        "ControlCenter", "Clevo", "CC30", "CC40", "FnKey", "LaunchFnkey",
+        "FanSpeedSetting", "LedKeyboardSetting", "EnergySave", "BatteryPackUtility", "Flexikey",
+    ];
+
+    private static readonly (RegistryHive Hive, string HiveName, string Path)[] CcRunKeys =
+    [
+        (RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (RegistryHive.CurrentUser, "HKCU", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.CurrentUser, "HKCU", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (RegistryHive.LocalMachine, "HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.LocalMachine, "HKLM", @"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (RegistryHive.LocalMachine, "HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+        (RegistryHive.LocalMachine, "HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce"),
+    ];
+
     public sealed class CleanupResult
     {
         public List<string> Actions { get; } = [];
@@ -106,6 +124,7 @@ public sealed class CcCleanupService
         }
         RemoveAutoStartEntries(result);
         DisableScheduledTasks(result);
+        VerifyShieldResult(result, includeProcesses: false);
         return result;
     }
 
@@ -120,7 +139,9 @@ public sealed class CcCleanupService
         StopCcProcesses(result);
         RemoveAutoStartEntries(result);
         DisableScheduledTasks(result);
-        result.Actions.Add("CC shield applied (processes stopped, startup hooks disabled)");
+        VerifyShieldResult(result, includeProcesses: true);
+        if (result.Errors.Count == 0)
+            result.Actions.Add("CC shield applied (processes stopped, startup hooks disabled)");
         return result;
     }
 
@@ -156,6 +177,7 @@ public sealed class CcCleanupService
         StopCcProcesses(result);
         foreach (var dir in installDirs.OrderByDescending(d => d.Length))
             RemoveInstallFolder(dir, result);
+        VerifyShieldResult(result, includeProcesses: true);
 
         // Remove unsupported configs (Flexikey / CPU OC / GPU OC) and optionally all CC registry data.
         CleanupUnsupportedConfigs(result);
@@ -202,13 +224,24 @@ public sealed class CcCleanupService
                 case "PROV_OK": result.Actions.Add("Removed provisioned package " + name); break;
                 case "PROV_FAIL": result.Errors.Add("Provisioned package " + name + " could not be removed"); clean = false; break;
                 case "APPX_QUERY_FAIL":
-                case "PROV_QUERY_FAIL":
                     AppEnvironment.Log("CC AppX package query unavailable; leftover cleanup skipped");
+                    AddFailure(result, "UWP package query failed");
+                    clean = false;
+                    break;
+                case "PROV_QUERY_FAIL":
+                    AppEnvironment.Log("CC AppX provisioned package query unavailable; leftover cleanup skipped");
+                    AddFailure(result, "Provisioned package query failed");
                     clean = false;
                     break;
             }
         }
-        if (!string.IsNullOrWhiteSpace(error)) AppEnvironment.Log("CC AppX uninstall: " + error);
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            AppEnvironment.Log("CC AppX uninstall: " + error);
+            string firstLine = error.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "PowerShell error";
+            AddFailure(result, "UWP cleanup: " + (firstLine.Length > 200 ? firstLine[..200] : firstLine));
+            clean = false;
+        }
         return clean;
     }
 
@@ -574,12 +607,13 @@ public sealed class CcCleanupService
                     try
                     {
                         File.Delete(file);
-                        result.Actions.Add("Removed shortcut " + name);
+                        if (File.Exists(file)) AddFailure(result, "Shortcut still present: " + name);
+                        else result.Actions.Add("Removed shortcut " + name);
                     }
-                    catch (Exception ex) { result.Errors.Add($"Shortcut {name}: {ex.Message}"); }
+                    catch (Exception ex) { AddFailure(result, $"Shortcut {name}: {ex.Message}"); }
                 }
             }
-            catch { }
+            catch (Exception ex) { AddFailure(result, $"Shortcut scan {root}: {ex.Message}"); }
         }
     }
 
@@ -629,7 +663,7 @@ public sealed class CcCleanupService
             catch (Exception ex)
             {
                 AppEnvironment.Log("Remove CC leftover failed: " + target, ex);
-                result.Errors.Add("Leftover file still in use: " + Path.GetFileName(target));
+                AddFailure(result, $"Leftover file still in use: {Path.GetFileName(target)} ({ex.Message})");
             }
         }
     }
@@ -662,10 +696,14 @@ public sealed class CcCleanupService
                 if (deleteCode is 0 or 1060)
                     result.Actions.Add("Removed service " + name);
                 else
-                    AppEnvironment.Log($"CC service cleanup: delete {name} returned {deleteCode}");
+                    AddFailure(result, $"Service {name} could not be removed (code {deleteCode})");
             }
         }
-        catch (Exception ex) { AppEnvironment.Log("CC service cleanup failed", ex); }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("CC service cleanup failed", ex);
+            AddFailure(result, "Service cleanup: " + ex.Message);
+        }
     }
 
     private static void RemoveInstallFolder(string dir, CleanupResult result)
@@ -834,40 +872,130 @@ public sealed class CcCleanupService
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
+    private static void AddFailure(CleanupResult result, string message)
+    {
+        if (!result.Errors.Contains(message, StringComparer.OrdinalIgnoreCase)) result.Errors.Add(message);
+    }
+
+    private static bool IsOwnAutoStartValue(string valueName, string value) =>
+        valueName.Equals("ClevoOpenControl", StringComparison.OrdinalIgnoreCase) ||
+        valueName.StartsWith("ClevoOpenControl", StringComparison.OrdinalIgnoreCase) ||
+        value.Contains("ClevoOpenControl", StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesCcAutoStart(string valueName, string value) =>
+        CcAutoStartNeedles.Any(n =>
+            valueName.Contains(n, StringComparison.OrdinalIgnoreCase) ||
+            value.Contains(n, StringComparison.OrdinalIgnoreCase));
+
     private static void RemoveAutoStartEntries(CleanupResult result)
     {
-        string[] needles = ["ControlCenter", "Clevo", "CC30", "CC40", "FnKey", "LaunchFnkey", "FanSpeedSetting", "LedKeyboardSetting", "EnergySave", "BatteryPackUtility", "Flexikey"];
-        foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (var (hive, hiveName, path) in CcRunKeys)
         {
-            foreach (var path in new[]
-                     {
-                         @"Software\Microsoft\Windows\CurrentVersion\Run",
-                         @"Software\Microsoft\Windows\CurrentVersion\RunOnce",
-                         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
-                         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
-                     })
+            try
             {
-                try
+                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+                using var key = baseKey.OpenSubKey(path, writable: true);
+                if (key is null) continue;
+                foreach (var valueName in key.GetValueNames().ToList())
                 {
-                    using var key = root.OpenSubKey(path, writable: true);
-                    if (key is null) continue;
-                    foreach (var valueName in key.GetValueNames())
+                    string value = key.GetValue(valueName)?.ToString() ?? string.Empty;
+                    if (IsOwnAutoStartValue(valueName, value) || !MatchesCcAutoStart(valueName, value)) continue;
+                    try
                     {
-                        var value = key.GetValue(valueName)?.ToString() ?? string.Empty;
-                        if (valueName.Equals("ClevoOpenControl", StringComparison.OrdinalIgnoreCase) ||
-                            value.Contains("ClevoOpenControl", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (needles.Any(n => valueName.Contains(n, StringComparison.OrdinalIgnoreCase) || value.Contains(n, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            key.DeleteValue(valueName, false);
-                            result.Actions.Add($"Removed Run value {valueName}");
-                        }
+                        key.DeleteValue(valueName, false);
+                        result.Actions.Add($"Removed Run value {valueName}");
+                    }
+                    catch (Exception ex)
+                    {
+                        AddFailure(result, $"Startup Run value {hiveName}\\{path}\\{valueName}: {ex.Message}");
                     }
                 }
-                catch { }
+            }
+            catch (Exception ex)
+            {
+                AddFailure(result, $"Startup Run key {hiveName}\\{path}: {ex.Message}");
             }
         }
+        RemoveClevoStartupShortcuts(result, CcAutoStartNeedles);
+    }
 
-        RemoveClevoStartupShortcuts(result, needles);
+    private static void VerifyAutoStartEntries(CleanupResult result)
+    {
+        foreach (var (hive, hiveName, path) in CcRunKeys)
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+                using var key = baseKey.OpenSubKey(path);
+                if (key is null) continue;
+                foreach (var valueName in key.GetValueNames())
+                {
+                    string value = key.GetValue(valueName)?.ToString() ?? string.Empty;
+                    if (IsOwnAutoStartValue(valueName, value)) continue;
+                    if (MatchesCcAutoStart(valueName, value))
+                        AddFailure(result, $"Startup Run value still present: {hiveName}\\{path}\\{valueName}");
+                }
+            }
+            catch (Exception ex)
+            {
+                AddFailure(result, $"Startup Run verification {hiveName}\\{path}: {ex.Message}");
+            }
+        }
+    }
+
+    private static bool IsOwnScheduledTask(string name) =>
+        name.StartsWith("ClevoOpenControl", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCcScheduledTask(Microsoft.Win32.TaskScheduler.Task task)
+    {
+        try
+        {
+            if (IsOwnScheduledTask(task.Name)) return false;
+            if (task.Name.Contains("Clevo", StringComparison.OrdinalIgnoreCase) ||
+                task.Name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
+                task.Name.Contains("FnKey", StringComparison.OrdinalIgnoreCase) ||
+                task.Name.Contains("CC30", StringComparison.OrdinalIgnoreCase) ||
+                task.Name.Contains("CC40", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return task.Definition?.Actions?.OfType<Microsoft.Win32.TaskScheduler.ExecAction>()
+                .Any(a =>
+                {
+                    string text = $"{a.Path} {a.Arguments}";
+                    return text.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
+                           text.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
+                           text.Contains("FnKey.exe", StringComparison.OrdinalIgnoreCase) ||
+                           text.Contains("LaunchFnkey", StringComparison.OrdinalIgnoreCase);
+                }) ?? false;
+        }
+        catch { return false; }
+    }
+
+    private static void VerifyShieldResult(CleanupResult result, bool includeProcesses)
+    {
+        VerifyAutoStartEntries(result);
+        try
+        {
+            using var ts = new Microsoft.Win32.TaskScheduler.TaskService();
+            foreach (var task in ts.RootFolder.AllTasks.Where(IsCcScheduledTask))
+            {
+                if (task.Enabled) AddFailure(result, "Scheduled task still enabled: " + task.Path);
+            }
+        }
+        catch (Exception ex)
+        {
+            AddFailure(result, "Scheduled task verification: " + ex.Message);
+        }
+        if (!includeProcesses) return;
+        try
+        {
+            foreach (var name in FindCcProcesses(includePathScan: true).Select(t => t.Name)
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
+                AddFailure(result, "Control Center process still running: " + name);
+        }
+        catch (Exception ex)
+        {
+            AddFailure(result, "Control Center process verification: " + ex.Message);
+        }
     }
 
     private static void RemoveClevoStartupShortcuts(CleanupResult result, string[] needles)
@@ -941,12 +1069,13 @@ public sealed class CcCleanupService
                     try
                     {
                         File.Delete(file);
-                        result.Actions.Add("Removed startup shortcut " + Path.GetFileName(file));
+                        if (File.Exists(file)) AddFailure(result, "Startup shortcut still present: " + Path.GetFileName(file));
+                        else result.Actions.Add("Removed startup shortcut " + Path.GetFileName(file));
                     }
-                    catch (Exception ex) { result.Errors.Add($"Startup shortcut {Path.GetFileName(file)}: {ex.Message}"); }
+                    catch (Exception ex) { AddFailure(result, $"Startup shortcut {Path.GetFileName(file)}: {ex.Message}"); }
                 }
             }
-            catch { }
+            catch (Exception ex) { AddFailure(result, $"Startup folder {dir}: {ex.Message}"); }
         }
     }
 
@@ -955,30 +1084,19 @@ public sealed class CcCleanupService
         try
         {
             using var ts = new Microsoft.Win32.TaskScheduler.TaskService();
-            var candidates = ts.RootFolder.AllTasks.Where(t =>
-                t.Name.Contains("Clevo", StringComparison.OrdinalIgnoreCase) ||
-                t.Name.Contains("ControlCenter", StringComparison.OrdinalIgnoreCase) ||
-                t.Name.Contains("FnKey", StringComparison.OrdinalIgnoreCase) ||
-                t.Name.Contains("CC30", StringComparison.OrdinalIgnoreCase) ||
-                t.Name.Contains("CC40", StringComparison.OrdinalIgnoreCase) ||
-                (t.Definition?.Actions?.OfType<Microsoft.Win32.TaskScheduler.ExecAction>()
-                    .Select(a => $"{a.Path} {a.Arguments}").Any(text =>
-                    text.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
-                    text.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
-                    text.Contains("FnKey.exe", StringComparison.OrdinalIgnoreCase) ||
-                    text.Contains("LaunchFnkey", StringComparison.OrdinalIgnoreCase)) ?? false)).ToList();
-            foreach (var task in candidates)
+            foreach (var task in ts.RootFolder.AllTasks.Where(IsCcScheduledTask).ToList())
             {
-                if (task.Name.Equals("ClevoOpenControl", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
-                    task.Enabled = false;
+                    if (!task.Enabled) continue;
+                    task.Definition.Settings.Enabled = false;
+                    task.RegisterChanges();
                     result.Actions.Add("Disabled task " + task.Name);
                 }
-                catch (Exception ex) { result.Errors.Add($"Task {task.Name}: {ex.Message}"); }
+                catch (Exception ex) { AddFailure(result, $"Task {task.Name}: {ex.Message}"); }
             }
         }
-        catch (Exception ex) { result.Errors.Add("Scheduled tasks: " + ex.Message); }
+        catch (Exception ex) { AddFailure(result, "Scheduled tasks: " + ex.Message); }
     }
 
     private static List<string> RunPowerShell(string script, int timeoutSeconds, out string error)

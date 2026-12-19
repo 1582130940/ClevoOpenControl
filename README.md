@@ -129,8 +129,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
   Windows GPU counters filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
   fields such as VRAM temperature that these interfaces do not report. NPU usage is read from the Windows neural GPU Engine
   counter for Intel AI Boost or AMD NPU devices when the installed driver exposes it; otherwise the row is hidden.
-  When a hybrid GPU is in D3 sleep or disabled it is not woken for polling, and the Dashboard marks the state. The
-  sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
+  When a hybrid GPU is in D3 sleep or disabled it is not woken for polling or startup probing, and the Dashboard marks
+  the state. Its name is kept from PnP and deferred NVIDIA capabilities are confirmed when it wakes. The sampling
+  interval is 1, 2, 3 or 5 seconds, default 2 s.
 - **Lighting** — per-key RGB, 3/4/6-zone RGB and legacy DCHU 15-color keyboards, with a `CLEVO_GET` WMI fallback
   where available. Changes apply immediately. Per-key RGB
   supports per-key Blink, while Key ripple and FadeInOut are driven by a keyboard hook. Previews follow the hardware
@@ -145,8 +146,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   shortcut list; Fn keys cannot be remapped. Power mode, touchpad, Fn lock and keyboard backlight use the app
   OSD, while brightness, volume, mute and airplane mode use the native Windows OSD.
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
-  from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. Every prompt has a
-  centered icon badge.
+  from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. The OSD follows the
+  active display work area and repositions after resolution or DPI changes. Every prompt has a centered icon badge.
 - **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), cycle count, manufacture
   date when reported by the battery firmware, charge and discharge power, voltage and charging modes (verified after
   applying), plus a battery and power trend chart.
@@ -172,7 +173,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
   app wakes it normally. GPU switching requires a restart and asks for confirmation first. The internal-display card
   shows the panel model and modes reported for it, and disables itself when the panel is off or unavailable. Closing
-  the window hides to the tray by default, which can be changed in Settings.
+  the window hides to the tray by default, which can be changed in Settings; restoring it keeps the previous
+  normal or maximized state.
 - **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
   field and is shown read-only from RAPL when available. On Intel, live MSR 0x610/RAPL values depend on firmware
   availability and BIOS lock state;
@@ -333,7 +335,8 @@ the active log folder.
 
 Import and cleanup prefers the Control Center and Fn hotkeys and OSD uninstall paths, removing UWP and MSI packages,
 leftover services, install folders, shortcuts, startup entries and unsupported configuration files while keeping
-`CCDCHUService` in the driver store. Other user profiles, `WindowsApps` and system-managed folders are left untouched.
+`CCDCHUService` in the driver store. Other user profiles, `WindowsApps` and system-managed folders are left untouched. Shield and cleanup also verify
+remaining processes, startup entries and scheduled tasks and report specific failures in Settings.
 
 ## Cautions
 

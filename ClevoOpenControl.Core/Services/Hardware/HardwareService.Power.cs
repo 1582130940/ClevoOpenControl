@@ -172,6 +172,10 @@ public sealed partial class HardwareService
         info = new GpuPowerLimitInfo { CurrentW = 175, MinW = 5, MaxW = 175, DefaultW = 150, EnforcedW = 175 };
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasGpuPowerLimit || !Capabilities.HasNvidiaGpu) return false;
+        // Do not wake a sleeping or disabled dGPU just to read the board limit.
+        if (Capabilities.HasDiscreteGpu &&
+            DiscreteGpu.GetDiscretePowerState() is GpuPowerState.D3Sleep or GpuPowerState.Disabled)
+            return false;
         return Os.TryGetNvidiaPowerLimits(out info);
     }
 

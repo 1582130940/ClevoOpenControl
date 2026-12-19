@@ -88,6 +88,20 @@ public sealed partial class OsHardwareProvider : IDisposable
                 }
             }
             catch { }
+            // A sleeping discrete GPU can be omitted by Win32_VideoController. PnP display nodes
+            // and their friendly names remain readable without waking the GPU, so merge them to
+            // keep adapter identity and sleep gating intact.
+            try
+            {
+                foreach (var adapter in GpuAdapterEnumerator.EnumerateDisplayAdapters())
+                {
+                    string n = adapter.Name?.Trim() ?? string.Empty;
+                    if (n.Length == 0 || IsVirtualGpuName(n)) continue;
+                    if (names.Any(existing => GpuNamesMatch(existing, n))) continue;
+                    names.Add(n);
+                }
+            }
+            catch { }
             _gpuNames = names;
             return new List<string>(names);
         }

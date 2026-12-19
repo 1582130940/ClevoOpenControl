@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
 
@@ -405,6 +406,15 @@ public sealed class OsdWindow : Window
             PositionBottomCenter();
         };
         SizeChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(PositionBottomCenter), DispatcherPriority.Loaded);
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        Dispatcher.BeginInvoke(new Action(PositionBottomCenter), DispatcherPriority.Loaded);
     }
 
     private static CornerRadius GetRadius(string key, double fallback)
@@ -542,15 +552,111 @@ public sealed class OsdWindow : Window
         if (IsVisible) Hide();
     }
 
+    /// <summary>
+    /// Places the overlay at the bottom centre of the active display work area. Physical pixel
+    /// coordinates from the monitor API are used so mixed-DPI multi-monitor layouts stay correct.
+    /// </summary>
     private void PositionBottomCenter()
     {
-        var area = SystemParameters.WorkArea;
-        Left = area.Left + (area.Width - ActualWidth) / 2.0;
-        Top = area.Bottom - ActualHeight - 68;
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
+            int width = Math.Max(1, rect.Right - rect.Left);
+            int height = Math.Max(1, rect.Bottom - rect.Top);
+            IntPtr monitor = ResolveTargetMonitor(hwnd, out uint dpi);
+            if (monitor == IntPtr.Zero) return;
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfoW(monitor, ref info)) return;
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            int margin = (int)Math.Round(68.0 * scale);
+            int workWidth = info.rcWork.Right - info.rcWork.Left;
+            int workHeight = info.rcWork.Bottom - info.rcWork.Top;
+            int left = info.rcWork.Left + Math.Max(0, (workWidth - width) / 2);
+            int top = info.rcWork.Bottom - height - margin;
+            left = Math.Clamp(left, info.rcWork.Left, Math.Max(info.rcWork.Left, info.rcWork.Right - width));
+            top = Math.Clamp(top, info.rcWork.Top, Math.Max(info.rcWork.Top, info.rcWork.Bottom - height));
+            SetWindowPos(hwnd, IntPtr.Zero, left, top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+        }
+        catch { }
+    }
+
+    private static IntPtr ResolveTargetMonitor(IntPtr osdHwnd, out uint dpi)
+    {
+        dpi = 96;
+        IntPtr monitor = IntPtr.Zero;
+        try
+        {
+            if (System.Windows.Application.Current?.MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized } main)
+            {
+                IntPtr mainHwnd = new WindowInteropHelper(main).Handle;
+                if (mainHwnd != IntPtr.Zero) monitor = MonitorFromWindow(mainHwnd, MonitorDefaultToNearest);
+            }
+        }
+        catch { }
+        if (monitor == IntPtr.Zero && GetCursorPos(out var point))
+            monitor = MonitorFromPoint(point, MonitorDefaultToPrimary);
+        if (monitor == IntPtr.Zero) monitor = MonitorFromWindow(osdHwnd, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero) monitor = MonitorFromWindow(IntPtr.Zero, MonitorDefaultToPrimary);
+        try
+        {
+            if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
+                dpi = dpiX;
+        }
+        catch { }
+        if (dpi == 96)
+        {
+            try
+            {
+                uint windowDpi = GetDpiForWindow(osdHwnd);
+                if (windowDpi > 0) dpi = windowDpi;
+            }
+            catch { }
+        }
+        return monitor;
     }
 
     private const int GwlExStyle = -20;
+    private const uint MonitorDefaultToPrimary = 1;
+    private const uint MonitorDefaultToNearest = 2;
+    private const int MdtEffectiveDpi = 0;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
 
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
 }
