@@ -81,7 +81,9 @@ pub fn apply_curve(
     if max_rpm <= 0 {
         return -3;
     }
-    table[0] = (128 + fan_index * 16 + power_mode_id) as u8;
+    table[0] = 128_i32
+        .wrapping_add(fan_index.wrapping_mul(16))
+        .wrapping_add(power_mode_id) as u8;
     for j in 0..POINT_COUNT {
         let duty = duties[j].clamp(MIN_DUTY_PERCENT, 100);
         let rpm = ((max_rpm * duty) as f64 / 100.0).round_ties_even() as i32;

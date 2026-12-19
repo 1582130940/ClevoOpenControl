@@ -41,7 +41,7 @@ public sealed class CcShieldGuard : IDisposable
 
     private void Tick()
     {
-        if (!_wanted || AppEnvironment.IsSafeMode) return;
+        if (!_wanted || Volatile.Read(ref _disposed) != 0 || AppEnvironment.IsSafeMode) return;
         try
         {
             if (!_settings.Current.CcShieldEnabled) { Stop(); return; }

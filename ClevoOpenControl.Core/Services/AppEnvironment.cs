@@ -3,6 +3,8 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
@@ -56,7 +58,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.3.39 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.3.40 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -76,7 +78,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.3.39" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.3.40" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -90,6 +92,7 @@ public static class AppEnvironment
     {
         try
         {
+            if (IsReparsePoint(AppDataDir) || IsReparsePoint(LogDir)) return;
             Directory.CreateDirectory(AppDataDir);
             Directory.CreateDirectory(LogDir);
             CleanupLogs();
@@ -102,7 +105,7 @@ public static class AppEnvironment
     {
         try
         {
-            if (!Directory.Exists(LogDir)) return;
+            if (!Directory.Exists(LogDir) || IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
             var cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(_logRetentionDays, 1, 30));
             foreach (var file in Directory.EnumerateFiles(LogDir, "*.log*"))
             {
@@ -132,6 +135,8 @@ public static class AppEnvironment
         try
         {
             var key = ex is null ? message : $"{message} | {ex.GetType().Name}: {ex.Message}";
+            if (key.Length > 4096) key = key[..4096];
+            key = key.Replace('\r', ' ').Replace('\n', ' ');
             lock (LogGate)
             {
                 var now = DateTime.UtcNow;
@@ -147,17 +152,20 @@ public static class AppEnvironment
                 }
                 RecentLogKeys[key] = now;
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
+                if (IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
                 if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
                 var path = Path.Combine(LogDir, "app.log");
+                if (IsReparsePoint(path)) return;
                 if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(line) + 2 > MaxLogBytes)
                 {
                     var backup = path + ".1";
                     try
                     {
+                        if (IsReparsePoint(backup)) return;
                         if (File.Exists(backup)) File.Delete(backup);
                         File.Move(path, backup);
                     }
-                    catch { try { File.WriteAllText(path, string.Empty); } catch { } }
+                    catch { try { if (!IsReparsePoint(path)) File.WriteAllText(path, string.Empty); } catch { } }
                 }
                 File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
                 // Keep at most MaxLogBackups rotated files.
@@ -219,13 +227,101 @@ public static class AppEnvironment
     private static string TrimDirectory(string path) =>
         path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    private static bool IsSameOrUnder(string path, string root)
+    public static bool IsSameOrUnder(string path, string root)
     {
-        if (string.IsNullOrWhiteSpace(root)) return false;
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(root)) return false;
         string normalizedPath = TrimDirectory(Path.GetFullPath(path));
         string normalizedRoot = TrimDirectory(Path.GetFullPath(root));
         return normalizedPath.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase) ||
                normalizedPath.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// True when the path exists and is a symbolic link, junction or other reparse point.
+    /// Missing paths return false; unexpected attribute errors fail closed.
+    /// </summary>
+    public static bool IsReparsePoint(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            FileAttributes attributes = File.GetAttributes(path);
+            return (attributes & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch { return true; }
+    }
+
+    /// <summary>True when the path or its parent directory is a reparse point.</summary>
+    public static bool IsReparsePointOrParent(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (IsReparsePoint(path)) return true;
+        try
+        {
+            string? parent = Path.GetDirectoryName(Path.GetFullPath(path));
+            return !string.IsNullOrEmpty(parent) && IsReparsePoint(parent);
+        }
+        catch { return true; }
+    }
+
+    /// <summary>
+    /// Writes a file through a fresh same-directory temporary file and an atomic replace, so a
+    /// pre-created link at the temporary path cannot redirect an elevated write.
+    /// </summary>
+    public static void WriteAllTextAtomic(string path, string text) =>
+        WriteAllBytesAtomic(path, Encoding.UTF8.GetBytes(text));
+
+    public static void WriteAllBytesAtomic(string path, ReadOnlySpan<byte> data)
+    {
+        string temporary = PrepareAtomicWrite(path, out FileStream stream);
+        try
+        {
+            using (stream)
+            {
+                stream.Write(data);
+                stream.Flush(flushToDisk: false);
+            }
+            File.Move(temporary, path, true);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
+    }
+
+    public static async Task WriteAllBytesAtomicAsync(string path, byte[] data, CancellationToken cancellationToken = default)
+    {
+        string temporary = PrepareAtomicWrite(path, out FileStream stream);
+        try
+        {
+            using (stream)
+            {
+                await stream.WriteAsync(data.AsMemory(), cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            File.Move(temporary, path, true);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
+    }
+
+    private static string PrepareAtomicWrite(string path, out FileStream stream)
+    {
+        string? directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            if (IsReparsePoint(directory)) throw new IOException("Refusing to write through a reparse point directory.");
+            Directory.CreateDirectory(directory);
+        }
+        if (IsReparsePoint(path)) throw new IOException("Refusing to replace a reparse point.");
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096,
+            FileOptions.Asynchronous);
+        return temporary;
     }
 
     /// <summary>
@@ -310,14 +406,12 @@ public static class AppEnvironment
         if (File.Exists(legacy)) return legacy;
         string system = Path.Combine(Environment.SystemDirectory, "powershell.exe");
         if (File.Exists(system)) return system;
-        foreach (string? root in new[]
-                 {
-                     Environment.GetEnvironmentVariable("ProgramW6432"),
-                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                 })
+        // Resolve PowerShell 7 from the Windows-known Program Files folder only; environment
+        // variables such as ProgramW6432 can be influenced by the unprivileged parent process.
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(programFiles))
         {
-            if (string.IsNullOrWhiteSpace(root)) continue;
-            string candidate = Path.Combine(root, "PowerShell", "7", "pwsh.exe");
+            string candidate = Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe");
             if (File.Exists(candidate)) return candidate;
         }
         return null;
@@ -345,11 +439,16 @@ public static class AppEnvironment
     {
         try
         {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
             string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            var psi = File.Exists(explorer)
-                ? new ProcessStartInfo(explorer, $"\"{path}\"") { UseShellExecute = true }
-                : new ProcessStartInfo(path) { UseShellExecute = true };
-            Process.Start(psi);
+            if (File.Exists(explorer))
+            {
+                var psi = new ProcessStartInfo(explorer) { UseShellExecute = false };
+                psi.ArgumentList.Add(path);
+                Process.Start(psi);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Exception ex) { Log("Open folder failed", ex); }
     }

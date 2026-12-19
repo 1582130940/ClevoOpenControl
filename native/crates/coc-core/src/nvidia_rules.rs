@@ -45,20 +45,19 @@ pub fn parse_double_or_null(text: &str) -> Option<f64> {
 
 fn parse_nvidia_watts(text: &str) -> Option<f64> {
     let cleaned = text.trim();
-    if cleaned.is_empty() || cleaned.len() >= 3 && cleaned[..3].eq_ignore_ascii_case("N/A") {
+    if cleaned.is_empty() {
         return None;
     }
-    let cleaned = if cleaned.len() >= 1
-        && cleaned
-            .chars()
-            .last()
-            .map(|c| c == 'W' || c == 'w')
-            .unwrap_or(false)
-    {
-        let end = cleaned.len() - 1;
-        cleaned[..end].trim()
-    } else {
-        cleaned
+    let bytes = cleaned.as_bytes();
+    if bytes.len() >= 3 && bytes[..3].eq_ignore_ascii_case(b"N/A") {
+        return None;
+    }
+    let cleaned = match cleaned.chars().last() {
+        Some('W') | Some('w') => {
+            let end = cleaned.len() - 1;
+            cleaned[..end].trim()
+        }
+        _ => cleaned,
     };
     parse_double_or_null(cleaned)
 }
@@ -305,5 +304,13 @@ Power Samples
         assert_eq!(limit.default_w, 150.0);
         assert_eq!(limit.min_w, 5.0);
         assert_eq!(limit.max_w, 175.0);
+    }
+
+    #[test]
+    fn rejects_non_ascii_values_without_panicking() {
+        let details = "GPU Power Readings\n    Current Power Limit : \u{00E9}\u{00E9}\n    Min Power Limit : 5.00 W\n    Max Power Limit : 175.00 W\n";
+        assert!(parse_power_details(details).is_none());
+        let details = "GPU Power Readings\n    Current Power Limit : \u{4E2D}\u{6587} W\n    Min Power Limit : 5.00 W\n    Max Power Limit : 175.00 W\n";
+        assert!(parse_power_details(details).is_none());
     }
 }

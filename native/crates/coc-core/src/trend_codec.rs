@@ -157,7 +157,7 @@ pub fn encode_point_record(point: &TrendPoint, out: &mut [u8]) -> i32 {
 
 /// Decodes a version-2 stream into caller-provided storage.
 pub fn decode_stream(data: &[u8], out: &mut [TrendPoint]) -> DecodeResult {
-    if data.len() < 12 {
+    if data.len() < HISTORY_HEADER_SIZE {
         return DecodeResult {
             records: 0,
             torn: false,

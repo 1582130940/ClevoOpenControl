@@ -156,6 +156,8 @@ public sealed class PawnIoPmtPchTemperature : IDisposable
                 {
                     try
                     {
+                        var info = new FileInfo(file);
+                        if (!info.Exists || info.Length > 4 * 1024 * 1024) continue;
                         string text = File.ReadAllText(file);
                         if (text.IndexOf("PchTemp", StringComparison.OrdinalIgnoreCase) < 0) continue;
                         result.AddRange(ParseDescriptors(text));

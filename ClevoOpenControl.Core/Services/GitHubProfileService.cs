@@ -73,7 +73,8 @@ public static class GitHubProfileService
     {
         var cached = GetCached();
         if (AppEnvironment.IsSafeMode) return cached;
-        bool hasAvatar = !string.IsNullOrWhiteSpace(cached.AvatarPath) && File.Exists(cached.AvatarPath);
+        bool hasAvatar = !string.IsNullOrWhiteSpace(cached.AvatarPath) &&
+                         File.Exists(cached.AvatarPath) && !AppEnvironment.IsReparsePoint(cached.AvatarPath);
         if (cached.FetchedAtUtc != default && DateTimeOffset.UtcNow - cached.FetchedAtUtc < RefreshInterval &&
             (hasAvatar || string.IsNullOrWhiteSpace(cached.AvatarUrl)))
             return cached;
@@ -104,20 +105,17 @@ public static class GitHubProfileService
             {
                 try
                 {
-                    byte[] bytes = await AvatarHttp.GetByteArrayAsync(avatarUri, cancellationToken).ConfigureAwait(false);
-                    if (IsSupportedAvatar(bytes))
+                    byte[]? bytes = await DownloadAvatarAsync(avatarUri, cancellationToken).ConfigureAwait(false);
+                    if (bytes is not null && IsSupportedAvatar(bytes))
                     {
-                        Directory.CreateDirectory(AppEnvironment.AppDataDir);
-                        string tmp = AvatarPath + ".tmp";
-                        await File.WriteAllBytesAsync(tmp, bytes, cancellationToken).ConfigureAwait(false);
-                        File.Move(tmp, AvatarPath, true);
+                        await AppEnvironment.WriteAllBytesAtomicAsync(AvatarPath, bytes, cancellationToken).ConfigureAwait(false);
                         savedAvatar = AvatarPath;
                     }
                 }
                 catch (Exception ex)
                 {
                     AppEnvironment.Log("GitHub avatar download failed", ex);
-                    if (File.Exists(AvatarPath)) savedAvatar = AvatarPath;
+                    if (File.Exists(AvatarPath) && !AppEnvironment.IsReparsePoint(AvatarPath)) savedAvatar = AvatarPath;
                 }
             }
             var info = new GitHubProfileInfo
@@ -142,6 +140,27 @@ public static class GitHubProfileService
         }
     }
 
+    private static async Task<byte[]?> DownloadAvatarAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        using var response = await AvatarHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return null;
+        Uri? finalUri = response.RequestMessage?.RequestUri;
+        if (finalUri is null || finalUri.Scheme != Uri.UriSchemeHttps) return null;
+        if (response.Content.Headers.ContentLength is > 2_000_000) return null;
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var memory = new MemoryStream();
+        var buffer = new byte[8192];
+        while (true)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read <= 0) break;
+            if (memory.Length + read > 2_000_000) return null;
+            memory.Write(buffer, 0, read);
+        }
+        return memory.ToArray();
+    }
+
     private static bool IsSupportedAvatar(byte[] bytes)
     {
         if (bytes.Length is <= 0 or > 2_000_000) return false;
@@ -158,7 +177,7 @@ public static class GitHubProfileService
         if (AppEnvironment.IsSafeMode) return fallback;
         try
         {
-            if (!File.Exists(CachePath)) return fallback;
+            if (!File.Exists(CachePath) || AppEnvironment.IsReparsePointOrParent(CachePath)) return fallback;
             var cacheInfo = new FileInfo(CachePath);
             if (!cacheInfo.Exists || cacheInfo.Length > 256 * 1024) return fallback;
             var info = JsonSerializer.Deserialize<GitHubProfileInfo>(File.ReadAllText(CachePath));
@@ -167,8 +186,10 @@ public static class GitHubProfileService
             if (!string.IsNullOrWhiteSpace(info.AvatarPath))
             {
                 string expected = Path.GetFullPath(AvatarPath);
-                string actual = Path.GetFullPath(info.AvatarPath);
-                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase) || !File.Exists(expected))
+                string actual = string.Empty;
+                try { actual = Path.GetFullPath(info.AvatarPath); } catch { }
+                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase) ||
+                    AppEnvironment.IsReparsePoint(expected) || !File.Exists(expected))
                     info.AvatarPath = string.Empty;
             }
             return info;
@@ -180,11 +201,8 @@ public static class GitHubProfileService
     {
         try
         {
-            Directory.CreateDirectory(AppEnvironment.AppDataDir);
             string json = JsonSerializer.Serialize(info, CacheJsonOptions);
-            string tmp = CachePath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, CachePath, true);
+            AppEnvironment.WriteAllTextAtomic(CachePath, json);
         }
         catch { }
     }

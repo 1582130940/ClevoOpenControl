@@ -24,9 +24,10 @@ pub const LIGHTBAR_EFFECT_SCAN: i32 = 4;
 pub const LIGHTBAR_EFFECT_COLOR: i32 = 12;
 
 pub fn per_key_matrix_offset(led_index: i32) -> i32 {
-    let row = led_index / 20;
-    let col = led_index % 20;
-    row * 64 + col * 3 + col / 5
+    let index = led_index as i64;
+    let row = index / 20;
+    let col = index % 20;
+    (row * 64 + col * 3 + col / 5) as i32
 }
 
 pub fn per_key_brightness_raw(brightness: i32) -> i32 {
@@ -292,6 +293,9 @@ pub fn lightbar_palette_rgb(id: i32) -> i32 {
 
 /// Converts a hue angle (degrees, random blink colours) to an RGB value.
 pub fn hsv_hue_color(hue: f64) -> i32 {
+    if !hue.is_finite() {
+        return 0;
+    }
     const S: f64 = 0.84;
     const V: f64 = 1.0;
     let c = V * S;

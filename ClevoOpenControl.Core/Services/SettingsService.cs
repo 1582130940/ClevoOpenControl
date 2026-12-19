@@ -35,6 +35,11 @@ public sealed class SettingsService
         {
             if (File.Exists(AppEnvironment.SettingsFile))
             {
+                if (AppEnvironment.IsReparsePointOrParent(AppEnvironment.SettingsFile))
+                {
+                    AppEnvironment.Log("Settings file ignored: reparse point");
+                    return new AppSettings();
+                }
                 var info = new FileInfo(AppEnvironment.SettingsFile);
                 if (!info.Exists) return new AppSettings();
                 if (info.Length > MaxSettingsBytes)
@@ -191,9 +196,7 @@ public sealed class SettingsService
         {
             AppEnvironment.EnsureDirectories();
             var json = JsonSerializer.Serialize(_current, JsonOptions);
-            var tmp = AppEnvironment.SettingsFile + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, AppEnvironment.SettingsFile, true);
+            AppEnvironment.WriteAllTextAtomic(AppEnvironment.SettingsFile, json);
         }
         catch (Exception ex)
         {

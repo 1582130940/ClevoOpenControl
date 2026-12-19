@@ -17,6 +17,7 @@ use coc_core::trend_codec;
 use coc_core::update_rules;
 use coc_protocol as protocol;
 use coc_safety as safety;
+use std::mem::align_of;
 use std::slice;
 
 pub const ABI_VERSION: u32 = 20;
@@ -25,6 +26,22 @@ const MAX_PACKET: usize = 256;
 const MAX_DISPLAY_MODES: usize = 4096;
 const MAX_TREND_POINTS: usize = 1_000_000;
 const MAX_TREND_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
+
+fn aligned<T>(ptr: *const T) -> bool {
+    (ptr as usize) % align_of::<T>() == 0
+}
+
+fn aligned_i32(ptr: *const i32) -> bool {
+    !ptr.is_null() && aligned(ptr)
+}
+
+unsafe fn aligned_mut<'a, T>(ptr: *mut T) -> Option<&'a mut T> {
+    if ptr.is_null() || !aligned(ptr as *const T) {
+        return None;
+    }
+    Some(&mut *ptr)
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +75,7 @@ unsafe fn input_slice<'a>(ptr: *const CocFanCurvePoint, count: i32) -> Option<&'
     if count == 0 {
         return Some(&[]);
     }
-    if ptr.is_null() {
+    if ptr.is_null() || !aligned(ptr) {
         return None;
     }
     Some(slice::from_raw_parts(ptr, count as usize))
@@ -71,7 +88,7 @@ unsafe fn output_slice<'a>(ptr: *mut CocFanCurvePoint, capacity: i32) -> Option<
     if capacity == 0 {
         return Some(&mut []);
     }
-    if ptr.is_null() {
+    if ptr.is_null() || !aligned(ptr as *const CocFanCurvePoint) {
         return None;
     }
     Some(slice::from_raw_parts_mut(ptr, capacity as usize))
@@ -155,7 +172,7 @@ pub unsafe extern "C" fn coc_fan_curve_smooth(
     if count == 0 {
         return 0;
     }
-    if points.is_null() {
+    if points.is_null() || !aligned(points as *const CocFanCurvePoint) {
         return -1;
     }
     let slice = slice::from_raw_parts_mut(points, count as usize);
@@ -310,7 +327,7 @@ pub unsafe extern "C" fn coc_fan_filter_update(
     dt_seconds: f64,
     state: *mut CocFanFilterState,
 ) -> f64 {
-    let Some(state) = state.as_mut() else {
+    let Some(state) = aligned_mut(state) else {
         return f64::NAN;
     };
     let mut rust_state = safety::FilterState {
@@ -330,7 +347,7 @@ pub unsafe extern "C" fn coc_fan_hysteresis(
     temperature_c: f64,
     state: *mut CocFanHysteresisState,
 ) -> f64 {
-    let Some(state) = state.as_mut() else {
+    let Some(state) = aligned_mut(state) else {
         return f64::NAN;
     };
     let mut rust_state = safety::HysteresisState {
@@ -434,7 +451,7 @@ unsafe fn trend_point_slice<'a>(
     if count == 0 {
         return Some(&[]);
     }
-    if ptr.is_null() {
+    if ptr.is_null() || !aligned(ptr) {
         return None;
     }
     Some(slice::from_raw_parts(ptr, count as usize))
@@ -450,7 +467,7 @@ unsafe fn trend_out_slice<'a>(
     if capacity == 0 {
         return Some(&mut []);
     }
-    if ptr.is_null() {
+    if ptr.is_null() || !aligned(ptr as *const CocTrendPoint) {
         return None;
     }
     Some(slice::from_raw_parts_mut(ptr, capacity as usize))
@@ -485,7 +502,11 @@ pub unsafe extern "C" fn coc_fan_table_decode(
     out_temperatures: *mut i32,
     out_duties: *mut i32,
 ) -> i32 {
-    if table.is_null() || out_temperatures.is_null() || out_duties.is_null() || len < 0 {
+    if table.is_null()
+        || !aligned_i32(out_temperatures)
+        || !aligned_i32(out_duties)
+        || len < 0
+    {
         return -1;
     }
     if len as usize > MAX_TREND_BYTES {
@@ -511,7 +532,11 @@ pub unsafe extern "C" fn coc_fan_table_apply_curve(
     temperatures: *const i32,
     duties: *const i32,
 ) -> i32 {
-    if table.is_null() || temperatures.is_null() || duties.is_null() || len < 0 {
+    if table.is_null()
+        || !aligned_i32(temperatures)
+        || !aligned_i32(duties)
+        || len < 0
+    {
         return -1;
     }
     if len as usize > MAX_TREND_BYTES {
@@ -611,7 +636,7 @@ pub unsafe extern "C" fn coc_lighting_per_key_matrix(
     }
     let color_slice = if count == 0 {
         &[][..]
-    } else if colors.is_null() {
+    } else if colors.is_null() || !aligned(colors) {
         return -1;
     } else {
         slice::from_raw_parts(colors, count as usize)
@@ -665,7 +690,7 @@ pub unsafe extern "C" fn coc_lighting_multizone_payload(
     out: *mut u8,
     len: i32,
 ) -> i32 {
-    if colors.is_null() || out.is_null() || len < 0 || len as usize > 256 {
+    if colors.is_null() || !aligned(colors) || out.is_null() || len < 0 || len as usize > 256 {
         return -1;
     }
     let color_slice = slice::from_raw_parts(colors, 6);
@@ -768,9 +793,9 @@ pub unsafe extern "C" fn coc_power_decode_app_state(
     time: *const u8,
     out_state: *mut CocPlState,
 ) -> i32 {
-    if out_state.is_null() {
+    let Some(out_state) = aligned_mut(out_state) else {
         return 0;
-    }
+    };
     let (Some(a), Some(b), Some(t)) = (fixed_bytes(pl1, 4), fixed_bytes(pl2, 4), fixed_bytes(time, 4)) else {
         return 0;
     };
@@ -789,7 +814,10 @@ pub unsafe extern "C" fn coc_power_decode_package_defaults(
     len: i32,
     out_state: *mut CocPlState,
 ) -> i32 {
-    if package.is_null() || out_state.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
+    let Some(out_state) = aligned_mut(out_state) else {
+        return 0;
+    };
+    if package.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
         return 0;
     }
     let bytes = slice::from_raw_parts(package, len as usize);
@@ -834,9 +862,9 @@ pub unsafe extern "C" fn coc_power_decode_gpu_switch(
     mask: u8,
     out_switch: *mut CocGpuSwitch,
 ) -> i32 {
-    if out_switch.is_null() {
+    let Some(out_switch) = aligned_mut(out_switch) else {
         return 0;
-    }
+    };
     *out_switch = power_rules::decode_gpu_switch(current, mask).into();
     1
 }
@@ -903,7 +931,10 @@ pub unsafe extern "C" fn coc_telemetry_decode_fan_status(
     len: i32,
     out: *mut CocFanTelemetry,
 ) -> i32 {
-    if buf.is_null() || out.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
+    let Some(out) = aligned_mut(out) else {
+        return 0;
+    };
+    if buf.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
         return 0;
     }
     let bytes = slice::from_raw_parts(buf, len as usize);
@@ -917,7 +948,7 @@ pub unsafe extern "C" fn coc_telemetry_decode_fan_status(
 }
 
 unsafe fn utf8_arg<'a>(ptr: *const u8, len: i32) -> Option<&'a str> {
-    if len < 0 || len as usize > MAX_TREND_BYTES {
+    if len < 0 || len as usize > MAX_TEXT_BYTES {
         return None;
     }
     if len == 0 {
@@ -935,7 +966,7 @@ unsafe fn write_utf8(
     capacity: i32,
 ) -> i32 {
     let bytes = text.as_bytes();
-    if capacity < 0 || capacity as usize > MAX_TREND_BYTES {
+    if capacity < 0 || capacity as usize > MAX_TEXT_BYTES {
         return -1;
     }
     if bytes.len() > capacity as usize {
@@ -991,7 +1022,7 @@ pub unsafe extern "C" fn coc_update_extract_tag(
     capacity: i32,
     out_found: *mut i32,
 ) -> i32 {
-    if out_found.is_null() {
+    if !aligned_i32(out_found) {
         return -1;
     }
     let Some(value) = utf8_arg(url, len) else {
@@ -1081,9 +1112,9 @@ pub unsafe extern "C" fn coc_nvidia_parse_telemetry_csv(
     fields: i32,
     out: *mut CocNvidiaTelemetry,
 ) -> i32 {
-    if out.is_null() {
+    let Some(out) = aligned_mut(out) else {
         return 0;
-    }
+    };
     let Some(text) = utf8_arg(output, len) else {
         *out = CocNvidiaTelemetry::default();
         return 0;
@@ -1133,9 +1164,9 @@ pub unsafe extern "C" fn coc_nvidia_parse_power_csv(
     modern: i32,
     out: *mut CocGpuPowerLimit,
 ) -> i32 {
-    if out.is_null() {
+    let Some(out) = aligned_mut(out) else {
         return 0;
-    }
+    };
     let Some(text) = utf8_arg(output, len) else {
         *out = CocGpuPowerLimit::default();
         return 0;
@@ -1151,9 +1182,9 @@ pub unsafe extern "C" fn coc_nvidia_parse_power_details(
     len: i32,
     out: *mut CocGpuPowerLimit,
 ) -> i32 {
-    if out.is_null() {
+    let Some(out) = aligned_mut(out) else {
         return 0;
-    }
+    };
     let Some(text) = utf8_arg(output, len) else {
         *out = CocGpuPowerLimit::default();
         return 0;
@@ -1212,9 +1243,9 @@ pub unsafe extern "C" fn coc_hw_evaluate_environment(
     board_changed: i32,
     out: *mut CocHardwareEnvironment,
 ) -> i32 {
-    if out.is_null() {
+    let Some(out) = aligned_mut(out) else {
         return 0;
-    }
+    };
     let report = hardware_rules::evaluate_environment(
         current_mask,
         previous_mask,
@@ -1264,7 +1295,7 @@ unsafe fn int_slice<'a>(ptr: *const i32, count: i32) -> Option<&'a [i32]> {
     if count == 0 {
         return Some(&[]);
     }
-    if ptr.is_null() {
+    if ptr.is_null() || !aligned(ptr) {
         return None;
     }
     Some(slice::from_raw_parts(ptr, count as usize))
@@ -1284,11 +1315,11 @@ pub unsafe extern "C" fn coc_battery_decode_charge_mode(
     stops_capacity: i32,
     out_stops_count: *mut i32,
 ) -> i32 {
-    if out_enabled.is_null()
-        || out_start.is_null()
-        || out_stop.is_null()
-        || out_starts_count.is_null()
-        || out_stops_count.is_null()
+    if !aligned_i32(out_enabled)
+        || !aligned_i32(out_start)
+        || !aligned_i32(out_stop)
+        || !aligned_i32(out_starts_count)
+        || !aligned_i32(out_stops_count)
         || starts_capacity < 0
         || stops_capacity < 0
     {
@@ -1310,17 +1341,17 @@ pub unsafe extern "C" fn coc_battery_decode_charge_mode(
     if starts_count > starts_capacity as usize || stops_count > stops_capacity as usize {
         return 0;
     }
+    if starts_count > 0 && !aligned_i32(out_starts) {
+        return 0;
+    }
+    if stops_count > 0 && !aligned_i32(out_stops) {
+        return 0;
+    }
     if starts_count > 0 {
-        if out_starts.is_null() {
-            return 0;
-        }
         let dst = slice::from_raw_parts_mut(out_starts, starts_count);
         dst.copy_from_slice(&data.allowed_starts[..starts_count]);
     }
     if stops_count > 0 {
-        if out_stops.is_null() {
-            return 0;
-        }
         let dst = slice::from_raw_parts_mut(out_stops, stops_count);
         dst.copy_from_slice(&data.allowed_stops[..stops_count]);
     }
@@ -1345,7 +1376,7 @@ pub unsafe extern "C" fn coc_battery_select_charge_policy(
     out_start: *mut i32,
     out_stop: *mut i32,
 ) -> i32 {
-    if out_enabled.is_null() || out_start.is_null() || out_stop.is_null() {
+    if !aligned_i32(out_enabled) || !aligned_i32(out_start) || !aligned_i32(out_stop) {
         return -4;
     }
     let (Some(starts), Some(stops)) = (
@@ -1383,9 +1414,12 @@ pub unsafe extern "C" fn coc_battery_restore_valid(
     out_start: *mut i32,
     out_stop: *mut i32,
 ) -> i32 {
-    if out_enabled.is_null() || out_start.is_null() || out_stop.is_null() {
+    if !aligned_i32(out_enabled) || !aligned_i32(out_start) || !aligned_i32(out_stop) {
         return 0;
     }
+    *out_enabled = 0;
+    *out_start = 0;
+    *out_stop = 0;
     match battery_rules::restore_policy(enabled != 0, start, stop) {
         Some((e, s, p)) => {
             *out_enabled = if e { 1 } else { 0 };
@@ -1460,9 +1494,9 @@ pub unsafe extern "C" fn coc_battery_derive(
     battery_status: i32,
     out: *mut CocBatteryDerived,
 ) -> i32 {
-    if out.is_null() {
+    let Some(out) = aligned_mut(out) else {
         return 0;
-    }
+    };
     let derived = battery_rules::derive_battery(
         has_design_mwh != 0,
         design_mwh,
@@ -1508,7 +1542,7 @@ pub unsafe extern "C" fn coc_battery_decode_date_number(
     out_month: *mut i32,
     out_day: *mut i32,
 ) -> i32 {
-    if out_year.is_null() || out_month.is_null() || out_day.is_null() {
+    if !aligned_i32(out_year) || !aligned_i32(out_month) || !aligned_i32(out_day) {
         return 0;
     }
     *out_year = 0;
@@ -1540,7 +1574,7 @@ pub unsafe extern "C" fn coc_power_available_modes(
         return -1;
     }
     if !modes.is_empty() {
-        if out_modes.is_null() {
+        if !aligned_i32(out_modes) {
             return -1;
         }
         slice::from_raw_parts_mut(out_modes, modes.len()).copy_from_slice(&modes);
@@ -1628,7 +1662,7 @@ pub unsafe extern "C" fn coc_hw_decode_keyboard_settings(
     out_win_lock: *mut i32,
     out_swap_win_fn: *mut i32,
 ) -> i32 {
-    if out_fn_lock.is_null() || out_win_lock.is_null() || out_swap_win_fn.is_null() {
+    if !aligned_i32(out_fn_lock) || !aligned_i32(out_win_lock) || !aligned_i32(out_swap_win_fn) {
         return 0;
     }
     *out_fn_lock = 0;
@@ -1752,7 +1786,7 @@ pub unsafe extern "C" fn coc_trend_encode_record(
     out: *mut u8,
     capacity: i32,
 ) -> i32 {
-    if point.is_null() || capacity < 0 || capacity as usize > MAX_TREND_BYTES {
+    if point.is_null() || !aligned(point) || capacity < 0 || capacity as usize > MAX_TREND_BYTES {
         return -1;
     }
     if capacity == 0 || out.is_null() {
@@ -1799,7 +1833,7 @@ pub unsafe extern "C" fn coc_trend_decode_stream(
     out_torn: *mut i32,
     out_retention: *mut i32,
 ) -> i32 {
-    if out_records.is_null() || out_torn.is_null() || out_retention.is_null() {
+    if !aligned_i32(out_records) || !aligned_i32(out_torn) || !aligned_i32(out_retention) {
         return -1;
     }
     let Some(bytes) = trend_bytes(data, len) else {
@@ -1891,10 +1925,10 @@ pub unsafe extern "C" fn coc_display_select_modes(
     if count < 0 || count as usize > MAX_DISPLAY_MODES || capacity < 0 || capacity as usize > MAX_DISPLAY_MODES {
         return -1;
     }
-    if count > 0 && input.is_null() {
+    if count > 0 && (input.is_null() || !aligned(input)) {
         return -1;
     }
-    if capacity > 0 && out.is_null() {
+    if capacity > 0 && (out.is_null() || !aligned(out)) {
         return -1;
     }
     let input_slice: &[CocDisplayModeCandidate] = if count == 0 {
@@ -2009,10 +2043,10 @@ pub unsafe extern "C" fn coc_lighting_lightbar_plan(
     out_commands: *mut u8,
     commands_capacity: i32,
 ) -> i32 {
-    if out_mode.is_null()
-        || out_brightness.is_null()
-        || out_speed.is_null()
-        || out_color.is_null()
+    if !aligned_i32(out_mode)
+        || !aligned_i32(out_brightness)
+        || !aligned_i32(out_speed)
+        || !aligned_i32(out_color)
         || out_state.is_null()
         || out_commands.is_null()
     {
@@ -2087,8 +2121,8 @@ pub unsafe extern "C" fn coc_cleanup_build_uninstall(
     args_capacity: i32,
     out_args_len: *mut i32,
 ) -> i32 {
-    if out_exe_len.is_null()
-        || out_args_len.is_null()
+    if !aligned_i32(out_exe_len)
+        || !aligned_i32(out_args_len)
         || exe_capacity < 0
         || args_capacity < 0
     {
@@ -2110,8 +2144,11 @@ pub unsafe extern "C" fn coc_cleanup_build_uninstall(
     if exe.len() > exe_capacity as usize || args.len() > args_capacity as usize {
         return -1;
     }
-    write_utf8(&exe, out_exe, exe_capacity);
-    write_utf8(&args, out_args, args_capacity);
+    if write_utf8(&exe, out_exe, exe_capacity) < 0
+        || write_utf8(&args, out_args, args_capacity) < 0
+    {
+        return -1;
+    }
     0
 }
 
@@ -2970,6 +3007,97 @@ mod tests {
         assert_eq!((year, month, day), (2024, 5, 17));
         assert_eq!(
             unsafe { coc_battery_decode_date_number(20_230_229, &mut year, &mut month, &mut day) },
+            0
+        );
+    }
+
+    #[test]
+    fn rejects_null_and_misaligned_pointers() {
+        let bytes = [0u32; 8];
+        let misaligned_i32 = unsafe { (bytes.as_ptr() as *const u8).add(1) as *const i32 };
+        assert_eq!(
+            unsafe { coc_battery_nearest_allowed(50, misaligned_i32, 1) },
+            50
+        );
+        let curve_bytes = [0u8; 64];
+        let misaligned_curve =
+            unsafe { (curve_bytes.as_ptr() as *const u8).add(1) as *const CocFanCurvePoint };
+        assert!(unsafe { coc_fan_curve_evaluate(misaligned_curve, 1, 50.0) }.is_nan());
+
+        let candidates = [CocDisplayModeCandidate {
+            width: 1920,
+            height: 1080,
+            refresh_rate: 60,
+            bits_per_pel: 32,
+        }];
+        let misaligned_candidates =
+            unsafe { (candidates.as_ptr() as *const u8).add(1) as *const CocDisplayModeCandidate };
+        let mut modes = [CocDisplayMode::default(); 2];
+        assert_eq!(
+            unsafe {
+                coc_display_select_modes(misaligned_candidates, 1, modes.as_mut_ptr(), 2)
+            },
+            -1
+        );
+
+        let point = CocTrendPoint::default();
+        let misaligned_point =
+            unsafe { (std::ptr::addr_of!(point) as *const u8).add(1) as *const CocTrendPoint };
+        let mut record = [0u8; 81];
+        assert_eq!(
+            unsafe { coc_trend_encode_record(misaligned_point, record.as_mut_ptr(), 81) },
+            -1
+        );
+
+        let quiet = b"";
+        let uninstall = b"C:\\CC\\unins000.exe";
+        let product = b"";
+        let mut exe_len = 0;
+        let mut args_len = 0;
+        let mut args = [0u8; 64];
+        let rc = unsafe {
+            coc_cleanup_build_uninstall(
+                quiet.as_ptr(),
+                0,
+                uninstall.as_ptr(),
+                uninstall.len() as i32,
+                product.as_ptr(),
+                0,
+                0,
+                std::ptr::null_mut(),
+                64,
+                &mut exe_len,
+                args.as_mut_ptr(),
+                args.len() as i32,
+                &mut args_len,
+            )
+        };
+        assert_eq!(rc, -1);
+
+        let mut telemetry = CocNvidiaTelemetry::default();
+        let text = b"10, 1200, 9001, 45, 50, 23.4, 5000, 24463";
+        assert_eq!(
+            unsafe {
+                coc_nvidia_parse_telemetry_csv(
+                    text.as_ptr(),
+                    text.len() as i32,
+                    -1,
+                    &mut telemetry,
+                )
+            },
+            0
+        );
+        assert_eq!(telemetry.valid, 0);
+        let details = "GPU Power Readings\n    Current Power Limit : \u{00E9}\u{00E9}\n";
+        let mut limit = CocGpuPowerLimit::default();
+        assert_eq!(
+            unsafe {
+                coc_nvidia_parse_power_details(
+                    details.as_ptr(),
+                    details.len() as i32,
+                    &mut limit,
+                )
+            },
             0
         );
     }

@@ -1,3 +1,4 @@
+using System;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services;
@@ -20,6 +21,24 @@ public static class SafeModeData
     public const int BrightnessPercent = 80;
     public const int VolumePercent = 50;
     public const double BlueLightPercent = 0;
+
+    public static BatteryDetailedInfo CreateBatteryDetails() => new()
+    {
+        Percent = 69,
+        StatusText = "OnAc",
+        IsOnAc = true,
+        CurrentCapacityWh = 68.0,
+        FullChargeCapacityWh = 98.6,
+        DesignCapacityWh = 99.5,
+        ChargeRateW = 0,
+        DischargeRateW = 0,
+        VoltageV = 15.18,
+        HealthPercent = 99.1,
+        CycleCount = 128,
+        ManufactureDate = new DateTime(2024, 3, 18),
+        Manufacturer = "Example",
+        Model = "Li-ion Battery",
+    };
 
     public static SystemInfoSnapshot CreateSystemInfo() => new()
     {

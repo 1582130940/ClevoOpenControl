@@ -424,8 +424,8 @@ public sealed class DiscreteGpuService : IDisposable
             psi.ArgumentList.Add(deviceId);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             if (!proc.WaitForExit(20000))
             {
                 try { proc.Kill(true); } catch { }
@@ -433,8 +433,9 @@ public sealed class DiscreteGpuService : IDisposable
                 AppEnvironment.Log($"pnputil restart-device timed out: {deviceId}");
                 return false;
             }
-            string stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
-            string stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
+            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
+            string stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            string stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
             if (proc.ExitCode == 0) return true;
             string detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
             AppEnvironment.Log($"pnputil restart-device failed (exit {proc.ExitCode}): {detail.Trim()}");
@@ -624,16 +625,16 @@ public sealed class DiscreteGpuService : IDisposable
             foreach (string arg in arguments) psi.ArgumentList.Add(arg);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             if (!proc.WaitForExit(2500))
             {
                 try { proc.Kill(true); } catch { }
                 try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 return false;
             }
-            output = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
-            try { stderrTask.Wait(1000); } catch { }
+            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
+            output = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
             return proc.ExitCode == 0;
         }
         catch

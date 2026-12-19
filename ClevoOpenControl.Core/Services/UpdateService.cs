@@ -1,6 +1,8 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using System.Text.Json;
 
@@ -151,7 +153,7 @@ public sealed class UpdateService
     {
         string feedUrl = $"https://github.com/{AppEnvironment.GitHubOwner}/{AppEnvironment.GitHubRepo}/releases.atom";
         var xml = await Http.GetStringAsync(feedUrl, cancellationToken).ConfigureAwait(false);
-        var doc = XDocument.Parse(xml);
+        var doc = ParseFeedXml(xml);
         XNamespace ns = "http://www.w3.org/2005/Atom";
         var entry = doc.Root?.Elements(ns + "entry").FirstOrDefault();
         if (entry is not null)
@@ -178,7 +180,7 @@ public sealed class UpdateService
                 LatestVersion = string.IsNullOrWhiteSpace(latest) ? title : latest,
                 ReleaseTitle = title,
                 ReleaseNotes = notes,
-                ReleaseUrl = string.IsNullOrWhiteSpace(link) ? AppEnvironment.ReleaseUrl : link,
+                ReleaseUrl = NormalizeWebUrl(link),
                 PublishedAt = published,
             };
         }
@@ -195,7 +197,7 @@ public sealed class UpdateService
             string absoluteUrl = location.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? location
                 : $"https://github.com/{location.TrimStart('/')}";
-            return CreateResult(current, tag, tag, null, absoluteUrl, null);
+            return CreateResult(current, tag, tag, null, NormalizeWebUrl(absoluteUrl), null);
         }
         if ((int)response.StatusCode is >= 300 and < 400 || response.IsSuccessStatusCode)
             return CreateNoReleaseResult(current);
@@ -217,7 +219,7 @@ public sealed class UpdateService
             LatestVersion = string.IsNullOrWhiteSpace(latest) ? tag ?? title : latest,
             ReleaseTitle = title,
             ReleaseNotes = notes,
-            ReleaseUrl = url,
+            ReleaseUrl = NormalizeWebUrlOrNull(url),
             PublishedAt = published,
         };
     }
@@ -238,14 +240,35 @@ public sealed class UpdateService
 
     private static string? NormalizeVersion(string? text) => UpdateRulesNative.NormalizeVersion(text);
 
+    private static string NormalizeWebUrl(string? url) =>
+        AppEnvironment.TryGetWebUri(url, out var uri) ? uri.AbsoluteUri : AppEnvironment.ReleaseUrl;
+
+    private static string? NormalizeWebUrlOrNull(string? url) =>
+        AppEnvironment.TryGetWebUri(url, out var uri) ? uri.AbsoluteUri : null;
+
+    private static XDocument ParseFeedXml(string xml)
+    {
+        using var text = new StringReader(xml);
+        using var reader = XmlReader.Create(text, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            IgnoreComments = true,
+            MaxCharactersInDocument = 4 * 1024 * 1024,
+        });
+        return XDocument.Load(reader);
+    }
+
     private static string HtmlToText(string html)
     {
         if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+        if (html.Length > 512 * 1024) html = html[..(512 * 1024)];
         string text = Regex.Replace(html, "<br\\s*/?>|</p>|</li>|</h\\d>", "\n", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, "<[^>]+>", string.Empty);
         text = WebUtility.HtmlDecode(text);
         text = Regex.Replace(text, @"[ \t]+\n", "\n");
-        return Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
+        text = Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
+        return text.Length > 200_000 ? text[..200_000] : text;
     }
 
     public static int CompareVersions(string? a, string? b) => UpdateRulesNative.CompareVersions(a, b);
