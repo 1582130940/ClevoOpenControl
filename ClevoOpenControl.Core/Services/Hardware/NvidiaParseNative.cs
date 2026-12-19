@@ -23,7 +23,7 @@ internal sealed class NvidiaTelemetryData
 internal static class NvidiaParseNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 15;
+    private const uint ExpectedAbiVersion = 16;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeTelemetry

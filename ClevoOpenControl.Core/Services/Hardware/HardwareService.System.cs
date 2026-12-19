@@ -17,7 +17,9 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) return (_mockWinLock, false, _mockFnLock);
         if (!TryReadLiveKeyboard(out var live)) return (false, false, false);
         // live[0] Fn lock (1 = on), live[1] Win lock (2 = on), live[2] Fn/Win swap (1 = on)
-        return (live[1] == 2, live[2] == 1, live[0] == 1);
+        if (!HardwareRulesNative.TryDecodeKeyboardSettings(live, out bool fnLock, out bool winLock, out bool swapWinFn))
+            return (false, false, false);
+        return (winLock, swapWinFn, fnLock);
     }
 
     private static bool TryReadLiveKeyboard(out byte[] live)
@@ -27,7 +29,7 @@ public sealed partial class HardwareService
         if (!DchuProtocol.TryPackage(24, null, out var packet)) return false;
         // Package 24 uses 0 to mark an unsupported lock feature and 1/2 for its two states.
         // Require all three lock features to be declared supported before exposing the card.
-        if (packet[0] is not (1 or 2) || packet[1] is not (1 or 2) || packet[2] is not (1 or 2)) return false;
+        if (!HardwareRulesNative.TryDecodeKeyboardSettings(packet, out _, out _, out _)) return false;
         Array.Copy(packet, live, 5);
         return true;
     }
@@ -37,14 +39,12 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) { _mockWinLock = winLock; _mockFnLock = fnLock; return true; }
         if (!Capabilities.HasKeyboardSettings) return false;
         if (!TryReadLiveKeyboard(out var live)) return false;
-        byte[] target = [(byte)(fnLock ? 1 : 2), (byte)(winLock ? 2 : 1), (byte)(swapWinFn ? 1 : 2)];
+        if (!HardwareRulesNative.BuildKeyboardRequest(winLock, swapWinFn, fnLock, live[3], live[4],
+                out var target, out var requestPrefix))
+            return false;
         // Package 25 carries five live bytes; preserve the two trailing firmware states from the snapshot.
         var request = new byte[256];
-        request[1] = target[0];
-        request[2] = target[1];
-        request[3] = target[2];
-        request[4] = live[3];
-        request[5] = live[4];
+        Array.Copy(requestPrefix, request, requestPrefix.Length);
         bool ok = DchuProtocol.TryPackage(25, request, out _);
         if (ok && TryReadLiveKeyboard(out var verify))
             ok = verify.Take(3).SequenceEqual(target);
