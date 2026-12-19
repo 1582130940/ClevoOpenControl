@@ -244,14 +244,13 @@ public sealed partial class HardwareService : IDisposable
             bool volume = Os.TryGetVolume(out _, out _);
             bool wireless = Os.HasWirelessAdapter();
             double? disk = Os.GetDiskTemperatureC();
-            double? thermal = Os.GetThermalZoneTemperatureC();
             bool hasNvidiaGpu = Os.GetGpuNames().Any(OsHardwareProvider.IsNvidiaGpuName);
             double? gpuT = null, gpuP = null;
             // AMD/Intel-only systems must not spawn nvidia-smi or report NVIDIA limits.
             bool nv = hasNvidiaGpu && Os.TryGetNvidiaTelemetry(out _, out _, out gpuT, out gpuP, out _, out _, out _, out _);
             bool gpuLimit = hasNvidiaGpu && Os.TryGetNvidiaPowerLimits(out _);
             bool clevoWmi = ClevoWmiService.IsAvailable();
-            return (battery, brightness, volume, wireless, disk, thermal, nv, gpuT, gpuP, gpuLimit, clevoWmi);
+            return (battery, brightness, volume, wireless, disk, nv, gpuT, gpuP, gpuLimit, clevoWmi);
         });
         var dchuRawTask = Task.Run(() =>
         {
@@ -310,11 +309,10 @@ public sealed partial class HardwareService : IDisposable
         bool hasVolume = device.Item3;
         bool hasWireless = device.Item4;
         double? diskTemp = device.Item5;
-        double? thermalTemp = device.Item6;
-        bool nvidia = hasNvidiaGpu && device.Item7;
-        double? gpuTemp = device.Item8;
-        double? gpuPower = hasNvidiaGpu ? device.Item9 : null;
-        bool gpuPowerLimit = hasNvidiaGpu && device.Item10;
+        bool nvidia = hasNvidiaGpu && device.Item6;
+        double? gpuTemp = device.Item7;
+        double? gpuPower = hasNvidiaGpu ? device.Item8 : null;
+        bool gpuPowerLimit = hasNvidiaGpu && device.Item9;
         // NPU presence is detected from PnP; usage is sampled lazily by telemetry so startup
         // never waits for the Windows GPU Engine counter provider.
         bool hasNpuUsage = npuName is not null;
@@ -325,7 +323,7 @@ public sealed partial class HardwareService : IDisposable
         bool isClevoPlatform = acpiDevices.Any(d =>
                                   ClevoHardware.CoreAcpiIds.Contains(d.DeviceId, StringComparer.OrdinalIgnoreCase))
                               || clevoModelId != 0;
-        bool hasClevoWmi = device.Item11 && isClevoPlatform;
+        bool hasClevoWmi = device.Item10 && isClevoPlatform;
         var dchuRaw = dchuRawTask.Result;
         bool hasDchu = dchuRaw.Item1 && isClevoPlatform;
         byte[] buf12 = dchuRaw.Item2;
@@ -506,7 +504,9 @@ public sealed partial class HardwareService : IDisposable
                 powerModeMask = (wmi16 & 1) != 0 ? 0x0F : 0;
         }
         bool hasPowerSaving = (powerModeMask & (1 << PowerMode.PowerSaving.ToHardware())) != 0;
-        bool cpuTempAvailable = msrCpuTemp || amdCpuTemp || thermalTemp.HasValue || ecCpuTemp.HasValue;
+        // Only fall back to the slower ACPI thermal-zone WMI query when no EC/MSR reading exists.
+        bool cpuTempAvailable = msrCpuTemp || amdCpuTemp || ecCpuTemp.HasValue;
+        if (!cpuTempAvailable && Os.GetThermalZoneTemperatureC().HasValue) cpuTempAvailable = true;
         bool gpuTempAvailable = (nvidia && gpuTemp.HasValue) || ecGpuTemp.HasValue;
         bool memoryTempAvailable = isIntelCpu && memoryTemp.HasValue;
         bool pchTempAvailable = isIntelCpu && hasPch;

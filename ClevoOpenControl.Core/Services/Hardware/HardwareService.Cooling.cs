@@ -635,12 +635,7 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) { temperatureC = 54; return true; }
         if (CpuIdentity.IsIntel && Msr.TryReadCpuTemperature(out temperatureC)) return true;
         if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuTemperature(out temperatureC)) return true;
-        var tz = Os.GetThermalZoneTemperatureC();
-        if (tz.HasValue && tz.Value is > 5 and < 115)
-        {
-            temperatureC = tz.Value;
-            return true;
-        }
+        // The EC telemetry package is cheap; the ACPI thermal-zone WMI query is a last resort.
         if (DchuProtocol.TryGetBuffer(12, out var telemetry) && telemetry.Length > 18)
         {
             double? ec = PlausibleTemp(telemetry[18]);
@@ -649,6 +644,12 @@ public sealed partial class HardwareService
                 temperatureC = ec.Value;
                 return true;
             }
+        }
+        var tz = Os.GetThermalZoneTemperatureC();
+        if (tz.HasValue && tz.Value is > 5 and < 115)
+        {
+            temperatureC = tz.Value;
+            return true;
         }
         return false;
     }
