@@ -34,7 +34,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
 | Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
-| RGB lighting / light bar | Clevo platform gate, keyboard/light-bar capability or exact HID collection (`048D:8910` per-key, `048D:8911` light bar) | Feature hidden; unknown HID collections are never opened |
+| Keyboard backlight / light bar | Clevo platform gate, detected KB type (per-key, multi-zone, legacy RGB or white-only type 1) or exact HID collection (`048D:8910` per-key, `048D:8911` light bar) | Feature hidden; unknown HID collections are never opened |
 | Internal display mode | `QueryDisplayConfig` active internal path + `EnumDisplaySettingsEx` | Resolution/refresh controls disabled when the internal panel is off or unavailable |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
@@ -50,7 +50,11 @@ DCHU commands 13/14 (only the middle two points and R2 slope are written, with r
 verification), and legacy charge thresholds through DCHU integer 119 and commands 118/5-6 (with
 package 17 bytes 208/209 as a secondary read) when FlexiCharger package 30/31 is unavailable.
 Battery condition labels follow BatteryUtility thresholds read-only; diagnostic and refresh
-features are not exposed.
+features are not exposed. White-only keyboards (KB type 1) use the brightness-only DCHU
+`0x27`/`0x3D` path; colour, effect and sleep-timer controls stay hidden. BIOS Fn event
+delivery (`0x46`) and the ACPI event registration are re-armed at startup and after resume.
+Native DCHU calls use a 4096-byte scratch container to tolerate vendor DLL block writes
+beyond the caller's 256-byte packet.
 
 When the model, board or capability signature changes between runs on supported Clevo
 hardware, saved configuration is migrated instead of being applied blindly: modern 10-point

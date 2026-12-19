@@ -139,7 +139,7 @@ Screenshots are shared by all README languages and are refreshed only when the i
   the state. Its name is kept from PnP and deferred NVIDIA capabilities are confirmed when it wakes. NVIDIA VRAM
   clocks are normalized from the driver's half-data-rate value using the maximum memory clock and bus width, matching
   HWiNFO-style chip frequency and effective data rate. The sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
-- **Lighting** — per-key RGB, 3/4/6-zone RGB and legacy DCHU 15-color keyboards, with a `CLEVO_GET` WMI fallback
+- **Lighting** — per-key RGB, 3/4/6-zone RGB, legacy DCHU 15-color keyboards and white-only backlights (brightness only), with a `CLEVO_GET` WMI fallback
   where available. Changes apply immediately. Per-key RGB
   supports per-key Blink, while Key ripple and FadeInOut are driven by a keyboard hook. Previews follow the hardware
   and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette

@@ -1,3 +1,7 @@
+## 0.0.4.5
+- Added brightness-only support for single-color white-backlit keyboards.
+- Re-enabled Fn key events and ACPI listeners after startup, reconnect, and system resume, and hardened native buffer handling.
+
 ## 0.0.4.4
 - Added Control Center 3.x compatibility fallbacks for capability flags, classic 4-point fan curves (read-only EC endpoints), and legacy charge thresholds.
 - Added battery health classification (Good, Degraded, Replace) and moved legacy fan/battery rules into the native core.
