@@ -343,12 +343,13 @@ public sealed class TrendHistoryService
         try
         {
             if (!File.Exists(_historyPath)) return;
-            byte[] data = File.ReadAllBytes(_historyPath);
-            if (data.Length < TrendCodec.HistoryHeaderSize || data.Length > MaxFileBytes)
+            var info = new FileInfo(_historyPath);
+            if (!info.Exists || info.Length < TrendCodec.HistoryHeaderSize || info.Length > MaxFileBytes)
             {
                 DeleteHistoryFile();
                 return;
             }
+            byte[] data = File.ReadAllBytes(_historyPath);
             if (BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(0, 4)) != TrendCodec.FileMagic)
             {
                 DeleteHistoryFile();

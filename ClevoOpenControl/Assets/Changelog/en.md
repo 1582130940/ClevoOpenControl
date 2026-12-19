@@ -1,3 +1,6 @@
+## 0.0.3.23
+- Fixed resource and COM handle leaks and lifecycle races found in a memory and robustness audit.
+
 ## 0.0.3.22
 - Lowered process priority and enabled EcoQoS while hidden in the tray, restoring normal priority when the window is shown.
 

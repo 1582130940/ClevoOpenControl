@@ -899,6 +899,13 @@ public partial class CoolingPage : UserControl
                 Multiselect = false,
             };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            var importInfo = new System.IO.FileInfo(dialog.FileName);
+            if (!importInfo.Exists || importInfo.Length > 1024 * 1024)
+            {
+                AppEnvironment.Log("Fan curve import rejected: file missing or larger than 1 MB");
+                FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
+                return;
+            }
             if (!TryParseFanCurvesFile(System.IO.File.ReadAllText(dialog.FileName), out var imported, out var error))
             {
                 AppEnvironment.Log("Fan curve import rejected: " + error);

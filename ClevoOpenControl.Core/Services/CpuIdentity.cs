@@ -33,7 +33,7 @@ public static class CpuIdentity
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Description FROM Win32_Processor");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 string description = obj["Description"]?.ToString() ?? string.Empty;
                 var match = Regex.Match(description, @"Family\s+(\d+)\s+Model\s+(\d+)",
@@ -63,7 +63,7 @@ public static class CpuIdentity
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Manufacturer, Name FROM Win32_Processor");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 string manufacturer = obj["Manufacturer"]?.ToString() ?? string.Empty;
                 string name = obj["Name"]?.ToString() ?? string.Empty;
@@ -87,7 +87,7 @@ public static class CpuIdentity
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 string name = obj["Name"]?.ToString()?.Trim() ?? string.Empty;
                 if (!string.IsNullOrWhiteSpace(name)) return name;

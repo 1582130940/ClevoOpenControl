@@ -26,13 +26,18 @@ public static class RadioManagementService
     [DllImport("ole32.dll")]
     private static extern int CoInitializeEx(IntPtr reserved, uint coInit);
 
+    [DllImport("ole32.dll")]
+    private static extern void CoUninitialize();
+
     public static bool TryGetAirplaneMode(out bool airplaneEnabled)
     {
         airplaneEnabled = false;
         if (AppEnvironment.IsSafeMode) return false;
+        IRadioManager? radio = null;
+        bool coInitialized = false;
         try
         {
-            var radio = CreateManager();
+            radio = CreateManager(out coInitialized);
             if (radio is null) return false;
             int hr = radio.GetSystemRadioState(out int radiosOn, out _, out _);
             if (hr != 0) return false;
@@ -45,14 +50,21 @@ public static class RadioManagementService
             AppEnvironment.Log("Airplane mode read failed", ex);
             return false;
         }
+        finally
+        {
+            if (radio is not null) { try { Marshal.FinalReleaseComObject(radio); } catch { } }
+            if (coInitialized) CoUninitialize();
+        }
     }
 
     public static bool SetAirplaneMode(bool enabled)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        IRadioManager? radio = null;
+        bool coInitialized = false;
         try
         {
-            var radio = CreateManager();
+            radio = CreateManager(out coInitialized);
             if (radio is null) return false;
             // The service flag enables radios, which disables airplane mode.
             int hr = radio.SetSystemState(enabled ? 0 : 1);
@@ -70,15 +82,26 @@ public static class RadioManagementService
             AppEnvironment.Log("Airplane mode write failed", ex);
             return false;
         }
+        finally
+        {
+            if (radio is not null) { try { Marshal.FinalReleaseComObject(radio); } catch { } }
+            if (coInitialized) CoUninitialize();
+        }
     }
 
-    private static IRadioManager? CreateManager()
+    private static IRadioManager? CreateManager(out bool coInitialized)
     {
-        // Ignore RPC_E_CHANGED_MODE when the caller is already in an STA apartment.
-        CoInitializeEx(IntPtr.Zero, 0x0);
+        coInitialized = false;
+        // Ignore RPC_E_CHANGED_MODE when the caller is already in an STA apartment; only balance
+        // CoUninitialize when this call actually initialized the apartment.
+        int hr = CoInitializeEx(IntPtr.Zero, 0x0);
+        if (hr < 0) return null;
+        coInitialized = true;
         var type = Type.GetTypeFromCLSID(ClassId);
         if (type is null) return null;
         object? instance = Activator.CreateInstance(type);
-        return instance as IRadioManager;
+        if (instance is IRadioManager manager) return manager;
+        if (instance is not null) { try { Marshal.ReleaseComObject(instance); } catch { } }
+        return null;
     }
 }

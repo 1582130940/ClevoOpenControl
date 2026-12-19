@@ -74,7 +74,7 @@ public sealed partial class OsHardwareProvider : IDisposable
             try
             {
                 using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
-                foreach (ManagementObject obj in searcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                 {
                     var n = obj["Name"]?.ToString()?.Trim();
                     if (string.IsNullOrWhiteSpace(n)) continue;
@@ -238,7 +238,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                 {
                     using var searcher = new ManagementObjectSearcher(
                         "SELECT Name, PNPClass, DeviceID FROM Win32_PnPEntity WHERE PNPClass='ComputeAccelerator' OR Name LIKE '%NPU%' OR Name LIKE '%AI Boost%' OR Name LIKE '%Neural%' OR Name LIKE '%XDNA%'");
-                    foreach (ManagementObject obj in searcher.Get())
+                    foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                     {
                         var name = obj["Name"]?.ToString()?.Trim();
                         if (string.IsNullOrWhiteSpace(name)) continue;
@@ -293,7 +293,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Name, NetConnectionID, PhysicalAdapter FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 var name = obj["Name"]?.ToString() ?? string.Empty;
                 if (name.Contains("Wireless", StringComparison.OrdinalIgnoreCase) ||
@@ -312,7 +312,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_PnPEntity WHERE PNPClass='Camera' OR PNPClass='Image' OR Name LIKE '%Camera%'");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 var name = obj["Name"]?.ToString() ?? string.Empty;
                 if (name.Contains("Camera", StringComparison.OrdinalIgnoreCase) ||
@@ -414,7 +414,7 @@ public sealed partial class OsHardwareProvider : IDisposable
             try
             {
                 using var searcher = new ManagementObjectSearcher("SELECT UUID, IdentifyingNumber FROM Win32_ComputerSystemProduct");
-                foreach (ManagementObject obj in searcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                 {
                     info.Uuid = obj["UUID"]?.ToString()?.Trim() ?? string.Empty;
                     if (string.IsNullOrWhiteSpace(info.SerialNumber))
@@ -467,7 +467,8 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Battery");
-            return searcher.Get().Count > 0;
+            foreach (ManagementObject _ in WmiQuery.Objects(searcher)) return true;
+            return false;
         }
         catch { return false; }
     }
@@ -511,7 +512,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT CurrentClockSpeed FROM Win32_Processor");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 var v = obj["CurrentClockSpeed"];
                 if (v is uint u && u > 0) return u;
@@ -609,7 +610,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         {
             using var searcher = new ManagementObjectSearcher(
                 "SELECT Index, Model, InterfaceType, MediaType, Size FROM Win32_DiskDrive");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 string media = (obj["MediaType"] as string ?? string.Empty).Trim();
                 string iface = (obj["InterfaceType"] as string ?? string.Empty).Trim();
@@ -659,7 +660,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                 {
                     using var searcher = new ManagementObjectSearcher(
                         @"root\Microsoft\Windows\Storage", "SELECT DeviceId, Temperature FROM MSFT_StorageReliabilityCounter");
-                    foreach (ManagementObject obj in searcher.Get())
+                    foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                     {
                         string id = (obj["DeviceId"]?.ToString() ?? string.Empty).Trim()
                             .Replace("PhysicalDrive", string.Empty, StringComparison.OrdinalIgnoreCase);
@@ -679,7 +680,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                     using var searcher = new ManagementObjectSearcher(@"root\wmi",
                         "SELECT VendorSpecific FROM MSStorageDriver_ATAPISmartData");
                     var legacyTemps = new List<double>();
-                    foreach (ManagementObject obj in searcher.Get())
+                    foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                     {
                         if (obj["VendorSpecific"] is not byte[] data) continue;
                         double? found = null;
@@ -830,7 +831,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var searcher = new ManagementObjectSearcher($"SELECT {property} FROM {wmiClass}");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 var value = obj[property]?.ToString();
                 if (!string.IsNullOrWhiteSpace(value)) return value;

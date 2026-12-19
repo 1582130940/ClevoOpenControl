@@ -86,7 +86,11 @@ public sealed class TrayStatusService : IDisposable
         Publish();
     }
 
-    private void OnSettingsChanged(object? sender, EventArgs e) => ApplyEnabledState(forceRefresh: false);
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed) return;
+        ApplyEnabledState(forceRefresh: false);
+    }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
@@ -96,6 +100,7 @@ public sealed class TrayStatusService : IDisposable
 
     private void ApplyEnabledState(bool forceRefresh)
     {
+        if (_disposed) return;
         bool enabled = _settings.Current.TrayStatusEnabled;
         if (!enabled)
         {
@@ -243,6 +248,7 @@ public sealed class TrayStatusService : IDisposable
 
     private void Publish()
     {
+        if (_disposed) return;
         var tray = _tray;
         if (tray is null) return;
         if (!_settings.Current.TrayStatusEnabled)
@@ -310,6 +316,12 @@ public sealed class TrayStatusService : IDisposable
         if (_disposed) return;
         _disposed = true;
         try { _timer.Dispose(); } catch { }
+        // Wait briefly for an in-flight lightweight poll so it cannot touch hardware or the
+        // tray window after their own disposal.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _busy) != 0 && watch.ElapsedMilliseconds < 1000)
+            Thread.Sleep(10);
+        _tray = null;
         _telemetry.Updated -= OnTelemetryUpdated;
         _settings.SettingsChanged -= OnSettingsChanged;
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;

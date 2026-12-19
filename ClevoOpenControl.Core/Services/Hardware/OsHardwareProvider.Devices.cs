@@ -29,7 +29,7 @@ public sealed partial class OsHardwareProvider
             using (var searcher = new ManagementObjectSearcher(
                 "SELECT DeviceLocator, BankLabel, Manufacturer, PartNumber, Capacity, SMBIOSMemoryType, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
             {
-                foreach (ManagementObject obj in searcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                 {
                     count++;
                     double? capacityGb = null;
@@ -69,7 +69,7 @@ public sealed partial class OsHardwareProvider
             try
             {
                 using var arraySearcher = new ManagementObjectSearcher("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray");
-                foreach (ManagementObject obj in arraySearcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(arraySearcher))
                 {
                     if (TryToDouble(obj["MemoryDevices"], out var devices) && devices > 0)
                     {
@@ -120,7 +120,7 @@ public sealed partial class OsHardwareProvider
             var adapters = new List<(string Name, double? AdapterRamMb)>();
             using (var searcher = new ManagementObjectSearcher("SELECT Name, AdapterRAM FROM Win32_VideoController"))
             {
-                foreach (ManagementObject obj in searcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                 {
                     string name = obj["Name"]?.ToString()?.Trim() ?? string.Empty;
                     if (name.Length == 0 || IsVirtualGpuName(name)) continue;
@@ -198,7 +198,7 @@ public sealed partial class OsHardwareProvider
         try
         {
             using var cycleSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount");
-            foreach (ManagementObject obj in cycleSearcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(cycleSearcher))
             {
                 if (obj["CycleCount"] is not null && int.TryParse(obj["CycleCount"].ToString(), out var cycles) && cycles > 0)
                 {

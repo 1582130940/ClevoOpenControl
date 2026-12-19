@@ -30,7 +30,7 @@ public static class ClevoWmiService
             try
             {
                 using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT __PATH FROM CLEVO_GET");
-                foreach (ManagementObject obj in searcher.Get())
+                foreach (ManagementObject obj in WmiQuery.Objects(searcher))
                 {
                     var path = obj["__PATH"]?.ToString();
                     if (!string.IsNullOrWhiteSpace(path))
@@ -54,7 +54,7 @@ public static class ClevoWmiService
             try
             {
                 using var cls = new ManagementClass("root\\WMI", "CLEVO_GET", null);
-                var inParams = argument.HasValue ? cls.GetMethodParameters(method) : null;
+                using var inParams = argument.HasValue ? cls.GetMethodParameters(method) : null;
                 if (inParams is not null) inParams["Data"] = argument!.Value;
                 using var outParams = argument.HasValue
                     ? cls.InvokeMethod(method, inParams, null)
