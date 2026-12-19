@@ -391,6 +391,7 @@
   "Overview.MemorySlots": "已安裝 {0} / {1} 插槽",
   "Settings.Osd.Duration": "顯示時長",
   "Osd.DurationValue": "{0:0} 秒",
+  "Osd.DurationValueDefault": "{0:0} 秒（預設）",
   "Lighting.Effect.PerKey": "單鍵 RGB",
   "Lighting.PaintColor": "繪製顏色",
   "Lighting.PerKey.Hint": "點選或拖曳鍵帽塗色，套用時寫入鍵盤",

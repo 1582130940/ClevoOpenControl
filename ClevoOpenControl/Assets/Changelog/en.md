@@ -1,3 +1,6 @@
+## 0.0.3.31
+- Changed the OSD display duration control from a slider to a dropdown selector with the 2-second default marked.
+
 ## 0.0.3.30
 - Anonymized safe mode: synthetic model, board, CPU/GPU names, BIOS, serial and UUID values are used and the real settings snapshot is not exposed.
 
