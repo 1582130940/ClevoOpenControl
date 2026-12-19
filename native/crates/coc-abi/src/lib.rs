@@ -2,6 +2,7 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::battery_rules;
+use coc_core::cleanup_rules;
 use coc_core::fan_curve;
 use coc_core::hardware_rules;
 use coc_core::fan_rules;
@@ -16,7 +17,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1444,6 +1445,73 @@ pub extern "C" fn coc_power_cycle_mode(current: i32, mask: i32) -> i32 {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_is_cc_process_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if cleanup_rules::is_cc_process_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_is_keep_process_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if cleanup_rules::is_keep_process_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_is_cc_tree_path(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if cleanup_rules::is_cc_tree_path(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_is_product_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if cleanup_rules::is_control_center_product_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_is_uninstall_entry(
+    display: *const u8,
+    display_len: i32,
+    publisher: *const u8,
+    publisher_len: i32,
+) -> i32 {
+    let (Some(display), Some(publisher)) = (
+        utf8_arg(display, display_len),
+        utf8_arg(publisher, publisher_len),
+    ) else {
+        return 0;
+    };
+    if cleanup_rules::is_control_center_entry(display, publisher) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_looks_like_install_dir(
+    full_path: *const u8,
+    full_len: i32,
+    program_files: *const u8,
+    program_files_len: i32,
+    program_files_x86: *const u8,
+    program_files_x86_len: i32,
+) -> i32 {
+    let (Some(full), Some(pf), Some(pfx)) = (
+        utf8_arg(full_path, full_len),
+        utf8_arg(program_files, program_files_len),
+        utf8_arg(program_files_x86, program_files_x86_len),
+    ) else {
+        return 0;
+    };
+    if cleanup_rules::looks_like_cc_install_dir(full, pf, pfx) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -1607,6 +1675,50 @@ mod tests {
         assert_eq!(
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
+        );
+    }
+
+    #[test]
+    fn cleanup_rules_abi_round_trip() {
+        let cc = b"ControlCenter";
+        assert_eq!(unsafe { coc_cleanup_is_cc_process_name(cc.as_ptr(), cc.len() as i32) }, 1);
+        let keep = b"CCDCHUService";
+        assert_eq!(unsafe { coc_cleanup_is_keep_process_name(keep.as_ptr(), keep.len() as i32) }, 1);
+        let path = b"C:\\Program Files (x86)\\ControlCenter\\CC40.exe";
+        assert_eq!(unsafe { coc_cleanup_is_cc_tree_path(path.as_ptr(), path.len() as i32) }, 1);
+        let product = b"Clevo Control Center";
+        assert_eq!(
+            unsafe { coc_cleanup_is_product_name(product.as_ptr(), product.len() as i32) },
+            1
+        );
+        let display = b"Control Center 3.0";
+        let publisher = b"Clevo";
+        assert_eq!(
+            unsafe {
+                coc_cleanup_is_uninstall_entry(
+                    display.as_ptr(),
+                    display.len() as i32,
+                    publisher.as_ptr(),
+                    publisher.len() as i32,
+                )
+            },
+            1
+        );
+        let full = b"C:\\Program Files (x86)\\ControlCenter";
+        let pf = b"C:\\Program Files";
+        let pfx = b"C:\\Program Files (x86)";
+        assert_eq!(
+            unsafe {
+                coc_cleanup_looks_like_install_dir(
+                    full.as_ptr(),
+                    full.len() as i32,
+                    pf.as_ptr(),
+                    pf.len() as i32,
+                    pfx.as_ptr(),
+                    pfx.len() as i32,
+                )
+            },
+            1
         );
     }
 

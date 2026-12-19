@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services;
 internal static class UpdateRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 14;
+    private const uint ExpectedAbiVersion = 15;
 
     static UpdateRulesNative()
     {

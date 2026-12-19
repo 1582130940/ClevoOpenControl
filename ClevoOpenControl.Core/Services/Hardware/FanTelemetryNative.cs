@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class FanTelemetryNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 14;
+    private const uint ExpectedAbiVersion = 15;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct FanTelemetry

@@ -1,0 +1,121 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>
+/// P/Invoke surface for the pure Control Center cleanup matching rules in the Rust core
+/// (native/crates/coc-core). Process/registry/file operations stay managed.
+/// </summary>
+internal static class CleanupRulesNative
+{
+    private const string Library = "coc_native";
+    private const uint ExpectedAbiVersion = 15;
+
+    static CleanupRulesNative()
+    {
+        uint version = AbiVersion();
+        if (version != ExpectedAbiVersion)
+            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+    }
+
+    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern uint AbiVersion();
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_is_cc_process_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int IsCcProcessNameNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_is_keep_process_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int IsKeepProcessNameNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_is_cc_tree_path", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int IsCcTreePathNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_is_product_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int IsProductNameNative(byte* text, int length);
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_is_uninstall_entry", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int IsUninstallEntryNative(byte* display, int displayLength,
+        byte* publisher, int publisherLength);
+
+    [DllImport(Library, EntryPoint = "coc_cleanup_looks_like_install_dir", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int LooksLikeInstallDirNative(byte* fullPath, int fullLength,
+        byte* programFiles, int programFilesLength, byte* programFilesX86, int programFilesX86Length);
+
+    private enum TextRule
+    {
+        CcProcessName,
+        KeepProcessName,
+        CcTreePath,
+        ProductName,
+    }
+
+    private static unsafe bool Evaluate(string? text, TextRule rule)
+    {
+        if (text is null) return false;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        if (maxBytes <= 1024)
+        {
+            byte* buffer = stackalloc byte[maxBytes];
+            int length = Encoding.UTF8.GetBytes(text, new Span<byte>(buffer, maxBytes));
+            return rule switch
+            {
+                TextRule.CcProcessName => IsCcProcessNameNative(buffer, length) != 0,
+                TextRule.KeepProcessName => IsKeepProcessNameNative(buffer, length) != 0,
+                TextRule.CcTreePath => IsCcTreePathNative(buffer, length) != 0,
+                _ => IsProductNameNative(buffer, length) != 0,
+            };
+        }
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        fixed (byte* ptr = bytes)
+        {
+            return rule switch
+            {
+                TextRule.CcProcessName => IsCcProcessNameNative(ptr, bytes.Length) != 0,
+                TextRule.KeepProcessName => IsKeepProcessNameNative(ptr, bytes.Length) != 0,
+                TextRule.CcTreePath => IsCcTreePathNative(ptr, bytes.Length) != 0,
+                _ => IsProductNameNative(ptr, bytes.Length) != 0,
+            };
+        }
+    }
+
+    internal static bool IsCcProcessName(string? name) => Evaluate(name, TextRule.CcProcessName);
+
+    internal static bool IsKeepProcessName(string? name) => Evaluate(name, TextRule.KeepProcessName);
+
+    internal static bool IsCcTreePath(string? path) => Evaluate(path, TextRule.CcTreePath);
+
+    internal static bool IsControlCenterProductName(string? name) => Evaluate(name, TextRule.ProductName);
+
+    internal static bool IsControlCenterEntry(string display, string publisher)
+    {
+        byte[] displayBytes = Encoding.UTF8.GetBytes(display);
+        byte[] publisherBytes = Encoding.UTF8.GetBytes(publisher);
+        unsafe
+        {
+            fixed (byte* displayPtr = displayBytes)
+            fixed (byte* publisherPtr = publisherBytes)
+            {
+                return IsUninstallEntryNative(displayPtr, displayBytes.Length,
+                    publisherPtr, publisherBytes.Length) != 0;
+            }
+        }
+    }
+
+    internal static bool LooksLikeCcInstallDir(string fullPath, string programFiles, string programFilesX86)
+    {
+        byte[] fullBytes = Encoding.UTF8.GetBytes(fullPath);
+        byte[] pfBytes = Encoding.UTF8.GetBytes(programFiles);
+        byte[] pfxBytes = Encoding.UTF8.GetBytes(programFilesX86);
+        unsafe
+        {
+            fixed (byte* fullPtr = fullBytes)
+            fixed (byte* pfPtr = pfBytes)
+            fixed (byte* pfxPtr = pfxBytes)
+            {
+                return LooksLikeInstallDirNative(fullPtr, fullBytes.Length,
+                    pfPtr, pfBytes.Length, pfxPtr, pfxBytes.Length) != 0;
+            }
+        }
+    }
+}

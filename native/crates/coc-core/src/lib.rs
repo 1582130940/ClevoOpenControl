@@ -2,6 +2,8 @@
 
 pub mod battery_rules;
 
+pub mod cleanup_rules;
+
 pub mod fan_curve;
 
 pub mod hardware_rules;
