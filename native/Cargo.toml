@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/coc-core",
     "crates/coc-protocol",
+    "crates/coc-safety",
     "crates/coc-abi",
 ]
 
