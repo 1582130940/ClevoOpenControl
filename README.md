@@ -108,7 +108,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
   hysteresis and trend prediction. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
-  channel when the EC ignores the mode bit, and firmware control returns on Auto, exit or resume.
+  channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
+  installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
 - **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
   GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
   time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from RAPL when available,
