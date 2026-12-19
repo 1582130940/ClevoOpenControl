@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class PowerRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 18;
+    private const uint ExpectedAbiVersion = 19;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct PlState
@@ -78,6 +78,12 @@ internal static class PowerRulesNative
 
     [DllImport(Library, EntryPoint = "coc_power_cycle_mode", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int CycleModeNative(int current, int mask);
+
+    [DllImport(Library, EntryPoint = "coc_power_mode_to_hardware", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int PowerModeToHardwareNative(int mode);
+
+    [DllImport(Library, EntryPoint = "coc_power_mode_from_hardware", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int PowerModeFromHardwareNative(int value);
 
     internal static bool TryDecodeAppState(byte[] pl1, byte[] pl2, byte[] time, out PlState state)
     {
@@ -150,4 +156,8 @@ internal static class PowerRulesNative
     }
 
     internal static int CyclePowerMode(int current, int mask) => CycleModeNative(current, mask);
+
+    internal static int PowerModeToHardware(int mode) => PowerModeToHardwareNative(mode);
+
+    internal static int PowerModeFromHardware(int value) => PowerModeFromHardwareNative(value);
 }

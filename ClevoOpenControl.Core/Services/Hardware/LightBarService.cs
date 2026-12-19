@@ -208,54 +208,34 @@ public sealed class LightBarService : IDisposable
             if (!TryInitialize()) return false;
             try
             {
-                firmwareMode = Math.Clamp(firmwareMode, 0, 5);
-                brightness = Math.Clamp(brightness, 0, 4);
-                speed = Math.Clamp(speed, 1, 3);
-                colorId = Math.Clamp(colorId, 1, 7);
-                string signature = $"{firmwareMode}:{brightness}:{speed}:{colorId}";
+                byte[]? existing = DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var raw)
+                    ? raw
+                    : null;
+                var plan = LightingRulesNative.BuildLightBarPlan(firmwareMode, brightness, speed, colorId, existing);
+                string signature = $"{plan.FirmwareMode}:{plan.Brightness}:{plan.Speed}:{plan.ColorId}";
                 long now = Environment.TickCount64;
                 if (signature == _lastSignature && now - _lastApplyTick < 150) return true;
 
-                var state = new byte[19];
-                if (DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var existing))
-                    Array.Copy(existing, state, Math.Min(existing.Length, state.Length));
-                state[0] = (byte)firmwareMode;
-                state[1] = (byte)speed;
-                state[2] = (byte)brightness;
-                if (firmwareMode == 0) state[3] = (byte)colorId;
-                else if (firmwareMode == 4) state[4] = (byte)colorId;
-                // Ensure both color fields are valid even when switching from an older block.
-                if (state[3] is < 1 or > 7) state[3] = (byte)colorId;
-                if (state[4] is < 1 or > 7) state[4] = (byte)colorId;
-
-                var packets = new List<byte[]>
-                {
-                    new byte[] { 1, (byte)speed },
-                    new byte[] { (byte)(firmwareMode + 5) },
-                };
-                if (firmwareMode is 0 or 4) packets.Add(new byte[] { 3, (byte)colorId });
-                packets.Add(new byte[] { 2, (byte)(brightness + 1) });
-
                 bool sent = true;
-                foreach (var packet in packets)
+                foreach (var packet in plan.Commands)
                 {
                     if (!Send(packet))
                     {
                         sent = false;
-                        AppEnvironment.Log($"Light bar command failed: mode={firmwareMode} packet={Convert.ToHexString(packet)}");
+                        AppEnvironment.Log($"Light bar command failed: mode={plan.FirmwareMode} packet={Convert.ToHexString(packet)}");
                         break;
                     }
                 }
                 if (!sent) return false;
 
-                bool saved = DchuProtocol.WriteAppLinearBytes(AppLightBarStateAddress, state);
+                bool saved = DchuProtocol.WriteAppLinearBytes(AppLightBarStateAddress, plan.State);
                 if (saved)
                 {
                     _lastSignature = signature;
                     _lastApplyTick = Environment.TickCount64;
                 }
                 if (!saved)
-                    AppEnvironment.Log($"Light bar applied but state save failed: mode={firmwareMode} brightness={brightness} speed={speed} color={colorId}");
+                    AppEnvironment.Log($"Light bar applied but state save failed: mode={plan.FirmwareMode} brightness={plan.Brightness} speed={plan.Speed} color={plan.ColorId}");
                 return saved;
             }
             catch (Exception ex)

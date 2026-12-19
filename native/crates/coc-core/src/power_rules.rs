@@ -232,6 +232,16 @@ pub fn power_mode_to_hardware(mode: i32) -> i32 {
     }
 }
 
+/// Maps the EC/DCHU hardware power-mode byte back to the UI power-mode enum.
+pub fn power_mode_from_hardware(value: i32) -> i32 {
+    match value {
+        1 => POWER_MODE_POWER_SAVING,
+        2 => POWER_MODE_PERFORMANCE,
+        3 => POWER_MODE_ENTERTAINMENT,
+        _ => POWER_MODE_QUIET,
+    }
+}
+
 /// Returns the power modes exposed by the firmware capability mask in FnKey cycle order:
 /// Quiet -> Performance -> Entertainment -> Power Saving. Quiet is always offered; mask 0
 /// (unavailable capability packet) falls back to all four modes.
@@ -338,6 +348,11 @@ mod tests {
         assert_eq!(power_mode_to_hardware(POWER_MODE_PERFORMANCE), 2);
         assert_eq!(power_mode_to_hardware(POWER_MODE_ENTERTAINMENT), 3);
         assert_eq!(power_mode_to_hardware(99), 3);
+        assert_eq!(power_mode_from_hardware(0), POWER_MODE_QUIET);
+        assert_eq!(power_mode_from_hardware(1), POWER_MODE_POWER_SAVING);
+        assert_eq!(power_mode_from_hardware(2), POWER_MODE_PERFORMANCE);
+        assert_eq!(power_mode_from_hardware(3), POWER_MODE_ENTERTAINMENT);
+        assert_eq!(power_mode_from_hardware(99), POWER_MODE_QUIET);
         assert_eq!(available_power_modes(0), vec![0, 2, 1, 3]);
         assert_eq!(available_power_modes(0x0C), vec![0, 2, 1]);
         assert_eq!(available_power_modes(0x01), vec![0]);

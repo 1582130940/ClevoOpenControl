@@ -25,7 +25,6 @@ public sealed class PerKeyHidService : IDisposable
     private const uint OpenExisting = 3;
     private const int InvalidHandleValue = -1;
     private static readonly IntPtr InvalidHandle = new(InvalidHandleValue);
-    private static readonly byte[] BrightnessMap = [0, 2, 4, 6, 10];
 
     private IntPtr _handle;
 
@@ -181,7 +180,7 @@ public sealed class PerKeyHidService : IDisposable
                     return false;
             }
         }
-        byte level = enabled ? BrightnessMap[brightness] : (byte)0;
+        byte level = enabled ? (byte)LightingRulesNative.PerKeyBrightnessRaw(brightness) : (byte)0;
         return TrySend(9, level, enabled ? (byte)speedIndex : (byte)0, 0, 0);
     }
 

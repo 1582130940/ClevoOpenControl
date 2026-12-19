@@ -436,21 +436,8 @@ public sealed class PerKeyEffectEngine : IDisposable
 
     private static (byte R, byte G, byte B) RandomHueColor()
     {
-        double hue = Random.Shared.NextDouble() * 360.0;
-        const double s = 0.84, v = 1.0;
-        double c = v * s;
-        double x = c * (1 - Math.Abs((hue / 60.0) % 2 - 1));
-        double m = v - c;
-        double r, g, b;
-        if (hue < 60) { r = c; g = x; b = 0; }
-        else if (hue < 120) { r = x; g = c; b = 0; }
-        else if (hue < 180) { r = 0; g = c; b = x; }
-        else if (hue < 240) { r = 0; g = x; b = c; }
-        else if (hue < 300) { r = x; g = 0; b = c; }
-        else { r = c; g = 0; b = x; }
-        return ((byte)Math.Clamp((r + m) * 255, 0, 255),
-                (byte)Math.Clamp((g + m) * 255, 0, 255),
-                (byte)Math.Clamp((b + m) * 255, 0, 255));
+        int rgb = LightingRulesNative.HsvHueColor(Random.Shared.NextDouble() * 360.0);
+        return ((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF));
     }
 
     private void ReactiveOutputLoop(CancellationToken token)
