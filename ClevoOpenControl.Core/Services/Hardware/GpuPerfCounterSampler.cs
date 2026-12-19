@@ -1,101 +1,60 @@
-using System.Diagnostics;
-
 namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
-/// Samples the Windows "GPU Engine" utilization counters per engine instance while keeping
-/// each PerformanceCounter alive between polls. A rate counter needs two reads before it
-/// returns a percentage; creating a new counter and calling NextValue once always returns 0.
-/// The same counter instances serve GPU usage and neural engine (NPU) usage.
+/// Samples the Windows "GPU Engine" utilization counters per engine instance. A single PDH
+/// wildcard query replaces hundreds of per-instance PerformanceCounter objects, keeping
+/// polling cheap on systems with many GPU engine instances.
 /// </summary>
 internal sealed class GpuPerfCounterSampler : IDisposable
 {
-    private const string CategoryName = "GPU Engine";
-    private const string CounterName = "Utilization Percentage";
-    private static readonly TimeSpan InstanceCacheLifetime = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan SampleReuseWindow = TimeSpan.FromSeconds(1.5);
     private readonly object _gate = new();
-    private readonly Dictionary<string, PerformanceCounter> _counters = new(StringComparer.OrdinalIgnoreCase);
-    private string[] _instances = [];
-    private DateTime _instancesAtUtc = DateTime.MinValue;
+    private readonly PdhCounterQuery _query = new("GPU Engine", "Utilization Percentage");
+    private (string Name, double Value)[] _sample = [];
+    private DateTime _sampleAtUtc = DateTime.MinValue;
     private bool _disposed;
 
     /// <summary>
-    /// Returns the cached GPU Engine instance names (refreshed at most every 4 s) so callers
-    /// can discover process IDs without enumerating the performance category a second time.
+    /// Returns the GPU Engine instance names from a recent sample so callers can discover
+    /// process IDs without enumerating the performance category a second time.
     /// </summary>
     public string[] GetCachedInstanceNames()
     {
         lock (_gate)
         {
             if (_disposed) return [];
-            EnsureInstancesLocked();
-            return _instances;
+            EnsureSampleLocked();
+            return _sample.Select(s => s.Name).ToArray();
         }
     }
 
-    private void EnsureInstancesLocked()
+    private void EnsureSampleLocked()
     {
-        if (_instances.Length != 0 && DateTime.UtcNow - _instancesAtUtc < InstanceCacheLifetime) return;
-        try
-        {
-            _instances = new PerformanceCounterCategory(CategoryName).GetInstanceNames();
-            _instancesAtUtc = DateTime.UtcNow;
-        }
-        catch { }
+        if (DateTime.UtcNow - _sampleAtUtc < SampleReuseWindow) return;
+        var collected = new List<(string Name, double Value)>();
+        if (_query.Read((name, value) => collected.Add((name, value))))
+            _sample = collected.ToArray();
+        else
+            _sample = [];
+        _sampleAtUtc = DateTime.UtcNow;
     }
 
     /// <summary>
-    /// Sums utilization per process across matching GPU Engine instances. Newly created rate
-    /// counters are primed and given a short sampling window so the first call still returns
-    /// a usable reading. The returned values are clamped to 0..100 per process.
+    /// Sums utilization per process across matching GPU Engine instances, clamped to 0..100.
     /// </summary>
     public IReadOnlyDictionary<int, double> SampleProcessUtilization(Func<string, bool> instanceFilter)
     {
         lock (_gate)
         {
             if (_disposed) return new Dictionary<int, double>();
-            EnsureInstancesLocked();
-            if (_instances.Length == 0) return new Dictionary<int, double>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var matching = new List<PerformanceCounter>();
-            bool primed = false;
-            foreach (string instance in _instances)
-            {
-                if (!instanceFilter(instance)) continue;
-                seen.Add(instance);
-                if (_counters.TryGetValue(instance, out var existing))
-                {
-                    matching.Add(existing);
-                    continue;
-                }
-                try
-                {
-                    var counter = new PerformanceCounter(CategoryName, CounterName, instance, readOnly: true);
-                    _ = counter.NextValue();
-                    _counters[instance] = counter;
-                    matching.Add(counter);
-                    primed = true;
-                }
-                catch { }
-            }
-            if (primed && matching.Count > 0) Thread.Sleep(220);
-            if (_counters.Count > 0)
-            {
-                foreach (string stale in _counters.Keys.Where(k => !seen.Contains(k)).ToList())
-                    RemoveLocked(stale);
-            }
+            EnsureSampleLocked();
             var result = new Dictionary<int, double>();
-            foreach (var counter in matching)
+            foreach (var (name, value) in _sample)
             {
-                try
-                {
-                    double value = counter.NextValue();
-                    if (!double.IsFinite(value) || value <= 0) continue;
-                    int pid = ParsePid(counter.InstanceName);
-                    if (pid <= 4) continue;
-                    result[pid] = result.TryGetValue(pid, out var sum) ? sum + value : value;
-                }
-                catch { }
+                if (value <= 0 || !instanceFilter(name)) continue;
+                int pid = ParsePid(name);
+                if (pid <= 4) continue;
+                result[pid] = result.TryGetValue(pid, out var sum) ? sum + value : value;
             }
             foreach (int pid in result.Keys.ToList())
                 result[pid] = Math.Clamp(result[pid], 0, 100);
@@ -113,67 +72,24 @@ internal sealed class GpuPerfCounterSampler : IDisposable
 
     /// <summary>
     /// Returns the maximum utilization among matching GPU Engine instances, or null when no
-    /// matching instance exists or the counters cannot be read. A newly seen instance is primed
-    /// and reports 0 until the next sample; the returned value is always clamped to 0..100.
+    /// matching instance exists or the counters cannot be read. The value is clamped to 0..100.
     /// </summary>
     public double? SampleMaxUtilization(Func<string, bool> instanceFilter)
     {
         lock (_gate)
         {
             if (_disposed) return null;
-            EnsureInstancesLocked();
-            if (_instances.Length == 0) return null;
-            string[] instances = _instances;
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            EnsureSampleLocked();
             double max = 0;
             bool accessible = false;
-            foreach (string instance in instances)
+            foreach (var (name, value) in _sample)
             {
-                if (!instanceFilter(instance)) continue;
-                seen.Add(instance);
-                if (_counters.TryGetValue(instance, out var existing))
-                {
-                    try
-                    {
-                        double value = existing.NextValue();
-                        if (double.IsFinite(value) && value >= 0)
-                        {
-                            max = Math.Max(max, value);
-                            accessible = true;
-                        }
-                    }
-                    catch
-                    {
-                        RemoveLocked(instance);
-                    }
-                    continue;
-                }
-
-                try
-                {
-                    // Prime the rate counter; the next poll returns the real percentage.
-                    var counter = new PerformanceCounter(CategoryName, CounterName, instance, readOnly: true);
-                    _ = counter.NextValue();
-                    _counters[instance] = counter;
-                    accessible = true;
-                }
-                catch { }
-            }
-
-            if (_counters.Count > 0)
-            {
-                foreach (string stale in _counters.Keys.Where(k => !seen.Contains(k)).ToList())
-                    RemoveLocked(stale);
+                if (!instanceFilter(name)) continue;
+                accessible = true;
+                if (value > max) max = value;
             }
             return accessible ? Math.Clamp(max, 0, 100) : null;
         }
-    }
-
-    private void RemoveLocked(string instance)
-    {
-        if (!_counters.Remove(instance, out var counter)) return;
-        try { counter.Dispose(); } catch { }
     }
 
     public void Dispose()
@@ -182,11 +98,8 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            foreach (var counter in _counters.Values)
-            {
-                try { counter.Dispose(); } catch { }
-            }
-            _counters.Clear();
+            _sample = [];
+            try { _query.Dispose(); } catch { }
         }
     }
 }

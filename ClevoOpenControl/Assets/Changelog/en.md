@@ -1,3 +1,6 @@
+## 0.0.3.6
+- Replaced per-instance GPU Engine performance counters with a single PDH query to reduce CPU usage.
+
 ## 0.0.3.5
 - Keep LibreHardwareMonitor as an optional fallback for GPU sensors not reported by NVIDIA or Windows.
 - Avoid probing GPU Engine counters during startup and defer NPU usage sampling.
