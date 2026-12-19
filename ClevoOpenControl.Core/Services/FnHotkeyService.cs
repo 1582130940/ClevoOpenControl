@@ -243,15 +243,16 @@ public sealed class FnHotkeyService : IDisposable
     {
         int offset = 0;
         int length = (int)bytesRead;
-        while (offset + 56 <= length && !token.IsCancellationRequested)
+        if (length > buffer.Length) length = buffer.Length;
+        while (length - offset >= 56 && !token.IsCancellationRequested)
         {
             int recordLength = BitConverter.ToInt32(buffer, offset);
-            if (recordLength < 64 || offset + recordLength > length) break;
+            if (recordLength < 64 || recordLength > length - offset) break;
             uint recordNumber = BitConverter.ToUInt32(buffer, offset + 8);
             if (recordNumber != cursor) { cursor = recordNumber; }
             int numStrings = BitConverter.ToUInt16(buffer, offset + 26);
             int stringOffset = BitConverter.ToInt32(buffer, offset + 36);
-            if (stringOffset > 56 && offset + stringOffset < length)
+            if (stringOffset > 56 && stringOffset < recordLength)
             {
                 if (TryReadWide(buffer, offset + 56, offset + recordLength, out var source) && source == SourceName &&
                     numStrings == 1)

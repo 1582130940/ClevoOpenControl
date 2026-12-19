@@ -56,7 +56,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.3.22 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.3.23 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -76,7 +76,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.3.22" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.3.23" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -141,6 +141,9 @@ public static class AppEnvironment
                     foreach (var stale in RecentLogKeys.Where(pair => now - pair.Value >= LogDedupWindow)
                                  .Select(pair => pair.Key).ToArray())
                         RecentLogKeys.Remove(stale);
+                    // All entries can be fresh under a burst of distinct messages; cap the cache
+                    // so it stays bounded instead of growing with every unique key.
+                    if (RecentLogKeys.Count >= 512) RecentLogKeys.Clear();
                 }
                 RecentLogKeys[key] = now;
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
@@ -173,6 +176,8 @@ public static class AppEnvironment
     {
         lock (LogOnceGate)
         {
+            // Bound the set so repeated unique keys cannot grow it without limit.
+            if (LoggedOnceKeys.Count >= 1024) return;
             if (!LoggedOnceKeys.Add(key)) return;
         }
         Log(message, ex);

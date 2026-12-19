@@ -160,6 +160,7 @@ public sealed class PerKeyEffectEngine : IDisposable
         if (AppEnvironment.IsSafeMode) return true;
         if (effect is not (KeyboardEffect.Ripple or KeyboardEffect.FadeInOut)) return false;
         Stop();
+        bool started = true;
         lock (_gate)
         {
             var hid = PerKeyHidService.TryOpen(out var error);
@@ -200,14 +201,18 @@ public sealed class PerKeyEffectEngine : IDisposable
             _hookThread = new Thread(KeyboardHookThread) { IsBackground = true, Name = "PerKeyReactiveHook" };
             _hookThread.Start();
             bool ready = _hookReady.Wait(TimeSpan.FromSeconds(2));
-            if (!ready || _hookFailed)
-            {
-                AppEnvironment.Log($"Per-key {effect} keyboard hook failed to start");
-                StopLockedFields();
-                return false;
-            }
-            return true;
+            if (ready && !_hookFailed) return true;
+            AppEnvironment.Log($"Per-key {effect} keyboard hook failed to start");
+            started = false;
         }
+        if (!started)
+        {
+            // Worker threads were already started; stop and join them normally instead of
+            // disposing their CTS/event collection while they may still be running.
+            Stop();
+            return false;
+        }
+        return true;
     }
 
     /// <summary>Stops any running effect and releases its HID handle / keyboard hook.</summary>
@@ -243,6 +248,9 @@ public sealed class PerKeyEffectEngine : IDisposable
         JoinQuietly(eventWorker);
         JoinQuietly(worker);
         JoinQuietly(hookThread);
+        bool eventWorkerAlive = eventWorker is { IsAlive: true };
+        bool workerAlive = worker is { IsAlive: true };
+        bool hookThreadAlive = hookThread is { IsAlive: true };
 
         lock (_gate)
         {
@@ -255,11 +263,18 @@ public sealed class PerKeyEffectEngine : IDisposable
             lock (_frameLock) { _blinkFrameValid = false; }
             try { _hid?.Dispose(); } catch { }
             _hid = null;
-            _hook = IntPtr.Zero;
-            _hookProc = null;
-            try { events?.Dispose(); } catch { }
+            // A timed-out hook thread still owns the native callback and hook handle; keep the
+            // delegate rooted and let the thread's finally block unhook so the OS cannot call
+            // into a collected delegate or an already-cleared hook handle.
+            if (!hookThreadAlive)
+            {
+                _hook = IntPtr.Zero;
+                _hookProc = null;
+            }
+            // Do not dispose synchronization objects while a worker may still be using them.
+            if (!eventWorkerAlive) { try { events?.Dispose(); } catch { } }
+            if (!workerAlive && !eventWorkerAlive) { try { cts?.Dispose(); } catch { } }
             try { hookReady?.Dispose(); } catch { }
-            try { cts?.Dispose(); } catch { }
         }
     }
 
@@ -477,6 +492,7 @@ public sealed class PerKeyEffectEngine : IDisposable
             }
         }
         catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
         catch (Exception ex) { AppEnvironment.Log("Per-key reactive output failed", ex); }
     }
 

@@ -16,6 +16,7 @@ public sealed class SettingsService
         AllowTrailingCommas = true,
     };
 
+    private const long MaxSettingsBytes = 4 * 1024 * 1024;
     private readonly object _gate = new();
     private AppSettings _current;
 
@@ -34,6 +35,13 @@ public sealed class SettingsService
         {
             if (File.Exists(AppEnvironment.SettingsFile))
             {
+                var info = new FileInfo(AppEnvironment.SettingsFile);
+                if (!info.Exists) return new AppSettings();
+                if (info.Length > MaxSettingsBytes)
+                {
+                    AppEnvironment.Log($"Settings file ignored: {info.Length} bytes exceeds {MaxSettingsBytes}");
+                    return new AppSettings();
+                }
                 var json = File.ReadAllText(AppEnvironment.SettingsFile);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded is not null)

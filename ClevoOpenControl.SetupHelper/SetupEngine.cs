@@ -587,7 +587,7 @@ public static class SetupEngine
             string escaped = instancePrefix.Replace("\\", "\\\\");
             using var searcher = new ManagementObjectSearcher(
                 $"SELECT DriverVersion, InfName FROM Win32_PnPSignedDriver WHERE DeviceID LIKE '{escaped}%'");
-            foreach (ManagementObject obj in searcher.Get())
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 Version.TryParse(obj["DriverVersion"]?.ToString(), out var v);
                 var inf = obj["InfName"]?.ToString();

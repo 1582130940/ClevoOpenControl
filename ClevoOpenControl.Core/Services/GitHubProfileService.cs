@@ -149,10 +149,18 @@ public static class GitHubProfileService
         try
         {
             if (!File.Exists(CachePath)) return fallback;
+            var cacheInfo = new FileInfo(CachePath);
+            if (!cacheInfo.Exists || cacheInfo.Length > 256 * 1024) return fallback;
             var info = JsonSerializer.Deserialize<GitHubProfileInfo>(File.ReadAllText(CachePath));
             if (info is null || string.IsNullOrWhiteSpace(info.Login)) return fallback;
-            if (!string.IsNullOrWhiteSpace(info.AvatarPath) && !File.Exists(info.AvatarPath))
-                info.AvatarPath = string.Empty;
+            // Never trust an arbitrary path from the cache file: only the managed avatar path is valid.
+            if (!string.IsNullOrWhiteSpace(info.AvatarPath))
+            {
+                string expected = Path.GetFullPath(AvatarPath);
+                string actual = Path.GetFullPath(info.AvatarPath);
+                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase) || !File.Exists(expected))
+                    info.AvatarPath = string.Empty;
+            }
             return info;
         }
         catch { return fallback; }
