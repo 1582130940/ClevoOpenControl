@@ -1,3 +1,6 @@
+## 0.0.3.1
+- Split DCHU protocol, OS hardware providers and trend history codec into focused modules.
+
 ## 0.0.3.0
 - Fixed startup, shutdown and single-instance cleanup issues.
 - Fixed tray, setup helper and telemetry stability issues.
