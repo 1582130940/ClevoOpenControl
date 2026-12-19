@@ -878,7 +878,9 @@ public sealed partial class HardwareService
         return (caps, num, scroll);
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(restoreFanAuto: true);
+
+    public void Dispose(bool restoreFanAuto)
     {
         PerKeyEffectEngine? perKeyEngine;
         lock (_perKeyEngineGate)
@@ -888,8 +890,9 @@ public sealed partial class HardwareService
         }
         try { perKeyEngine?.Dispose(); } catch { }
         try { StopPerKeyEffect(); } catch { }
-        // Never leave a manual C1 override behind for the next process or after exiting.
-        if (_manualFanOverride)
+        // Never leave a manual C1 override behind for the next process or after exiting, except
+        // during an installer handoff where the next instance re-adopts the current fan duty.
+        if (restoreFanAuto && _manualFanOverride)
         {
             try { RestoreFirmwareFanAuto(); } catch { }
         }

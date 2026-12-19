@@ -18,7 +18,9 @@ public sealed class TelemetryService : IDisposable
     private DateTime _lhmPollNotBefore = DateTime.UtcNow.AddSeconds(5);
     private LhmGpuSample? _cachedLhmSample;
     private DateTime _lastNpuPoll = DateTime.MinValue;
-    private DateTime _npuPollNotBefore = DateTime.UtcNow.AddSeconds(8);
+    // The first GPU Engine counter query loads the Windows provider (~0.3-1 s CPU); the app
+    // defers it briefly so opening the app or starting at logon stays quiet.
+    private DateTime _npuPollNotBefore = DateTime.MinValue;
     private volatile bool _supplementalSensorsEnabled = true;
     private FanStatus _cachedFans = new();
     private volatile bool _disposed;
@@ -37,10 +39,11 @@ public sealed class TelemetryService : IDisposable
         set => _supplementalSensorsEnabled = value;
     }
 
-    public TelemetryService(HardwareService hardware, int intervalMs = 2000)
+    public TelemetryService(HardwareService hardware, int intervalMs = 2000, bool deferNpuSampling = false)
     {
         _hardware = hardware;
         _intervalMs = Math.Clamp(intervalMs, 500, 10000);
+        if (deferNpuSampling) _npuPollNotBefore = DateTime.UtcNow.AddSeconds(8);
         SeedNames();
         _timer = new System.Threading.Timer(_ => _ = TimerPollAsync(), null, 300, _intervalMs);
     }

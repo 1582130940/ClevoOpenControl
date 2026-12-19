@@ -13,6 +13,7 @@ public partial class App : Application
 {
     private static string EventPrefix => AppEnvironment.IsSafeMode ? @"Local\ClevoOpenControl.Safe." : @"Local\ClevoOpenControl.";
     private static string ExitRequestEventName => EventPrefix + "ExitRequest";
+    private static string ExitKeepFanEventName => EventPrefix + "ExitKeepFan";
     private static string ExitedEventName => EventPrefix + "Exited";
     private static string ShowRequestEventName => EventPrefix + "ShowRequest";
 
@@ -24,6 +25,7 @@ public partial class App : Application
     private RegisteredWaitHandle? _showWait;
     private bool _ownsMutex;
     private bool _exitRequested;
+    private bool _keepFanOnExit;
     private bool _forceShow;
     private DateTime _lastModeCycleUtc = DateTime.MinValue;
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
@@ -49,7 +51,14 @@ public partial class App : Application
         // Installer/maintenance CLI switches: run silently and exit without showing a window.
         if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
         {
-            RequestRunningInstanceExit();
+            bool keepFan = e.Args.Any(a => a.Equals("--handoff", StringComparison.OrdinalIgnoreCase));
+            RequestRunningInstanceExit(keepFan);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase)))
+        {
+            await FanHandoffService.RestoreIfNotRunningAsync();
             Shutdown(0);
             return;
         }
@@ -65,6 +74,18 @@ public partial class App : Application
         if (e.Args.Any(a => a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase)))
         {
             AutoStartService.SetEnabled(false);
+            FanHandoffService.CancelRestore();
+            try
+            {
+                // Uninstall path: make sure any running instance exits with normal fan restore,
+                // then restore firmware fan control directly in case the installer's close
+                // command already used the update handoff.
+                RequestRunningInstanceExit(keepFan: false);
+                using var hw = new HardwareService(new SettingsService());
+                await hw.InitializeAsync().ConfigureAwait(true);
+                if (hw.Capabilities.HasFanControl) hw.RestoreFirmwareFanAuto();
+            }
+            catch (Exception ex) { AppEnvironment.Log("Uninstall fan restore failed", ex); }
             Shutdown(0);
             return;
         }
@@ -196,7 +217,7 @@ public partial class App : Application
             AppServices.Settings.Save();
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
-            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000))
+            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
         { Paused = true, SupplementalSensorsEnabled = settings.SupplementalGpuSensors };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
@@ -229,6 +250,7 @@ public partial class App : Application
             }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
+        if (!AppEnvironment.IsSafeMode) FanHandoffService.CancelRestore();
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasKeyboardLed)
         {
             // FnKey/CC re-arm the keyboard idle-off timer at startup; this also wakes the
@@ -624,7 +646,7 @@ public partial class App : Application
 
     public void RequestExit() => ExitApplication();
 
-    private void ExitApplication()
+    private void ExitApplication(bool keepFanControl = false)
     {
         if (_exitRequested) return;
         _exitRequested = true;
@@ -633,14 +655,17 @@ public partial class App : Application
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
-        try { AppServices.FanController?.Dispose(); } catch { }
+        bool keepFan = keepFanControl && !AppEnvironment.IsSafeMode && AppServices.Hardware.HasManualFanOverride;
+        _keepFanOnExit = keepFan;
+        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !keepFan); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
-        try { AppServices.Hardware.Dispose(); } catch { }
+        try { AppServices.Hardware.Dispose(restoreFanAuto: !keepFan); } catch { }
         try { AppServices.Settings.Save(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
+        if (keepFan) { try { FanHandoffService.ScheduleRestore(); } catch { } }
         Shutdown(0);
     }
 
@@ -727,19 +752,29 @@ public partial class App : Application
         e.Handled = true;
     }
 
-    private static void RequestRunningInstanceExit()
+    private static void RequestRunningInstanceExit(bool keepFan = false)
     {
         try
         {
             if (!EventWaitHandle.TryOpenExisting(ExitRequestEventName, out var request)) return;
             using (request)
             {
-                request.Set();
-                // Wait until the running instance has finished saving settings and releasing hardware.
-                if (EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited))
+                EventWaitHandle? keepFanEvent = null;
+                if (keepFan)
                 {
-                    using (exited) exited.WaitOne(TimeSpan.FromSeconds(10));
+                    keepFanEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ExitKeepFanEventName, out _);
+                    keepFanEvent.Set();
                 }
+                try
+                {
+                    request.Set();
+                    // Wait until the running instance has finished saving settings and releasing hardware.
+                    if (EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited))
+                    {
+                        using (exited) exited.WaitOne(TimeSpan.FromSeconds(10));
+                    }
+                }
+                finally { keepFanEvent?.Dispose(); }
             }
         }
         catch { }
@@ -754,7 +789,17 @@ public partial class App : Application
             _exitedEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitedEventName);
             _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequestEvent, (_, timedOut) =>
             {
-                if (!timedOut) Dispatcher.BeginInvoke(ExitApplication);
+                if (timedOut) return;
+                bool keepFan = false;
+                try
+                {
+                    if (EventWaitHandle.TryOpenExisting(ExitKeepFanEventName, out var keepFanEvent))
+                    {
+                        using (keepFanEvent) keepFan = keepFanEvent.WaitOne(0);
+                    }
+                }
+                catch { }
+                Dispatcher.BeginInvoke(() => ExitApplication(keepFan));
             }, null, Timeout.Infinite, executeOnlyOnce: false);
             _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequestEvent, (_, timedOut) =>
             {
@@ -773,12 +818,12 @@ public partial class App : Application
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
-        try { AppServices.FanController?.Dispose(); } catch { }
+        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !_keepFanOnExit); } catch { }
         try { AppServices.Telemetry?.Dispose(); } catch { }
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
-        try { AppServices.Hardware.Dispose(); } catch { }
+        try { AppServices.Hardware.Dispose(restoreFanAuto: !_keepFanOnExit); } catch { }
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();
         // Signal the installer's closeCommand helper only after cleanup has completed.

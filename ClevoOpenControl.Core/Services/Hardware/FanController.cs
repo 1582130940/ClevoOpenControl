@@ -161,7 +161,7 @@ public sealed class FanController : IDisposable
     }
 
     /// <summary>Must be called while holding <see cref="_gate"/>.</summary>
-    private void DeactivateLocked()
+    private void DeactivateLocked(bool restoreFirmwareAuto = true)
     {
         if (!_active) return;
         _active = false;
@@ -171,6 +171,7 @@ public sealed class FanController : IDisposable
         _targetDuties = [];
         _lastWrittenDuties = [];
         _consecutiveWriteFailures = 0;
+        if (!restoreFirmwareAuto) return;
         bool restored = false;
         try { restored = _hardware.RestoreFirmwareFanAuto(); } catch { }
         if (!restored)
@@ -427,12 +428,34 @@ public sealed class FanController : IDisposable
         return Math.Clamp(duty, 0, 100);
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(restoreFirmwareAuto: true);
+
+    /// <summary>
+    /// Stops the scheduler. <paramref name="restoreFirmwareAuto"/> is false only for an
+    /// installer handoff, where the next instance re-adopts the manual duty and a fallback
+    /// task restores firmware auto if the app does not come back.
+    /// </summary>
+    public void Dispose(bool restoreFirmwareAuto)
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        // Give the fan channels back to firmware before the process goes away; otherwise a
-        // leftover C1 manual duty would keep overriding Auto/Max after COC exits.
-        try { Deactivate(); } catch { }
+        if (restoreFirmwareAuto)
+        {
+            // Give the fan channels back to firmware before the process goes away; otherwise a
+            // leftover C1 manual duty would keep overriding Auto/Max after COC exits.
+            try { Deactivate(); } catch { }
+        }
+        else
+        {
+            _stopRequested = true;
+            try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+            bool locked = false;
+            try { locked = _gate.Wait(1500); } catch { }
+            if (locked)
+            {
+                try { DeactivateLocked(restoreFirmwareAuto: false); }
+                finally { _gate.Release(); }
+            }
+        }
         _active = false;
         try { _timer.Dispose(); } catch { }
         try { _dgpu.Dispose(); } catch { }
