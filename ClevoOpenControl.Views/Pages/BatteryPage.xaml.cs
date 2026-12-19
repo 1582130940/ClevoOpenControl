@@ -17,6 +17,7 @@ public partial class BatteryPage : UserControl
     private bool _initialized;
     private bool _chargeReadFailed;
     private bool _trendRangeInitializing;
+    private int _refreshBusy;
 
     public BatteryPage()
     {
@@ -122,6 +123,7 @@ public partial class BatteryPage : UserControl
 
     private async Task RefreshPageAsync()
     {
+        if (Interlocked.Exchange(ref _refreshBusy, 1) == 1) return;
         try
         {
             var cap = AppServices.Hardware.Capabilities;
@@ -179,6 +181,7 @@ public partial class BatteryPage : UserControl
             });
         }
         catch (Exception ex) { AppEnvironment.Log("Battery refresh failed", ex); }
+        finally { Interlocked.Exchange(ref _refreshBusy, 0); }
     }
 
     private void RenderBattery(BatteryDetailedInfo? info)
