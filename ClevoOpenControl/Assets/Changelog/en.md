@@ -1,3 +1,6 @@
+## 0.0.3.25
+- Moved release version and tag rules to the Rust native core.
+
 ## 0.0.3.24
 - Hardened external URL opening, profile cache and avatar handling, and response size limits.
 
