@@ -121,12 +121,9 @@
                             <TextBlock x:Name="OsdOpacityValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
-                            <Slider x:Name="OsdDurationSlider" Grid.Column="1" Minimum="1" Maximum="5" SmallChange="1" LargeChange="1"
-                                    TickFrequency="1" IsSnapToTickEnabled="True" TickPlacement="BottomRight"
-                                    ValueChanged="OsdDurationSlider_ValueChanged" VerticalAlignment="Center" />
-                            <TextBlock x:Name="OsdDurationValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="OsdDurationLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ComboBox x:Name="OsdDurationCombo" Grid.Column="1" SelectionChanged="OsdDurationCombo_SelectionChanged" />
                         </Grid>
                     </StackPanel>
                 </Border>

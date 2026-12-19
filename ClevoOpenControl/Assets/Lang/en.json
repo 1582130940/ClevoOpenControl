@@ -391,6 +391,7 @@
   "Overview.MemorySlots": "{0} of {1} slots populated",
   "Settings.Osd.Duration": "Display duration",
   "Osd.DurationValue": "{0:0} s",
+  "Osd.DurationValueDefault": "{0:0} s (default)",
   "Lighting.Effect.PerKey": "Per-key",
   "Lighting.PaintColor": "Paint color",
   "Lighting.PerKey.Hint": "Click or drag keys to paint; applied to the keyboard",

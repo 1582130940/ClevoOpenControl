@@ -10,7 +10,8 @@ public sealed class AppSettings
 
     public bool OsdEnabled { get; set; } = true;
     public int OsdOpacity { get; set; } = 50; // 0..100 percent
-    public int OsdDurationMs { get; set; } = 2000; // integer seconds, 1000..5000 ms (default 2 s)
+    public const int DefaultOsdDurationMs = 2000;
+    public int OsdDurationMs { get; set; } = DefaultOsdDurationMs; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
     public int SettingsSchema { get; set; } = 13;
     public bool FirstRunCompleted { get; set; }
