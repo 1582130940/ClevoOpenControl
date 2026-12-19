@@ -1,3 +1,6 @@
+## 0.0.3.15
+- Audited the Rust core and optimized CRC32, fan curve evaluation and per-key matrix handling.
+
 ## 0.0.3.14
 - Moved keyboard lighting encoding and light bar rules to the Rust native core.
 
