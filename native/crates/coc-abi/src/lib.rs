@@ -2,10 +2,12 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::fan_curve;
+use coc_protocol as protocol;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 const MAX_POINTS: usize = 256;
+const MAX_PACKET: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,9 +182,114 @@ pub unsafe extern "C" fn coc_fan_curve_is_cc_default(
     }
 }
 
+unsafe fn packet_slice<'a>(ptr: *const u8, len: i32) -> Option<&'a [u8]> {
+    if len < 0 || len as usize > MAX_PACKET {
+        return None;
+    }
+    if len == 0 {
+        return Some(&[]);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, len as usize))
+}
+
+unsafe fn optional_packet<'a>(ptr: *const u8, len: i32) -> Option<Option<&'a [u8]>> {
+    if ptr.is_null() {
+        return Some(None);
+    }
+    packet_slice(ptr, len).map(Some)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_validate_app_range(page: i32, offset: i32, length: i32) -> i32 {
+    if protocol::validate_app_range(page, offset, length) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_validate_linear_range(address: i32, length: i32) -> i32 {
+    if protocol::validate_linear_range(address, length) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_dchu_validate_set_data(cmd: i32, payload: *const u8, length: i32) -> i32 {
+    let Some(bytes) = packet_slice(payload, length) else {
+        return 0;
+    };
+    if protocol::validate_set_data(cmd, bytes, length) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_is_allowed_package(sub_command: i32) -> i32 {
+    if protocol::is_allowed_package(sub_command) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_is_mutating_package(sub_command: i32) -> i32 {
+    if protocol::is_mutating_package(sub_command) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_package_duplicate_window(sub_command: i32) -> i32 {
+    protocol::package_duplicate_window(sub_command)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_dchu_validate_fan_table_pair(data: *const u8, len: i32) -> i32 {
+    let Some(bytes) = packet_slice(data, len) else {
+        return 0;
+    };
+    if protocol::validate_fan_table_pair(bytes) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_dchu_validate_package_input(
+    sub_command: i32,
+    input: *const u8,
+    len: i32,
+) -> i32 {
+    let Some(optional) = optional_packet(input, len) else {
+        return 0;
+    };
+    if protocol::validate_package_input(sub_command, optional) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_dchu_is_ec_version_request(payload: *const u8, len: i32) -> i32 {
+    let Some(bytes) = packet_slice(payload, len) else {
+        return 0;
+    };
+    if protocol::is_ec_version_request(bytes) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_dchu_hash_payload(seed: i32, data: *const u8, len: i32) -> u32 {
+    let Some(bytes) = packet_slice(data, len) else {
+        return 0;
+    };
+    protocol::hash_payload(seed, bytes, len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protocol_abi_round_trip() {
+        assert_eq!(coc_dchu_validate_app_range(15, 255, 1), 1);
+        assert_eq!(coc_dchu_validate_linear_range(4096, 1), 0);
+        assert_eq!(coc_dchu_package_duplicate_window(41), 300);
+        assert_eq!(coc_dchu_is_allowed_package(41), 1);
+        let mut req = [0u8; 256];
+        req[0] = 1;
+        req[1] = 1;
+        req[6] = 222;
+        assert_eq!(unsafe { coc_dchu_is_ec_version_request(req.as_ptr(), 256) }, 1);
+        let mut cam = [1u8, 0, 0, 0];
+        assert_eq!(unsafe { coc_dchu_validate_set_data(34, cam.as_mut_ptr(), 4) }, 1);
+        assert_eq!(unsafe { coc_dchu_hash_payload(7, cam.as_ptr(), 4) }, protocol::hash_payload(7, &cam, 4));
+    }
 
     #[test]
     fn abi_round_trip_default_and_evaluate() {
