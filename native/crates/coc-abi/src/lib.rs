@@ -2,13 +2,16 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::fan_curve;
+use coc_core::trend_codec;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
+const MAX_TREND_POINTS: usize = 1_000_000;
+const MAX_TREND_BYTES: usize = 64 * 1024 * 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,6 +361,202 @@ pub extern "C" fn coc_fan_slew_duty(
     safety::slew_duty(current, target, dt_seconds, cpu_slope, gpu_slope, max_temp)
 }
 
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CocTrendPoint {
+    pub timestamp_binary: i64,
+    pub cpu_temperature: f64,
+    pub gpu_temperature: f64,
+    pub cpu_power: f64,
+    pub gpu_power: f64,
+    pub battery_percent: f64,
+    pub battery_charge: f64,
+    pub battery_discharge: f64,
+    pub cpu_fan: i32,
+    pub gpu_fan: i32,
+}
+
+impl From<CocTrendPoint> for trend_codec::TrendPoint {
+    fn from(p: CocTrendPoint) -> Self {
+        Self {
+            timestamp_binary: p.timestamp_binary,
+            cpu_temperature: p.cpu_temperature,
+            gpu_temperature: p.gpu_temperature,
+            cpu_power: p.cpu_power,
+            gpu_power: p.gpu_power,
+            battery_percent: p.battery_percent,
+            battery_charge: p.battery_charge,
+            battery_discharge: p.battery_discharge,
+            cpu_fan: p.cpu_fan,
+            gpu_fan: p.gpu_fan,
+        }
+    }
+}
+
+impl From<trend_codec::TrendPoint> for CocTrendPoint {
+    fn from(p: trend_codec::TrendPoint) -> Self {
+        Self {
+            timestamp_binary: p.timestamp_binary,
+            cpu_temperature: p.cpu_temperature,
+            gpu_temperature: p.gpu_temperature,
+            cpu_power: p.cpu_power,
+            gpu_power: p.gpu_power,
+            battery_percent: p.battery_percent,
+            battery_charge: p.battery_charge,
+            battery_discharge: p.battery_discharge,
+            cpu_fan: p.cpu_fan,
+            gpu_fan: p.gpu_fan,
+        }
+    }
+}
+
+unsafe fn trend_point_slice<'a>(
+    ptr: *const CocTrendPoint,
+    count: i32,
+) -> Option<&'a [CocTrendPoint]> {
+    if count < 0 || count as usize > MAX_TREND_POINTS {
+        return None;
+    }
+    if count == 0 {
+        return Some(&[]);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, count as usize))
+}
+
+unsafe fn trend_out_slice<'a>(
+    ptr: *mut CocTrendPoint,
+    capacity: i32,
+) -> Option<&'a mut [CocTrendPoint]> {
+    if capacity < 0 || capacity as usize > MAX_TREND_POINTS {
+        return None;
+    }
+    if capacity == 0 {
+        return Some(&mut []);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts_mut(ptr, capacity as usize))
+}
+
+unsafe fn trend_bytes<'a>(ptr: *const u8, len: i32) -> Option<&'a [u8]> {
+    if len < 0 || len as usize > MAX_TREND_BYTES {
+        return None;
+    }
+    if len == 0 {
+        return Some(&[]);
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    Some(slice::from_raw_parts(ptr, len as usize))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_trend_encode_record(
+    point: *const CocTrendPoint,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    if point.is_null() || capacity < 0 || capacity as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    if capacity == 0 || out.is_null() {
+        return -1;
+    }
+    let point: trend_codec::TrendPoint = (*point).into();
+    let out_slice = slice::from_raw_parts_mut(out, capacity as usize);
+    trend_codec::encode_point_record(&point, out_slice)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_trend_build_snapshot(
+    points: *const CocTrendPoint,
+    count: i32,
+    retention_minutes: i32,
+    now_binary: i64,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let Some(input) = trend_point_slice(points, count) else {
+        return -1;
+    };
+    if capacity < 0 || capacity as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    let out_slice: &mut [u8] = if capacity == 0 {
+        &mut []
+    } else if out.is_null() {
+        return -1;
+    } else {
+        slice::from_raw_parts_mut(out, capacity as usize)
+    };
+    let owned: Vec<trend_codec::TrendPoint> = input.iter().copied().map(Into::into).collect();
+    trend_codec::build_snapshot(&owned, retention_minutes, now_binary, out_slice)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_trend_decode_stream(
+    data: *const u8,
+    len: i32,
+    out_points: *mut CocTrendPoint,
+    capacity: i32,
+    out_records: *mut i32,
+    out_torn: *mut i32,
+    out_retention: *mut i32,
+) -> i32 {
+    if out_records.is_null() || out_torn.is_null() || out_retention.is_null() {
+        return -1;
+    }
+    let Some(bytes) = trend_bytes(data, len) else {
+        return -1;
+    };
+    let Some(out_slice) = trend_out_slice(out_points, capacity) else {
+        return -1;
+    };
+    let mut owned = vec![trend_codec::TrendPoint::default(); out_slice.len()];
+    let result = trend_codec::decode_stream(bytes, &mut owned);
+    *out_records = result.records;
+    *out_torn = if result.torn { 1 } else { 0 };
+    *out_retention = result.retention_minutes;
+    if result.error != 0 {
+        return result.error;
+    }
+    for (dst, src) in out_slice.iter_mut().zip(owned.iter()) {
+        *dst = (*src).into();
+    }
+    result.point_count
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_trend_decode_legacy_v1(
+    data: *const u8,
+    len: i32,
+    out_points: *mut CocTrendPoint,
+    capacity: i32,
+) -> i32 {
+    let Some(bytes) = trend_bytes(data, len) else {
+        return -1;
+    };
+    let Some(out_slice) = trend_out_slice(out_points, capacity) else {
+        return -1;
+    };
+    let mut owned = vec![trend_codec::TrendPoint::default(); out_slice.len()];
+    let result = trend_codec::decode_legacy_v1(bytes, &mut owned);
+    if result < 0 {
+        return result;
+    }
+    let count = result as usize;
+    for (dst, src) in out_slice.iter_mut().zip(owned.iter()).take(count) {
+        *dst = (*src).into();
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +592,86 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn trend_abi_round_trip() {
+        let point = CocTrendPoint {
+            timestamp_binary: 638_000_000_000_000_123,
+            cpu_temperature: 60.5,
+            gpu_temperature: f64::NAN,
+            cpu_power: 35.0,
+            gpu_power: 20.0,
+            battery_percent: 80.0,
+            battery_charge: f64::NAN,
+            battery_discharge: 10.0,
+            cpu_fan: 1800,
+            gpu_fan: -1,
+        };
+        let mut record = [0u8; 81];
+        assert_eq!(
+            unsafe { coc_trend_encode_record(&point, record.as_mut_ptr(), record.len() as i32) },
+            81
+        );
+        let header = [0x44u8, 0x4E, 0x52, 0x54, 2, 0, 0, 0, 60, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut snapshot = Vec::new();
+        snapshot.extend_from_slice(&header);
+        snapshot.extend_from_slice(&record);
+        let mut decoded = [CocTrendPoint::default(); 2];
+        let mut records = 0;
+        let mut torn = 0;
+        let mut retention = 0;
+        let n = unsafe {
+            coc_trend_decode_stream(
+                snapshot.as_ptr(),
+                snapshot.len() as i32,
+                decoded.as_mut_ptr(),
+                decoded.len() as i32,
+                &mut records,
+                &mut torn,
+                &mut retention,
+            )
+        };
+        assert_eq!(n, 1);
+        assert_eq!(records, 1);
+        assert_eq!(torn, 0);
+        assert_eq!(retention, 60);
+        assert_eq!(decoded[0].timestamp_binary, point.timestamp_binary);
+        assert_eq!(decoded[0].cpu_fan, 1800);
+        assert!(decoded[0].gpu_temperature.is_nan());
+
+        let mut built = vec![0u8; 24 + 81];
+        let written = unsafe {
+            coc_trend_build_snapshot(&point, 1, 90, 7, built.as_mut_ptr(), built.len() as i32)
+        };
+        assert_eq!(written as usize, built.len());
+        let mut decoded_legacy = [CocTrendPoint::default(); 1];
+        let mut legacy = Vec::new();
+        legacy.extend_from_slice(&0x54524E44i32.to_le_bytes());
+        legacy.extend_from_slice(&1i32.to_le_bytes());
+        legacy.extend_from_slice(&1i32.to_le_bytes());
+        legacy.extend_from_slice(&638_000_000_000_000_123i64.to_le_bytes());
+        for _ in 0..4 {
+            legacy.extend_from_slice(&1.5f64.to_le_bytes());
+        }
+        legacy.extend_from_slice(&1000i32.to_le_bytes());
+        legacy.extend_from_slice(&(-1i32).to_le_bytes());
+        for _ in 0..3 {
+            legacy.extend_from_slice(&2.5f64.to_le_bytes());
+        }
+        assert_eq!(
+            unsafe {
+                coc_trend_decode_legacy_v1(
+                    legacy.as_ptr(),
+                    legacy.len() as i32,
+                    decoded_legacy.as_mut_ptr(),
+                    1,
+                )
+            },
+            1
+        );
+        assert_eq!(decoded_legacy[0].cpu_fan, 1000);
+        assert_eq!(decoded_legacy[0].battery_discharge, 2.5);
     }
 
     #[test]
