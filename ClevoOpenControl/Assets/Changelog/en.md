@@ -1,3 +1,6 @@
+## 0.0.3.27
+- Optimized trend history decoding to write directly into caller buffers without temporary allocations.
+
 ## 0.0.3.26
 - Moved NVIDIA telemetry and power-limit output parsing to the Rust native core.
 

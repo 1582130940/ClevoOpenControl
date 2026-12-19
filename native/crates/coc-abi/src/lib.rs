@@ -1216,19 +1216,24 @@ pub unsafe extern "C" fn coc_trend_decode_stream(
     let Some(bytes) = trend_bytes(data, len) else {
         return -1;
     };
-    let Some(out_slice) = trend_out_slice(out_points, capacity) else {
+    // CocTrendPoint and trend_codec::TrendPoint are both repr(C) with identical field order
+    // and types, so decoding can write directly into the caller-owned buffer without a
+    // temporary allocation or copy.
+    let Some(_) = trend_out_slice(out_points, capacity) else {
         return -1;
     };
-    let mut owned = vec![trend_codec::TrendPoint::default(); out_slice.len()];
-    let result = trend_codec::decode_stream(bytes, &mut owned);
+    let direct = unsafe {
+        slice::from_raw_parts_mut(
+            out_points as *mut trend_codec::TrendPoint,
+            capacity as usize,
+        )
+    };
+    let result = trend_codec::decode_stream(bytes, direct);
     *out_records = result.records;
     *out_torn = if result.torn { 1 } else { 0 };
     *out_retention = result.retention_minutes;
     if result.error != 0 {
         return result.error;
-    }
-    for (dst, src) in out_slice.iter_mut().zip(owned.iter()) {
-        *dst = (*src).into();
     }
     result.point_count
 }
@@ -1243,19 +1248,16 @@ pub unsafe extern "C" fn coc_trend_decode_legacy_v1(
     let Some(bytes) = trend_bytes(data, len) else {
         return -1;
     };
-    let Some(out_slice) = trend_out_slice(out_points, capacity) else {
+    let Some(_) = trend_out_slice(out_points, capacity) else {
         return -1;
     };
-    let mut owned = vec![trend_codec::TrendPoint::default(); out_slice.len()];
-    let result = trend_codec::decode_legacy_v1(bytes, &mut owned);
-    if result < 0 {
-        return result;
-    }
-    let count = result as usize;
-    for (dst, src) in out_slice.iter_mut().zip(owned.iter()).take(count) {
-        *dst = (*src).into();
-    }
-    result
+    let direct = unsafe {
+        slice::from_raw_parts_mut(
+            out_points as *mut trend_codec::TrendPoint,
+            capacity as usize,
+        )
+    };
+    trend_codec::decode_legacy_v1(bytes, direct)
 }
 
 #[cfg(test)]
@@ -1293,6 +1295,33 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn trend_point_layout_matches_ffi() {
+        use std::mem::{align_of, offset_of, size_of};
+        assert_eq!(size_of::<CocTrendPoint>(), size_of::<trend_codec::TrendPoint>());
+        assert_eq!(align_of::<CocTrendPoint>(), align_of::<trend_codec::TrendPoint>());
+        assert_eq!(
+            offset_of!(CocTrendPoint, timestamp_binary),
+            offset_of!(trend_codec::TrendPoint, timestamp_binary)
+        );
+        assert_eq!(
+            offset_of!(CocTrendPoint, cpu_temperature),
+            offset_of!(trend_codec::TrendPoint, cpu_temperature)
+        );
+        assert_eq!(
+            offset_of!(CocTrendPoint, gpu_power),
+            offset_of!(trend_codec::TrendPoint, gpu_power)
+        );
+        assert_eq!(
+            offset_of!(CocTrendPoint, cpu_fan),
+            offset_of!(trend_codec::TrendPoint, cpu_fan)
+        );
+        assert_eq!(
+            offset_of!(CocTrendPoint, gpu_fan),
+            offset_of!(trend_codec::TrendPoint, gpu_fan)
+        );
     }
 
     #[test]
