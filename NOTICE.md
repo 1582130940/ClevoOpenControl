@@ -17,6 +17,8 @@ The following third-party components are used or bundled:
   repository. It loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`,
   `atiadlxx.dll`, `ControlLib.dll`); those libraries are not bundled.
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — MIT License. Used to build the installer.
+- **[Rust](https://www.rust-lang.org/)** — MIT / Apache-2.0 licenses. Portable compiler toolchain used to build
+  `coc_native.dll`; the toolchain itself is not redistributed.
 - **[PawnIO](https://github.com/namazso/PawnIO)** — LGPL-2.1-or-later. PawnIO 2.2.0 is bundled as
   `drivers\PawnIO_setup.exe`; its download is pinned and verified by SHA-256 in `scripts/fetch-deps.ps1`.
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules

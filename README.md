@@ -238,6 +238,7 @@ ClevoOpenControl.Views\       feature pages and dialogs
 ClevoOpenControl\             application entry and main window
 ClevoOpenControl.SetupHelper\ localized setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe
+native\                       Rust workspace for portable core logic (coc_native.dll)
 drivers\                      PawnIO, AcpiBridge packages and DCHU files
 installer\                    FluentSetup project
 scripts\                      environment and build scripts
@@ -249,8 +250,8 @@ From the repository root, run:
 .\scripts\setup-env.ps1 -Build -Installer
 ```
 
-This downloads the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, builds the app and generates the
-installer. With the toolchain already available, rebuild the installer with:
+This downloads the portable .NET 11 SDK, Rust toolchain and FluentSetup CLI into `.tools\`, builds the native core,
+app and generates the installer. With the toolchain already available, rebuild the installer with:
 
 ```powershell
 .\scripts\build.ps1 -Installer
@@ -301,6 +302,7 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | Component | Version | License | Use |
 |---|---|---|---|
 | [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
+| [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | Native core build toolchain |
 | [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent controls, themes and dialogs |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 22.0.0 | MIT | Volume and mute control |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |
