@@ -606,7 +606,11 @@ public sealed partial class HardwareService : IDisposable
         };
     }
 
-    private static double? PlausibleTemp(byte value) => value is > 5 and < 115 ? value : null;
+    private static double? PlausibleTemp(byte value)
+    {
+        int temp = FanTelemetryNative.PlausibleTemp(value);
+        return temp < 0 ? null : temp;
+    }
 
     private static bool ReadCcHotkeyFlag(string name)
     {

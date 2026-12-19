@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class LightingRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 8;
+    private const uint ExpectedAbiVersion = 9;
     internal const int PerKeyMatrixSize = 384;
     internal const int MultiZonePayloadSize = 37;
 

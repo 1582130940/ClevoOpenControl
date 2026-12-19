@@ -3,6 +3,7 @@
 
 use coc_core::fan_curve;
 use coc_core::fan_rules;
+use coc_core::fan_telemetry;
 use coc_core::fan_table;
 use coc_core::lighting_rules;
 use coc_core::power_rules;
@@ -11,7 +12,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 8;
+pub const ABI_VERSION: u32 = 9;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -847,6 +848,66 @@ pub extern "C" fn coc_power_validate_gpu_limit(watts: f64, min_w: f64, max_w: f6
     if power_rules::validate_gpu_power_limit(watts, min_w, max_w) { 1 } else { 0 }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CocFanTelemetry {
+    pub fan1_rpm: i32,
+    pub fan2_rpm: i32,
+    pub fan3_rpm: i32,
+    pub fan4_rpm: i32,
+    pub fan1_duty: i32,
+    pub fan2_duty: i32,
+    pub fan3_duty: i32,
+    pub fan4_duty: i32,
+    pub cpu_temp_c: i32,
+    pub gpu_temp_c: i32,
+    pub gpu2_temp_c: i32,
+    pub sys_temp_c: i32,
+}
+
+impl From<fan_telemetry::FanStatusData> for CocFanTelemetry {
+    fn from(d: fan_telemetry::FanStatusData) -> Self {
+        Self {
+            fan1_rpm: d.fan1_rpm,
+            fan2_rpm: d.fan2_rpm,
+            fan3_rpm: d.fan3_rpm,
+            fan4_rpm: d.fan4_rpm,
+            fan1_duty: d.fan1_duty,
+            fan2_duty: d.fan2_duty,
+            fan3_duty: d.fan3_duty,
+            fan4_duty: d.fan4_duty,
+            cpu_temp_c: d.cpu_temp_c,
+            gpu_temp_c: d.gpu_temp_c,
+            gpu2_temp_c: d.gpu2_temp_c,
+            sys_temp_c: d.sys_temp_c,
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_telemetry_plausible_temp(value: u8) -> i32 {
+    fan_telemetry::plausible_temp(value)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_telemetry_decode_fan_status(
+    buf: *const u8,
+    len: i32,
+    out: *mut CocFanTelemetry,
+) -> i32 {
+    if buf.is_null() || out.is_null() || len < 0 || len as usize > MAX_TREND_BYTES {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(buf, len as usize);
+    match fan_telemetry::decode_fan_status(bytes) {
+        Some(data) => {
+            *out = data.into();
+            1
+        }
+        None => 0,
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -983,6 +1044,30 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn fan_telemetry_abi_round_trip() {
+        let mut buf = [0u8; 256];
+        buf[2] = 0x01;
+        buf[3] = 0x2C;
+        buf[16] = 48;
+        buf[18] = 54;
+        buf[21] = 46;
+        buf[40] = 45;
+        let mut out = CocFanTelemetry::default();
+        assert_eq!(
+            unsafe { coc_telemetry_decode_fan_status(buf.as_ptr(), buf.len() as i32, &mut out) },
+            1
+        );
+        assert_eq!(out.fan1_rpm, 7187);
+        assert_eq!(out.fan1_duty, 48);
+        assert_eq!(out.cpu_temp_c, 54);
+        assert_eq!(out.gpu_temp_c, 46);
+        assert_eq!(out.sys_temp_c, 45);
+        assert_eq!(out.gpu2_temp_c, -1);
+        assert_eq!(coc_telemetry_plausible_temp(5), -1);
+        assert_eq!(coc_telemetry_plausible_temp(6), 6);
     }
 
     #[test]
