@@ -130,8 +130,9 @@ public static class ClevoWmiService
         if (!TryInvoke("Fan1Info", null, out var f1)) return false;
         TryInvoke("Fan2Info", null, out var f2);
         TryInvoke("GetFan12RPM", null, out var rpms);
-        buffer[16] = (byte)(((f1 & 0xFF) * 100 / 255) & 0xFF);
-        buffer[19] = (byte)(((f2 & 0xFF) * 100 / 255) & 0xFF);
+        // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
+        buffer[16] = (byte)(f1 & 0xFF);
+        buffer[19] = (byte)(f2 & 0xFF);
         buffer[18] = (byte)((f1 >> 16) & 0xFF);
         buffer[21] = (byte)((f2 >> 16) & 0xFF);
         ushort raw1 = (ushort)(rpms & 0xFFFF);

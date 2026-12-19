@@ -98,7 +98,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Temperature" />
-                            <TextBlock x:Name="TemperatureTrendTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TemperatureTrendTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <ui:Button x:Name="TemperatureTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click" />
                         <TextBlock x:Name="TemperatureTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />

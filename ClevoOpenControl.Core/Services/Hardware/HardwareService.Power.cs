@@ -12,7 +12,7 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     // PL1 / PL2 / PL time
     //   page 6 offsets 33/37/41: values saved by Control Center (0 = never saved)
-    //   package 18 offsets 8..15 / 219: firmware defaults
+    //   package 18 offsets 8..15 / 219: DCHU-reported PL values (tracks live MSR/MMIO state on the reference machine)
     //   MSR 0x610: limits actually active on the CPU
     // ---------------------------------------------------------------------
     public const int PowerLimitMinWatts = 1;
@@ -55,11 +55,13 @@ public sealed partial class HardwareService
     }
 
     /// <summary>
-    /// Reads the firmware default PL values from DCHU package 18: u32 LE at [8..11] and
-    /// [12..15] auto-scaled from uW/mW/W, and the default PL1 time window u16 LE at [219..220].
-    /// No separate PL2 time window is present in the package (pl2TimeSet is false).
+    /// Reads the DCHU-reported PL values from package 18: u32 LE at [8..11] and
+    /// [12..15] auto-scaled from uW/mW/W, and the PL1 time window u16 LE at [219..220].
+    /// On the reference machine these fields track the live MSR 0x610 limits, including
+    /// values written through MSR or MMIO, so they are reported values rather than a static
+    /// BIOS default. No separate PL2 time window is present in the package (pl2TimeSet is false).
     /// </summary>
-    public bool TryReadDchuPowerDefaults(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
+    public bool TryReadDchuPowerReported(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
         out bool pl1TimeSet, out bool pl2TimeSet)
     {
         pl1 = pl2 = 0;
@@ -67,7 +69,7 @@ public sealed partial class HardwareService
         pl1TimeSet = pl2TimeSet = false;
         if (AppEnvironment.IsSafeMode) { pl1 = 55; pl2 = 90; pl1Time = 28; pl1TimeSet = true; return true; }
         if (!DchuProtocol.TryGetBuffer(18, out var pkg) || pkg.Length < 221) return false;
-        if (!PowerRulesNative.TryDecodePackageDefaults(pkg, out var state)) return false;
+        if (!PowerRulesNative.TryDecodePackageReported(pkg, out var state)) return false;
         pl1 = state.Pl1;
         pl2 = state.Pl2;
         pl1Time = state.Pl1Time;
@@ -155,26 +157,35 @@ public sealed partial class HardwareService
     {
         ac = dc = 0;
         if (!Capabilities.HasEppControl) return false;
-        return WindowsProcessorPolicyService.TryReadEpp(out ac, out dc);
+        return WindowsProcessorPolicyService.TryReadEpp(0, out ac, out dc);
     }
 
     public bool SetEpp(int value)
     {
         if (!Capabilities.HasEppControl) return false;
-        return WindowsProcessorPolicyService.SetEpp(value);
+        var classes = Capabilities.ProcessorClasses;
+        if (classes.Count == 0) return WindowsProcessorPolicyService.SetEpp(0, value);
+        bool ok = true, wrote = false;
+        foreach (var item in classes)
+        {
+            if (!WindowsProcessorPolicyService.HasEppSetting(item.EfficiencyClass)) continue;
+            ok &= WindowsProcessorPolicyService.SetEpp(item.EfficiencyClass, value);
+            wrote = true;
+        }
+        return wrote ? ok : WindowsProcessorPolicyService.SetEpp(0, value);
     }
 
-    public bool TryReadMaxFrequency(out int mhz)
+    public bool TryReadMaxFrequency(int efficiencyClass, out int mhz)
     {
         mhz = 0;
         if (!Capabilities.HasMaxFrequencyControl) return false;
-        return WindowsProcessorPolicyService.TryReadMaxFrequency(out mhz, out _);
+        return WindowsProcessorPolicyService.TryReadMaxFrequency(efficiencyClass, out mhz, out _);
     }
 
-    public bool SetMaxFrequency(int mhz)
+    public bool SetMaxFrequency(int efficiencyClass, int mhz)
     {
         if (!Capabilities.HasMaxFrequencyControl) return false;
-        return WindowsProcessorPolicyService.SetMaxFrequency(mhz);
+        return WindowsProcessorPolicyService.SetMaxFrequency(efficiencyClass, mhz);
     }
 
     // ---------------------------------------------------------------------

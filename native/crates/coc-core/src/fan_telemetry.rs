@@ -34,8 +34,8 @@ pub fn plausible_temp(value: u8) -> i32 {
 }
 
 /// Decodes the 41+ byte EC telemetry buffer:
-/// fan RPM counters at [2..8] and [36..38], duties at 16/19/22/38,
-/// temperatures at 18/21/24/40.
+/// fan RPM counters at [2..8] and [36..38], duties at 16/19/22/38 (0..255 raw,
+/// converted to 0..100 percent like the WMI fallback), temperatures at 18/21/24/40.
 pub fn decode_fan_status(buf: &[u8]) -> Option<FanStatusData> {
     if buf.len() < FAN_STATUS_MIN_LEN {
         return None;
@@ -43,15 +43,16 @@ pub fn decode_fan_status(buf: &[u8]) -> Option<FanStatusData> {
     let counter = |hi: usize, lo: usize| -> i32 {
         ((buf[hi] as i32) << 8) | buf[lo] as i32
     };
+    let to_percent = |raw: u8| -> i32 { (raw as i32 * 100 + 127) / 255 };
     Some(FanStatusData {
         fan1_rpm: rpm_from_counter(counter(2, 3)),
         fan2_rpm: rpm_from_counter(counter(4, 5)),
         fan3_rpm: rpm_from_counter(counter(6, 7)),
         fan4_rpm: rpm_from_counter(counter(36, 37)),
-        fan1_duty: buf[16] as i32,
-        fan2_duty: buf[19] as i32,
-        fan3_duty: buf[22] as i32,
-        fan4_duty: buf[38] as i32,
+        fan1_duty: to_percent(buf[16]),
+        fan2_duty: to_percent(buf[19]),
+        fan3_duty: to_percent(buf[22]),
+        fan4_duty: to_percent(buf[38]),
         cpu_temp_c: plausible_temp(buf[18]),
         gpu_temp_c: plausible_temp(buf[21]),
         gpu2_temp_c: plausible_temp(buf[24]),
@@ -98,13 +99,13 @@ mod tests {
         assert_eq!(data.fan2_rpm, 0);
         assert!(data.fan3_rpm > 0);
         assert_eq!(data.fan4_rpm, 0);
-        assert_eq!(data.fan1_duty, 48);
-        assert_eq!(data.fan2_duty, 45);
+        assert_eq!(data.fan1_duty, 19);
+        assert_eq!(data.fan2_duty, 18);
         assert_eq!(data.cpu_temp_c, 54);
         assert_eq!(data.gpu_temp_c, 46);
         assert_eq!(data.gpu2_temp_c, -1);
         assert_eq!(data.sys_temp_c, 45);
-        assert_eq!(data.fan4_duty, 7);
+        assert_eq!(data.fan4_duty, 3);
         assert!(decode_fan_status(&buf[..40]).is_none());
     }
 }

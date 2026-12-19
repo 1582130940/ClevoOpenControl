@@ -19,6 +19,8 @@ public sealed class PawnIoIntelMsr : IDisposable
     private const uint MsrPkgPowerLimit = 0x610;
     private const uint MsrPkgEnergyStatus = 0x611;
     private const uint MsrVrCurrentConfig = 0x601;
+    private const uint MsrTurboRatioLimit = 0x1AD;
+    private const uint MsrSecondaryTurboRatioLimit = 0x650;
 
     private readonly object _gate = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -122,6 +124,40 @@ public sealed class PawnIoIntelMsr : IDisposable
             volts = value;
             return true;
         }
+    }
+
+    /// <summary>
+    /// Reads the fused turbo ratio limits from MSR_TURBO_RATIO_LIMIT (0x1AD, P-cores) and
+    /// MSR_SECONDARY_TURBO_RATIO_LIMIT (0x650, E-cores). Each 8-bit field is a 100 MHz
+    /// ratio; the highest field is the single-core turbo limit. Read-only.
+    /// </summary>
+    public bool TryReadTurboRatioLimits(out int performanceMhz, out int efficiencyMhz)
+    {
+        performanceMhz = 0;
+        efficiencyMhz = 0;
+        if (AppEnvironment.IsSafeMode || !CpuIdentity.IsIntel) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+            if (TryReadMsrLocked(MsrTurboRatioLimit, out var pLimit))
+                performanceMhz = HighestRatioMhz(pLimit);
+            if (TryReadMsrLocked(MsrSecondaryTurboRatioLimit, out var eLimit))
+                efficiencyMhz = HighestRatioMhz(eLimit);
+            return performanceMhz > 0 || efficiencyMhz > 0;
+        }
+    }
+
+    private static int HighestRatioMhz(ulong value)
+    {
+        int best = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            int ratio = (int)((value >> (i * 8)) & 0xFF);
+            if (ratio > best) best = ratio;
+        }
+        if (best is < 10 or > 100) return 0;
+        return best * 100;
     }
 
     /// <summary>

@@ -809,7 +809,7 @@ pub unsafe extern "C" fn coc_power_decode_app_state(
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn coc_power_decode_package_defaults(
+pub unsafe extern "C" fn coc_power_decode_package_reported(
     package: *const u8,
     len: i32,
     out_state: *mut CocPlState,
@@ -821,7 +821,7 @@ pub unsafe extern "C" fn coc_power_decode_package_defaults(
         return 0;
     }
     let bytes = slice::from_raw_parts(package, len as usize);
-    match power_rules::decode_package_defaults(bytes) {
+    match power_rules::decode_package_reported(bytes) {
         Some(state) => {
             *out_state = state.into();
             1
@@ -2571,7 +2571,7 @@ mod tests {
             1
         );
         assert_eq!(out.fan1_rpm, 7187);
-        assert_eq!(out.fan1_duty, 48);
+        assert_eq!(out.fan1_duty, 19);
         assert_eq!(out.cpu_temp_c, 54);
         assert_eq!(out.gpu_temp_c, 46);
         assert_eq!(out.sys_temp_c, 45);
@@ -2599,13 +2599,13 @@ mod tests {
         pkg[8..12].copy_from_slice(&55_000_000u32.to_le_bytes());
         pkg[12..16].copy_from_slice(&90_000u32.to_le_bytes());
         pkg[219..221].copy_from_slice(&28u16.to_le_bytes());
-        let mut defaults = CocPlState::default();
+        let mut reported = CocPlState::default();
         assert_eq!(
-            unsafe { coc_power_decode_package_defaults(pkg.as_ptr(), pkg.len() as i32, &mut defaults) },
+            unsafe { coc_power_decode_package_reported(pkg.as_ptr(), pkg.len() as i32, &mut reported) },
             1
         );
-        assert_eq!(defaults.pl1, 55);
-        assert_eq!(defaults.pl2, 90);
+        assert_eq!(reported.pl1, 55);
+        assert_eq!(reported.pl2, 90);
         assert_eq!(coc_power_validate_pl_set(55, 90, 0, 0.0), 1);
         assert_eq!(coc_power_validate_pl_set(90, 55, 0, 0.0), 0);
         let mut block = [0u8; 13];

@@ -110,13 +110,14 @@ Screenshots are shared by all README languages and are refreshed only when the i
   hysteresis and trend prediction. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
   installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
-- **Performance** — PL1 and PL2 with their time windows, Control Center saved values and BIOS defaults, live CPU and
-  GPU power, and live RAPL limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
-  time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from RAPL when available,
-  and PL4 is shown read-only when available. On Intel
+- **Performance** — PL1 and PL2 with their time windows, Control Center saved values, DCHU-reported PL values and
+  live CPU and GPU power, and live MSR limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
+  time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from MSR 0x610 when available,
+  and PL4 is shown read-only when available. DCHU package 18 reports current PL values, not a static BIOS default. On Intel
   CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
   (P-state range, EPP and maximum processor frequency, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels
-  and are hidden if unavailable. The frequency cap writes PROCFREQMAX to the active power plan (0 = unlimited). NVIDIA
+  and are hidden if unavailable. On hybrid CPUs the frequency cap shows separate P-core and E-core rows sized from
+  the CPU turbo ratio limits (0 = unlimited), and EPP uses the Windows-reported range across all core classes. NVIDIA
   adapters add the board power-limit range when the driver exposes a writable range. The Windows
   features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking (AC and battery), with a power
   trend chart at the bottom.
@@ -177,8 +178,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   the window hides to the tray by default, which can be changed in Settings; restoring it keeps the previous
   normal or maximized state.
 - **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
-  field and is shown read-only from RAPL when available. On Intel, live MSR 0x610/RAPL values depend on firmware
-  availability and BIOS lock state;
+  field and is shown read-only from MSR 0x610 when available. On Intel, live MSR 0x610/0x601 values depend on firmware
+  availability and firmware/MSR lock state;
   unavailable or unconfigured fields show N/A. Processor policies such as P-state range and EPP edit Windows
   power-plan settings only and never write MSRs; their labels follow the CPU vendor and the rows hide when Windows
   does not expose them. Core unparking applies to both AC and battery power and restores 4% when turned off. EC
@@ -200,8 +201,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
 
 ## Compatibility
 
-Clevo Open Control targets Clevo Insyde laptops and OEM models that expose both `ACPI\CLV0001` and `ACPI\CLV0002`
-ACPI bridges, including Intel and AMD platforms. The installer checks these devices and refuses other models,
+Clevo Open Control requires administrator privileges: the app, setup helper and probe tool use a `requireAdministrator`
+manifest and refuse to run with a filtered token. It targets Clevo Insyde laptops and OEM models that expose both
+`ACPI\CLV0001` and `ACPI\CLV0002` ACPI bridges, including Intel and AMD platforms. The installer checks these devices and refuses other models,
 including Clevo AMI models. Capability probing gates every feature by CPU vendor, GPU vendor, firmware flags and OS
 policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
 of failing. Flexikey macros and overclocking are not implemented.
@@ -241,7 +243,7 @@ ClevoOpenControl.UI\          shared styles, controls, OSD, tray and composition
 ClevoOpenControl.Views\       feature pages and dialogs
 ClevoOpenControl\             application entry and main window
 ClevoOpenControl.SetupHelper\ localized setup helper
-ClevoOpenControl.Probe\       read-only capability and telemetry probe
+ClevoOpenControl.Probe\       read-only capability and telemetry probe (requires administrator)
 native\                       Rust workspace for portable core logic (coc_native.dll)
 drivers\                      PawnIO, AcpiBridge packages and DCHU files
 installer\                    FluentSetup project

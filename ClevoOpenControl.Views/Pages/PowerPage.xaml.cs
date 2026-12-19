@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -22,6 +23,8 @@ public partial class PowerPage : UserControl
     private int _plAppliedPl2;
     private double _plAppliedTime;
     private int _lastGpuPowerState = (int)GpuPowerState.Unknown;
+    private readonly List<FrequencyLimitRow> _frequencyRows = [];
+    private List<ProcessorCoreClassInfo> _frequencyClasses = [];
 
     public PowerPage()
     {
@@ -210,28 +213,29 @@ public partial class PowerPage : UserControl
             bool liveOk = AppServices.Hardware.TryReadLivePl1Pl2(out var live1, out var live2, out var liveT1, out var liveT2);
             bool pl4Ok = AppServices.Hardware.TryReadLivePl4(out var livePl4);
             ApplyLivePowerReadout(liveOk, live1, live2, liveT1, liveT2, pl4Ok, livePl4);
-            AppServices.Hardware.TryReadDchuPowerDefaults(out var defPl1, out var defPl2,
-                out var defTime1, out var defTime2, out var defTime1Set, out var defTime2Set);
-            FwDefaultPl1Value.Text = defPl1 > 0 ? $"{defPl1} W" : na;
-            FwDefaultPl2Value.Text = defPl2 > 0 ? $"{defPl2} W" : na;
-            FwDefaultPl1TimeValue.Text = defTime1Set ? $"{defTime1:0.#} s" : na;
-            FwDefaultPl2TimeValue.Text = defTime2Set ? $"{defTime2:0.#} s" : na;
+            AppServices.Hardware.TryReadDchuPowerReported(out var reportedPl1, out var reportedPl2,
+                out var reportedTime1, out var reportedTime2, out var reportedTime1Set, out var reportedTime2Set);
+            FwReportedPl1Value.Text = reportedPl1 > 0 ? $"{reportedPl1} W" : na;
+            FwReportedPl2Value.Text = reportedPl2 > 0 ? $"{reportedPl2} W" : na;
+            FwReportedPl1TimeValue.Text = reportedTime1Set ? $"{reportedTime1:0.#} s" : na;
+            FwReportedPl2TimeValue.Text = reportedTime2Set ? $"{reportedTime2:0.#} s" : na;
 
             int shownPl1 = pl1Saved ? savedPl1
                 : liveOk ? (int)Math.Round(live1)
-                : defPl1 > 0 ? defPl1
+                : reportedPl1 > 0 ? reportedPl1
                 : Math.Max(0, s.Pl1Watts);
             int shownPl2 = pl2Saved ? savedPl2
                 : liveOk ? (int)Math.Round(live2)
-                : defPl2 > 0 ? defPl2
+                : reportedPl2 > 0 ? reportedPl2
                 : Math.Max(0, s.Pl2Watts);
             float shownTime = time1Saved ? savedTime1
-                : defTime1Set ? defTime1
-                : 28f;
+                : reportedTime1Set ? reportedTime1
+                : liveOk && liveT1 > 0 ? (float)liveT1
+                : 0f;
 
             Pl1Box.Text = shownPl1 > 0 ? shownPl1.ToString(CultureInfo.InvariantCulture) : string.Empty;
             Pl2Box.Text = shownPl2 > 0 ? shownPl2.ToString(CultureInfo.InvariantCulture) : string.Empty;
-            Pl1TimeBox.Text = $"{shownTime:0.##}";
+            Pl1TimeBox.Text = shownTime > 0 ? $"{shownTime:0.##}" : string.Empty;
             Pl2TimeBox.Text = na;
             _plAppliedPl1 = shownPl1;
             _plAppliedPl2 = shownPl2;
@@ -447,13 +451,15 @@ public partial class PowerPage : UserControl
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasPStateControl || cap.HasEppControl || cap.HasMaxFrequencyControl;
+        bool hasFrequency = cap.HasMaxFrequencyControl && cap.ProcessorClasses.Count > 0;
+        bool any = cap.HasPStateControl || cap.HasEppControl || hasFrequency;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
         PStateRow.Visibility = cap.HasPStateControl ? Visibility.Visible : Visibility.Collapsed;
         EppRow.Visibility = cap.HasEppControl ? Visibility.Visible : Visibility.Collapsed;
-        MaxFreqRow.Visibility = cap.HasMaxFrequencyControl ? Visibility.Visible : Visibility.Collapsed;
-        CpuFeatureFirstDivider.Visibility = cap.HasPStateControl && (cap.HasEppControl || cap.HasMaxFrequencyControl) ? Visibility.Visible : Visibility.Collapsed;
+        EppDesc.Text = string.Format(AppServices.Loc[IsIntelPlatform ? "Power.EppDesc" : "Power.EppDesc.Generic"], cap.EppMax);
+        MaxFreqSection.Visibility = hasFrequency ? Visibility.Visible : Visibility.Collapsed;
+        CpuFeatureFirstDivider.Visibility = cap.HasPStateControl && (cap.HasEppControl || hasFrequency) ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
@@ -462,19 +468,92 @@ public partial class PowerPage : UserControl
                 PStateToggle.IsChecked = AppServices.Hardware.TryReadPStates(out var ss) && ss;
             if (cap.HasEppControl)
             {
-                int epp = Math.Clamp(AppServices.Hardware.TryReadEpp(out var ac, out var dc) ? ac : 50, 0, 100);
+                int eppMin = cap.EppMin;
+                int eppMax = Math.Max(cap.EppMax, eppMin);
+                int eppStep = Math.Max(1, cap.EppIncrement);
+                EppSlider.Minimum = eppMin;
+                EppSlider.Maximum = eppMax;
+                EppSlider.TickFrequency = eppStep;
+                EppSlider.SmallChange = eppStep;
+                EppSlider.LargeChange = Math.Max(eppStep, (eppMax - eppMin) / 10);
+                EppBox.MaxLength = Math.Max(3, eppMax.ToString(CultureInfo.InvariantCulture).Length);
+                int epp = AppServices.Hardware.TryReadEpp(out var ac, out var dc) ? ac : eppMin;
+                epp = SnapEpp(epp, eppMin, eppMax, eppStep);
                 EppSlider.Value = epp;
                 EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
             }
-            if (cap.HasMaxFrequencyControl)
+            if (hasFrequency)
             {
-                int mhz = AppServices.Hardware.TryReadMaxFrequency(out var freq) ? freq : 0;
-                mhz = Math.Clamp(mhz, 0, WindowsProcessorPolicyService.MaxFrequencyMaxMhz);
-                MaxFreqSlider.Value = mhz;
-                MaxFreqBox.Text = mhz.ToString(CultureInfo.InvariantCulture);
+                BuildFrequencyRows(cap);
+                for (int i = 0; i < _frequencyClasses.Count && i < _frequencyRows.Count; i++)
+                {
+                    var cls = _frequencyClasses[i];
+                    int mhz = AppServices.Hardware.TryReadMaxFrequency(cls.EfficiencyClass, out var freq) ? freq : 0;
+                    _frequencyRows[i].SetValue(mhz);
+                }
             }
         }
         finally { _loading = previous; }
+    }
+
+    private void BuildFrequencyRows(HardwareCapabilities cap)
+    {
+        MaxFreqRows.Children.Clear();
+        _frequencyRows.Clear();
+        _frequencyClasses = cap.ProcessorClasses.ToList();
+        foreach (var cls in _frequencyClasses)
+        {
+            var row = new FrequencyLimitRow();
+            row.Configure(FrequencyRowTitle(cls), AppServices.Loc["Common.Apply"], cls.MaxMhz);
+            var captured = cls;
+            row.ApplyRequested += (_, _) => ApplyMaxFrequency(captured);
+            MaxFreqRows.Children.Add(row);
+            _frequencyRows.Add(row);
+        }
+    }
+
+    private string FrequencyRowTitle(ProcessorCoreClassInfo cls)
+    {
+        var loc = AppServices.Loc;
+        if (cls.IsPerformanceClass)
+            return string.Format(loc["Power.MaxFreq.Performance"], cls.CoreCount, cls.MaxMhz);
+        if (cls.IsEfficiencyClass)
+            return string.Format(loc["Power.MaxFreq.Efficiency"], cls.CoreCount, cls.MaxMhz);
+        if (_frequencyClasses.Count <= 1)
+            return string.Format(loc["Power.MaxFreq.All"], cls.MaxMhz);
+        return string.Format(loc["Power.MaxFreq.Class"], cls.EfficiencyClass, cls.CoreCount, cls.MaxMhz);
+    }
+
+    private static int SnapEpp(int value, int min, int max, int increment)
+    {
+        increment = Math.Max(1, increment);
+        value = Math.Clamp(value, min, max);
+        int steps = (int)Math.Round((value - min) / (double)increment, MidpointRounding.AwayFromZero);
+        int snapped = min + steps * increment;
+        if (snapped > max) snapped -= increment;
+        return Math.Clamp(snapped, min, max);
+    }
+
+    private void ApplyMaxFrequency(ProcessorCoreClassInfo cls)
+    {
+        if (_loading) return;
+        int index = _frequencyClasses.FindIndex(c => c.EfficiencyClass == cls.EfficiencyClass);
+        if (index < 0 || index >= _frequencyRows.Count) return;
+        var row = _frequencyRows[index];
+        int value = row.ValueMhz;
+        bool ok;
+        try { ok = AppServices.Hardware.SetMaxFrequency(cls.EfficiencyClass, value); }
+        catch (Exception ex) { AppEnvironment.Log("Max frequency update failed", ex); ok = false; }
+        if (ok)
+        {
+            string text = value == 0 ? AppServices.Loc["Power.MaxFreqUnlimited"] : $"{value} MHz";
+            AppServices.Osd.Show(FrequencyRowTitle(cls), text, OsdGlyphs.Tuning);
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+        }
+        ReloadCpuFeatures();
     }
 
     private void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
@@ -522,7 +601,7 @@ public partial class PowerPage : UserControl
 
     private void EppSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (EppBox is null) return;
+        if (_loading || EppBox is null) return;
         EppBox.Text = $"{Math.Round(e.NewValue):0}";
     }
 
@@ -538,9 +617,13 @@ public partial class PowerPage : UserControl
     private void CommitEppBox()
     {
         if (EppBox is null) return;
+        var cap = AppServices.Hardware.Capabilities;
+        int min = cap.EppMin;
+        int max = Math.Max(cap.EppMax, min);
+        int step = Math.Max(1, cap.EppIncrement);
         if (int.TryParse(EppBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
         {
-            value = Math.Clamp(value, 0, 100);
+            value = SnapEpp(value, min, max, step);
             EppSlider.Value = value;
             EppBox.Text = value.ToString(CultureInfo.InvariantCulture);
         }
@@ -561,58 +644,6 @@ public partial class PowerPage : UserControl
         if (ok)
         {
             AppServices.Osd.Show(AppServices.Loc[EppTitleKey()], $"EPP {value}", OsdGlyphs.Tuning);
-            ReloadCpuFeatures();
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            ReloadCpuFeatures();
-        }
-    }
-
-    private void MaxFreqSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (MaxFreqBox is null) return;
-        MaxFreqBox.Text = $"{Math.Round(e.NewValue):0}";
-    }
-
-    private void MaxFreqBox_LostFocus(object sender, RoutedEventArgs e) => CommitMaxFreqBox();
-
-    private void MaxFreqBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        CommitMaxFreqBox();
-        e.Handled = true;
-    }
-
-    private void CommitMaxFreqBox()
-    {
-        if (MaxFreqBox is null) return;
-        if (int.TryParse(MaxFreqBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-        {
-            if (value != 0)
-                value = Math.Clamp(value, WindowsProcessorPolicyService.MaxFrequencyMinMhz, WindowsProcessorPolicyService.MaxFrequencyMaxMhz);
-            MaxFreqSlider.Value = value;
-            MaxFreqBox.Text = value.ToString(CultureInfo.InvariantCulture);
-        }
-        else
-        {
-            MaxFreqBox.Text = $"{Math.Round(MaxFreqSlider.Value):0}";
-        }
-    }
-
-    private void MaxFreqApplyButton_Click(object sender, RoutedEventArgs e)
-    {
-        CommitMaxFreqBox();
-        int value = (int)Math.Round(MaxFreqSlider.Value);
-        MaxFreqApplyButton.IsEnabled = false;
-        bool ok;
-        try { ok = AppServices.Hardware.SetMaxFrequency(value); }
-        finally { MaxFreqApplyButton.IsEnabled = true; }
-        if (ok)
-        {
-            string text = value == 0 ? AppServices.Loc["Power.MaxFreqUnlimited"] : $"{value} MHz";
-            AppServices.Osd.Show(AppServices.Loc["Power.MaxFreq"], text, OsdGlyphs.Tuning);
             ReloadCpuFeatures();
         }
         else
@@ -820,6 +851,8 @@ public partial class PowerPage : UserControl
         DchuPl2TimeLabel.Text = loc["Power.DchuPl2Time"];
         DchuPl2TimeValue.ToolTip = loc["Power.Pl2TimeFixedTip"];
         LiveCurrentTitle.Text = loc[isIntel ? "Power.LiveCurrent" : "Power.LiveCurrent.Generic"];
+        LiveCurrentTitle.ToolTip = loc["Power.LiveCurrentTip"];
+        PowerStatusCard.ToolTip = loc["Power.LiveCurrentTip"];
         LivePl1Label.Text = loc["Power.LivePl1"];
         LivePl2Label.Text = loc["Power.LivePl2"];
         LivePl4Label.Text = loc["Power.LivePl4"];
@@ -830,13 +863,13 @@ public partial class PowerPage : UserControl
         LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
         GpuPowerLabel.Text = loc["Power.GpuPower"];
         TotalPowerLabel.Text = loc["Power.TotalPower"];
-        FwDefaultsSectionTitle.Text = loc["Power.FirmwareDefaults"];
-        FwDefaultsSectionTitle.ToolTip = loc["Power.FirmwareDefaultsTip"];
-        FwDefaultPl1Label.Text = loc["Power.DefaultPl1"];
-        FwDefaultPl2Label.Text = loc["Power.DefaultPl2"];
-        FwDefaultPl1TimeLabel.Text = loc["Power.DefaultPl1Time"];
-        FwDefaultPl2TimeLabel.Text = loc["Power.DefaultPl2Time"];
-        FwDefaultPl2TimeValue.ToolTip = loc["Power.Pl2TimeFixedTip"];
+        FwReportedSectionTitle.Text = loc["Power.FirmwareReported"];
+        FwReportedSectionTitle.ToolTip = loc["Power.FirmwareReportedTip"];
+        FwReportedPl1Label.Text = loc["Power.DefaultPl1"];
+        FwReportedPl2Label.Text = loc["Power.DefaultPl2"];
+        FwReportedPl1TimeLabel.Text = loc["Power.DefaultPl1Time"];
+        FwReportedPl2TimeLabel.Text = loc["Power.DefaultPl2Time"];
+        FwReportedPl2TimeValue.ToolTip = loc["Power.Pl2TimeFixedTip"];
         Pl1Label.Text = loc["Power.Pl1Input"];
         Pl2Label.Text = loc["Power.Pl2Input"];
         Pl1TimeLabel.Text = loc["Power.Pl1Time"];
@@ -849,10 +882,10 @@ public partial class PowerPage : UserControl
         PStateTitle.Text = loc[PStateTitleKey()];
         PStateDesc.Text = loc[IsIntelPlatform ? "Power.PStateDesc" : "Power.PStateDesc.Generic"];
         EppTitle.Text = loc[EppTitleKey()];
-        EppDesc.Text = loc[IsIntelPlatform ? "Power.EppDesc" : "Power.EppDesc.Generic"];
+        EppDesc.Text = string.Format(loc[IsIntelPlatform ? "Power.EppDesc" : "Power.EppDesc.Generic"],
+            AppServices.Hardware.Capabilities.EppMax);
         MaxFreqTitle.Text = loc["Power.MaxFreq"];
         MaxFreqDesc.Text = loc["Power.MaxFreqDesc"];
-        MaxFreqApplyButton.Content = loc["Common.Apply"];
         CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
         CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
         EppApplyButton.Content = loc["Common.Apply"];

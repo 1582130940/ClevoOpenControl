@@ -24,6 +24,8 @@ public sealed partial class OsHardwareProvider : IDisposable
     private readonly Dictionary<(string Category, string Counter), PdhCounterQuery> _pdhQueries = new();
     private long _prevIdle, _prevKernel, _prevUser;
     private bool _hasCpuSample;
+    private int _cpuBaseMhzProbed;
+    private double _cpuBaseMhz;
     private bool _batteryCycleQueried;
     private int? _batteryCycleCount;
 
@@ -466,25 +468,60 @@ public sealed partial class OsHardwareProvider : IDisposable
         catch { return null; }
     }
 
+    /// <summary>
+    /// Live CPU frequency from the Windows PDH "Processor Information" counters:
+    /// % Processor Performance (ratio to nominal) times the reported nominal Processor
+    /// Frequency. The registry ~MHz value is only a boot-time nominal frequency and
+    /// WMI CurrentClockSpeed does not track live clock changes, so neither is used here.
+    /// </summary>
     public double? GetCpuFrequencyMhz()
     {
         try
         {
-            var raw = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", null);
-            if (raw is int i && i > 0) return i;
+            double performance = 0;
+            bool found = false;
+            var perfQuery = GetPdhQuery("Processor Information", "% Processor Performance");
+            if (perfQuery is null ||
+                !perfQuery.Read((instance, value) =>
+                {
+                    if (instance.Equals("_Total", StringComparison.OrdinalIgnoreCase) && value > 0)
+                    {
+                        performance = value;
+                        found = true;
+                    }
+                }) || !found)
+                return null;
+
+            double baseMhz = GetCpuBaseFrequencyMhz();
+            if (baseMhz <= 0) return null;
+            double mhz = performance / 100.0 * baseMhz;
+            if (!double.IsFinite(mhz) || mhz < 100 || mhz > 20000) return null;
+            return mhz;
         }
-        catch { }
+        catch { return null; }
+    }
+
+    private double GetCpuBaseFrequencyMhz()
+    {
+        if (Volatile.Read(ref _cpuBaseMhzProbed) != 0) return _cpuBaseMhz;
+        double baseMhz = 0;
         try
         {
-            using var searcher = new ManagementObjectSearcher("SELECT CurrentClockSpeed FROM Win32_Processor");
-            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
+            var query = GetPdhQuery("Processor Information", "Processor Frequency");
+            if (query is not null)
             {
-                var v = obj["CurrentClockSpeed"];
-                if (v is uint u && u > 0) return u;
+                query.Read((instance, value) =>
+                {
+                    if (instance.Equals("_Total", StringComparison.OrdinalIgnoreCase) && value > 0)
+                        baseMhz = value;
+                });
             }
         }
         catch { }
-        return null;
+        if (baseMhz <= 0) return 0;
+        _cpuBaseMhz = baseMhz;
+        Volatile.Write(ref _cpuBaseMhzProbed, 1);
+        return baseMhz;
     }
 
     public double? GetMemoryUsagePercent()

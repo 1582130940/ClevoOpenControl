@@ -20,6 +20,14 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        // Hardware probing needs the signed PawnIO modules and DCHU/WMI access. Without an
+        // elevated token the output is incomplete and misleading (for example no turbo ratio
+        // limits, no CPU power, no PCH temperature), so refuse to run instead of reporting it.
+        if (!AppEnvironment.IsAdministrator())
+        {
+            Console.Error.WriteLine("ClevoOpenControl.Probe requires administrator privileges. Run it from an elevated prompt.");
+            return 2;
+        }
         AppEnvironment.ParseArgs(args);
         bool json = args.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
         bool skipTelemetry = args.Any(a => a.Equals("--no-telemetry", StringComparison.OrdinalIgnoreCase));
@@ -80,12 +88,20 @@ internal static class Program
             ("NPU usage", caps.HasNpuUsage),
             ("P-state control", caps.HasPStateControl),
             ("EPP control", caps.HasEppControl),
+            ("max frequency", caps.HasMaxFrequencyControl),
             ("core unpark", caps.HasCoreUnparkControl),
             ("HAGS", WindowsGraphicsSettingsService.IsSupported),
             ("Windows power mode", WindowsPowerModeService.IsSupported),
         };
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
+        if (caps.HasEppControl)
+            Console.WriteLine($"  EPP range              {caps.EppMin}-{caps.EppMax} step {caps.EppIncrement}");
+        foreach (var cpuClass in caps.ProcessorClasses)
+        {
+            string role = cpuClass.IsPerformanceClass ? "P-core" : cpuClass.IsEfficiencyClass ? "E-core" : "class";
+            Console.WriteLine($"  CPU class {cpuClass.EfficiencyClass} ({role})   {cpuClass.CoreCount} cores, nominal {cpuClass.NominalMhz} MHz, max {cpuClass.MaxMhz} MHz");
+        }
         Console.WriteLine($"  power mode mask       0x{caps.PowerModeMask:X} ({string.Join(", ", hardware.GetAvailablePowerModes())})");
         if (caps.HasPowerModes) Console.WriteLine($"  power mode             {hardware.GetPowerMode()}");
         if (caps.HasFanControl) Console.WriteLine($"  fan mode               {hardware.GetFanMode()}");
@@ -117,7 +133,7 @@ internal static class Program
         if (telemetry is not null)
         {
             Console.WriteLine("Telemetry:");
-            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
+            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuFrequencyMhz:0.#} MHz, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
             Console.WriteLine($"  CPU cores: {string.Join(", ", telemetry.CpuCoreTemperaturesC.Select(t => t.HasValue ? $"{t:0.#}" : "N/A"))}");
             Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB, clock {telemetry.GpuClockMhz:0}/{telemetry.GpuMemoryClockMhz:0} MHz, VRAM temp {telemetry.GpuMemoryTemperatureC:0.#}, state {telemetry.GpuPowerState}");
             Console.WriteLine($"  PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}), NPU: {telemetry.NpuUsagePercent:0.#}%");

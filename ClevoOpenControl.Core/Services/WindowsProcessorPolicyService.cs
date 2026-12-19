@@ -6,8 +6,8 @@ namespace ClevoOpenControl.Services;
 /// Processor power policies through the active Windows power scheme, available on both
 /// Intel and AMD systems when Windows exposes the settings. No raw MSR writes are used:
 /// P-state range = PROCTHROTTLEMIN/MAX, energy performance preference = PERFEPP and
-/// maximum processor frequency = PROCFREQMAX. UI labels are vendor-aware; unsupported
-/// policies are hidden by the capability probe.
+/// maximum processor frequency = PROCFREQMAX/1/2 per processor power-efficiency class.
+/// UI labels are vendor-aware; unsupported policies are hidden by the capability probe.
 /// </summary>
 public static class WindowsProcessorPolicyService
 {
@@ -18,18 +18,33 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid ProcMaxFreq = new("75b0ae3f-bce0-45a7-8c89-c9611c25e100");
     private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
 
+    // Processor Power Efficiency Class 1 and 2 variants. On hybrid CPUs class 0 is the
+    // efficiency class, class 1 the performance class and class 2 a higher tier if present.
+    private static readonly Guid[] PerfEppByClass =
+    [
+        PerfEpp,
+        new("36687f9e-e3a5-4dbf-b1dc-15eb381c6864"),
+        new("36687f9e-e3a5-4dbf-b1dc-15eb381c6865"),
+    ];
+    private static readonly Guid[] ProcMaxFreqByClass =
+    [
+        ProcMaxFreq,
+        new("75b0ae3f-bce0-45a7-8c89-c9611c25e101"),
+        new("75b0ae3f-bce0-45a7-8c89-c9611c25e102"),
+    ];
+
     private static readonly object MockGate = new();
     private static bool _mockPStates = true;
-    private static int _mockEpp = 50;
-    private static int _mockMaxFrequencyMhz;
+    private static int[] _mockEpp = [50, 50, 50];
+    private static int[] _mockMaxFrequencyMhz = [0, 0, 0];
     private static bool _mockCoreUnpark;
 
-    public const int EppMin = 0;
-    public const int EppMax = 100;
+    public const int EppDefaultMin = 0;
+    public const int EppDefaultMax = 100;
     public const int ProcessorStateMin = 5;
     public const int ProcessorStateMax = 100;
-    public const int MaxFrequencyMinMhz = 400;
-    public const int MaxFrequencyMaxMhz = 6000;
+    public const int MaxFrequencyMinMhz = 100;
+    public const int MaxFrequencyCeilingMhz = 64000;
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
@@ -52,6 +67,18 @@ public static class WindowsProcessorPolicyService
     [DllImport("powrprof.dll")]
     private static extern uint PowerWriteDCValueIndex(IntPtr rootPowerKey, ref Guid schemeGuid, ref Guid subGroupGuid,
         ref Guid powerSettingGuid, uint dcValueIndex);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerReadValueMin(IntPtr rootPowerKey, ref Guid subGroupGuid, ref Guid powerSettingGuid,
+        out uint valueMinimum);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerReadValueMax(IntPtr rootPowerKey, ref Guid subGroupGuid, ref Guid powerSettingGuid,
+        out uint valueMaximum);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerReadValueIncrement(IntPtr rootPowerKey, ref Guid subGroupGuid, ref Guid powerSettingGuid,
+        out uint valueIncrement);
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerEnumerate(IntPtr rootPowerKey, IntPtr schemeGuid, IntPtr subGroupGuid,
@@ -96,6 +123,22 @@ public static class WindowsProcessorPolicyService
         // Activate the scheme again so the changed values are programmed immediately.
         uint r3 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
         return r1 == 0 && r2 == 0 && r3 == 0;
+    }
+
+    private static Guid? EppSettingForClass(int efficiencyClass) =>
+        efficiencyClass is >= 0 and < 3 ? PerfEppByClass[efficiencyClass] : null;
+
+    private static Guid? MaxFrequencySettingForClass(int efficiencyClass) =>
+        efficiencyClass is >= 0 and < 3 ? ProcMaxFreqByClass[efficiencyClass] : null;
+
+    private static int SnapToRange(int value, int min, int max, int increment)
+    {
+        if (increment <= 0) increment = 1;
+        value = Math.Clamp(value, min, max);
+        int steps = (int)Math.Round((value - min) / (double)increment, MidpointRounding.AwayFromZero);
+        int snapped = min + steps * increment;
+        if (snapped > max) snapped -= increment;
+        return Math.Clamp(snapped, min, max);
     }
 
     /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
@@ -207,58 +250,127 @@ public static class WindowsProcessorPolicyService
         return a && b && TryReadPStates(out var actual) && actual == enabled;
     }
 
-    public static bool TryReadEpp(out int ac, out int dc)
+    /// <summary>
+    /// Reads the EPP range reported by Windows for the active power-plan setting.
+    /// The value is a percentage; Windows maps 0..max onto the hardware HWP EPP register 0..255.
+    /// </summary>
+    public static bool TryGetEppRange(out int min, out int max, out int increment)
+    {
+        min = EppDefaultMin;
+        max = EppDefaultMax;
+        increment = 1;
+        if (AppEnvironment.IsSafeMode) return true;
+        var sub = SubProcessor;
+        var setting = PerfEpp;
+        if (PowerReadValueMin(IntPtr.Zero, ref sub, ref setting, out var low) != 0 ||
+            PowerReadValueMax(IntPtr.Zero, ref sub, ref setting, out var high) != 0 ||
+            PowerReadValueIncrement(IntPtr.Zero, ref sub, ref setting, out var step) != 0)
+            return false;
+        if (low > high || step == 0 || high > 10000) return false;
+        min = (int)low;
+        max = (int)high;
+        increment = (int)step;
+        return true;
+    }
+
+    public static bool HasEppSetting(int efficiencyClass)
+    {
+        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
+        if (AppEnvironment.IsSafeMode) return true;
+        return TryReadPair(setting, out _, out _);
+    }
+
+    public static bool HasMaxFrequencySetting(int efficiencyClass)
+    {
+        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
+        if (AppEnvironment.IsSafeMode) return true;
+        return TryReadPair(setting, out _, out _);
+    }
+
+    public static bool TryReadEpp(int efficiencyClass, out int ac, out int dc)
     {
         ac = dc = 0;
+        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { ac = dc = _mockEpp; return true; }
+            lock (MockGate)
+            {
+                ac = dc = _mockEpp[Math.Clamp(efficiencyClass, 0, 2)];
+                return true;
+            }
         }
-        if (!TryReadPair(PerfEpp, out var acRaw, out var dcRaw)) return false;
-        if (acRaw > EppMax || dcRaw > EppMax) return false;
+        if (!TryReadPair(setting, out var acRaw, out var dcRaw)) return false;
+        if (acRaw > 10000 || dcRaw > 10000) return false;
         ac = (int)acRaw;
         dc = (int)dcRaw;
         return true;
     }
 
-    public static bool SetEpp(int value)
+    public static bool SetEpp(int efficiencyClass, int value)
     {
-        value = Math.Clamp(value, EppMin, EppMax);
+        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
+        if (!TryGetEppRange(out var min, out var max, out var increment))
+        {
+            min = EppDefaultMin;
+            max = EppDefaultMax;
+            increment = 1;
+        }
+        value = SnapToRange(value, min, max, increment);
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { _mockEpp = value; return true; }
+            lock (MockGate)
+            {
+                int index = Math.Clamp(efficiencyClass, 0, 2);
+                _mockEpp[index] = value;
+                return true;
+            }
         }
-        if (!TryWritePair(PerfEpp, (uint)value, (uint)value)) return false;
-        return TryReadPair(PerfEpp, out var ac, out var dc) && ac == (uint)value && dc == (uint)value;
+        if (!TryWritePair(setting, (uint)value, (uint)value)) return false;
+        return TryReadPair(setting, out var ac, out var dc) && ac == (uint)value && dc == (uint)value;
     }
 
-    /// <summary>Reads the configured maximum processor frequency in MHz; 0 means unlimited.</summary>
-    public static bool TryReadMaxFrequency(out int acMhz, out int dcMhz)
+    /// <summary>
+    /// Reads the configured maximum processor frequency for one efficiency class in MHz;
+    /// 0 means unlimited.
+    /// </summary>
+    public static bool TryReadMaxFrequency(int efficiencyClass, out int acMhz, out int dcMhz)
     {
         acMhz = dcMhz = 0;
+        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { acMhz = dcMhz = _mockMaxFrequencyMhz; return true; }
+            lock (MockGate)
+            {
+                acMhz = dcMhz = _mockMaxFrequencyMhz[Math.Clamp(efficiencyClass, 0, 2)];
+                return true;
+            }
         }
-        if (!TryReadPair(ProcMaxFreq, out var ac, out var dc)) return false;
-        if (ac > 20000 || dc > 20000) return false;
+        if (!TryReadPair(setting, out var ac, out var dc)) return false;
+        if (ac > MaxFrequencyCeilingMhz || dc > MaxFrequencyCeilingMhz) return false;
         acMhz = (int)ac;
         dcMhz = (int)dc;
         return true;
     }
 
     /// <summary>
-    /// Sets PROCFREQMAX on the active Windows power plan for AC and battery. Zero means
-    /// unlimited; other values are clamped to 400–6000 MHz. The write is verified by read-back.
+    /// Sets PROCFREQMAX/1/2 for one efficiency class on the active Windows power plan for AC
+    /// and battery. Zero means unlimited; other values are clamped to 100–64000 MHz.
+    /// The write is verified by read-back.
     /// </summary>
-    public static bool SetMaxFrequency(int mhz)
+    public static bool SetMaxFrequency(int efficiencyClass, int mhz)
     {
-        if (mhz != 0) mhz = Math.Clamp(mhz, MaxFrequencyMinMhz, MaxFrequencyMaxMhz);
+        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
+        if (mhz != 0) mhz = Math.Clamp(mhz, MaxFrequencyMinMhz, MaxFrequencyCeilingMhz);
         if (AppEnvironment.IsSafeMode)
         {
-            lock (MockGate) { _mockMaxFrequencyMhz = mhz; return true; }
+            lock (MockGate)
+            {
+                int index = Math.Clamp(efficiencyClass, 0, 2);
+                _mockMaxFrequencyMhz[index] = mhz;
+                return true;
+            }
         }
-        if (!TryWritePair(ProcMaxFreq, (uint)mhz, (uint)mhz)) return false;
-        return TryReadPair(ProcMaxFreq, out var ac, out var dc) && ac == (uint)mhz && dc == (uint)mhz;
+        if (!TryWritePair(setting, (uint)mhz, (uint)mhz)) return false;
+        return TryReadPair(setting, out var ac, out var dc) && ac == (uint)mhz && dc == (uint)mhz;
     }
 }

@@ -164,7 +164,11 @@ public sealed partial class HardwareService : IDisposable
                 PowerModeMask = 0x0F,
                 HasPStateControl = true,
                 HasEppControl = true,
+                EppMin = 0,
+                EppMax = 100,
+                EppIncrement = 1,
                 HasMaxFrequencyControl = true,
+                ProcessorClasses = ProcessorFrequencyService.SafeModeClasses(),
                 HasCoreUnparkControl = true,
                 HasGpuPowerLimit = true,
                 HasFanControl = true,
@@ -316,8 +320,8 @@ public sealed partial class HardwareService : IDisposable
         });
         var policyTask = Task.Run(() =>
         {
-            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark, out var maxFreq);
-            return (ss, sh, coreUnpark, maxFreq);
+            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark, out _);
+            return (ss, sh, coreUnpark);
         });
         Task.WaitAll(identityTask, deviceTask, dchuRawTask, pawnIoTask, policyTask);
 
@@ -559,7 +563,16 @@ public sealed partial class HardwareService : IDisposable
         bool pStates = policyTask.Result.ss;
         bool epp = policyTask.Result.sh;
         bool coreUnpark = policyTask.Result.coreUnpark;
-        bool maxFrequency = policyTask.Result.maxFreq;
+        var processorClasses = ProcessorFrequencyService.Probe(isIntelCpu ? Msr : null);
+        bool maxFrequency = processorClasses.Count > 0 && processorClasses.All(c =>
+            c.MaxMhz > 0 && WindowsProcessorPolicyService.HasMaxFrequencySetting(c.EfficiencyClass));
+        if (!WindowsProcessorPolicyService.TryGetEppRange(out var eppMin, out var eppMax, out var eppIncrement) ||
+            eppMax < eppMin || eppIncrement <= 0)
+        {
+            eppMin = WindowsProcessorPolicyService.EppDefaultMin;
+            eppMax = WindowsProcessorPolicyService.EppDefaultMax;
+            eppIncrement = 1;
+        }
         if (memoryTemp.HasValue)
         {
             lock (_memoryTempGate)
@@ -587,7 +600,11 @@ public sealed partial class HardwareService : IDisposable
             PowerModeMask = powerModeMask,
             HasPStateControl = pStates,
             HasEppControl = epp,
+            EppMin = eppMin,
+            EppMax = eppMax,
+            EppIncrement = eppIncrement,
             HasMaxFrequencyControl = maxFrequency,
+            ProcessorClasses = processorClasses,
             HasCoreUnparkControl = coreUnpark,
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,

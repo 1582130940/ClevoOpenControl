@@ -49,8 +49,8 @@ internal static class PowerRulesNative
     [DllImport(Library, EntryPoint = "coc_power_decode_app_state", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int DecodeAppStateNative(byte* pl1, byte* pl2, byte* time, out PlState state);
 
-    [DllImport(Library, EntryPoint = "coc_power_decode_package_defaults", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern unsafe int DecodePackageDefaultsNative(byte* package, int length, out PlState state);
+    [DllImport(Library, EntryPoint = "coc_power_decode_package_reported", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int DecodePackageReportedNative(byte* package, int length, out PlState state);
 
     [DllImport(Library, EntryPoint = "coc_power_validate_pl_set", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ValidatePlSetNative(int pl1, int pl2, int hasTime, float time);
@@ -98,14 +98,14 @@ internal static class PowerRulesNative
         }
     }
 
-    internal static bool TryDecodePackageDefaults(byte[] package, out PlState state)
+    internal static bool TryDecodePackageReported(byte[] package, out PlState state)
     {
         state = default;
         if (package.Length == 0) return false;
         unsafe
         {
             fixed (byte* p = package)
-                return DecodePackageDefaultsNative(p, package.Length, out state) != 0;
+                return DecodePackageReportedNative(p, package.Length, out state) != 0;
         }
     }
 

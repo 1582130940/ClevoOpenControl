@@ -13,6 +13,20 @@ public sealed class AcpiBridgeDevice
     public string InfName { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// One Windows processor power-efficiency class (for example class 0 E-cores and class 1
+/// P-cores on Intel hybrid CPUs) with its nominal and maximum frequency.
+/// </summary>
+public sealed class ProcessorCoreClassInfo
+{
+    public int EfficiencyClass { get; set; }
+    public int CoreCount { get; set; }
+    public int NominalMhz { get; set; }
+    public int MaxMhz { get; set; }
+    public bool IsPerformanceClass { get; set; }
+    public bool IsEfficiencyClass { get; set; }
+}
+
 public sealed class HardwareCapabilities
 {
     public bool IsSafeMode { get; set; }
@@ -27,7 +41,12 @@ public sealed class HardwareCapabilities
     public int PowerModeMask { get; set; } = 0x0F;
     public bool HasPStateControl { get; set; }
     public bool HasEppControl { get; set; }
+    public int EppMin { get; set; }
+    public int EppMax { get; set; } = 100;
+    public int EppIncrement { get; set; } = 1;
     public bool HasMaxFrequencyControl { get; set; }
+    /// <summary>Detected processor efficiency classes with nominal and maximum frequencies.</summary>
+    public List<ProcessorCoreClassInfo> ProcessorClasses { get; set; } = [];
     public bool HasCoreUnparkControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 

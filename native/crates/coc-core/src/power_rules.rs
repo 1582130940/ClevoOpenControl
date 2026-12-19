@@ -101,10 +101,12 @@ fn scale_power_raw(raw: u32) -> f64 {
     }
 }
 
-/// Decodes DCHU package 18 defaults: u32 LE at [8..12] and [12..16] auto-scaled to watts,
-/// and the default PL1 time window u16 LE at [219..221]. Returns None when nothing valid
-/// was reported (matching the managed `pl1 > 0 || pl2 > 0 || pl1TimeSet` check).
-pub fn decode_package_defaults(pkg: &[u8]) -> Option<PlState> {
+/// Decodes DCHU package 18 reported PL values: u32 LE at [8..12] and [12..16] auto-scaled
+/// to watts, and the PL1 time window u16 LE at [219..221]. These fields track the current
+/// platform state (observed matching live MSR/MMIO writes), so they are not a static BIOS
+/// default. Returns None when nothing valid was reported (matching the managed
+/// `pl1 > 0 || pl2 > 0 || pl1TimeSet` check).
+pub fn decode_package_reported(pkg: &[u8]) -> Option<PlState> {
     if pkg.len() < 221 {
         return None;
     }
@@ -300,12 +302,12 @@ mod tests {
     }
 
     #[test]
-    fn package_defaults_scale_units() {
+    fn package_reported_scales_units() {
         let mut pkg = vec![0u8; 256];
         pkg[8..12].copy_from_slice(&55_000_000u32.to_le_bytes()); // uW -> 55 W
         pkg[12..16].copy_from_slice(&90_000u32.to_le_bytes()); // mW -> 90 W
         pkg[219..221].copy_from_slice(&28u16.to_le_bytes());
-        let state = decode_package_defaults(&pkg).unwrap();
+        let state = decode_package_reported(&pkg).unwrap();
         assert_eq!(state.pl1, 55);
         assert_eq!(state.pl2, 90);
         assert_eq!(state.pl1_time, 28.0);
@@ -314,8 +316,8 @@ mod tests {
         pkg[8..12].copy_from_slice(&0u32.to_le_bytes());
         pkg[12..16].copy_from_slice(&0u32.to_le_bytes());
         pkg[219..221].copy_from_slice(&0u16.to_le_bytes());
-        assert!(decode_package_defaults(&pkg).is_none());
-        assert!(decode_package_defaults(&pkg[..220]).is_none());
+        assert!(decode_package_reported(&pkg).is_none());
+        assert!(decode_package_reported(&pkg[..220]).is_none());
     }
 
     #[test]

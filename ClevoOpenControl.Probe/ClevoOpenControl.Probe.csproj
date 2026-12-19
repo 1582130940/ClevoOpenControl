@@ -7,9 +7,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\ClevoOpenControl\Assets\PawnIO\*.bin" Link="PawnIO\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\ClevoOpenControl\Assets\PawnIO\COPYING.txt" Link="PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

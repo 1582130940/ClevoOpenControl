@@ -52,6 +52,26 @@ public partial class App : Application
     private async Task RunStartupAsync(StartupEventArgs e)
     {
         AppEnvironment.ParseArgs(e.Args);
+        // The manifest requires elevation, but keep a runtime fail-closed guard for hosts that
+        // bypass it (for example `dotnet ClevoOpenControl.dll`). Hardware features are not
+        // usable with a filtered token and must not be offered in that state.
+        if (!AppEnvironment.IsAdministrator())
+        {
+            AppEnvironment.Log("Startup refused: administrator privileges are required");
+            bool maintenanceCli = e.Args.Any(a =>
+                a.Equals("--exit", StringComparison.OrdinalIgnoreCase) ||
+                a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase) ||
+                a.Equals("--install-autostart", StringComparison.OrdinalIgnoreCase) ||
+                a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase));
+            if (!maintenanceCli)
+            {
+                MessageBox.Show(
+                    "Clevo Open Control requires administrator privileges. Run it as administrator.",
+                    AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            Shutdown(5);
+            return;
+        }
         // Installer/maintenance CLI switches: run silently and exit without showing a window.
         if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
         {

@@ -65,6 +65,7 @@ falls back to WMI SMART classes; airplane mode uses the Radio Management COM ser
 | Capability | Minimum |
 |---|---|
 | Application runtime | Windows 10 1809 LTSC/Enterprise or Windows 11 23H2+ (x64); installer minimum build 17763 |
+| Elevation | App, SetupHelper and Probe use `requireAdministrator`; non-elevated launches are refused |
 | GPU Engine / Adapter Memory counters | Windows 10 1709+ |
 | HAGS and `pnputil /restart-device` | Windows 10 2004 (build 19041) |
 | `pnputil /add-driver`, `/delete-driver`, `/enum-drivers` | Windows 10 1607+ |
@@ -83,11 +84,16 @@ falls back to WMI SMART classes; airplane mode uses the Radio Management COM ser
   so that sensor stays hidden. Per-core temperatures and RAPL envelope fields remain Intel-only.
 - **Other CPUs** — no matching module; PawnIO is skipped and ACPI/EC/Windows fallbacks are used.
 
-P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`), EPP (`PERFEPP`) and maximum processor
-frequency (`PROCFREQMAX`, 0 = unlimited, 400–6000 MHz, verified by read-back) are Windows
-power-policy settings edited through `powrprof.dll`, never MSRs. Intel uses SpeedStep/Speed Shift
-names; AMD and other CPUs use vendor-neutral labels and hide the rows when the Windows policy is
-unavailable.
+P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`), EPP (`PERFEPP`/`PERFEPP1`) and maximum
+processor frequency (`PROCFREQMAX`/`PROCFREQMAX1`/`PROCFREQMAX2`, 0 = unlimited, verified by
+read-back) are Windows power-policy settings edited through `powrprof.dll`, never MSRs. On
+hybrid Intel CPUs class 0 is E-cores and class 1 P-cores, so the UI shows one row per detected
+class and caps its slider at the CPU turbo ratio limit (`MSR_TURBO_RATIO_LIMIT` and
+`MSR_SECONDARY_TURBO_RATIO_LIMIT`, read-only through PawnIO; nominal frequency is the fallback).
+The EPP value is the Windows percentage reported by `PowerReadValueMin/Max/Increment`
+(0–100% on current Windows, mapped by Windows to the hardware HWP EPP register 0–255) and is
+written to every detected class. Intel uses SpeedStep/Speed Shift names; AMD and other CPUs use
+vendor-neutral labels and hide the rows when the Windows policy is unavailable.
 Core unparking applies to both AC and battery power; HAGS is a Windows graphics setting.
 
 ## GPU and NPU notes

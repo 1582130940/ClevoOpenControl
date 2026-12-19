@@ -1,3 +1,10 @@
+## 0.0.4.2
+- Size maximum processor frequency limits from the CPU turbo ratio limits and show P-core and E-core rows separately on hybrid CPUs.
+- Read the EPP range from the active Windows power plan and apply EPP to all processor efficiency classes.
+- Require administrator elevation for the app, setup helper and probe tool.
+- Hide the maximum processor frequency control when CPU turbo ratio limits cannot be read instead of using nominal clocks.
+- Unified card title sizes for the power trend, battery trend and temperature trend cards and arranged DCHU saved and reported PL values in one compact card.
+
 ## 0.0.4.1
 - Replayed the pre-suspend power and fan state when firmware resets it on resume.
 - Added a maximum processor frequency cap through the active Windows power plan.
@@ -273,7 +280,7 @@
 ## 0.0.1.6
 - Fixed Max / MAX-Q fan modes, per-key RGB and light bar control.
 - Lighting applies immediately; added per-key Blink, Ripple and FadeInOut.
-- Reworked Power into a 2×2 layout with live GPU power and BIOS defaults.
+- Reworked Power into a 2×2 layout with live GPU power and DCHU-reported PL values.
 - Fixed NVIDIA power limit detection.
 
 ## 0.0.1.5
