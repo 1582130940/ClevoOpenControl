@@ -50,7 +50,7 @@ public static class WindowsPowerModeService
     /// True when powrprof exports the overlay scheme API used by Windows Settings. Older Windows
     /// builds without the export hide the card instead of failing on every change.
     /// </summary>
-    public static bool IsSupported { get; } = HasOverlayApi();
+    public static bool IsSupported { get; } = AppEnvironment.IsSafeMode || HasOverlayApi();
 
     private static bool HasOverlayApi()
     {
@@ -108,6 +108,7 @@ public static class WindowsPowerModeService
 
     private static WindowsPowerMode ReadMode(bool forAc)
     {
+        if (AppEnvironment.IsSafeMode) return WindowsPowerMode.Balanced;
         if (!IsSupported) return WindowsPowerMode.Balanced;
         // Prefer the user-configured values used by Windows Settings when the API is available.
         try
