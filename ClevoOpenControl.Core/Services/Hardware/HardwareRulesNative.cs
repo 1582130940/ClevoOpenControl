@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class HardwareRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 19;
+    private const uint ExpectedAbiVersion = 20;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct EnvironmentResult

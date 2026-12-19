@@ -19,7 +19,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 19;
+pub const ABI_VERSION: u32 = 20;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_DISPLAY_MODES: usize = 4096;
@@ -1413,6 +1413,112 @@ pub extern "C" fn coc_battery_verify_policy(
         actual_enabled != 0,
         actual_start,
         actual_stop,
+    ) {
+        1
+    } else {
+        0
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CocBatteryDerived {
+    pub has_design_wh: i32,
+    pub design_wh: f64,
+    pub has_full_wh: i32,
+    pub full_wh: f64,
+    pub has_current_wh: i32,
+    pub current_wh: f64,
+    pub has_design_mah: i32,
+    pub design_mah: i64,
+    pub has_full_mah: i32,
+    pub full_mah: i64,
+    pub has_current_mah: i32,
+    pub current_mah: i64,
+    pub has_health: i32,
+    pub health_percent: f64,
+    pub has_voltage: i32,
+    pub voltage_v: f64,
+    pub status_code: i32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_derive(
+    has_design_mwh: i32,
+    design_mwh: f64,
+    has_full_mwh: i32,
+    full_mwh: f64,
+    has_remaining_mwh: i32,
+    remaining_mwh: f64,
+    has_voltage_v: i32,
+    voltage_v: f64,
+    design_voltage_mv: i32,
+    percent: i32,
+    charging: i32,
+    discharging: i32,
+    online: i32,
+    battery_status: i32,
+    out: *mut CocBatteryDerived,
+) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    let derived = battery_rules::derive_battery(
+        has_design_mwh != 0,
+        design_mwh,
+        has_full_mwh != 0,
+        full_mwh,
+        has_remaining_mwh != 0,
+        remaining_mwh,
+        has_voltage_v != 0,
+        voltage_v,
+        design_voltage_mv,
+        percent,
+        charging != 0,
+        discharging != 0,
+        online != 0,
+        battery_status,
+    );
+    *out = CocBatteryDerived {
+        has_design_wh: if derived.has_design_wh { 1 } else { 0 },
+        design_wh: derived.design_wh,
+        has_full_wh: if derived.has_full_wh { 1 } else { 0 },
+        full_wh: derived.full_wh,
+        has_current_wh: if derived.has_current_wh { 1 } else { 0 },
+        current_wh: derived.current_wh,
+        has_design_mah: if derived.has_design_mah { 1 } else { 0 },
+        design_mah: derived.design_mah,
+        has_full_mah: if derived.has_full_mah { 1 } else { 0 },
+        full_mah: derived.full_mah,
+        has_current_mah: if derived.has_current_mah { 1 } else { 0 },
+        current_mah: derived.current_mah,
+        has_health: if derived.has_health { 1 } else { 0 },
+        health_percent: derived.health_percent,
+        has_voltage: if derived.has_voltage { 1 } else { 0 },
+        voltage_v: derived.voltage_v,
+        status_code: derived.status_code,
+    };
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_battery_decode_date_number(
+    value: i64,
+    out_year: *mut i32,
+    out_month: *mut i32,
+    out_day: *mut i32,
+) -> i32 {
+    if out_year.is_null() || out_month.is_null() || out_day.is_null() {
+        return 0;
+    }
+    *out_year = 0;
+    *out_month = 0;
+    *out_day = 0;
+    if battery_rules::decode_battery_date_number(
+        value,
+        &mut *out_year,
+        &mut *out_month,
+        &mut *out_day,
     ) {
         1
     } else {
@@ -2822,6 +2928,49 @@ mod tests {
         assert_eq!(
             &args[..args_len as usize],
             b"/LOG /VERYSILENT /NORESTART /SUPPRESSMSGBOXES"
+        );
+    }
+
+    #[test]
+    fn battery_derive_abi_round_trip() {
+        let mut derived = CocBatteryDerived::default();
+        let ok = unsafe {
+            coc_battery_derive(
+                1,
+                80_000.0,
+                1,
+                78_000.0,
+                1,
+                39_000.0,
+                1,
+                15.2,
+                15_200,
+                50,
+                1,
+                0,
+                1,
+                6,
+                &mut derived,
+            )
+        };
+        assert_eq!(ok, 1);
+        assert_eq!(derived.has_design_wh, 1);
+        assert_eq!(derived.design_wh, 80.0);
+        assert_eq!(derived.full_mah, 5132);
+        assert_eq!(derived.health_percent, 97.5);
+        assert_eq!(derived.voltage_v, 15.2);
+        assert_eq!(derived.status_code, battery_rules::BATTERY_STATUS_CHARGING);
+        let mut year = 0;
+        let mut month = 0;
+        let mut day = 0;
+        assert_eq!(
+            unsafe { coc_battery_decode_date_number(20_240_517, &mut year, &mut month, &mut day) },
+            1
+        );
+        assert_eq!((year, month, day), (2024, 5, 17));
+        assert_eq!(
+            unsafe { coc_battery_decode_date_number(20_230_229, &mut year, &mut month, &mut day) },
+            0
         );
     }
 }

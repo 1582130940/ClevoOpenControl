@@ -1,3 +1,6 @@
+## 0.0.3.39
+- Moved battery capacity, health and status derivation plus manufacture-date decoding to the Rust native core.
+
 ## 0.0.3.38
 - Moved light bar state/command planning, uninstall command normalization and power-mode hardware mapping to the Rust native core.
 
