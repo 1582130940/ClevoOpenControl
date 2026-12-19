@@ -540,9 +540,22 @@ public static class HardwareConfigMigrator
             if (!Enum.IsDefined(typeof(KeyboardEffect), settings.Keyboard.Effect) ||
                 !IsEffectSupported(caps, settings.Keyboard.Effect))
             {
-                settings.Keyboard.Effect = caps.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone
+                settings.Keyboard.Effect = caps.KeyboardBackend is KeyboardBackend.LegacySingleZone
+                    or KeyboardBackend.LegacyMultiZone or KeyboardBackend.WhiteOnly
                     ? KeyboardEffect.Custom
                     : KeyboardEffect.Wave;
+                adjusted = true;
+            }
+            if (caps.KeyboardBackend == KeyboardBackend.WhiteOnly &&
+                settings.Keyboard.Speed != 1)
+            {
+                settings.Keyboard.Speed = 1;
+                adjusted = true;
+            }
+            int maxBrightness = Math.Clamp(caps.KeyboardBrightnessMax, 1, 5);
+            if (settings.Keyboard.Brightness > maxBrightness)
+            {
+                settings.Keyboard.Brightness = maxBrightness;
                 adjusted = true;
             }
             if (!caps.HasKeyboardSleepTimer && settings.Keyboard.SleepTimerEnabled)
@@ -575,6 +588,8 @@ public static class HardwareConfigMigrator
         }
         if (caps.KeyboardBackend == KeyboardBackend.MultiZone)
             return effect is not (KeyboardEffect.Blink or KeyboardEffect.Fn or KeyboardEffect.FadeInOut);
+        if (caps.KeyboardBackend == KeyboardBackend.WhiteOnly)
+            return effect == KeyboardEffect.Custom;
         return caps.KeyboardBackend == KeyboardBackend.PerKey;
     }
 

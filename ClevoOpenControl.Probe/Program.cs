@@ -97,6 +97,8 @@ internal static class Program
         };
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
+        if (caps.HasKeyboardLed)
+            Console.WriteLine($"  keyboard               {caps.KeyboardBackend}, brightness 0-{caps.KeyboardBrightnessMax}{(caps.HasKeyboardSleepTimer ? "" : ", sleep timer unsupported")}");
         if (caps.HasLegacyFanTable)
             Console.WriteLine($"  fan curves             legacy 4-point ({caps.FanCurveChannelCount} channels)");
         if (caps.BatteryChargeModeIsLegacy)

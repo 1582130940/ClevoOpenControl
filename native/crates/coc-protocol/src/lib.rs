@@ -132,6 +132,11 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
             }
             true
         }
+        // White-only keyboard brightness (Clevo 0x27): 0..5, no sub-command. Models
+        // without the 0x7A maximum-steps bit accept 0..2 (off / half / full).
+        39 => length == 4 && sub == 0 && payload[1] == 0 && payload[2] == 0 && value <= 5,
+        // Fn key event delivery enable (Clevo 0x46): always zero.
+        70 => length == 4 && value == 0 && sub == 0,
         0x69 => length == 4 && (1..=0x0F).contains(&value),
         _ => false,
     }
@@ -325,6 +330,16 @@ mod tests {
         assert!(!validate_set_data(118, &[70, 80, 1, 6], 4));
         assert!(!validate_set_data(118, &[70, 0, 0, 6], 4));
         assert!(!validate_set_data(118, &[0, 0, 0, 7], 4));
+
+        // White-only keyboard brightness 0x27 (0..5) and Fn event enable 0x46 (zero only).
+        assert!(validate_set_data(39, &[0, 0, 0, 0], 4));
+        assert!(validate_set_data(39, &[5, 0, 0, 0], 4));
+        assert!(!validate_set_data(39, &[6, 0, 0, 0], 4));
+        assert!(!validate_set_data(39, &[2, 1, 0, 0], 4));
+        assert!(!validate_set_data(39, &[2, 0, 0, 1], 4));
+        assert!(validate_set_data(70, &[0, 0, 0, 0], 4));
+        assert!(!validate_set_data(70, &[1, 0, 0, 0], 4));
+        assert!(!validate_set_data(70, &[0, 0, 0, 1], 4));
     }
 
     #[test]

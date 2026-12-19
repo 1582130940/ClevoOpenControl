@@ -15,10 +15,11 @@ public sealed class FnHotkeyEventArgs : EventArgs
 }
 
 /// <summary>
-/// Native read-only observer for Clevo Fn hotkey events written to the classic Windows "OutLog"
-/// event log by the PowerBIOSServer_Out source. Each event inserts one string "Arg001^&lt;i32&gt;";
-/// the low byte is the event code and the upper bits are data (arithmetic shift).
-/// No PowerShell, WMI event subscription, or log writes are used.
+/// Native observer for Clevo Fn hotkey events. It opens the ACPI\CLV0001 event device directly
+/// and falls back to the classic Windows "OutLog" event log written by PowerBIOSServer_Out.
+/// The OutLog record is one string "Arg001^&lt;i32&gt;"; the low byte is the event code and the
+/// upper bits are data (arithmetic shift). BIOS event delivery is enabled through DCHU 0x46
+/// at startup, after reconnect and after resume. No PowerShell, WMI subscription or log writes.
 /// </summary>
 public sealed class FnHotkeyService : IDisposable
 {
@@ -58,7 +59,13 @@ public sealed class FnHotkeyService : IDisposable
                 StatusText = "Clevo ACPI bridge not detected";
                 return false;
             }
-            if (!IsLogAvailable()) { StatusText = "OutLog not available"; return false; }
+            // BIOS Fn events are only delivered after cmd 0x46 (value 0) enables them. This
+            // is a harmless idempotent write on the Clevo bridge; reissued after resume and
+            // after the direct ACPI listener reconnects because firmware forgets it on sleep.
+            try { DchuProtocol.TryEnableKeyEvents(); } catch { }
+            // OutLog is only the fallback when the direct ACPI event device is unavailable
+            // (for example while CCDCHUService holds it exclusively), so do not block the
+            // direct listener when the OutLog key is absent after removing Control Center.
             var cts = new CancellationTokenSource();
             _cts = cts;
             var thread = new Thread(() => Run(cts.Token)) { IsBackground = true, Name = "ClevoFnHotkeys" };
@@ -67,6 +74,13 @@ public sealed class FnHotkeyService : IDisposable
             thread.Start();
             return true;
         }
+    }
+
+    /// <summary>Re-registers the ACPI event handle after sleep and re-enables BIOS Fn events.</summary>
+    public void Restart()
+    {
+        Stop();
+        Start();
     }
 
     public void Stop()
@@ -130,6 +144,8 @@ public sealed class FnHotkeyService : IDisposable
 
             // Same readiness flag the OEM DCHUService writes while its event worker is active.
             try { DchuProtocol.WriteAppByte(1, 12, 1); } catch { }
+            // Also re-arm Fn event delivery when the listener reconnects after sleep/device loss.
+            try { DchuProtocol.TryEnableKeyEvents(); } catch { }
 
             var wait = new AcpiHsaWaitEvent { HsaEvent = waitHandle };
             uint returned = 0;

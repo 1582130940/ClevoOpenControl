@@ -91,6 +91,8 @@ public sealed class HardwareCapabilities
     public bool HasMicrophone { get; set; }
 
     public KeyboardBackend KeyboardBackend { get; set; }
+    /// <summary>Highest keyboard brightness step: 0..4 for RGB/legacy, 0..2 or 0..5 for white-only.</summary>
+    public int KeyboardBrightnessMax { get; set; } = 4;
     public int MultiZoneCount { get; set; } = 3;
     public bool LegacyRgbKeyboard { get; set; }
     public bool HasLegacyRgbEffects { get; set; }

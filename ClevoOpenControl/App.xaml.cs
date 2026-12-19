@@ -831,9 +831,16 @@ public partial class App : Application
                 _fanModeBeforeSuspend = null;
                 _fanControllerWasActiveBeforeSuspend = false;
             }
-            if (savedPower is null && savedFan is null) return;
+            bool hasSavedState = savedPower is not null || savedFan is not null;
             _ = Task.Run(() =>
             {
+                // Firmware forgets the Fn event enable (0x46) across sleep, and the ACPI
+                // event handle must be registered again; do both even without fan/power state.
+                try { DchuProtocol.TryEnableKeyEvents(); }
+                catch (Exception ex) { AppEnvironment.Log("Fn events resume enable failed", ex); }
+                try { AppServices.FnHotkeys.Restart(); }
+                catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                if (!hasSavedState) return;
                 try { RestoreStateAfterResume(savedPower, savedFan, controllerWasActive); }
                 catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
             });
