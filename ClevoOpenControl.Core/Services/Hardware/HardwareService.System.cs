@@ -309,33 +309,7 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) return _mockCharge;
         if (!DchuProtocol.TryPackage(30, null, out var o)) return null;
-        // An all-zero packet means the firmware does not provide charging protection.
-        if (o.Take(48).All(b => b == 0)) return null;
-        if (o[0] > 1 || o[1] > 100 || o[2] > 100) return null;
-        var starts = new List<int>();
-        var stops = new List<int>();
-        for (int i = 16; i < 32; i++)
-            if (o[i] > 0)
-            {
-                if (o[i] > 100) return null;
-                if (!starts.Contains(o[i])) starts.Add(o[i]);
-            }
-        for (int i = 32; i < 48; i++)
-            if (o[i] > 0)
-            {
-                if (o[i] > 100) return null;
-                if (!stops.Contains(o[i])) stops.Add(o[i]);
-            }
-        if (starts.Count == 0 || stops.Count == 0) return null;
-        if (o[0] == 1 && o[1] > 0 && o[1] >= o[2]) return null;
-        return new ChargeModeInfo
-        {
-            Enabled = o[0] == 1,
-            StartPercent = o[1],
-            StopPercent = o[2],
-            AllowedStarts = starts,
-            AllowedStops = stops,
-        };
+        return BatteryRulesNative.TryDecodeChargeMode(o, out var info) ? info : null;
     }
 
     public bool SetChargeMode(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
@@ -344,45 +318,25 @@ public sealed partial class HardwareService
         if (!Capabilities.HasBatteryChargeMode || !Enum.IsDefined(typeof(BatteryChargeMode), mode)) return false;
         var info = current ?? GetChargeModeInfo();
         if (info is null) return false;
-        byte enabled;
-        byte s, e;
-        switch (mode)
+        var policy = BatteryRulesNative.SelectChargePolicy(mode, start, stop, info.AllowedStarts, info.AllowedStops);
+        if (policy.Status == BatteryRulesNative.PolicyStartNotAllowed)
         {
-            case BatteryChargeMode.Maximum:
-                enabled = 0;
-                s = (byte)(info.AllowedStarts.Count > 0 ? info.AllowedStarts[^1] : 100);
-                if (s == 0) s = 100;
-                e = 100;
-                break;
-            case BatteryChargeMode.Recommended:
-                enabled = 1;
-                s = NearestAllowed(info.AllowedStarts, 70);
-                e = NearestAllowed(info.AllowedStops, 80);
-                break;
-            default:
-                enabled = 1;
-                s = (byte)Math.Clamp(start, 1, 99);
-                e = (byte)Math.Clamp(stop, s + 1, 100);
-                break;
-        }
-        if (s < 1 || e > 100 || s >= e)
-        {
-            AppEnvironment.Log($"Charge mode rejected: start={s} stop={e}");
+            AppEnvironment.Log($"Charge mode rejected: start {policy.Start} is not a firmware candidate");
             return false;
         }
-        if (enabled == 1)
+        if (policy.Status == BatteryRulesNative.PolicyStopNotAllowed)
         {
-            if (info.AllowedStarts.Count > 0 && !info.AllowedStarts.Contains(s))
-            {
-                AppEnvironment.Log($"Charge mode rejected: start {s} is not a firmware candidate");
-                return false;
-            }
-            if (info.AllowedStops.Count > 0 && !info.AllowedStops.Contains(e))
-            {
-                AppEnvironment.Log($"Charge mode rejected: stop {e} is not a firmware candidate");
-                return false;
-            }
+            AppEnvironment.Log($"Charge mode rejected: stop {policy.Stop} is not a firmware candidate");
+            return false;
         }
+        if (policy.Status != BatteryRulesNative.PolicyOk)
+        {
+            AppEnvironment.Log($"Charge mode rejected: start={policy.Start} stop={policy.Stop}");
+            return false;
+        }
+        byte enabled = (byte)policy.Enabled;
+        byte s = (byte)policy.Start;
+        byte e = (byte)policy.Stop;
         var payload = new byte[4];
         payload[1] = enabled; // payload[0] is replaced by package sub-command 31
         payload[2] = s;
@@ -391,27 +345,21 @@ public sealed partial class HardwareService
         // Verify the firmware accepted the policy (empty/unchanged packet is failure).
         var verify = GetChargeModeInfo();
         if (verify is null) return false;
-        bool accepted = verify.Enabled == (enabled == 1) && verify.StartPercent == s && verify.StopPercent == e;
+        bool accepted = BatteryRulesNative.VerifyPolicy(enabled == 1, s, e,
+            verify.Enabled, verify.StartPercent, verify.StopPercent);
         if (!accepted)
         {
             // Best-effort restore of the previously read policy when the firmware reported a mismatch.
-            if (info.StartPercent is >= 1 and <= 100 && info.StopPercent is >= 1 and <= 100 &&
-                info.StartPercent < info.StopPercent)
+            if (BatteryRulesNative.TryGetRestorePolicy(info, out var restoreEnabled, out var restoreStart, out var restoreStop))
             {
                 var restore = new byte[4];
-                restore[1] = info.Enabled ? (byte)1 : (byte)0;
-                restore[2] = (byte)info.StartPercent;
-                restore[3] = (byte)info.StopPercent;
+                restore[1] = restoreEnabled;
+                restore[2] = restoreStart;
+                restore[3] = restoreStop;
                 DchuProtocol.TryPackage(31, restore, out _);
             }
             AppEnvironment.Log($"Charge mode verification failed: expected enabled={enabled} {s}-{e}, got enabled={(verify.Enabled ? 1 : 0)} {verify.StartPercent}-{verify.StopPercent}");
         }
         return accepted;
-    }
-
-    private static byte NearestAllowed(IReadOnlyList<int>? allowed, int target)
-    {
-        if (allowed is null || allowed.Count == 0) return (byte)target;
-        return (byte)allowed.OrderBy(v => Math.Abs(v - target)).First();
     }
 }

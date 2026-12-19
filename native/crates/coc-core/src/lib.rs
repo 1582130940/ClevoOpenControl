@@ -1,5 +1,7 @@
 //! Portable domain logic for Clevo Open Control.
 
+pub mod battery_rules;
+
 pub mod fan_curve;
 
 pub mod hardware_rules;
