@@ -16,6 +16,7 @@ public sealed partial class OsHardwareProvider
     // GPU / NPU telemetry (read-only)
     // ---------------------------------------------------------------------
     private static string? ResolveNvidiaSmi() => NvidiaSmiLocator.Find();
+    private readonly NvmlClient _nvml = new();
 
     // nvidia-smi spawns a process (~80 ms, ~15-90 ms CPU). Telemetry, GPU memory lookup and
     // FanController all read the same values, so share a short-lived result instead of running
@@ -76,11 +77,24 @@ public sealed partial class OsHardwareProvider
         }
     }
 
-    private static NvidiaTelemetrySample ReadNvidiaTelemetry()
+    private NvidiaTelemetrySample ReadNvidiaTelemetry()
     {
         var sample = new NvidiaTelemetrySample();
         try
         {
+            // Direct NVML queries avoid spawning nvidia-smi (~80 ms, 15-90 ms CPU) on every
+            // telemetry/fan poll. The CLI remains the fallback when NVML is unavailable.
+            if (_nvml.TrySample(out var nvml))
+            {
+                sample.Usage = nvml.Usage;
+                sample.ClockMhz = nvml.ClockMhz;
+                sample.MemClockMhz = nvml.MemClockMhz;
+                sample.TempC = nvml.TempC;
+                sample.PowerW = nvml.PowerW;
+                sample.MemUsedMb = nvml.MemUsedMb;
+                sample.MemTotalMb = nvml.MemTotalMb;
+                return sample;
+            }
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return sample;
 
@@ -446,6 +460,7 @@ public sealed partial class OsHardwareProvider
     {
         _gpuPerfSampler.Dispose();
         _npuPerfSampler.Dispose();
+        _nvml.Dispose();
         lock (_pdhQueriesGate)
         {
             foreach (var query in _pdhQueries.Values)

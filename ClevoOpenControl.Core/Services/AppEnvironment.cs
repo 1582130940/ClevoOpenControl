@@ -56,7 +56,7 @@ public static class AppEnvironment
         IsAutoStartLaunch = args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Returns "0.0.3.17 1234abcd" built from InformationalVersion set by the build script.</summary>
+    /// <summary>Returns "0.0.3.18 1234abcd" built from InformationalVersion set by the build script.</summary>
     public static string VersionDisplay
     {
         get
@@ -76,7 +76,7 @@ public static class AppEnvironment
             }
 
             var v = asm.GetName().Version;
-            var fallback = v is null ? "0.0.3.17" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
+            var fallback = v is null ? "0.0.3.18" : $"{Math.Max(v.Major, 0)}.{v.Minor}.{v.Build}.{Math.Max(v.Revision, 0)}";
             return $"{fallback} 00000000";
         }
     }
@@ -269,6 +269,30 @@ public static class AppEnvironment
         // Keep the absolute System32 path even when missing so Process.Start cannot fall back
         // to a same-named executable from PATH or the current directory.
         return system;
+    }
+
+    /// <summary>
+    /// Resolves Windows PowerShell 5.1 first (present on every supported Windows build), then
+    /// PowerShell 7 in its standard install locations. The AppX cleanup script is written to run
+    /// on both versions.
+    /// </summary>
+    public static string? FindPowerShell()
+    {
+        string legacy = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (File.Exists(legacy)) return legacy;
+        string system = Path.Combine(Environment.SystemDirectory, "powershell.exe");
+        if (File.Exists(system)) return system;
+        foreach (string? root in new[]
+                 {
+                     Environment.GetEnvironmentVariable("ProgramW6432"),
+                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                 })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            string candidate = Path.Combine(root, "PowerShell", "7", "pwsh.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     public static bool RestartSystem()

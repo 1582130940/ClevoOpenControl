@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -74,9 +75,9 @@ public sealed class CcCleanupService
     }
 
     /// <summary>
-    /// Single-pass process scan. Enumerating Process.GetProcesses() once is ~10x faster than
-    /// calling GetProcessesByName 20+ times; path inspection is optional because opening every
-    /// process module is comparatively expensive and only needed for renamed launchers.
+    /// Single-pass process scan. Enumerating Process.GetProcesses() once is faster than 20+
+    /// GetProcessesByName calls; path inspection is optional and uses a limited-information
+    /// handle instead of module enumeration so only renamed launchers pay the extra lookup.
     /// </summary>
     private static List<(int Pid, string Name)> FindCcProcesses(bool includePathScan)
     {
@@ -99,11 +100,11 @@ public sealed class CcCleanupService
                     continue;
                 }
                 if (!includePathScan || KeepProcessNames.Contains(name)) continue;
-                if (!TryGetProcessPath(proc, out var path) || string.IsNullOrWhiteSpace(path)) continue;
+                if (!TryGetProcessPath(pid, out var path) || string.IsNullOrWhiteSpace(path)) continue;
                 bool inCcTree =
-                    path.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains("\\WindowsApps\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
+                    path.Contains(@"\ControlCenter\", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains(@"\WindowsApps\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains(@"\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
                 if (!inCcTree) continue;
                 // Never terminate driver services or our own binaries.
                 if (KeepProcessNames.Contains(Path.GetFileNameWithoutExtension(path))) continue;
@@ -684,13 +685,11 @@ public sealed class CcCleanupService
                     image.Contains(@"\ControlCenter\", StringComparison.OrdinalIgnoreCase) ||
                     image.Contains(@"\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
                 if (!inCcFolder) continue;
-                RunProcess("sc.exe", $"stop \"{name}\"", 20_000, out _);
-                Thread.Sleep(600);
-                int deleteCode = RunProcess("sc.exe", $"delete \"{name}\"", 20_000, out _);
+                int deleteCode = ServiceControl.StopAndDelete(name);
                 if (deleteCode is 0 or 1060)
                     result.Actions.Add("Removed service " + name);
                 else
-                    AppEnvironment.Log($"CC service cleanup: sc delete {name} returned {deleteCode}");
+                    AppEnvironment.Log($"CC service cleanup: delete {name} returned {deleteCode}");
             }
         }
         catch (Exception ex) { AppEnvironment.Log("CC service cleanup failed", ex); }
@@ -822,35 +821,37 @@ public sealed class CcCleanupService
         }
     }
 
-    private static bool TryGetProcessPath(Process process, out string? path)
+    private static bool TryGetProcessPath(int pid, out string? path)
     {
         path = null;
+        IntPtr process = IntPtr.Zero;
         try
         {
-            var fileName = process.MainModule?.FileName;
-            if (!string.IsNullOrWhiteSpace(fileName))
-            {
-                path = fileName;
-                return true;
-            }
-        }
-        catch { }
-        try
-        {
+            process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (process == IntPtr.Zero) return false;
             var query = new StringBuilder(1024);
             int size = query.Capacity;
-            if (QueryFullProcessImageName(process.Handle, 0, query, ref size) && size > 0)
-            {
-                path = query.ToString(0, size);
-                return true;
-            }
+            if (!QueryFullProcessImageNameW(process, 0, query, ref size) || size <= 0) return false;
+            path = query.ToString(0, size);
+            return true;
         }
-        catch { }
-        return false;
+        catch { return false; }
+        finally
+        {
+            if (process != IntPtr.Zero) CloseHandle(process);
+        }
     }
 
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool QueryFullProcessImageNameW(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     private static void RemoveAutoStartEntries(CleanupResult result)
     {
@@ -988,7 +989,10 @@ public sealed class CcCleanupService
         try
         {
             // Avoid -EncodedCommand (commonly flagged by endpoint security); pass the script as a plain argument.
-            var psi = new ProcessStartInfo(AppEnvironment.SystemTool("powershell.exe"),
+            string? shell = AppEnvironment.FindPowerShell();
+            if (shell is null) { error = "PowerShell 5.1/7 not found"; return lines; }
+            // The script uses only commands available in both Windows PowerShell 5.1 and PowerShell 7.
+            var psi = new ProcessStartInfo(shell,
                 $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{script.Replace("\"", "\\\"")}\"")
             {
                 UseShellExecute = false,
