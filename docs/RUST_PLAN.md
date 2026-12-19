@@ -27,6 +27,8 @@ system-wide.
 4. Keep Win32/DLL/process/WMI adapters in C#; only pure, deterministic rules cross into Rust.
 5. Hardware writes remain behind capability checks, clamped ranges, duplicate suppression,
    rate limits, read-back verification and firmware-auto restore.
+6. Native ABI entry points validate pointer alignment, lengths and caller-owned output buffers;
+   pure Rust logic must not panic on malformed input because the release profile aborts on panic.
 
 ## Constraints
 

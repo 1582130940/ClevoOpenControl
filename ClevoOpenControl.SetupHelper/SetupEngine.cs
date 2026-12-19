@@ -139,6 +139,7 @@ public static class SetupEngine
     private static void AppendLogRotating(string? path, string text)
     {
         if (string.IsNullOrWhiteSpace(path) || string.IsNullOrEmpty(text)) return;
+        if (AppEnvironment.IsReparsePointOrParent(path)) return;
         try
         {
             if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(text) > MaxLogBytes)
@@ -146,6 +147,7 @@ public static class SetupEngine
                 var backup = path + ".1";
                 try
                 {
+                    if (AppEnvironment.IsReparsePoint(backup)) return;
                     if (File.Exists(backup)) File.Delete(backup);
                     File.Move(path, backup);
                 }
@@ -640,8 +642,8 @@ public static class SetupEngine
             using var proc = Process.Start(psi);
             if (proc is null) { output = SetupText.T("ProcessFailedToStart"); return -1; }
             // Drain both pipes concurrently so neither side can block on a full buffer.
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             if (!proc.WaitForExit(180_000))
             {
                 try { proc.Kill(true); } catch { }
@@ -649,6 +651,7 @@ public static class SetupEngine
                 output = SetupText.T("ProcessTimeout");
                 return -2;
             }
+            try { Task.WaitAll([stdoutTask, stderrTask], 3000); } catch { }
             string stdout = ReadCompleted(stdoutTask);
             string stderr = ReadCompleted(stderrTask);
             output = (stdout + " " + stderr).Trim();

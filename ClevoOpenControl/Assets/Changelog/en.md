@@ -1,3 +1,6 @@
+## 0.0.3.40
+- Hardened native boundary validation, privileged path resolution, Control Center cleanup safety and local file handling, and fixed process output, COM and resource-lifetime edge cases.
+
 ## 0.0.3.39
 - Moved battery capacity, health and status derivation plus manufacture-date decoding to the Rust native core.
 
