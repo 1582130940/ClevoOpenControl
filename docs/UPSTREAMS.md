@@ -25,7 +25,11 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
-| [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | Anti-dust, thermal cutoff and FlexiCharger research; no unverified writes added |
+| [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | White-only keyboard type 1 classification, 4096-byte DCHU native scratch buffer safety, capability/telemetry and FlexiCharger cross-check |
+| [CHelper](https://github.com/th4rv4/CHelper) | GPL-3.0 | DCHU `0x46` Fn-event enable at startup and after resume, `0x67`/`0x68`/`0x69`/`0x79` and package 21/22/34 protocol cross-checks |
+| [fcuk-control-center](https://github.com/kuheylanstudio/fcuk-control-center) | MIT | Fn-event enable renewal after wake and DCHU buffer-overrun safety reference |
+| [HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter) | MIT (driver headers GPL-2.0+) | White-only keyboard `0x27`/`0x3D` protocol, keyboard type map and fan telemetry cross-check |
+| [klavye-isik-studyosu](https://github.com/yysalih/klavye-isik-studyosu) | MIT | Keyboard type classification (0/1/2/6/0xF3) and direct ACPI/WMI reference |
 | [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | FlexiCharger command 118 and battery calibration notes; pending validation |
 | [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe and resume state replay reference, ITE 829x keyboard notes |
 | [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects |
@@ -56,7 +60,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
   (yuwensikuong-netizen), ClevoControl, Dudes-Control-Center, Laptop-Control-Center,
   Monster Control, CHelper, fcuk-control-center, Clevo-X370-Control-Center,
   Monster-Clevo-ControlCenter-4, vaio-center, clevo-ec-mode4-switcher,
-  custom-clevo-laptop-controller-windows-app.
+  custom-clevo-laptop-controller-windows-app, HaseeTX9-ControlCenter.
 - **Thermal, fan and battery:** ClevoThermal, clevo-thermald, firebat-t5g-thermal,
   colorful-jiangxing-fan, FrostCore, clevo-fan-keyboard-fix, gigactl.
 - **Keyboard lighting:** ClevoRGBControl, ClevoLEDKeyboardControl, LapRGB,
@@ -64,7 +68,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
   gigabyte-clevo-rgb-linux, thunderobot-911s-linux-rgb,
   acer-keyboard-blacklight-animation, clevo-tongfang-rgb-keyboard-backlight-linux,
   clevo-kbd-linux, MusicCatRGB, g5-kf5-linux, acer-shadow-console, N-Glow7,
-  machenike-clevo-keyboard-rgb, prisma-clevo-rgb.
+  machenike-clevo-keyboard-rgb, prisma-clevo-rgb, klavye-isik-studyosu.
 - **Early references:** ColorfulToolkit, clevo-light, CppKeyboardColour,
   Lenovo Legion Toolkit, L-Mechrevo, LibreHardwareMonitor, THRM, ClevoFanControl,
   Q-Control, open-revo, PreySense, L-Mechrevo-Next, Colorful Control Center, p15-control.

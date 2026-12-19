@@ -275,9 +275,10 @@ public sealed partial class HardwareService
     {
         brightness = 0;
         if (!Capabilities.HasKeyboardLed) return false;
-        if (AppEnvironment.IsSafeMode) { brightness = Math.Clamp(_mockKeyboard.Brightness + delta, 0, 4); _mockKeyboard.Brightness = brightness; return true; }
+        int max = Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+        if (AppEnvironment.IsSafeMode) { brightness = Math.Clamp(_mockKeyboard.Brightness + delta, 0, max); _mockKeyboard.Brightness = brightness; return true; }
         var state = ReadKeyboardState();
-        brightness = Math.Clamp(state.Brightness + delta, 0, 4);
+        brightness = Math.Clamp(state.Brightness + delta, 0, max);
         bool ok = SetKeyboardBrightness(brightness);
         if (ok)
         {

@@ -6,8 +6,10 @@ namespace ClevoOpenControl.Services.Hardware;
 /// Safe wrapper around InsydeDCHU.dll. The app loads its own bundled package-capable copy
 /// (with SetDCHU_DataEx) and validates the required exports before use; the older copy
 /// installed by the AcpiBridge1 driver package belongs to CCDCHUService and is never loaded.
-/// Package calls use the 1025-byte output container required by SetDCHU_DataEx
-/// because the DLL appends a copy of the first payload byte after the 256-byte packet.
+/// Native read/write calls receive a 4096-byte scratch container: the vendor DLL copies the
+/// first payload byte after the 256-byte packet (the 1025-byte SetDCHU_DataEx layout) and
+/// community references observed some builds writing their full internal block beyond the
+/// caller's 256-byte buffer. The packet copy still only trusts bytes 0..256.
 /// Every call is fenced: command/sub-command allow-lists, payload size and range checks,
 /// duplicate suppression, and sliding-window read/write rate limits run before the DLL call.
 /// </summary>
@@ -15,7 +17,7 @@ public static partial class DchuProtocol
 {
     private const int AppSettingsCapacity = 4096;
     private const int PacketSize = 256;
-    private const int ExOutputCapacity = 1025; // 0x40C: 256B payload + trailing copy + container padding
+    private const int DriverScratchSize = 4096;
 
     private static readonly byte[] CapabilityRequestPrefix = [8];
 
@@ -80,8 +82,9 @@ public static partial class DchuProtocol
     public static bool TryGetInteger(int cmd, out int value)
     {
         value = 0;
-        // 119 is the compatibility packed charge policy read (enabled/start/stop).
-        if (cmd is not (16 or 82 or 96 or 119 or 122))
+        // 61 is the white-only keyboard brightness read (0x3D); 119 is the compatibility
+        // packed charge policy read (enabled/start/stop).
+        if (cmd is not (16 or 61 or 82 or 96 or 119 or 122))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Integer({cmd}) is not an allowed read command");
             return false;
@@ -94,6 +97,17 @@ public static partial class DchuProtocol
                 if (!AllowCommandReadLocked()) return false;
                 int result = value;
                 int status = _getInteger(cmd, ref result);
+                if (cmd == 61)
+                {
+                    // White-only keyboard brightness (0x3D, Linux clevo GET_KB_WHITE_LEDS).
+                    // Some DLL builds echo the command id and fill result, others mirror the
+                    // brightness value in status; accept both and reject out-of-range values.
+                    if (status <= 0) return false;
+                    if (status != cmd && status != result) return false;
+                    if (result is < 0 or > 5) return false;
+                    value = result;
+                    return true;
+                }
                 if (cmd == 119)
                 {
                     // Legacy charge read (Control Center 3.x): some DLL builds return the packed
@@ -208,6 +222,8 @@ public static partial class DchuProtocol
                     103 => $"kb103:{payload[3]:X2}",
                     118 => $"sys118:{payload[3]}",
                     121 => $"sys121:{payload[3]}",
+                    39 => "kbWhite",
+                    70 => "events",
                     34 => "cmd34",
                     0x69 => "cmd69",
                     _ => $"cmd{cmd}",
@@ -219,6 +235,8 @@ public static partial class DchuProtocol
                     103 => 15,
                     118 => 120,
                     121 => 40,
+                    39 => 50,
+                    70 => 100,
                     34 => 100,
                     0x69 => 60,
                     _ => 50,
@@ -245,7 +263,7 @@ public static partial class DchuProtocol
     /// <summary>
     /// Clevo package command channel (SetDCHU_DataEx command 4). <paramref name="subCommand"/>
     /// is written into payload byte 0, matching CC's SetWMIPackageEx layout. Output is
-    /// validated against the 1025-byte container copy so an unfilled output is rejected.
+    /// validated against the 4096-byte scratch container so an unfilled output is rejected.
     /// </summary>
     public static bool TryPackage(int subCommand, byte[]? input, out byte[] output)
     {
@@ -441,9 +459,10 @@ public static partial class DchuProtocol
 
     private static IntPtr AllocateOutput()
     {
-        var ptr = Marshal.AllocHGlobal(ExOutputCapacity);
-        // Sentinel layout lets us detect an untouched output buffer reliably.
-        var seed = new byte[ExOutputCapacity];
+        var ptr = Marshal.AllocHGlobal(DriverScratchSize);
+        // Sentinel layout lets us detect an untouched output buffer reliably. The 4096-byte
+        // allocation leaves headroom for vendor DLLs that write their whole internal block.
+        var seed = new byte[DriverScratchSize];
         Array.Fill(seed, (byte)0xA5);
         seed[PacketSize] = 0x5A;
         Marshal.Copy(seed, 0, ptr, seed.Length);
@@ -452,7 +471,7 @@ public static partial class DchuProtocol
 
     private static byte[] ReadOutput(IntPtr ptr)
     {
-        var raw = new byte[ExOutputCapacity];
+        var raw = new byte[DriverScratchSize];
         Marshal.Copy(ptr, raw, 0, raw.Length);
         return raw;
     }
@@ -511,5 +530,27 @@ public static partial class DchuProtocol
         data[2] = (byte)((value >> 16) & 0xFF);
         data[3] = (byte)subCommand;
         return TrySetData(cmd, data);
+    }
+
+    /// <summary>
+    /// Writes white-only keyboard brightness through Clevo command 0x27 (argument = 0..5,
+    /// no sub-command). Callers gate this on the detected KB type 1; models without the
+    /// 0x7A bit 0x4000 maximum-steps flag only accept 0..2.
+    /// </summary>
+    public static bool SetWhiteKeyboardBrightness(int level)
+    {
+        if (level is < 0 or > 5) return false;
+        return SetSubCommand(0x27, 0, (uint)level);
+    }
+
+    /// <summary>
+    /// Enables BIOS Fn hotkey event delivery (Clevo command 0x46, value 0). Firmware only
+    /// reports Fn events after this command and forgets it across sleep, so the app sends
+    /// it at listener startup, after device reconnect and after every resume.
+    /// </summary>
+    public static bool TryEnableKeyEvents()
+    {
+        if (AppEnvironment.IsSafeMode) return false;
+        return SetSubCommand(0x46, 0, 0);
     }
 }

@@ -198,6 +198,7 @@ public sealed partial class HardwareService : IDisposable
                 HasKeyboardSettings = true,
                 HasMicrophone = true,
                 KeyboardBackend = KeyboardBackend.PerKey,
+                KeyboardBrightnessMax = 4,
                 MultiZoneCount = 3,
                 LegacyRgbKeyboard = false,
                 HasLegacyRgbEffects = false,
@@ -439,14 +440,22 @@ public sealed partial class HardwareService : IDisposable
         double? ecCpuTemp = PlausibleTemp(buf12[18]);
         double? ecGpuTemp = PlausibleTemp(buf12[21]);
 
-        // Keyboard type / LED capabilities (CC 4.0 cmd 13 layout).
-        int kbType = isClevoPlatform && hasFanInfo ? buf13[15] : 0;
-        _legacyKbType = kbType;
+        // Keyboard type / LED capabilities (CC 4.0 cmd 13 layout, byte 15).
+        // Type 1 is a fixed-colour white backlight (TUXEDO clevo_leds.h, Clevo-Helper,
+        // ClevoControl, klavye-isik-studyosu): it has no colour or effect protocol and must
+        // not fall into the legacy DCHU 103 RGB path.
+        int rawKbType = isClevoPlatform && hasFanInfo ? buf13[15] : 0;
+        _legacyKbType = rawKbType;
+        int kbType = rawKbType;
         if (kbType is 3 or 19 or 35 or 51 or 243) kbType = 3;
-        bool perKey = hasDchu && DchuProtocol.TryReadAppLinear(AppPerKeyStatus, 1, out var pk) && pk[0] == 0;
-        bool multiZone = !perKey && kbType != 0 && hasDchu && DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out _);
-        if (kbType == 3 && !perKey && hasDchu) perKey = true;
-        KeyboardBackend backend = (kbType == 3 || perKey) ? KeyboardBackend.PerKey
+        bool whiteOnly = isClevoPlatform && hasDchu && rawKbType == 1;
+        bool perKey = !whiteOnly && hasDchu &&
+                      DchuProtocol.TryReadAppLinear(AppPerKeyStatus, 1, out var pk) && pk[0] == 0;
+        bool multiZone = !whiteOnly && !perKey && kbType != 0 && hasDchu &&
+                         DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out _);
+        if (kbType == 3 && !perKey && hasDchu && !whiteOnly) perKey = true;
+        KeyboardBackend backend = whiteOnly ? KeyboardBackend.WhiteOnly
+            : (kbType == 3 || perKey) ? KeyboardBackend.PerKey
             : multiZone ? KeyboardBackend.MultiZone : KeyboardBackend.None;
         if (!isClevoPlatform) backend = KeyboardBackend.None;
         bool perKeyCustom = isClevoPlatform && backend == KeyboardBackend.PerKey && PerKeyHidService.IsPresent();
@@ -462,7 +471,7 @@ public sealed partial class HardwareService : IDisposable
         }
         // Legal/firmware fallback for older Clevo models (protocol references:
         // CppKeyboardColour and ClevoControlPanel): DCHU command
-        // 103 carries one RGB value per zone. KB types 1/6/22/38 are single-zone RGB/15-color
+        // 103 carries one RGB value per zone. KB types 6/22/38 are single-zone RGB/15-color
         // (22 = 0x16), type 2 is a 3-zone RGB controller. Types 7/23 use the modern AppSettings
         // multi-zone package 44 path above. Only used when the modern path is unavailable.
         bool legacyRgb = false;
@@ -470,10 +479,10 @@ public sealed partial class HardwareService : IDisposable
         int legacyZones = 0;
         if (hasDchu && backend == KeyboardBackend.None && kbType != 0)
         {
-            if (kbType is 1 or 6 or 22 or 38)
+            if (kbType is 6 or 22 or 38)
             {
                 backend = KeyboardBackend.LegacySingleZone; legacyRgb = true; legacyZones = 1;
-                legacyEffects = kbType is 6 or 22 or 38;
+                legacyEffects = true;
             }
             else if (kbType == 2)
             {
@@ -482,6 +491,11 @@ public sealed partial class HardwareService : IDisposable
             }
         }
         if (backend == KeyboardBackend.MultiZone && multiZoneCount == 0) multiZoneCount = 3;
+        // White-only brightness range: 0..2 (off / half / full) unless BIOS feature 0x7A
+        // bit 0x4000 declares the older five-step white controller (0..5 plus off).
+        int keyboardBrightnessMax = backend == KeyboardBackend.WhiteOnly
+            ? (haveWmiFlags && (wmi122 & 0x4000) != 0 ? 5 : 2)
+            : 4;
 
         // Light bar: extended capability bit cap[23] & 0x80 (_000F_2004), CC hotkey flag
         // or the dedicated 048D:8911 / usage FF89:00CD HID collection. The X58 AppSettings
@@ -675,6 +689,7 @@ public sealed partial class HardwareService : IDisposable
             HasKeyboardSettings = winFn,
             HasMicrophone = microphone,
             KeyboardBackend = backend,
+            KeyboardBrightnessMax = keyboardBrightnessMax,
             MultiZoneCount = multiZoneCount,
             LegacyRgbKeyboard = legacyRgb,
             HasLegacyRgbEffects = legacyEffects,
@@ -684,7 +699,8 @@ public sealed partial class HardwareService : IDisposable
             HasKeyboardLed = backend != KeyboardBackend.None,
             HasPerKeyCustomColors = perKeyCustom,
             HasLightBar = isClevoPlatform && hasDchu && lightBar,
-            HasKeyboardSleepTimer = backend != KeyboardBackend.None,
+            // White-only firmware has no keyboard idle timer protocol in the references.
+            HasKeyboardSleepTimer = backend is not (KeyboardBackend.None or KeyboardBackend.WhiteOnly),
             HasBattery = hasBattery,
             HasBatteryChargeMode = chargeInfo is not null,
             BatteryChargeModeIsLegacy = chargeInfo?.IsLegacy == true,

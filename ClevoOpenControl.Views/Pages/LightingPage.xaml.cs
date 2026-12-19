@@ -131,7 +131,7 @@ public partial class LightingPage : UserControl
         var caps = AppServices.Hardware.Capabilities;
         KeyboardCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
         LightBarCard.Visibility = caps.HasLightBar ? Visibility.Visible : Visibility.Collapsed;
-        SleepTimerCard.Visibility = caps.HasKeyboardLed ? Visibility.Visible : Visibility.Collapsed;
+        SleepTimerCard.Visibility = caps.HasKeyboardSleepTimer ? Visibility.Visible : Visibility.Collapsed;
         UnsupportedCard.Visibility = (!caps.HasKeyboardLed && !caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
 
         _loading = true;
@@ -188,20 +188,30 @@ public partial class LightingPage : UserControl
                 KeyboardBackend.PerKey => AppServices.Loc["Lighting.Backend.PerKey"],
                 KeyboardBackend.MultiZone => AppServices.Loc["Lighting.Backend.MultiZone"],
                 KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone => string.Format(AppServices.Loc["Lighting.Backend.Legacy"], ZoneCount),
+                KeyboardBackend.WhiteOnly => AppServices.Loc["Lighting.Backend.WhiteOnly"],
                 _ => AppServices.Loc["Common.Unsupported"],
             };
+            bool whiteOnly = IsWhiteOnlyBackend;
             bool legacy = IsLegacyBackend;
             bool legacyEffects = legacy && caps.HasLegacyRgbEffects;
-            EffectTitleHeader.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
-            EffectPanel.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
-            VariantPanel.Visibility = legacy ? Visibility.Collapsed : Visibility.Visible;
-            SpeedPanel.Visibility = legacy && !legacyEffects ? Visibility.Collapsed : Visibility.Visible;
-            BrightnessSlider.Value = Math.Clamp(_state.Brightness, 0, 4);
+            bool showEffects = !whiteOnly && !(legacy && !legacyEffects);
+            EffectTitleHeader.Visibility = showEffects ? Visibility.Visible : Visibility.Collapsed;
+            EffectPanel.Visibility = showEffects ? Visibility.Visible : Visibility.Collapsed;
+            VariantPanel.Visibility = legacy || whiteOnly ? Visibility.Collapsed : Visibility.Visible;
+            SpeedPanel.Visibility = showEffects ? Visibility.Visible : Visibility.Collapsed;
+            int brightnessMax = Math.Clamp(caps.KeyboardBrightnessMax, 1, 5);
+            BrightnessSlider.Maximum = brightnessMax;
+            BrightnessSlider.Value = Math.Clamp(_state.Brightness, 0, brightnessMax);
             BrightnessValue.Text = BrightnessSlider.Value.ToString("0");
             SpeedSlider.Value = Math.Clamp(_state.Speed, 1, 3);
             SpeedValue.Text = SpeedSlider.Value.ToString("0");
 
-            if (legacy)
+            if (whiteOnly)
+            {
+                _selectedEffect = KeyboardEffect.Custom;
+                _selectedColor = 0xFFFFFF;
+            }
+            else if (legacy)
             {
                 _selectedEffect = legacyEffects && Enum.IsDefined(typeof(KeyboardEffect), _state.Effect)
                     ? _state.Effect
@@ -218,7 +228,7 @@ public partial class LightingPage : UserControl
             if (EffectPanel.Children.Count == 0) BuildEffectRadios();
             SelectEffectRadio(_selectedEffect);
             LoadEffectSpecificUi(_selectedEffect);
-            if (legacy) VariantPanel.Visibility = Visibility.Collapsed;
+            if (legacy || whiteOnly) VariantPanel.Visibility = Visibility.Collapsed;
             BuildZoneEditors();
 
             SleepToggle.IsChecked = _state.SleepTimerEnabled;
@@ -262,6 +272,8 @@ public partial class LightingPage : UserControl
 
     private bool IsLegacyBackend => AppServices.Hardware.Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone;
 
+    private bool IsWhiteOnlyBackend => AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly;
+
     private int ZoneCount => AppServices.Hardware.Capabilities.KeyboardBackend switch
     {
         KeyboardBackend.LegacySingleZone => 1,
@@ -274,6 +286,16 @@ public partial class LightingPage : UserControl
     {
         if (KeyboardPreview is null) return;
         var caps = AppServices.Hardware.Capabilities;
+        if (IsWhiteOnlyBackend)
+        {
+            KeyboardPreview.UpdatePreview(KeyboardEffect.Custom, 0xFFFFFF,
+                Math.Min((int)Math.Round(BrightnessSlider.Value), 4), 1, false, false);
+            KeyboardPreview.ZoneCount = 1;
+            KeyboardPreview.ZoneColors = null;
+            KeyboardPreview.SetPerKeyEditing(_perKeyColors, 0xFFFFFF, false);
+            UpdateKeyboardSummary();
+            return;
+        }
         bool randomVariant = EffectHasVariant(_selectedEffect) && RbVariantRandom.IsChecked == true;
         bool perKey = caps.KeyboardBackend == KeyboardBackend.PerKey;
         KeyboardPreview.UpdatePreview(
@@ -310,6 +332,12 @@ public partial class LightingPage : UserControl
     {
         if (KeyboardSummary is null) return;
         var loc = AppServices.Loc;
+        int summaryBrightness = (int)Math.Round(BrightnessSlider.Value);
+        if (IsWhiteOnlyBackend)
+        {
+            KeyboardSummary.Text = string.Format(loc["Lighting.WhiteOnlySummary"], summaryBrightness);
+            return;
+        }
         string effectName;
         if (IsLegacyBackend)
             effectName = _selectedEffect == KeyboardEffect.Custom
@@ -397,6 +425,11 @@ public partial class LightingPage : UserControl
     private void UpdateColorEditor()
     {
         if (ColorEditorPanel is null || KeyboardColorPicker is null) return;
+        if (IsWhiteOnlyBackend)
+        {
+            ColorEditorPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
         bool show = IsZoneColorEditing || !IsLegacyBackend;
         ColorEditorPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
@@ -680,6 +713,14 @@ public partial class LightingPage : UserControl
 
     private void LoadEffectSpecificUiCore(KeyboardEffect effect)
     {
+        if (IsWhiteOnlyBackend)
+        {
+            VariantPanel.Visibility = Visibility.Collapsed;
+            PerKeyPanel.Visibility = Visibility.Collapsed;
+            UpdateColorEditor();
+            UpdateKeyboardPreview();
+            return;
+        }
         if (IsLegacyBackend)
         {
             // Legacy 15-color keyboards use zone colors plus EC effect packets.
@@ -838,6 +879,23 @@ public partial class LightingPage : UserControl
         if (_loading) return;
         int brightness = (int)Math.Round(BrightnessSlider.Value);
         int speed = (int)Math.Round(SpeedSlider.Value);
+
+        if (IsWhiteOnlyBackend)
+        {
+            _state.Effect = KeyboardEffect.Custom;
+            _state.Brightness = brightness;
+            _state.Speed = 1;
+            _state.Enabled = brightness > 0;
+            bool whiteOk = AppServices.Hardware.ApplyKeyboardState(_state);
+            SaveKeyboardState();
+            if (whiteOk)
+            {
+                if (showOsd) AppServices.Osd.Show(AppServices.Loc["Lighting.Title"],
+                    $"{AppServices.Loc["Lighting.Brightness"]} {brightness}", OsdGlyphs.Lighting);
+            }
+            else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            return;
+        }
 
         if (IsLegacyBackend)
         {
@@ -1081,21 +1139,30 @@ public partial class LightingPage : UserControl
             _perKeyColors = restored.PerKeyColors.Length >= 120
                 ? restored.PerKeyColors[..120]
                 : Enumerable.Repeat(0x0000FF, 120).ToArray();
-            BrightnessSlider.Value = Math.Clamp(restored.Brightness, 0, 4);
+            var caps = AppServices.Hardware.Capabilities;
+            int brightnessMax = Math.Clamp(caps.KeyboardBrightnessMax, 1, 5);
+            BrightnessSlider.Maximum = brightnessMax;
+            BrightnessSlider.Value = Math.Clamp(restored.Brightness, 0, brightnessMax);
             BrightnessValue.Text = BrightnessSlider.Value.ToString("0");
             SpeedSlider.Value = Math.Clamp(restored.Speed, 1, 3);
             SpeedValue.Text = SpeedSlider.Value.ToString("0");
-            var caps = AppServices.Hardware.Capabilities;
-            _selectedEffect = caps.HasLegacyRgbEffects || !IsLegacyBackend
-                ? (Enum.IsDefined(typeof(KeyboardEffect), restored.Effect) ? restored.Effect : KeyboardEffect.Custom)
-                : KeyboardEffect.Custom;
+            if (IsWhiteOnlyBackend)
+            {
+                _selectedEffect = KeyboardEffect.Custom;
+            }
+            else
+            {
+                _selectedEffect = caps.HasLegacyRgbEffects || !IsLegacyBackend
+                    ? (Enum.IsDefined(typeof(KeyboardEffect), restored.Effect) ? restored.Effect : KeyboardEffect.Custom)
+                    : KeyboardEffect.Custom;
+            }
             if (!IsLegacyBackend && caps.KeyboardBackend == KeyboardBackend.MultiZone &&
                 _selectedEffect is KeyboardEffect.Blink or KeyboardEffect.Fn or KeyboardEffect.FadeInOut)
                 _selectedEffect = KeyboardEffect.Custom;
             if (EffectPanel.Children.Count == 0) BuildEffectRadios();
             SelectEffectRadio(_selectedEffect);
             LoadEffectSpecificUi(_selectedEffect);
-            if (IsLegacyBackend) VariantPanel.Visibility = Visibility.Collapsed;
+            if (IsLegacyBackend || IsWhiteOnlyBackend) VariantPanel.Visibility = Visibility.Collapsed;
             BuildZoneEditors();
         }
         finally { _loading = previous; }

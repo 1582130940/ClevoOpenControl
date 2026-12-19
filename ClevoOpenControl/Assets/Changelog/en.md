@@ -1,3 +1,8 @@
+## 0.0.4.5
+- Detect white-only keyboard backlights (KB type 1) and expose brightness-only control through DCHU 0x27/0x3D.
+- Enable BIOS Fn hotkey events (DCHU 0x46) at listener startup and reconnect and re-arm them with the ACPI event registration after resume.
+- Allocate a 4096-byte scratch buffer for native DCHU reads and writes to tolerate vendor DLL block writes.
+
 ## 0.0.4.4
 - Add compatibility fallbacks for Control Center 3.x firmware: cached page 7 capability flags, classic 4-point DCHU 13/14 fan curves and legacy DCHU 118 charge thresholds.
 - Show legacy fan and charge modes in the UI, keep the EC-owned fan curve endpoints read-only and store legacy fan curves globally.

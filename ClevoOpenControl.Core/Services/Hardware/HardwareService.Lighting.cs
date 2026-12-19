@@ -21,7 +21,27 @@ public sealed partial class HardwareService
     {
         var state = new KeyboardState();
         if (AppEnvironment.IsSafeMode) return CloneState(_mockKeyboard);
-        if (Capabilities.KeyboardBackend != KeyboardBackend.None)
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+        {
+            // White-only keyboard: brightness is the only firmware control. Prefer the live
+            // 0x3D read; when the command is unavailable, keep the app-saved brightness.
+            state.Effect = KeyboardEffect.Custom;
+            state.Speed = 1;
+            state.DefaultColor = 0xFFFFFF;
+            state.SleepTimerEnabled = false;
+            if (TryReadWhiteKeyboardBrightness(out int whiteLevel))
+            {
+                state.Brightness = whiteLevel;
+                state.Enabled = whiteLevel > 0;
+            }
+            else
+            {
+                var saved = _settings.Current.Keyboard;
+                state.Brightness = Math.Clamp(saved.Brightness, 0, WhiteKeyboardBrightnessMax);
+                state.Enabled = saved.Enabled && state.Brightness > 0;
+            }
+        }
+        else if (Capabilities.KeyboardBackend != KeyboardBackend.None)
         {
             if (DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out var mode))
                 state.Effect = (KeyboardEffect)mode[0];
@@ -111,6 +131,36 @@ public sealed partial class HardwareService
         : Capabilities.LegacyRgbKeyboard && _legacyKbType == 38;
     private int _legacyKbType;
 
+    private bool IsWhiteOnlyKeyboard => !AppEnvironment.IsSafeMode &&
+        Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly;
+
+    private int WhiteKeyboardBrightnessMax => Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+
+    /// <summary>
+    /// Reads the white-only keyboard brightness through DCHU 0x3D. Firmware that does not
+    /// expose the read command returns false so the caller keeps the app-saved brightness.
+    /// </summary>
+    private bool TryReadWhiteKeyboardBrightness(out int level)
+    {
+        level = 0;
+        if (!IsWhiteOnlyKeyboard) return false;
+        int max = WhiteKeyboardBrightnessMax;
+        if (DchuProtocol.TryGetInteger(61, out var raw) && raw >= 0 && raw <= max)
+        {
+            level = raw;
+            return true;
+        }
+        return false;
+    }
+
+    private bool SendWhiteKeyboardBrightness(int level)
+    {
+        int clamped = Math.Clamp(level, 0, WhiteKeyboardBrightnessMax);
+        bool ok = DchuProtocol.SetWhiteKeyboardBrightness(clamped);
+        if (!ok) AppEnvironment.Log($"White keyboard brightness write failed (level={clamped})");
+        return ok;
+    }
+
     private static KeyboardState CloneState(KeyboardState s) => new()
     {
         Effect = s.Effect,
@@ -180,6 +230,14 @@ public sealed partial class HardwareService
     {
         var defaults = CreateCcDefaultState();
         if (Capabilities.LegacyRgbKeyboard) defaults.Effect = KeyboardEffect.Custom;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+        {
+            defaults.Effect = KeyboardEffect.Custom;
+            defaults.Speed = 1;
+            defaults.SleepTimerEnabled = false;
+            defaults.DefaultColor = 0xFFFFFF;
+            defaults.Brightness = Math.Clamp(defaults.Brightness, 0, WhiteKeyboardBrightnessMax);
+        }
         if (Capabilities.KeyboardBackend != KeyboardBackend.None)
         {
             if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey && Capabilities.HasPerKeyCustomColors &&
@@ -232,9 +290,14 @@ public sealed partial class HardwareService
 
     private bool SetKeyboardBrightnessCore(int brightness)
     {
-        brightness = Math.Clamp(brightness, 0, 4);
+        int max = Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly
+            ? WhiteKeyboardBrightnessMax
+            : 4;
+        brightness = Math.Clamp(brightness, 0, max);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Brightness = brightness; _mockKeyboard.Enabled = brightness > 0; return true; }
         if (!Capabilities.HasKeyboardLed) return false;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+            return SendWhiteKeyboardBrightness(brightness);
         EnsureKeyboardAwake();
         StopPerKeyEffect();
         bool ok = DchuProtocol.WriteAppLinearByte(AppKeyBrightness, (byte)brightness);
@@ -273,6 +336,7 @@ public sealed partial class HardwareService
         speed = Math.Clamp(speed, 1, 3);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Speed = speed; return true; }
         if (!Capabilities.HasKeyboardLed) return false;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly) return false;
         EnsureKeyboardAwake();
         StopPerKeyEffect();
         byte stored = Capabilities.KeyboardBackend == KeyboardBackend.PerKey ? (byte)(speed - 1) : (byte)speed;
@@ -579,6 +643,11 @@ public sealed partial class HardwareService
             return false;
         }
         if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+        {
+            // White-only firmware only exposes brightness (0 = off), never colour or effects.
+            return SendWhiteKeyboardBrightness(state.Enabled ? state.Brightness : 0);
+        }
         EnsureKeyboardAwake();
         StopPerKeyEffect();
         bool ok = false;
