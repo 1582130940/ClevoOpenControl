@@ -155,14 +155,14 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
   ACPI bridge information; the Windows edition is shown in the selected interface language.
 - **Settings** — compact responsive card grid with three languages, theme switching, sampling interval, a dedicated
-  OSD card, startup behavior, minimize to tray on close, auto-start task, Control Center shield, import and cleanup
+  OSD card, startup behavior, minimize to tray on close, tray hover status tooltip, auto-start task, Control Center shield, import and cleanup
   of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
   24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
   retention and a log folder shortcut. Secondary hints are shown as tooltips instead of always-visible paragraphs.
 - **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
-- **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, Windows
+- **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, the tray status tooltip refreshes only a small sensor subset, Windows
   EcoQoS is enabled in the tray and the working set is trimmed. Update checks and the About page only fetch public
   GitHub metadata and cache the avatar locally for 24 hours; logs rotate automatically.
 
