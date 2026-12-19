@@ -109,6 +109,7 @@ public sealed class OsdService : IDisposable
         app.Dispatcher.BeginInvoke(() =>
         {
             if (!_enabled) return;
+            ApplicationResourceLoader.EnsureLoaded();
             _window ??= new OsdWindow();
             _window.OpacityPercent = _opacityPercent;
             _window.ShowContent(title, subtitle, glyph, disabled);
