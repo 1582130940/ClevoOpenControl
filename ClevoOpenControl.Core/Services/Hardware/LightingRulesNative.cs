@@ -71,12 +71,13 @@ internal static class LightingRulesNative
     internal static byte[] BuildPerKeyMatrix(int[] colors)
     {
         var matrix = new byte[PerKeyMatrixSize];
+        int count = Math.Min(colors.Length, 120);
         unsafe
         {
             fixed (int* colorPtr = colors)
             fixed (byte* outPtr = matrix)
             {
-                if (PerKeyMatrixNative(colorPtr, colors.Length, outPtr, matrix.Length) != 0)
+                if (PerKeyMatrixNative(colorPtr, count, outPtr, matrix.Length) != 0)
                     throw new InvalidOperationException("coc_native per-key matrix encoding failed.");
             }
         }
