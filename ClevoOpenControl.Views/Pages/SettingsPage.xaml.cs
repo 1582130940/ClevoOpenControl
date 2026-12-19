@@ -52,6 +52,13 @@ public sealed class UpdateIntervalOption
     public override string ToString() => Display;
 }
 
+public sealed class OsdDurationOption
+{
+    public int Seconds { get; init; }
+    public string Display { get; set; } = string.Empty;
+    public override string ToString() => Display;
+}
+
 public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
@@ -62,6 +69,7 @@ public partial class SettingsPage : UserControl
     private readonly List<IntervalOption> _intervalOptions = [];
     private readonly List<LogRetentionOption> _logRetentionOptions = [];
     private readonly List<UpdateIntervalOption> _updateIntervalOptions = [];
+    private readonly List<OsdDurationOption> _osdDurationOptions = [];
 
     public SettingsPage()
     {
@@ -101,12 +109,15 @@ public partial class SettingsPage : UserControl
             new UpdateIntervalOption { Hours = 72 },
             new UpdateIntervalOption { Hours = 168 },
         });
+        for (int seconds = 1; seconds <= 5; seconds++)
+            _osdDurationOptions.Add(new OsdDurationOption { Seconds = seconds });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
         StartupBehaviorCombo.ItemsSource = _startupOptions;
         IntervalCombo.ItemsSource = _intervalOptions;
         LogRetentionCombo.ItemsSource = _logRetentionOptions;
         UpdateIntervalCombo.ItemsSource = _updateIntervalOptions;
+        OsdDurationCombo.ItemsSource = _osdDurationOptions;
         Loaded += (_, _) =>
         {
             AppServices.UpdateScheduler.Checked -= OnUpdateCheckCompleted;
@@ -181,8 +192,8 @@ public partial class SettingsPage : UserControl
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 0, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
-            OsdDurationSlider.Value = Math.Clamp(Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
-            OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], OsdDurationSlider.Value);
+            int durationSeconds = Math.Clamp((int)Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
+            OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
             SupplementalSensorsToggle.IsChecked = s.SupplementalGpuSensors;
@@ -318,6 +329,15 @@ public partial class SettingsPage : UserControl
             string format = option.Hours == AppSettings.DefaultUpdateCheckIntervalHours ? updateDefaultFormat : updateFormat;
             option.Display = string.Format(format, option.Hours);
         }
+        string osdDurationFormat = loc["Osd.DurationValue"];
+        string osdDurationDefaultFormat = loc["Osd.DurationValueDefault"];
+        foreach (var option in _osdDurationOptions)
+        {
+            string format = option.Seconds == AppSettings.DefaultOsdDurationMs / 1000
+                ? osdDurationDefaultFormat
+                : osdDurationFormat;
+            option.Display = string.Format(format, option.Seconds);
+        }
     }
 
     private void OnUpdateCheckCompleted(object? sender, UpdateCheckResult result)
@@ -417,12 +437,10 @@ public partial class SettingsPage : UserControl
         AppServices.Osd.OpacityPercent = value;
     }
 
-    private void OsdDurationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OsdDurationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (OsdDurationValue is null) return;
-        OsdDurationValue.Text = string.Format(AppServices.Loc["Osd.DurationValue"], e.NewValue);
-        if (_loading) return;
-        int value = (int)Math.Round(e.NewValue) * 1000;
+        if (_loading || OsdDurationCombo.SelectedItem is not OsdDurationOption option) return;
+        int value = option.Seconds * 1000;
         AppServices.Settings.Current.OsdDurationMs = value;
         AppServices.Settings.Save();
         AppServices.Osd.DurationMs = value;
@@ -720,7 +738,6 @@ public partial class SettingsPage : UserControl
         OsdEnableLabel.Text = loc["Settings.Osd.Enable"];
         OsdOpacityLabel.Text = loc["Settings.Osd.Opacity"];
         OsdDurationLabel.Text = loc["Settings.Osd.Duration"];
-        OsdDurationValue.Text = string.Format(loc["Osd.DurationValue"], OsdDurationSlider.Value);
         OsdPreviewButton.Content = loc["Settings.Osd.Preview"];
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
@@ -759,12 +776,14 @@ public partial class SettingsPage : UserControl
             var intervalIndex = IntervalCombo.SelectedIndex;
             var logRetentionIndex = LogRetentionCombo.SelectedIndex;
             var updateIntervalIndex = UpdateIntervalCombo.SelectedIndex;
+            var osdDurationIndex = OsdDurationCombo.SelectedIndex;
             LanguageCombo.ItemsSource = null; LanguageCombo.ItemsSource = _languages; LanguageCombo.SelectedIndex = langIndex;
             ThemeCombo.ItemsSource = null; ThemeCombo.ItemsSource = _themes; ThemeCombo.SelectedIndex = themeIndex;
             StartupBehaviorCombo.ItemsSource = null; StartupBehaviorCombo.ItemsSource = _startupOptions; StartupBehaviorCombo.SelectedIndex = startupIndex;
             IntervalCombo.ItemsSource = null; IntervalCombo.ItemsSource = _intervalOptions; IntervalCombo.SelectedIndex = intervalIndex;
             LogRetentionCombo.ItemsSource = null; LogRetentionCombo.ItemsSource = _logRetentionOptions; LogRetentionCombo.SelectedIndex = logRetentionIndex;
             UpdateIntervalCombo.ItemsSource = null; UpdateIntervalCombo.ItemsSource = _updateIntervalOptions; UpdateIntervalCombo.SelectedIndex = updateIntervalIndex;
+            OsdDurationCombo.ItemsSource = null; OsdDurationCombo.ItemsSource = _osdDurationOptions; OsdDurationCombo.SelectedIndex = osdDurationIndex;
         }
         finally { _loading = previous; }
     }
