@@ -2,12 +2,13 @@
 //! All buffers are caller-owned; no allocation crosses the boundary.
 
 use coc_core::fan_curve;
+use coc_core::fan_table;
 use coc_core::trend_codec;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -457,6 +458,64 @@ unsafe fn trend_bytes<'a>(ptr: *const u8, len: i32) -> Option<&'a [u8]> {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn coc_fan_table_is_valid(data: *const u8, len: i32) -> i32 {
+    if len <= 0 || len as usize > MAX_TREND_BYTES || data.is_null() {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(data, len as usize);
+    if fan_table::is_valid_table(bytes) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_table_decode(
+    table: *const u8,
+    len: i32,
+    out_temperatures: *mut i32,
+    out_duties: *mut i32,
+) -> i32 {
+    if table.is_null() || out_temperatures.is_null() || out_duties.is_null() || len < 0 {
+        return -1;
+    }
+    if len as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    let bytes = slice::from_raw_parts(table, len as usize);
+    let Some((temperatures, duties)) = fan_table::decode_curve(bytes) else {
+        return -1;
+    };
+    let out_temps = slice::from_raw_parts_mut(out_temperatures, fan_table::POINT_COUNT);
+    let out_duties = slice::from_raw_parts_mut(out_duties, fan_table::POINT_COUNT);
+    out_temps.copy_from_slice(&temperatures);
+    out_duties.copy_from_slice(&duties);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_fan_table_apply_curve(
+    table: *mut u8,
+    len: i32,
+    fan_index: i32,
+    power_mode_id: i32,
+    temperatures: *const i32,
+    duties: *const i32,
+) -> i32 {
+    if table.is_null() || temperatures.is_null() || duties.is_null() || len < 0 {
+        return -1;
+    }
+    if len as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    let table_bytes = slice::from_raw_parts_mut(table, len as usize);
+    let temp_slice = slice::from_raw_parts(temperatures, fan_table::POINT_COUNT);
+    let duty_slice = slice::from_raw_parts(duties, fan_table::POINT_COUNT);
+    let mut temps = [0_i32; fan_table::POINT_COUNT];
+    let mut duty_values = [0_i32; fan_table::POINT_COUNT];
+    temps.copy_from_slice(temp_slice);
+    duty_values.copy_from_slice(duty_slice);
+    fan_table::apply_curve(table_bytes, fan_index, power_mode_id, &temps, &duty_values)
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -592,6 +651,50 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn fan_table_abi_round_trip() {
+        let mut table = [0u8; fan_table::TABLE_SIZE];
+        table[0] = 128;
+        table[10] = 0x1F;
+        table[11] = 0x40;
+        for j in 0..fan_table::POINT_COUNT {
+            table[32 + j] = (30 + j * 6) as u8;
+        }
+        assert_eq!(unsafe { coc_fan_table_is_valid(table.as_ptr(), table.len() as i32) }, 1);
+        let temps = [35, 40, 45, 50, 55, 60, 65, 70, 80, 90];
+        let duties = [20, 22, 26, 32, 40, 50, 62, 75, 92, 100];
+        assert_eq!(
+            unsafe {
+                coc_fan_table_apply_curve(
+                    table.as_mut_ptr(),
+                    table.len() as i32,
+                    0,
+                    3,
+                    temps.as_ptr(),
+                    duties.as_ptr(),
+                )
+            },
+            0
+        );
+        let mut decoded_temps = [0i32; fan_table::POINT_COUNT];
+        let mut decoded_duties = [0i32; fan_table::POINT_COUNT];
+        assert_eq!(
+            unsafe {
+                coc_fan_table_decode(
+                    table.as_ptr(),
+                    table.len() as i32,
+                    decoded_temps.as_mut_ptr(),
+                    decoded_duties.as_mut_ptr(),
+                )
+            },
+            0
+        );
+        assert_eq!(decoded_temps, temps);
+        assert_eq!(decoded_duties, duties);
+        assert_eq!(unsafe { coc_fan_table_is_valid(table.as_ptr(), table.len() as i32) }, 1);
+        assert_eq!(unsafe { coc_fan_table_is_valid(std::ptr::null(), 112) }, 0);
     }
 
     #[test]

@@ -2,4 +2,6 @@
 
 pub mod fan_curve;
 
+pub mod fan_table;
+
 pub mod trend_codec;

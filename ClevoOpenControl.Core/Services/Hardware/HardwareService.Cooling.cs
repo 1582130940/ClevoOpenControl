@@ -717,17 +717,14 @@ public sealed partial class HardwareService
         {
             var t = tables[i];
             if (t is null) continue;
+            if (!FanTableNative.TryDecodeCurve(t.Bytes, out var temperatures, out var duties)) continue;
             var curve = new FanCurve();
-            int max = t.MaxRpm;
             for (int j = 0; j < FanCurve.PointCount; j++)
             {
-                int temp = t.Bytes[32 + j];
-                // [62..81] holds the rising-stage target RPM; [42..61] holds the falling stage.
-                int rpm = (t.Bytes[62 + j * 2] << 8) | t.Bytes[63 + j * 2];
                 curve.Points[j] = new FanCurvePoint
                 {
-                    Temperature = Math.Clamp(temp, 0, FanCurve.MaxTemperatureC),
-                    Duty = Math.Clamp((int)Math.Round(rpm * 100.0 / max), 0, 100),
+                    Temperature = temperatures[j],
+                    Duty = duties[j],
                 };
             }
             result[i] = curve;
@@ -749,22 +746,8 @@ public sealed partial class HardwareService
         return result;
     }
 
-    private static bool IsValidTable(byte[] data, int offset = 0)
-    {
-        if (data.Length < offset + 112 || data[offset] == 0) return false;
-        int maxRpm = (data[offset + 10] << 8) | data[offset + 11];
-        if (maxRpm <= 0 || maxRpm > 20000) return false;
-        int previousTemp = -1;
-        for (int j = 0; j < FanCurve.PointCount; j++)
-        {
-            int temp = data[offset + 32 + j];
-            if (temp > FanCurve.MaxTemperatureC || temp <= previousTemp) return false;
-            if (data[offset + 22 + j] > FanCurve.MaxTemperatureC) return false;
-            previousTemp = temp;
-        }
-        return true;
-    }
-    private static bool IsValidTable(byte[] table) => table.Length >= 112 && IsValidTable(table, 0);
+    private static bool IsValidTable(byte[] data, int offset = 0) => FanTableNative.IsValidTable(data, offset);
+    private static bool IsValidTable(byte[] table) => table.Length >= FanTableNative.TableSize && FanTableNative.IsValidTable(table, 0);
 
     /// <summary>
     /// Writes custom fan curves using the verified Clevo/Insyde 10-level RPM table layout:
@@ -791,33 +774,26 @@ public sealed partial class HardwareService
             if (!curves.TryGetValue(i, out var curve) || curve is null) continue;
             if (raw[i] is null) continue; // fan table not present on this device
             var normalized = curve.Normalized();
-            int previousTemp = -1;
-            for (int j = 0; j < FanCurve.PointCount; j++)
+            if (normalized.Points.Count < FanCurve.PointCount)
             {
-                int temp = normalized.Points[j].Temperature;
-                if (temp <= previousTemp || temp > FanCurve.MaxTemperatureC)
-                {
-                    AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} temperatures must be strictly increasing within 0-100°C");
-                    return false;
-                }
-                previousTemp = temp;
+                AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} has fewer than {FanCurve.PointCount} points");
+                return false;
             }
-            int max = raw[i]!.MaxRpm;
-            tables[i][0] = (byte)(128 + i * 16 + powerModeId);
+            var temperatures = new int[FanCurve.PointCount];
+            var duties = new int[FanCurve.PointCount];
             for (int j = 0; j < FanCurve.PointCount; j++)
             {
-                var p = normalized.Points[j];
-                int duty = Math.Clamp(p.Duty, FanCurve.MinDutyPercent, 100);
-                int rpm = (int)Math.Round(max * duty / 100.0);
-                tables[i][22 + j] = (byte)(j == 0 ? 0 : normalized.Points[j - 1].Temperature + 1);
-                tables[i][32 + j] = (byte)p.Temperature;
-                tables[i][42 + j * 2] = (byte)(rpm >> 8);
-                tables[i][43 + j * 2] = (byte)rpm;
-                tables[i][62 + j * 2] = (byte)(rpm >> 8);
-                tables[i][63 + j * 2] = (byte)rpm;
-                tables[i][82 + j] = 26;
-                tables[i][92 + j] = 10;
-                tables[i][102 + j] = 0x61;
+                temperatures[j] = normalized.Points[j].Temperature;
+                duties[j] = normalized.Points[j].Duty;
+            }
+            int applied = FanTableNative.ApplyCurve(tables[i], i, powerModeId, temperatures, duties);
+            if (applied != 0)
+            {
+                if (applied == FanTableNative.InvalidTemperatures)
+                    AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} temperatures must be strictly increasing within 0-100°C");
+                else
+                    AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} table encoding failed ({applied})");
+                return false;
             }
             modified[i] = true;
         }
