@@ -28,6 +28,7 @@ public static class MarkdownRenderer
             Foreground = ResolveBrush("TextFillColorPrimaryBrush", Brushes.Gainsboro),
         };
         if (string.IsNullOrWhiteSpace(markdown)) return doc;
+        if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
 
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int i = 0;
@@ -219,19 +220,26 @@ public static class MarkdownRenderer
             }
             else if (match.Groups["text"].Success && match.Groups["url"].Success)
             {
-                var url = match.Groups["url"].Value;
-                var link = new Hyperlink(new Run(match.Groups["text"].Value)) { Foreground = accent, TextDecorations = null };
-                try
+                string url = match.Groups["url"].Value;
+                if (AppEnvironment.TryGetWebUri(url, out var safeUri))
                 {
-                    link.NavigateUri = new Uri(url);
-                    link.RequestNavigate += (_, args) =>
+                    var link = new Hyperlink(new Run(match.Groups["text"].Value)) { Foreground = accent, TextDecorations = null };
+                    try
                     {
-                        if (Uri.TryCreate(args.Uri?.ToString(), UriKind.Absolute, out var uri)) AppEnvironment.OpenUrl(uri.ToString());
-                        args.Handled = true;
-                    };
+                        link.NavigateUri = safeUri;
+                        link.RequestNavigate += (_, args) =>
+                        {
+                            AppEnvironment.OpenUrl(safeUri.AbsoluteUri);
+                            args.Handled = true;
+                        };
+                    }
+                    catch { }
+                    paragraph.Inlines.Add(link);
                 }
-                catch { }
-                paragraph.Inlines.Add(link);
+                else
+                {
+                    paragraph.Inlines.Add(new Run(match.Groups["text"].Value) { Foreground = primary });
+                }
             }
             pos = match.Index + match.Length;
         }

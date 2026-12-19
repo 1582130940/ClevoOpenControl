@@ -36,6 +36,20 @@ internal static class NvidiaSmiLocator
             if (!seen.Add(dir)) continue;
             string candidate = Path.Combine(dir, ExecutableName);
             if (!IsExistingFile(candidate)) continue;
+            // Even a signed nvidia-smi must not load a planted nvml.dll from a writable
+            // directory, so PATH fallback is limited to protected Windows/vendor roots.
+            try
+            {
+                string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                bool trustedRoot = AppEnvironment.IsSameOrUnder(candidate, Environment.SystemDirectory) ||
+                                   AppEnvironment.IsSameOrUnder(candidate, programFiles) ||
+                                   AppEnvironment.IsSameOrUnder(candidate, programFilesX86) ||
+                                   AppEnvironment.IsSameOrUnder(candidate, windows);
+                if (!trustedRoot) continue;
+            }
+            catch { continue; }
             if (IsTrustedNvidiaBinary(candidate)) return candidate;
         }
         return null;
@@ -44,16 +58,11 @@ internal static class NvidiaSmiLocator
     private static IEnumerable<string> StandardCandidates()
     {
         yield return Path.Combine(Environment.SystemDirectory, ExecutableName);
-        foreach (string? root in new[]
-                 {
-                     Environment.GetEnvironmentVariable("ProgramW6432"),
-                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                     Environment.GetEnvironmentVariable("ProgramFiles(x86)"),
-                 })
-        {
-            if (string.IsNullOrWhiteSpace(root)) continue;
-            yield return Path.Combine(root, "NVIDIA Corporation", "NVSMI", ExecutableName);
-        }
+        // Use only the Windows-known Program Files folder; ProgramW6432/ProgramFiles(x86)
+        // environment variables can be influenced by the unprivileged parent process.
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(programFiles))
+            yield return Path.Combine(programFiles, "NVIDIA Corporation", "NVSMI", ExecutableName);
     }
 
     private static bool IsExistingFile(string path)

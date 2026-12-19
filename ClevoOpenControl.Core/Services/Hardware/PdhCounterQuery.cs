@@ -33,16 +33,20 @@ internal sealed class PdhCounterQuery : IDisposable
         lock (_gate)
         {
             if (_disposed || visitor is null) return false;
-            if (!EnsureOpenLocked()) return false;
-            if (!_primed)
+            try
             {
+                if (!EnsureOpenLocked()) return false;
+                if (!_primed)
+                {
+                    if (PdhCollectQueryData(_query) != 0) return false;
+                    _primed = true;
+                    // Rate counters need a second collection after a short interval.
+                    Thread.Sleep(220);
+                }
                 if (PdhCollectQueryData(_query) != 0) return false;
-                _primed = true;
-                // Rate counters need a second collection after a short interval.
-                Thread.Sleep(220);
+                return EnumerateLocked(visitor);
             }
-            if (PdhCollectQueryData(_query) != 0) return false;
-            return EnumerateLocked(visitor);
+            catch { return false; }
         }
     }
 
@@ -80,15 +84,18 @@ internal sealed class PdhCounterQuery : IDisposable
         {
             return status == 0;
         }
+        if (size > 64u * 1024u * 1024u) return false;
         var buffer = Marshal.AllocHGlobal((int)size);
         try
         {
             status = PdhGetFormattedCounterArrayW(_counter, PdhFmtDouble, ref size, out count, buffer);
             if (status != 0) return false;
             int itemSize = Marshal.SizeOf<PdhFmtItem>();
-            for (int i = 0; i < count; i++)
+            if (itemSize <= 0 || (long)count * itemSize > size) return false;
+            for (int i = 0; i < (int)count; i++)
             {
                 var item = Marshal.PtrToStructure<PdhFmtItem>(buffer + i * itemSize);
+                if (item.Name == IntPtr.Zero) continue;
                 if (item.Value.CStatus != PdhCStatusValidData) continue;
                 if (!double.IsFinite(item.Value.DoubleValue) || item.Value.DoubleValue < 0) continue;
                 string name = Marshal.PtrToStringUni(item.Name) ?? string.Empty;

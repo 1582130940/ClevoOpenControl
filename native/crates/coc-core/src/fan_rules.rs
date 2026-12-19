@@ -107,7 +107,7 @@ pub fn manual_duty_packet(slot: i32, percent: i32, out: &mut [u8]) -> i32 {
     let percent = percent.clamp(MIN_DUTY_PERCENT, MAX_DUTY_PERCENT);
     let raw = (255.0 * percent as f64 / 100.0).round_ties_even() as i32;
     out[0] = 1;
-    out[1] = (slot + 1) as u8;
+    out[1] = slot.wrapping_add(1) as u8;
     out[2] = raw as u8;
     out[3] = 0;
     out[4] = 0;

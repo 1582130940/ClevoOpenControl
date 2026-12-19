@@ -95,10 +95,11 @@ pub fn nearest_allowed(allowed: &[i32], target: i32) -> i32 {
     if allowed.is_empty() {
         return target;
     }
+    let target = target as i64;
     let mut best = allowed[0];
-    let mut best_distance = (best - target).abs();
+    let mut best_distance = (best as i64 - target).abs();
     for &value in &allowed[1..] {
-        let distance = (value - target).abs();
+        let distance = (value as i64 - target).abs();
         if distance < best_distance {
             best = value;
             best_distance = distance;
@@ -435,6 +436,8 @@ mod tests {
         assert!(restore_policy(true, 80, 80).is_none());
         assert!(verify_policy(true, 70, 80, true, 70, 80));
         assert!(!verify_policy(true, 70, 80, false, 70, 80));
+        assert_eq!(nearest_allowed(&[i32::MAX], i32::MIN), i32::MAX);
+        assert_eq!(nearest_allowed(&[i32::MIN], i32::MAX), i32::MIN);
     }
 
     #[test]

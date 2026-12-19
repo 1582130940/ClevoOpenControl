@@ -142,19 +142,22 @@ public sealed partial class OsHardwareProvider
         };
         using var proc = Process.Start(psi);
         if (proc is null) return false;
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-        var stderrTask = proc.StandardError.ReadToEndAsync();
+        var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+        var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
         if (!proc.WaitForExit(1500))
         {
             try { proc.Kill(true); } catch { }
             try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
             return false;
         }
-        if (proc.ExitCode != 0) { try { stderrTask.Wait(500); } catch { } return false; }
+        if (proc.ExitCode != 0) { try { Task.WaitAll([stdoutTask, stderrTask], 1000); } catch { } return false; }
         string text;
-        try { text = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty; }
+        try
+        {
+            Task.WaitAll([stdoutTask, stderrTask], 2000);
+            text = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+        }
         catch { return false; }
-        try { stderrTask.Wait(500); } catch { }
         var firstLine = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         if (string.IsNullOrWhiteSpace(firstLine)) return false;
         line = firstLine;
@@ -252,16 +255,17 @@ public sealed partial class OsHardwareProvider
             foreach (var arg in arguments) psi.ArgumentList.Add(arg);
             using var proc = Process.Start(psi);
             if (proc is null) return false;
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             if (!proc.WaitForExit(2500))
             {
                 try { proc.Kill(true); } catch { }
                 try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 return false;
             }
-            output = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
-            var error = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
+            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
+            output = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            var error = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
             exitCode = proc.ExitCode;
             if (exitCode != 0)
             {

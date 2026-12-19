@@ -155,6 +155,9 @@ public static class DiagnosticsService
             {
                 try
                 {
+                    if (AppEnvironment.IsReparsePoint(file)) continue;
+                    var sourceInfo = new FileInfo(file);
+                    if (!sourceInfo.Exists || sourceInfo.Length > 4 * 1024 * 1024) continue;
                     string entryName = "logs/" + Path.GetFileName(file);
                     using var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal).Open();
                     using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

@@ -290,13 +290,8 @@ public sealed class TrendHistoryService
                 return;
             }
             byte[] data = TrendCodec.BuildSnapshot(points, retentionMinutes);
-            string? dir = Path.GetDirectoryName(_historyPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string tmp = _historyPath + ".tmp";
-            File.WriteAllBytes(tmp, data);
-            // File.Move with overwrite replaces the target without leaving a gap where no
-            // history file exists if the process crashes mid-update.
-            File.Move(tmp, _historyPath, true);
+            // Atomic replace writes a fresh unique temporary file then moves it over the target.
+            AppEnvironment.WriteAllBytesAtomic(_historyPath, data);
             lock (_gate) { _fileRecords = points.Count; }
         }
         catch (Exception ex)
@@ -313,6 +308,8 @@ public sealed class TrendHistoryService
     private void AppendToFile(byte[] data)
     {
         if (data.Length == 0) return;
+        if (AppEnvironment.IsReparsePointOrParent(_historyPath))
+            throw new IOException("Trend history file is a reparse point");
         if (!File.Exists(_historyPath))
             throw new FileNotFoundException("Trend history file is missing", _historyPath);
         if (new FileInfo(_historyPath).Length < TrendCodec.HistoryHeaderSize)
@@ -326,9 +323,10 @@ public sealed class TrendHistoryService
     {
         try
         {
-            if (File.Exists(_historyPath)) File.Delete(_historyPath);
+            if (AppEnvironment.IsReparsePointOrParent(_historyPath)) return;
+            if (File.Exists(_historyPath) && !AppEnvironment.IsReparsePoint(_historyPath)) File.Delete(_historyPath);
             string tmp = _historyPath + ".tmp";
-            if (File.Exists(tmp)) File.Delete(tmp);
+            if (File.Exists(tmp) && !AppEnvironment.IsReparsePoint(tmp)) File.Delete(tmp);
         }
         catch { }
     }
@@ -342,7 +340,7 @@ public sealed class TrendHistoryService
         if (AppEnvironment.IsSafeMode) return;
         try
         {
-            if (!File.Exists(_historyPath)) return;
+            if (!File.Exists(_historyPath) || AppEnvironment.IsReparsePointOrParent(_historyPath)) return;
             var info = new FileInfo(_historyPath);
             if (!info.Exists || info.Length < TrendCodec.HistoryHeaderSize || info.Length > MaxFileBytes)
             {

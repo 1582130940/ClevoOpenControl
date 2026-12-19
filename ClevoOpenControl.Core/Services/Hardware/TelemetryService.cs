@@ -468,6 +468,12 @@ public sealed class TelemetryService : IDisposable
         try { _timer.Dispose(); } catch { }
         bool locked = false;
         try { locked = _gate.Wait(5000); } catch { }
+        if (!locked)
+        {
+            // A poll is still using these resources; never dispose them concurrently.
+            AppEnvironment.Log("Telemetry dispose skipped: poll still active");
+            return;
+        }
         try
         {
             try { _lhm?.Dispose(); } catch { }
@@ -476,7 +482,7 @@ public sealed class TelemetryService : IDisposable
         finally
         {
             // Keep the semaphore alive: a late timer callback may still be unwinding.
-            if (locked) { try { _gate.Release(); } catch { } }
+            try { _gate.Release(); } catch { }
         }
     }
 }

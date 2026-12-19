@@ -83,8 +83,13 @@ public sealed class FnHotkeyService : IDisposable
             _cts = null;
             IsRunning = false;
         }
-        try { if (thread is not null && thread.IsAlive) thread.Join(1500); } catch { }
-        try { cts?.Dispose(); } catch { }
+        bool joined = thread is null;
+        if (thread is not null)
+        {
+            try { thread.Join(1500); joined = !thread.IsAlive; } catch { joined = false; }
+        }
+        // A timed-out worker may still poll its token; keep the CTS alive until it exits.
+        if (joined) { try { cts?.Dispose(); } catch { } }
     }
 
     private void Run(CancellationToken token)

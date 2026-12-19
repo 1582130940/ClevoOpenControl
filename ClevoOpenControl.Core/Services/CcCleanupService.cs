@@ -227,6 +227,11 @@ public sealed class CcCleanupService
             if (!Directory.Exists(packages)) return;
             foreach (var dir in Directory.EnumerateDirectories(packages, "CLEVOCO.*").ToList())
             {
+                if (AppEnvironment.IsReparsePoint(dir))
+                {
+                    AppEnvironment.Log("CC AppX leftover skipped reparse point: " + dir);
+                    continue;
+                }
                 try
                 {
                     Directory.Delete(dir, recursive: true);
@@ -255,7 +260,8 @@ public sealed class CcCleanupService
         string? QuietUninstallString,
         string? InstallLocation,
         string? ProductCode,
-        bool IsMsi);
+        bool IsMsi,
+        bool FromMachine);
 
     private static List<UninstallEntry> EnumerateCcUninstallEntries()
     {
@@ -279,7 +285,7 @@ public sealed class CcCleanupService
                             string display = key.GetValue("DisplayName")?.ToString()?.Trim() ?? string.Empty;
                             string publisher = key.GetValue("Publisher")?.ToString()?.Trim() ?? string.Empty;
                             if (display.Length == 0 || !IsControlCenterEntry(display, publisher)) continue;
-                            string? productCode = subName.StartsWith('{') && subName.EndsWith('}') ? subName : null;
+                            string? productCode = IsValidProductCode(subName) ? subName : null;
                             int windowsInstaller = 0;
                             try { windowsInstaller = Convert.ToInt32(key.GetValue("WindowsInstaller") ?? 0); } catch { }
                             bool isMsi = windowsInstaller == 1 || productCode is not null;
@@ -290,7 +296,7 @@ public sealed class CcCleanupService
                                 key.GetValue("UninstallString")?.ToString(),
                                 key.GetValue("QuietUninstallString")?.ToString(),
                                 key.GetValue("InstallLocation")?.ToString(),
-                                productCode, isMsi));
+                                productCode, isMsi, hive == RegistryHive.LocalMachine));
                         }
                         catch { }
                     }
@@ -303,6 +309,38 @@ public sealed class CcCleanupService
 
     private static bool IsControlCenterEntry(string display, string publisher) =>
         CleanupRulesNative.IsControlCenterEntry(display, publisher);
+
+    internal static bool IsValidProductCode(string? code) =>
+        !string.IsNullOrWhiteSpace(code) && Guid.TryParseExact(code, "B", out _);
+
+    internal static bool IsTrustedUninstallerPath(string? exe)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(exe)) return false;
+            string trimmed = exe.Trim().Trim('"');
+            string fileName = Path.GetFileName(trimmed);
+            if (fileName.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase) && !Path.IsPathRooted(trimmed))
+                return true;
+            if (!Path.IsPathRooted(trimmed)) return false;
+            string full = Path.GetFullPath(trimmed);
+            if (fileName.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string system32 = Path.Combine(windows, "System32", "msiexec.exe");
+                string syswow64 = Path.Combine(windows, "SysWOW64", "msiexec.exe");
+                string system = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
+                return full.Equals(system, StringComparison.OrdinalIgnoreCase) ||
+                       full.Equals(system32, StringComparison.OrdinalIgnoreCase) ||
+                       full.Equals(syswow64, StringComparison.OrdinalIgnoreCase);
+            }
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return AppEnvironment.IsSameOrUnder(full, programFiles) ||
+                   AppEnvironment.IsSameOrUnder(full, programFilesX86);
+        }
+        catch { return false; }
+    }
 
     private static bool LooksLikeCcInstallDir(string? path)
     {
@@ -333,6 +371,22 @@ public sealed class CcCleanupService
                 // uninstaller or a manual folder removal); drop the stale registration below.
                 if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
                 result.Actions.Add("Removed stale installer entry: " + entry.DisplayName);
+                continue;
+            }
+            if (!entry.FromMachine)
+            {
+                // A per-user Uninstall key is writable by any local user and must never
+                // choose an executable run by the elevated cleanup.
+                AppEnvironment.Log("CC cleanup skipped per-user uninstall command: " + entry.DisplayName);
+                result.Errors.Add("Skipped per-user uninstaller for " + entry.DisplayName);
+                if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
+                continue;
+            }
+            if (!IsTrustedUninstallerPath(exe))
+            {
+                AppEnvironment.Log("CC cleanup rejected uninstaller outside trusted locations: " + exe);
+                result.Errors.Add("Skipped untrusted uninstaller for " + entry.DisplayName);
+                if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode)) failedMsiProducts.Add(entry.ProductCode!);
                 continue;
             }
             bool isMsiExec = Path.GetFileNameWithoutExtension(exe).Equals("msiexec", StringComparison.OrdinalIgnoreCase);
@@ -511,8 +565,9 @@ public sealed class CcCleanupService
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories).ToList())
+                foreach (var file in SafeEnumerateFiles(root, "*.lnk", recurse: true).ToList())
                 {
+                    if (AppEnvironment.IsReparsePoint(file)) continue;
                     string name = Path.GetFileNameWithoutExtension(file);
                     if (name.Contains("Clevo Open Control", StringComparison.OrdinalIgnoreCase)) continue;
                     if (!needles.Any(n => name.Contains(n, StringComparison.OrdinalIgnoreCase))) continue;
@@ -526,6 +581,18 @@ public sealed class CcCleanupService
             }
             catch { }
         }
+    }
+
+    private static IEnumerable<string> SafeEnumerateFiles(string root, string pattern, bool recurse)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = recurse,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            MatchCasing = MatchCasing.CaseInsensitive,
+        };
+        return Directory.EnumerateFiles(root, pattern, options);
     }
 
     /// <summary>Removes files the Control Center classic package installs outside its main folder.</summary>
@@ -606,6 +673,12 @@ public sealed class CcCleanupService
         try
         {
             if (!Directory.Exists(dir)) return;
+            if (AppEnvironment.IsReparsePoint(dir))
+            {
+                AppEnvironment.Log("Remove CC folder skipped reparse point: " + dir);
+                result.Errors.Add("Install folder is a reparse point: " + dir);
+                return;
+            }
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 try
@@ -647,7 +720,9 @@ public sealed class CcCleanupService
             try
             {
                 if (child is DirectoryInfo sub)
-                    ClearReadOnly(sub);
+                {
+                    if (!sub.Attributes.HasFlag(FileAttributes.ReparsePoint)) ClearReadOnly(sub);
+                }
                 else if (child.Attributes.HasFlag(FileAttributes.ReadOnly))
                     child.Attributes &= ~FileAttributes.ReadOnly;
             }
@@ -814,6 +889,9 @@ public sealed class CcCleanupService
                         !ext.Equals(".url", StringComparison.OrdinalIgnoreCase) &&
                         !ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) &&
                         !ext.Equals(".bat", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (AppEnvironment.IsReparsePoint(file)) continue;
+                    var fileInfo = new FileInfo(file);
+                    if (!fileInfo.Exists || fileInfo.Length > 1024 * 1024) continue;
                     bool matches = false;
                     try
                     {
@@ -821,11 +899,26 @@ public sealed class CcCleanupService
                         var shellType = Type.GetTypeFromProgID("WScript.Shell");
                         if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && shellType is not null)
                         {
-                            dynamic shell = Activator.CreateInstance(shellType)!;
-                            dynamic shortcut = shell.CreateShortcut(file);
-                            string target = (string)shortcut.TargetPath;
-                            string args = (string)shortcut.Arguments;
-                            matches = needles.Any(n => target.Contains(n, StringComparison.OrdinalIgnoreCase) || args.Contains(n, StringComparison.OrdinalIgnoreCase));
+                            object? shellObject = null;
+                            object? shortcutObject = null;
+                            try
+                            {
+                                shellObject = Activator.CreateInstance(shellType);
+                                if (shellObject is not null)
+                                {
+                                    dynamic shell = shellObject;
+                                    shortcutObject = shell.CreateShortcut(file);
+                                    dynamic shortcut = shortcutObject;
+                                    string target = (string)shortcut.TargetPath;
+                                    string args = (string)shortcut.Arguments;
+                                    matches = needles.Any(n => target.Contains(n, StringComparison.OrdinalIgnoreCase) || args.Contains(n, StringComparison.OrdinalIgnoreCase));
+                                }
+                            }
+                            finally
+                            {
+                                if (shortcutObject is not null) { try { Marshal.FinalReleaseComObject(shortcutObject); } catch { } }
+                                if (shellObject is not null) { try { Marshal.FinalReleaseComObject(shellObject); } catch { } }
+                            }
                         }
                         else
                         {
@@ -894,22 +987,28 @@ public sealed class CcCleanupService
         error = string.Empty;
         try
         {
-            // Avoid -EncodedCommand (commonly flagged by endpoint security); pass the script as a plain argument.
+            // Avoid -EncodedCommand (commonly flagged by endpoint security); pass the script as a
+            // single argv entry instead of interpolating it into a command line.
             string? shell = AppEnvironment.FindPowerShell();
             if (shell is null) { error = "PowerShell 5.1/7 not found"; return lines; }
             // The script uses only commands available in both Windows PowerShell 5.1 and PowerShell 7.
-            var psi = new ProcessStartInfo(shell,
-                $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{script.Replace("\"", "\\\"")}\"")
+            var psi = new ProcessStartInfo(shell)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-WindowStyle");
+            psi.ArgumentList.Add("Hidden");
+            psi.ArgumentList.Add("-Command");
+            psi.ArgumentList.Add(script);
             using var proc = Process.Start(psi);
             if (proc is null) { error = "Failed to start PowerShell"; return lines; }
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             bool exited = proc.WaitForExit(timeoutSeconds * 1000);
             if (!exited)
             {
@@ -918,8 +1017,9 @@ public sealed class CcCleanupService
                 error = "PowerShell timed out";
                 return lines;
             }
-            var stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
-            var stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
+            try { Task.WaitAll([stdoutTask, stderrTask], 3000); } catch { }
+            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
             foreach (var line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 lines.Add(line);
             if (!string.IsNullOrWhiteSpace(stderr)) error = stderr.Trim();
@@ -942,8 +1042,8 @@ public sealed class CcCleanupService
             };
             using var proc = Process.Start(psi);
             if (proc is null) { output = "Failed to start process"; return -1; }
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
+            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
+            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
             if (!proc.WaitForExit(timeoutMs))
             {
                 try { proc.Kill(true); } catch { }
@@ -951,8 +1051,9 @@ public sealed class CcCleanupService
                 output = "Timeout";
                 return -2;
             }
-            string stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
-            string stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
+            try { Task.WaitAll([stdoutTask, stderrTask], 3000); } catch { }
+            string stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            string stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
             output = (stdout + " " + stderr).Trim();
             return proc.ExitCode;
         }

@@ -116,16 +116,24 @@ public static class WindowsGraphicsSettingsService
     {
         try
         {
-            var args = new D3DKMT_ENUMADAPTERS2();
-            D3DKMTEnumAdapters2(ref args);
-            if (args.NumAdapters == 0) return null;
+            var probe = new D3DKMT_ENUMADAPTERS2();
+            int probeStatus = D3DKMTEnumAdapters2(ref probe);
+            if (probe.NumAdapters == 0) return null;
+            if (probeStatus != 0 && probe.NumAdapters > 64) return null;
+            int capacity = (int)Math.Min(probe.NumAdapters, 64u);
+            if (capacity <= 0) return null;
             int size = Marshal.SizeOf<D3DKMT_ADAPTERINFO>();
-            args.pAdapters = Marshal.AllocHGlobal(size * (int)args.NumAdapters);
+            var args = new D3DKMT_ENUMADAPTERS2
+            {
+                NumAdapters = (uint)capacity,
+                pAdapters = Marshal.AllocHGlobal(checked(size * capacity)),
+            };
             try
             {
                 if (D3DKMTEnumAdapters2(ref args) != 0) return null;
+                int count = (int)Math.Min(args.NumAdapters, (uint)capacity);
                 bool found = false, supported = false, enabled = false;
-                for (int i = 0; i < args.NumAdapters; i++)
+                for (int i = 0; i < count; i++)
                 {
                     var adapter = Marshal.PtrToStructure<D3DKMT_ADAPTERINFO>(IntPtr.Add(args.pAdapters, i * size));
                     IntPtr data = Marshal.AllocHGlobal(4);

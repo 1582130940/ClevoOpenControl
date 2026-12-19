@@ -145,26 +145,7 @@ public partial class BatteryPage : UserControl
                     failed = c is null;
                 }
                 if (AppEnvironment.IsSafeMode)
-                {
-                    var mock = new BatteryDetailedInfo
-                    {
-                        Percent = 69,
-                        StatusText = "OnAc",
-                        IsOnAc = true,
-                        CurrentCapacityWh = 68.0,
-                        FullChargeCapacityWh = 98.6,
-                        DesignCapacityWh = 99.5,
-                        ChargeRateW = 0,
-                        DischargeRateW = 0,
-                        VoltageV = 15.18,
-                        HealthPercent = 99.1,
-                        CycleCount = 128,
-                        ManufactureDate = new DateTime(2024, 3, 18),
-                        Manufacturer = "Example",
-                        Model = "Li-ion Battery",
-                    };
-                    return (mock, c, failed);
-                }
+                    return (SafeModeData.CreateBatteryDetails(), c, failed);
                 var b = AppServices.Hardware.Os.GetBatteryDetails();
                 return (b, c, failed);
             });
