@@ -1,0 +1,314 @@
+//! Pure DCHU packet validation rules shared with the managed hardware layer.
+//!
+//! The Win32 DLL loading and native calls stay in C#; these deterministic allow-lists,
+//! range checks and fan-table validators run here so they can be unit-tested and reused.
+
+pub const APP_SETTINGS_CAPACITY: i32 = 4096;
+pub const PACKET_SIZE: i32 = 256;
+
+pub fn validate_app_range(page: i32, offset: i32, length: i32) -> bool {
+    let page_count = APP_SETTINGS_CAPACITY / PACKET_SIZE;
+    if !(0..page_count).contains(&page) {
+        return false;
+    }
+    if !(0..PACKET_SIZE).contains(&offset) {
+        return false;
+    }
+    if length <= 0 || length > PACKET_SIZE {
+        return false;
+    }
+    offset + length <= PACKET_SIZE
+}
+
+pub fn validate_linear_range(address: i32, length: i32) -> bool {
+    if !(0..APP_SETTINGS_CAPACITY).contains(&address) {
+        return false;
+    }
+    if length <= 0 || length > PACKET_SIZE {
+        return false;
+    }
+    address % PACKET_SIZE + length <= PACKET_SIZE
+}
+
+pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
+    if length <= 0 || length > PACKET_SIZE || length != payload.len() as i32 {
+        return false;
+    }
+    let value: u32 = if length >= 4 {
+        (payload[0] as u32) | ((payload[1] as u32) << 8) | ((payload[2] as u32) << 16)
+    } else {
+        0
+    };
+    let sub: u8 = if length >= 4 { payload[3] } else { 0 };
+    match cmd {
+        4 => {
+            // PK04(1) manual fan duty packet, EC command 0xC1.
+            if length != PACKET_SIZE {
+                return false;
+            }
+            if payload[0] != 1 || !(1..=4).contains(&payload[1]) || payload[6] != 0xC1 {
+                return false;
+            }
+            for i in 3..PACKET_SIZE as usize {
+                if i != 6 && payload[i] != 0 {
+                    return false;
+                }
+            }
+            true
+        }
+        34 => length == 4 && sub == 0 && value <= 1,
+        103 => {
+            length == 4
+                && matches!(
+                    sub,
+                    0xE0 | 0xF0 | 0xF1 | 0xF2 | 0xF4 | 0x70 | 0x10 | 0x33 | 0xB0 | 0x80 | 0xA0
+                )
+        }
+        121 => {
+            if length != 4 {
+                return false;
+            }
+            match sub {
+                1 => matches!(value, 0 | 1 | 2 | 5 | 6),
+                14 => value <= 255,
+                24 => value == 0 || ((value & 0xFF) == 0xFF && (5..=43200).contains(&(value >> 8))),
+                25 => value <= 0xFF && (value & !0xC3u32) == 0,
+                _ => false,
+            }
+        }
+        0x69 => length == 4 && (1..=0x0F).contains(&value),
+        _ => false,
+    }
+}
+
+pub fn is_allowed_package(sub_command: i32) -> bool {
+    matches!(
+        sub_command,
+        1 | 8 | 21 | 22 | 24 | 25 | 30 | 31 | 40 | 41 | 42 | 43 | 44 | 54 | 55
+    )
+}
+
+pub fn is_mutating_package(sub_command: i32) -> bool {
+    matches!(
+        sub_command,
+        22 | 25 | 31 | 41 | 43 | 44 | 54 | 55
+    )
+}
+
+pub fn package_duplicate_window(sub_command: i32) -> i32 {
+    match sub_command {
+        22 => 500,
+        31 => 300,
+        41 | 43 => 300,
+        25 => 50,
+        44 => 30,
+        54 | 55 => 100,
+        _ => 50,
+    }
+}
+
+fn is_absent_table(data: &[u8], offset: usize) -> bool {
+    if offset + 112 > data.len() {
+        return false;
+    }
+    data[offset..offset + 112].iter().all(|&b| b == 0)
+}
+
+pub fn validate_fan_table_block(data: &[u8], offset: i32) -> bool {
+    if offset < 0 || offset as usize + 112 > data.len() {
+        return false;
+    }
+    let offset = offset as usize;
+    if data[offset] == 0 {
+        return is_absent_table(data, offset);
+    }
+    let max_rpm = ((data[offset + 10] as i32) << 8) | data[offset + 11] as i32;
+    if max_rpm <= 0 || max_rpm > 20000 {
+        return false;
+    }
+    let mut previous_temp = -1_i32;
+    for j in 0..10 {
+        let temp = data[offset + 32 + j] as i32;
+        if temp > 100 || temp <= previous_temp {
+            return false;
+        }
+        if data[offset + 22 + j] > 100 {
+            return false;
+        }
+        let falling_rpm =
+            ((data[offset + 42 + j * 2] as i32) << 8) | data[offset + 43 + j * 2] as i32;
+        let rising_rpm =
+            ((data[offset + 62 + j * 2] as i32) << 8) | data[offset + 63 + j * 2] as i32;
+        if falling_rpm > max_rpm || rising_rpm > max_rpm {
+            return false;
+        }
+        previous_temp = temp;
+    }
+    true
+}
+
+pub fn validate_fan_table_pair(data: &[u8]) -> bool {
+    if data.len() < 240 {
+        return false;
+    }
+    let first_absent = is_absent_table(data, 16);
+    let second_absent = is_absent_table(data, 128);
+    if first_absent && second_absent {
+        return false;
+    }
+    validate_fan_table_block(data, 16) && validate_fan_table_block(data, 128)
+}
+
+pub fn validate_package_input(sub_command: i32, input: Option<&[u8]>) -> bool {
+    if !is_allowed_package(sub_command) {
+        return false;
+    }
+    if let Some(bytes) = input {
+        if bytes.len() > PACKET_SIZE as usize {
+            return false;
+        }
+    }
+    match sub_command {
+        22 => matches!(input, Some(b) if b.len() >= 2 && (1..=4).contains(&b[1])),
+        25 => matches!(
+            input,
+            Some(b) if b.len() >= 6
+                && (1..=2).contains(&b[1])
+                && (1..=2).contains(&b[2])
+                && (1..=2).contains(&b[3])
+        ),
+        31 => matches!(
+            input,
+            Some(b) if b.len() >= 4
+                && b[1] <= 1
+                && (1..=100).contains(&b[2])
+                && (1..=100).contains(&b[3])
+                && b[2] < b[3]
+        ),
+        41 | 43 => matches!(input, Some(b) if b.len() == 256 && validate_fan_table_pair(b)),
+        44 => matches!(
+            input,
+            Some(b) if b.len() >= 37
+                && (1..=7).contains(&b[1])
+                && (1..=3).contains(&b[2])
+                && b[16] <= 4
+        ),
+        55 => matches!(input, Some(b) if b.len() >= 2 && matches!(b[1], 0 | 8)),
+        _ => true,
+    }
+}
+
+pub fn is_ec_version_request(payload: &[u8]) -> bool {
+    if payload.len() != PACKET_SIZE as usize {
+        return false;
+    }
+    if payload[0] != 1 || !(1..=3).contains(&payload[1]) || payload[6] != 222 {
+        return false;
+    }
+    for (i, &b) in payload.iter().enumerate() {
+        if i != 0 && i != 1 && i != 6 && b != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// FNV-1a style payload hash used by the duplicate-mutation fence.
+pub fn hash_payload(seed: i32, data: &[u8], length: i32) -> u32 {
+    if length < 0 || length as usize > data.len() {
+        return 0;
+    }
+    let mut hash = (seed as u32).wrapping_mul(2166136261u32);
+    for &b in &data[..length as usize] {
+        hash ^= b as u32;
+        hash = hash.wrapping_mul(16777619u32);
+    }
+    hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_validators_match_packet_layout() {
+        assert!(validate_app_range(0, 0, 1));
+        assert!(validate_app_range(15, 255, 1));
+        assert!(!validate_app_range(16, 0, 1));
+        assert!(!validate_app_range(0, 255, 2));
+        assert!(validate_linear_range(4095, 1));
+        assert!(!validate_linear_range(4095, 2));
+        assert!(!validate_linear_range(4096, 1));
+    }
+
+    #[test]
+    fn set_data_allow_lists_are_exact() {
+        let mut fan = [0u8; 256];
+        fan[0] = 1;
+        fan[1] = 2;
+        fan[6] = 0xC1;
+        assert!(validate_set_data(4, &fan, 256));
+        fan[7] = 1;
+        assert!(!validate_set_data(4, &fan, 256));
+
+        let camera = [1u8, 0, 0, 0];
+        assert!(validate_set_data(34, &camera, 4));
+        assert!(!validate_set_data(34, &[2, 0, 0, 0], 4));
+
+        let mode = [1u8, 0, 0, 25];
+        assert!(validate_set_data(121, &mode, 4));
+        let bad_mode = [0u8, 1, 0, 25];
+        assert!(!validate_set_data(121, &bad_mode, 4));
+    }
+
+    #[test]
+    fn fan_table_validation_accepts_absent_and_rejects_bad_rpm() {
+        let mut data = [0u8; 256];
+        assert!(!validate_fan_table_pair(&data));
+        data[16] = 1;
+        data[128] = 1;
+        data[16 + 10] = 0x10;
+        data[128 + 10] = 0x10;
+        for j in 0..10 {
+            data[16 + 32 + j] = 30 + j as u8 * 5;
+            data[128 + 32 + j] = 30 + j as u8 * 5;
+            data[16 + 22 + j] = j as u8;
+            data[128 + 22 + j] = j as u8;
+        }
+        assert!(validate_fan_table_pair(&data));
+        data[16 + 62] = 0xFF;
+        assert!(!validate_fan_table_pair(&data));
+    }
+
+    #[test]
+    fn package_and_ec_requests() {
+        assert!(is_allowed_package(41));
+        assert!(!is_allowed_package(42 + 100));
+        assert!(is_mutating_package(31));
+        assert!(!is_mutating_package(8));
+        assert_eq!(package_duplicate_window(41), 300);
+        assert_eq!(package_duplicate_window(99), 50);
+
+        let mut req = [0u8; 256];
+        req[0] = 1;
+        req[1] = 2;
+        req[6] = 222;
+        assert!(is_ec_version_request(&req));
+        req[5] = 1;
+        assert!(!is_ec_version_request(&req));
+    }
+
+    #[test]
+    fn hash_matches_fnv1a_style_seed() {
+        let data = [1u8, 2, 3];
+        let expected = {
+            let mut h = (7u32).wrapping_mul(2166136261u32);
+            for b in data {
+                h ^= b as u32;
+                h = h.wrapping_mul(16777619u32);
+            }
+            h
+        };
+        assert_eq!(hash_payload(7, &data, 3), expected);
+    }
+}

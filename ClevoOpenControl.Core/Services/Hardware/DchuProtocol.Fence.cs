@@ -95,14 +95,6 @@ public static partial class DchuProtocol
         RecentMutations[key] = (hash, Environment.TickCount64);
     }
 
-    private static uint HashPayload(int seed, byte[] data, int length)
-    {
-        uint hash = unchecked((uint)seed * 2166136261u);
-        for (int i = 0; i < length; i++)
-        {
-            hash ^= data[i];
-            hash = unchecked(hash * 16777619u);
-        }
-        return hash;
-    }
+    private static uint HashPayload(int seed, byte[] data, int length) =>
+        DchuProtocolRulesNative.HashPayload(seed, data, length);
 }
