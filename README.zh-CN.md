@@ -66,8 +66,9 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
    安装程序会根据驱动 INF 检查 `ACPI\CLV0001` 与 `ACPI\CLV0002`，缺少任一设备时会提示不支持并取消安装，
    回滚已复制的文件。其他机型或 Clevo AMI 机型暂不支持。缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方
    下载并安装；失败时会给出官方下载链接，手动安装后可重新运行安装包。
-3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失项：AcpiBridge 与 AcpiBridge1 驱动、设备
-   `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService` 以及应用自带的 `InsydeDCHU.dll`。在 Intel CPU 上还会安装
+3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失驱动：AcpiBridge 与 AcpiBridge1 驱动、设备
+   `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`。应用使用自己随附的、支持完整 DCHU 包协议的
+   `DCHU\InsydeDCHU.dll`（含 `SetDCHU_DataEx`）；`drivers\AcpiBridge1` 中的旧版仅供 `CCDCHUService` 安装使用。在 Intel CPU 上还会安装
    PawnIO 与签名模块 `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`；在 AMD 17h–1Ah 系列 CPU 上会
    安装 PawnIO 与只读的 `AMDFamily17` 模块，用于读取 CPU 温度、封装功耗与电压；其他 CPU 跳过 PawnIO 并使用
    ACPI/EC/Windows 回退。按提示重启 Windows。
@@ -79,7 +80,7 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 
 - **概览** — 显示 CPU、GPU、主板与电池、内存与硬盘遥测，以及性能模式、默认风扇规则、Windows 电源模式、显卡切换、
   内屏型号与显示模式、Fn 与 Win 锁、Caps/Num/Scroll 状态和显示与音频控制。不支持的项目自动隐藏，托盘菜单与界面共用
-  固件声明的性能模式列表。检测到 Control Center 进程仍在运行时显示警告。
+  固件声明的性能模式列表。显存频率可切换显示芯片频率或等效频率。检测到 Control Center 进程仍在运行时显示警告。
 - **自适应布局** — 各页面使用统一的响应式卡片布局，卡片保持自然高度，窗口变宽或最大化时自动增加列数并利用横向
   空间，不会把单张卡片拉成长条。概览页在默认宽度下保持原布局，最大化后显卡切换并入上方一行。
 - **温度** — 显示处理器封装温度，Intel CPU 还提供各核心温度与 PCH 温度；此外显示显卡核心与显存温度、Intel SMBus
@@ -114,7 +115,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   后备补充这些接口未提供的 GPU 字段（如显存温度）。NPU 使用率通过 Windows 的神经网络
   GPU Engine 计数器读取，支持 Intel AI Boost 与 AMD NPU；驱动未提供计数器时隐藏该行。混合显卡处于 D3 休眠或
   停用时不唤醒显卡，暂停相关轮询并在启动探测时跳过 NVIDIA 查询，在概览页标注状态；显卡名称从 PnP 保留，唤醒后补全延迟的
-  NVIDIA 能力。采样间隔可选 1、2、3、5 秒，默认 2 秒。
+  NVIDIA 能力。NVIDIA 显存频率会结合最大显存频率与位宽，从驱动提供的半数据速率换算为与 HWiNFO 一致的芯片频率
+  和等效频率。采样间隔可选 1、2、3、5 秒，默认 2 秒。
 - **灯光** — 支持单键 RGB、3 区、4 区与 6 区 RGB 以及旧款 DCHU 15 色键盘，必要时回退 `CLEVO_GET` WMI，覆盖
   各后端支持的效果。修改即时生效；单键 RGB 支持逐键闪烁，按键波纹与淡入淡出通过键盘钩子驱动。预览遵循 Windows
   显示动画设置。内嵌取色器包含色域、色相条、16 色预设与 R/G/B/HEX 输入，当前效果不支持颜色时自动置灰。支持逐键
@@ -125,12 +127,13 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   静音与飞行模式使用 Windows 原生 OSD。
 - **显示与音频** — 蓝光滤镜默认关闭，提供亮度、音量与静音控制。OSD 透明度可选 0–100%，默认 50%；显示时长可选
   1–5 秒，默认 2 秒；OSD 定位到当前显示器工作区，并在分辨率或 DPI 变化后重新定位；所有提示都带有居中图标徽章。
-- **电池** — 显示电池图标、容量详情、最高显示 100% 的健康度、循环次数、电池固件提供的生产日期、充放电功率、电压与
-  充电模式，设置后会重新读取确认；底部为电池与充放电功率趋势图。
+- **电池** — 显示电池图标、容量详情、最高显示 100% 的健康度、损耗、循环次数，以及电池固件提供的生产日期、制造商、
+  设备名称、序列号、唯一 ID 与化学类型，另显示充放电功率、电压与充电模式，设置后会重新读取确认；底部为电池与充放电
+  功率趋势图。
 - **内存与 NPU** — 显示插槽占用、内存类型与频率，以及检测到可用的计算加速器并能够读取时显示 NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC、序列号、UUID、主板与 ACPI 桥信息；Windows 版本名称按当前
   界面语言显示。
-- **设置** — 采用紧凑的自适应卡片网格，界面支持简体中文、繁体中文与英文，提供主题切换、采样间隔、独立的屏幕显示
+- **设置** — 采用紧凑的自适应卡片网格，界面支持简体中文、繁体中文与英文，提供主题切换、采样间隔、显存芯片频率/等效频率切换、独立的屏幕显示
   （OSD）卡片、启动行为、关闭时最小化到托盘、托盘悬停状态提示、自启动任务、Control Center 屏蔽、导入并清理旧配置、统一的驱动与依赖
   状态列表、自动检查更新（默认开启，每 24 小时检查一次，可调整间隔；发现新版本时显示非模态更新横幅与托盘提示，
   也可手动检查并打开发布页）、日志保留时间以及日志目录入口。次要说明改为悬停提示，不再常驻占用版面。
@@ -155,7 +158,7 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   恢复完整范围。历史数据按所选范围保存在本地，过期样本自动清理，卸载时随用户数据删除，不会上传。应用重启、
   最小化或睡眠恢复后若采样中断，只保留最新连续曲线。
 - **驱动与卸载** — 安装要求同时具备 `ACPI\CLV0001` 与 `ACPI\CLV0002`，不支持的机型会收到提示并取消安装。
-  首次安装和每次更新都会运行安装助手，检查并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU，在 Intel CPU
+  首次安装和每次更新都会运行安装助手，检查程序自带的 DCHU 文件并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`，在 Intel CPU
   和 AMD 17h–1Ah 系列 CPU 上安装 PawnIO。程序运行期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装
   助手修复。不要与原版 Control Center 或 Fn hotkeys and OSD 同时运行。
 
@@ -247,7 +250,7 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 Windows PowerS
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — 混合显卡 D3 无唤醒检测、采样间隔与
   EcoQoS 思路参考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 核心解除停泊、HAGS 开关与蓝光滤镜恢复思路参考。
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 补充 GPU 传感器来源。
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 可选的 GPU 传感器增强来源。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趋势图交互与历史记录持久化策略参考。
 
 完整的上游参考清单、归属时间线、Control Center 3.0 参考与 Rust 迁移规划见 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 与 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
@@ -266,7 +269,7 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 Windows PowerS
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查询与回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 与只读 AMD 17h–1Ah 遥测 |
-| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 补充 GPU 传感器 |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 可选 GPU 传感器增强 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 图标字体 |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | 矢量线条图标 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
@@ -293,7 +296,7 @@ Windows 11 23H2+ x64，与 .NET 11 的支持范围一致，以及 Windows PowerS
 - EC 与 ACPI 固件写入、显卡控制和驱动变更可能导致笔记本不稳定。请仅在自己拥有的硬件上使用应用提供的功能；
   风扇曲线、风扇偏移、功耗限制、显卡功耗上限、显卡切换、充电阈值与驱动更新风险自负。
 - 请先卸载原版 Control Center 与 Fn hotkeys and OSD 再安装 COC，不要同时运行。
-- 卸载原版 Control Center 可能移除 AcpiBridge 或 DCHU 驱动组件，安装助手会在首次安装、每次更新和手动运行时检查并恢复。
+- 卸载原版 Control Center 可能移除 AcpiBridge 或 DCHU 驱动组件，安装助手会在首次安装、每次更新和手动运行时检查自带的 DCHU 文件并修复驱动。
 - 显卡切换、驱动安装与清理可能需要重启，重启前都会先确认。
 - 显卡管理中的关闭应用和短暂重启独显会导致占用对应显卡的应用关闭，请先保存工作。仅在没有显示器连接到独显的
   混合或动态模式下才允许重启独显。

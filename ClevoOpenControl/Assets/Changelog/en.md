@@ -1,3 +1,8 @@
+## 0.0.4.3
+- Added battery manufacturer, device name, serial number, chemistry, and wear details, grouped cleanly by category.
+- Added a VRAM clock display mode toggle (chip vs. effective rate) with normalized NVIDIA readings, and unified memory usage/capacity snapshots.
+- Switched to the bundled full-featured hardware library and renamed the LibreHardwareMonitor fallback to GPU Sensor Enhancement.
+
 ## 0.0.4.2
 - Derived processor max-frequency limits from CPU turbo ratios with separate P-core and E-core rows on hybrid CPUs, hiding the control when unavailable.
 - Read EPP ranges from the active Windows power plan and applied EPP across all processor core classes.

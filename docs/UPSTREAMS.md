@@ -20,7 +20,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX maximum-frequency cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapply after display changes |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
-| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for supplemental GPU sensors |
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for optional GPU sensor enhancement |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
 | [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
