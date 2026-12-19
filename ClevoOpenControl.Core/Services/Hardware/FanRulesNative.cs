@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class FanRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 6;
+    private const uint ExpectedAbiVersion = 7;
 
     static FanRulesNative()
     {

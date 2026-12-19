@@ -1,3 +1,6 @@
+## 0.0.3.14
+- Moved keyboard lighting encoding and light bar rules to the Rust native core.
+
 ## 0.0.3.13
 - Moved fan mode rules, slot selection, duty packet encoding and tachometer conversion to the Rust native core.
 

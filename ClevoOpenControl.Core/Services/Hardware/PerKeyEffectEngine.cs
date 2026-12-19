@@ -22,8 +22,6 @@ public sealed class PerKeyEffectEngine : IDisposable
     private const int LlkhfExtended = 0x01;
     private const int QueueCapacity = 128;
 
-    private static readonly byte[] BrightnessMap = [0, 2, 4, 6, 10];
-
     private readonly object _gate = new();
     private readonly object _frameLock = new();
     private readonly HashSet<int> _held = new();
@@ -132,7 +130,7 @@ public sealed class PerKeyEffectEngine : IDisposable
             {
                 var frame = PrepareBlinkFrame(_blinkRandom);
                 ok = SendMatrix(hid, frame);
-                ok &= hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
+                ok &= hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(_brightness), (byte)_speedIndex, 0, 0);
                 _blinkOn = ok;
             }
             else
@@ -186,7 +184,7 @@ public sealed class PerKeyEffectEngine : IDisposable
 
             // MCU setup: command 7 enters the ripple/fade engine; brightness + speed follow.
             bool setup = hid.TrySend(7, 0, 0, 0, 0);
-            byte level = enabled ? BrightnessMap[_brightness] : (byte)0;
+            byte level = enabled ? (byte)LightingRulesNative.PerKeyBrightnessRaw(_brightness) : (byte)0;
             byte speedByte = enabled ? (byte)_speedIndex : (byte)0;
             setup &= hid.TrySend(9, level, speedByte, 0, 0);
             if (!setup)
@@ -251,7 +249,7 @@ public sealed class PerKeyEffectEngine : IDisposable
             // Never leave the keyboard dark if a blink cycle happened to end in the off phase.
             if (_effect == KeyboardEffect.Blink && _enabled && _brightness > 0 && _hid is not null)
             {
-                try { _hid.TrySend(9, BrightnessMap[Math.Clamp(_brightness, 0, 4)], (byte)_speedIndex, 0, 0); } catch { }
+                try { _hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(Math.Clamp(_brightness, 0, 4)), (byte)_speedIndex, 0, 0); } catch { }
             }
             _blinkOn = false;
             lock (_frameLock) { _blinkFrameValid = false; }
@@ -325,7 +323,7 @@ public sealed class PerKeyEffectEngine : IDisposable
                             on = true;
                             var frame = PrepareBlinkFrame(_blinkRandom);
                             bool wakeOk = SendMatrix(_hid, frame);
-                            wakeOk &= _hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
+                            wakeOk &= _hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(_brightness), (byte)_speedIndex, 0, 0);
                             _blinkOn = wakeOk;
                             if (wakeOk) consecutiveFailures = 0;
                         }
@@ -353,7 +351,7 @@ public sealed class PerKeyEffectEngine : IDisposable
                     {
                         var frame = PrepareBlinkFrame(_blinkRandom);
                         ok = SendMatrix(_hid, frame);
-                        ok &= _hid.TrySend(9, BrightnessMap[_brightness], (byte)_speedIndex, 0, 0);
+                        ok &= _hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(_brightness), (byte)_speedIndex, 0, 0);
                         _blinkOn = ok;
                     }
                     else
