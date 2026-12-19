@@ -1,4 +1,5 @@
 using ClevoOpenControl.Models;
+using ClevoOpenControl.Services.Hardware;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
@@ -22,19 +23,43 @@ public static class ClevoHardware
         catch { return false; }
     }
 
-    public static IReadOnlyList<string> GetMissingCoreAcpiIds(IEnumerable<string> presentIds)
+    public static IReadOnlyList<string> GetMissingCoreAcpiIds(IEnumerable<string> presentIds) =>
+        CoreIdsFromMask(0x03 & ~CoreMaskFromIds(presentIds));
+
+    public static IReadOnlyList<string> PresentCoreAcpiIds(HardwareCapabilities caps)
     {
-        var present = new HashSet<string>(presentIds, StringComparer.OrdinalIgnoreCase);
-        return CoreAcpiIds.Where(id => !present.Contains(id)).ToArray();
+        // Preserve the first observed device-ID casing while using the Rust core for matching.
+        string? first = null, second = null;
+        foreach (var device in caps.AcpiDevices)
+        {
+            int index = HardwareRulesNative.CoreIdIndex(device.DeviceId);
+            if (index == 0 && first is null) first = device.DeviceId;
+            else if (index == 1 && second is null) second = device.DeviceId;
+        }
+        var result = new List<string>(2);
+        if (first is not null) result.Add(first);
+        if (second is not null) result.Add(second);
+        return result;
     }
 
-    public static IReadOnlyList<string> PresentCoreAcpiIds(HardwareCapabilities caps) =>
-        caps.AcpiDevices
-            .Select(d => d.DeviceId)
-            .Where(id => CoreAcpiIds.Contains(id, StringComparer.OrdinalIgnoreCase))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+    internal static int CoreMaskFromIds(IEnumerable<string> ids)
+    {
+        int mask = 0;
+        foreach (string id in ids)
+        {
+            int index = HardwareRulesNative.CoreIdIndex(id);
+            if (index >= 0) mask |= 1 << index;
+        }
+        return mask;
+    }
+
+    internal static IReadOnlyList<string> CoreIdsFromMask(int mask)
+    {
+        var result = new List<string>(2);
+        if ((mask & 0x01) != 0) result.Add(AcpiBridgeId);
+        if ((mask & 0x02) != 0) result.Add(AcpiBridge1Id);
+        return result;
+    }
 
     public static string BuildSignature(IEnumerable<string> ids) =>
         string.Join(";", ids.Where(id => !string.IsNullOrWhiteSpace(id))
@@ -72,30 +97,30 @@ public static class HardwareEnvironment
         string? previousAcpiSignature)
     {
         var currentIds = ClevoHardware.PresentCoreAcpiIds(caps);
-        var missingIds = ClevoHardware.GetMissingCoreAcpiIds(currentIds);
         var previousIds = ClevoHardware.ParseSignature(previousAcpiSignature)
-            .Where(id => ClevoHardware.CoreAcpiIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+            .Where(id => HardwareRulesNative.CoreIdIndex(id) >= 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        bool hadSnapshot = !string.IsNullOrWhiteSpace(previousModel)
-                           || !string.IsNullOrWhiteSpace(previousBoard)
-                           || previousIds.Length > 0;
-        bool previouslyComplete = ClevoHardware.GetMissingCoreAcpiIds(previousIds).Count == 0 && previousIds.Length > 0;
-        bool modelChanged = !string.IsNullOrWhiteSpace(previousModel)
+        int currentMask = ClevoHardware.CoreMaskFromIds(currentIds);
+        int previousMask = HardwareRulesNative.CoreMaskFromSignature(previousAcpiSignature);
+        bool hadPreviousModel = !string.IsNullOrWhiteSpace(previousModel);
+        bool hadPreviousBoard = !string.IsNullOrWhiteSpace(previousBoard);
+        bool modelChanged = hadPreviousModel
                             && !string.IsNullOrWhiteSpace(caps.Model)
-                            && !string.Equals(previousModel.Trim(), caps.Model.Trim(), StringComparison.OrdinalIgnoreCase);
-        bool boardChanged = !string.IsNullOrWhiteSpace(previousBoard)
+                            && !string.Equals(previousModel!.Trim(), caps.Model.Trim(), StringComparison.OrdinalIgnoreCase);
+        bool boardChanged = hadPreviousBoard
                             && !string.IsNullOrWhiteSpace(caps.BoardName)
-                            && !string.Equals(previousBoard.Trim(), caps.BoardName.Trim(), StringComparison.OrdinalIgnoreCase);
-
+                            && !string.Equals(previousBoard!.Trim(), caps.BoardName.Trim(), StringComparison.OrdinalIgnoreCase);
+        var result = HardwareRulesNative.EvaluateEnvironment(currentMask, previousMask,
+            hadPreviousModel, hadPreviousBoard, modelChanged, boardChanged);
         return new HardwareEnvironmentReport(
-            AcpiComplete: missingIds.Count == 0,
-            MissingAcpiIds: missingIds,
+            AcpiComplete: result.AcpiComplete != 0,
+            MissingAcpiIds: ClevoHardware.CoreIdsFromMask(result.MissingMask),
             CurrentAcpiIds: currentIds,
             PreviousAcpiIds: previousIds,
-            PreviouslyComplete: previouslyComplete,
-            HadPreviousSnapshot: hadSnapshot,
+            PreviouslyComplete: result.PreviouslyComplete != 0,
+            HadPreviousSnapshot: result.HadSnapshot != 0,
             ModelChanged: modelChanged,
             BoardChanged: boardChanged);
     }
