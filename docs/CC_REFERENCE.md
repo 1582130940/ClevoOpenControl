@@ -83,6 +83,26 @@ settings because the firmware block only persists static and scan palette slots.
 | Battery | `121/28`, `121/29`, `118/7`, `118` `0x05000000`/`0x05000001`, AppSettings 493 diagnostic flags, `powerlife.dll` | Battery utility and refresh |
 | EC version | Package 4 command 222 with sub-index 0–3, 5 ASCII bytes per batch, `$` terminator | Firmware readout |
 
+## Community protocol cross-checks
+
+The following facts were verified against other Clevo, Colorful and Gigabyte DCHU
+implementations and complement the CC 7.102 layouts above for other firmware
+generations.
+
+| Area | Confirmed detail |
+|---|---|
+| AppSettings | `ReadAppSettings`/`WriteAppSettings` access a 4096-byte driver-side cache (`AcpiBridge.sys` registry block), not live EC state; page values are saved settings or cached capabilities |
+| Fan status (package 12) | `[2..3]` CPU fan period, `[4..5]` GPU1 and `[6..7]` GPU2 (u16 big-endian); RPM = `2156250 / period`; CPU temperature `[18]`, GPU1 `[21]`, GPU2 `[24]`; duty bytes `[16]/[19]/[22]/[38]` where present |
+| Fan curve variants | X58/CC 7.102 uses the 10-point table through packages 40–43 (COC path); some firmware uses 4-point curves through commands 13/14 with different read/write layouts and success status `0x14` |
+| Fan mode | `121/1` value maps to the EC D7 bitmap: Auto `0x02`, Max `0x10`, Silent `0x08`, MaxQ `0x01`, Custom `0x04`; `cmd13[14]` returns that bitmap |
+| Power mode | `121/25` low 6 bits = mode `0..3`; bit 6 = Turbo Fan / EC Mode 4 Boost on V25xRNx (requires a 230 W adapter); bit 7 = Intel DTT manual flag; bare `4` is rejected |
+| FlexiCharger | `SetDCHU_DataEx(4)` package 30 read and package 31 write `[31, enabled, start, stop]`; allowed starts are in response bytes `[16..31]`, stops `[32..47]`; enabled requires `start < stop` |
+| Legacy keyboard (103) | Zone colour in the low 24 bits `(B << 16) \| (R << 8) \| G` with sub-commands `0xF0`/`0xF1`/`0xF2` (wire bytes `[G, R, B, sub]`); `0xF3` power; `0xF4` brightness `47/95/143/191` (type 38 `47/102/155/212`); `0xE0` master power masks (`0xE007B007`, `0xE007B001`, `0xE0071007`; off `0xE0000007`); effect words `0x1002A000`, `0x33010000`, `0x70000000`, `0x80000000`, `0x90000000`, `0xA0000000`; `121/24` sleep timer `(seconds << 8) \| 0xFF`, `0` off |
+| Legacy keyboard types | KB type 6/22 use full blue range; other types scale blue by `200/255`; some ECs take 7-bit colour values; KB type 6 is a single physical channel on several models; type 2 is 3-zone. Read type by priming `GetDCHU_Data_Integer(70)` then `GetDCHU_Data_Buffer(13)` byte 15 |
+| DCHU return values | `SetDCHU_Data` returns the command id (for example 103) instead of a status; zero or negative means failure |
+| Capability fallback | GCMD reads 122 (PSF2), 96 (PSF4), 16 (PSF5), 60 (GPU power state) and 82 (PSF1) when AppSettings pages are unavailable |
+| Clevo WMI | GUID `ABBC0F6D-8EA1-11D1-00A0-C90629100000`: `GET_FANINFO1/2` `0x63`/`0x64`, `GET_FANINFO3` `0x6E`, `SET_FANSPEED_VALUE` `0x68`, `OPT` `0x79`/`0x19`; EC registers CPU 0x07, GPU 0xCD, duty 0xCE/0xCF, RPM 0xD0–0xD3; EC command `0x99` sets duty; RPM = `2156220 / raw` |
+
 ## Feature parity summary
 
 Implemented in COC: 4 power modes and firmware masks, fan modes/curves/offset/Turbo/Noiseless/active

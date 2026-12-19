@@ -11,22 +11,28 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 
 | Reference | License | Used for |
 |---|---|---|
-| [ClevoControlPanel](https://github.com/xukuncai-hub/ClevoControlPanel) | MIT | DCHU AppSettings and capability bits, fan offset and turbo flags, `CLEVO_GET` WMI fallback, 15-color keyboard routing |
+| [ClevoControlPanel](https://github.com/xukuncai-hub/ClevoControlPanel) | MIT | DCHU AppSettings and capability bits, fan offset and turbo flags, `CLEVO_GET` WMI fallback, 15-color keyboard routing, KB 0x06/0x16 lighting, 121/24 idle sleep |
 | [ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl) | Apache-2.0 | PK04(1)/0xC1 per-fan duty protocol, firmware auto restore, write safety rules |
 | [Colorful Control Center](https://github.com/y4Nkk/colorful-control-center) | GPL-3.0-or-later | Per-key keycap geometry and 120-LED layout facts, keyboard protocol notes |
 | [CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour) | No license file | Legacy DCHU command 103 keyboard protocol and keyboard type identification facts |
 | [Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit) | GPL-3.0 | Card rows, navigation rail, service structure, status-dot styling |
 | [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend hover readout, drag range, zoom reset, append-only history persistence |
-| [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray |
+| [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapply after display changes |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for supplemental GPU sensors |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
-| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference |
+| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
 | [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | Anti-dust, thermal cutoff and FlexiCharger research; no unverified writes added |
 | [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | FlexiCharger command 118 and battery calibration notes; pending validation |
+| [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe reference, ITE 829x keyboard notes |
+| [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects |
+| [N-Glow7](https://github.com/NOVA2528/N-Glow7) | MIT | Single-zone DCHU 103 keyboard colour/brightness/mode packets and GRB colour order |
+| [machenike-clevo-keyboard-rgb](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb) | MIT | Legacy DCHU 103 1-/3-zone keyboard routing, KB type gating and 7-bit EC colour range |
+| [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
+| [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU priming/return-value behavior |
 
 ## Absorption timeline
 
@@ -47,16 +53,18 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 
 - **Protocol and control centers:** ClevoControlPanel, Clevo-Helper, Clevo-cc30-linux,
   clevo-cc-linux, colorful-control-center (y4Nkk), colorful-control-center
-  (yuwensikuong-netizen), ClevoControl, Dudes-Control-Center, CHelper,
-  fcuk-control-center, Clevo-X370-Control-Center, Monster-Clevo-ControlCenter-4,
-  vaio-center, clevo-ec-mode4-switcher, custom-clevo-laptop-controller-windows-app.
+  (yuwensikuong-netizen), ClevoControl, Dudes-Control-Center, Laptop-Control-Center,
+  Monster Control, CHelper, fcuk-control-center, Clevo-X370-Control-Center,
+  Monster-Clevo-ControlCenter-4, vaio-center, clevo-ec-mode4-switcher,
+  custom-clevo-laptop-controller-windows-app.
 - **Thermal, fan and battery:** ClevoThermal, clevo-thermald, firebat-t5g-thermal,
   colorful-jiangxing-fan, FrostCore, clevo-fan-keyboard-fix, gigactl.
 - **Keyboard lighting:** ClevoRGBControl, ClevoLEDKeyboardControl, LapRGB,
   G6-KF-RGB-Control-Centre, KlavyeRGB, clevo-rgb, PrismSync, clevo-wmi-rgb,
   gigabyte-clevo-rgb-linux, thunderobot-911s-linux-rgb,
   acer-keyboard-blacklight-animation, clevo-tongfang-rgb-keyboard-backlight-linux,
-  clevo-kbd-linux, MusicCatRGB, g5-kf5-linux, acer-shadow-console.
+  clevo-kbd-linux, MusicCatRGB, g5-kf5-linux, acer-shadow-console, N-Glow7,
+  machenike-clevo-keyboard-rgb, prisma-clevo-rgb.
 - **Early references:** ColorfulToolkit, clevo-light, CppKeyboardColour,
   Lenovo Legion Toolkit, L-Mechrevo, LibreHardwareMonitor, THRM, ClevoFanControl,
   Q-Control, open-revo, PreySense, L-Mechrevo-Next, Colorful Control Center, p15-control.
