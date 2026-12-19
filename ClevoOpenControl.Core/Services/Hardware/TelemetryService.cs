@@ -75,6 +75,7 @@ public sealed class TelemetryService : IDisposable
         {
             if (_disposed || Paused) return;
             var os = _hardware.Os;
+            var caps = _hardware.Capabilities;
             // Work on a private copy and publish it in one reference swap so readers never
             // observe a half-updated snapshot.
             var snap = Clone(Current);
@@ -83,212 +84,28 @@ public sealed class TelemetryService : IDisposable
             snap.CpuUsagePercent = os.GetCpuUsagePercent();
             snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
 
-            var caps = _hardware.Capabilities;
-            snap.CpuFanRpm = null;
-            snap.GpuFanRpm = null;
-            snap.SystemFanRpm = null;
-            // Fan RPM comes from the EC telemetry package; throttle it so the EC is read at most every 5 s.
-            if (caps.HasFanControl && (DateTime.UtcNow - _lastFanPoll).TotalMilliseconds >= 5000)
+            if (caps.IsSafeMode)
             {
-                _lastFanPoll = DateTime.UtcNow;
-                _cachedFans = _hardware.GetFanStatus();
-            }
-            if (caps.HasFanControl)
-            {
-                var fans = _cachedFans;
-                if (caps.HasCpuFan) snap.CpuFanRpm = fans.Fan1Rpm;
-                if (caps.HasGpuFan) snap.GpuFanRpm = fans.Fan2Rpm;
-                if (caps.HasSystemFan) snap.SystemFanRpm = fans.Fan4Rpm;
-            }
-
-            if (_hardware.Capabilities.IsSafeMode)
-            {
+                PollFanStatus(snap, caps);
                 ApplyMockTelemetry(snap);
             }
             else
             {
-                // Query the dGPU power state without waking it (CfgMgr32 DEVPKEY_Device_PowerData).
-                // While the dGPU is in D3 sleep or disabled, skip vendor telemetry and LHM GPU
-                // polling so the telemetry timer never wakes a sleeping hybrid GPU.
-                var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;
-                snap.GpuPowerState = gpuState;
-                bool gpuSleeping = caps.HasDiscreteGpu &&
-                                   gpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
-                if (gpuSleeping)
-                {
-                    // Reset the cached LHM sample so waking the dGPU refreshes promptly.
-                    _cachedLhmSample = null;
-                    _lastLhmPoll = DateTime.MinValue;
-                    snap.GpuUsagePercent = null;
-                    snap.GpuClockMhz = null;
-                    snap.GpuMemoryClockMhz = null;
-                    snap.GpuTemperatureC = null;
-                    snap.GpuMemoryTemperatureC = null;
-                    snap.GpuPowerW = null;
-                    snap.GpuMemoryUsedMb = null;
-                    snap.GpuMemoryTotalMb = null;
-                }
-                else
-                {
-                    snap.GpuUsagePercent = null;
-                    snap.GpuClockMhz = null;
-                    snap.GpuMemoryClockMhz = null;
-                    snap.GpuTemperatureC = null;
-                    snap.GpuMemoryTemperatureC = null;
-                    snap.GpuPowerW = null;
-                    snap.GpuMemoryUsedMb = null;
-                    snap.GpuMemoryTotalMb = null;
-                    // NVIDIA's read-only SMI interface gives temp/power/VRAM when an NVIDIA GPU
-                    // is present; AMD/Intel-only machines skip it and use Windows/LHM sources.
-                    double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
-                    double? gpuMemClock = null, gpuMemTemp = null;
-                    if (caps.HasNvidiaGpu &&
-                        os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
-                    {
-                        snap.GpuUsagePercent = gpuUsage;
-                        snap.GpuClockMhz = gpuClock;
-                        snap.GpuMemoryClockMhz = gpuMemClock;
-                        snap.GpuTemperatureC = gpuTemp;
-                        snap.GpuMemoryTemperatureC = gpuMemTemp;
-                        snap.GpuPowerW = gpuPower;
-                        snap.GpuMemoryUsedMb = gpuUsed;
-                        snap.GpuMemoryTotalMb = gpuTotal;
-                    }
-                    else
-                    {
-                        // Windows performance counters (Task Manager data source) filtered to the
-                        // selected adapter so iGPU/NPU engines are not mixed into the GPU reading.
-                        var adapter = os.FindGpuAdapter(snap.GpuName);
-                        snap.GpuUsagePercent = os.SampleGpuUtilization(adapter);
-                        snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
-                        double? usedBytes = adapter is { Luid: not null }
-                            ? os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true,
-                                adapter.MatchesPerfCounterInstance)
-                            : os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true);
-                        snap.GpuMemoryUsedMb = usedBytes.HasValue ? usedBytes.Value / (1024.0 * 1024.0) : null;
-                    }
+                // Independent subsystems (GPU counters/vendor telemetry, EC/PawnIO hardware
+                // sensors, WMI/disk/battery) have their own locks and caches, so poll them
+                // concurrently instead of adding up their latencies serially.
+                var gpuTask = Task.Run(() => PollGpu(snap, caps, os));
+                var hardwareTask = Task.Run(() => PollHardware(snap, caps));
+                var osTask = Task.Run(() => PollOs(snap, os, caps));
+                await Task.WhenAll(gpuTask, hardwareTask, osTask).ConfigureAwait(false);
+                bool gpuSleeping = gpuTask.Result;
+                var memReadings = hardwareTask.Result;
+                var memInfo = osTask.Result;
 
-                    // LibreHardwareMonitorLib supplements missing vendor telemetry (VRAM junction
-                    // temperature, clocks or power). Opening a Computer session takes ~200 ms and
-                    // allocates heavily, so reuse one sample for 10 s and only create the provider
-                    // when a field is actually missing.
-                    if (!SupplementalSensorsEnabled)
-                    {
-                        _cachedLhmSample = null;
-                    }
-                    bool needsLhm = SupplementalSensorsEnabled &&
-                                    (!snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
-                                     !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
-                                     !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
-                                     !snap.GpuMemoryTotalMb.HasValue);
-                    if ((caps.HasDiscreteGpu || caps.HasIntegratedGpu) && needsLhm)
-                    {
-                        var now = DateTime.UtcNow;
-                        if (now >= _lhmPollNotBefore && (_cachedLhmSample is null || (now - _lastLhmPoll).TotalSeconds >= 10))
-                        {
-                            _lastLhmPoll = now;
-                            _lhm ??= new LhmSensorService();
-                            var fresh = _lhm.Sample();
-                            if (fresh is not null) _cachedLhmSample = fresh;
-                        }
-                        var lhm = _cachedLhmSample;
-                        if (lhm is not null)
-                        {
-                            if (!snap.GpuTemperatureC.HasValue) snap.GpuTemperatureC = lhm.CoreTempC;
-                            if (!snap.GpuMemoryTemperatureC.HasValue) snap.GpuMemoryTemperatureC = lhm.MemoryTempC;
-                            if (!snap.GpuClockMhz.HasValue) snap.GpuClockMhz = lhm.CoreClockMhz;
-                            if (!snap.GpuMemoryClockMhz.HasValue) snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
-                            if (!snap.GpuPowerW.HasValue) snap.GpuPowerW = lhm.PowerW;
-                            if (!snap.GpuUsagePercent.HasValue) snap.GpuUsagePercent = lhm.UsagePercent;
-                            if (!snap.GpuMemoryUsedMb.HasValue) snap.GpuMemoryUsedMb = lhm.MemoryUsedMb;
-                            if (!snap.GpuMemoryTotalMb.HasValue) snap.GpuMemoryTotalMb = lhm.MemoryTotalMb;
-                        }
-                    }
-                }
-
-                // CPU temperature, per-core readings, voltage and package power are PawnIO-first.
-                if (caps.HasCpuTemperature)
-                    snap.CpuTemperatureC = _hardware.TryReadCpuTemperature(out var cpuTemp) ? cpuTemp : null;
-                if (caps.HasCpuTemperature && _hardware.TryReadCpuCoreTemperatures(out var coreTemps))
-                    snap.CpuCoreTemperaturesC = coreTemps.Select(t => double.IsNaN(t) ? (double?)null : t).ToList();
-                else
-                    snap.CpuCoreTemperaturesC = [];
-                snap.CpuVoltageV = _hardware.TryReadCpuVoltage(out var cpuVolts) ? cpuVolts : null;
-                if (caps.HasCpuPower)
-                    snap.CpuPowerW = _hardware.TryReadCpuPower(out var cpuPower) ? cpuPower : null;
-                if (caps.HasGpuTemperature && snap.GpuTemperatureC is null && _cachedFans.GpuTemperatureC is { } ecGpuTemp)
+                if (!gpuSleeping && caps.HasGpuTemperature && snap.GpuTemperatureC is null &&
+                    _cachedFans.GpuTemperatureC is { } ecGpuTemp)
                     snap.GpuTemperatureC = ecGpuTemp;
-                if (!_hardware.Capabilities.HasDiscreteGpu)
-                {
-                    // Integrated-only systems share system memory; keep the core clock and
-                    // temperature when the EC or LHM provided them, but not dedicated VRAM fields.
-                    snap.GpuMemoryClockMhz = null;
-                    snap.GpuMemoryTemperatureC = null;
-                    snap.GpuPowerW = null;
-                    snap.GpuMemoryUsedMb = null;
-                    snap.GpuMemoryTotalMb = null;
-                }
-                if (caps.HasNpu)
-                {
-                    var nowNpu = DateTime.UtcNow;
-                    if (nowNpu >= _npuPollNotBefore && (nowNpu - _lastNpuPoll).TotalSeconds >= 10)
-                    {
-                        _lastNpuPoll = nowNpu;
-                        snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
-                    }
-                }
-                if (caps.HasPchTemperature &&
-                    _hardware.TryReadPchTemperature(out var pch, out var pchSource))
-                {
-                    snap.PchTemperatureC = pch;
-                    snap.PchTemperatureSource = pchSource;
-                }
-                else
-                {
-                    snap.PchTemperatureC = null;
-                    snap.PchTemperatureSource = null;
-                }
 
-                // Detailed battery WMI queries are comparatively expensive; refresh every 10 s.
-                if ((DateTime.UtcNow - _lastBatteryPoll).TotalSeconds >= 10)
-                {
-                    _lastBatteryPoll = DateTime.UtcNow;
-                    var battery = os.GetBatteryDetails();
-                    if (battery is not null)
-                    {
-                        snap.BatteryPercent = battery.Percent;
-                        snap.BatteryStatus = battery.StatusText;
-                        snap.BatteryChargeW = battery.ChargeRateW;
-                        snap.BatteryDischargeW = battery.DischargeRateW;
-                        snap.BatteryVoltageV = battery.VoltageV;
-                    }
-                }
-                snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
-                if (os.TryGetMemoryCapacity(out var memUsed, out var memTotal))
-                {
-                    snap.MemoryUsedGb = memUsed;
-                    snap.MemoryTotalGb = memTotal;
-                }
-                var memInfo = os.GetMemoryHardwareInfo();
-                if (memInfo is not null)
-                {
-                    snap.MemoryModuleCount = memInfo.Modules;
-                    snap.MemorySlotCount = memInfo.Slots;
-                    snap.MemoryType = memInfo.Type;
-                    snap.MemorySpeedMts = memInfo.SpeedMts > 0 ? memInfo.SpeedMts : null;
-                }
-                snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
-                if (os.TryGetDiskCapacity("C:\\", out var diskUsed, out var diskTotal))
-                {
-                    snap.DiskUsedGb = diskUsed;
-                    snap.DiskTotalGb = diskTotal;
-                }
-                snap.Disks = os.GetDiskTelemetry();
-                snap.DiskTemperatureC = caps.HasDiskTemperature ? os.GetDiskTemperatureC() : null;
-
-                // Per-DIMM temperatures: WMI module list paired with SPD5118 readings (same order).
-                List<MemoryTemperatureReading> memReadings = [];
-                bool memOk = _hardware.TryReadMemoryTemperatures(out memReadings);
                 var memoryModules = new List<MemoryModuleTelemetry>();
                 var details = memInfo?.ModuleDetails ?? [];
                 if (details.Count > 0)
@@ -301,17 +118,17 @@ public sealed class TelemetryService : IDisposable
                             BankLabel = details[i].BankLabel,
                             CapacityGb = details[i].CapacityGb,
                             SpeedMts = details[i].SpeedMts,
-                            TemperatureC = memOk && i < memReadings.Count ? memReadings[i].TemperatureC : null,
+                            TemperatureC = memReadings.Count > 0 && i < memReadings.Count ? memReadings[i].TemperatureC : null,
                         });
                     }
                 }
-                else if (memOk)
+                else if (memReadings.Count > 0)
                 {
                     for (int i = 0; i < memReadings.Count; i++)
                         memoryModules.Add(new MemoryModuleTelemetry { TemperatureC = memReadings[i].TemperatureC });
                 }
                 snap.MemoryModules = memoryModules;
-                snap.MemoryTemperatureC = memOk && memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
+                snap.MemoryTemperatureC = memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
 
             Volatile.Write(ref _current, snap);
@@ -321,6 +138,220 @@ public sealed class TelemetryService : IDisposable
         {
             _gate.Release();
         }
+    }
+
+    private void PollFanStatus(TelemetrySnapshot snap, HardwareCapabilities caps)
+    {
+        snap.CpuFanRpm = null;
+        snap.GpuFanRpm = null;
+        snap.SystemFanRpm = null;
+        // Fan RPM comes from the EC telemetry package; throttle it so the EC is read at most every 5 s.
+        if (caps.HasFanControl && (DateTime.UtcNow - _lastFanPoll).TotalMilliseconds >= 5000)
+        {
+            _lastFanPoll = DateTime.UtcNow;
+            _cachedFans = _hardware.GetFanStatus();
+        }
+        if (caps.HasFanControl)
+        {
+            var fans = _cachedFans;
+            if (caps.HasCpuFan) snap.CpuFanRpm = fans.Fan1Rpm;
+            if (caps.HasGpuFan) snap.GpuFanRpm = fans.Fan2Rpm;
+            if (caps.HasSystemFan) snap.SystemFanRpm = fans.Fan4Rpm;
+        }
+    }
+
+    /// <summary>Polls GPU vendor/OS telemetry, LHM fallback and NPU usage. Returns true while asleep.</summary>
+    private bool PollGpu(TelemetrySnapshot snap, HardwareCapabilities caps, OsHardwareProvider os)
+    {
+        // Query the dGPU power state without waking it (CfgMgr32 DEVPKEY_Device_PowerData).
+        // While the dGPU is in D3 sleep or disabled, skip vendor telemetry and LHM GPU
+        // polling so the telemetry timer never wakes a sleeping hybrid GPU.
+        var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;
+        snap.GpuPowerState = gpuState;
+        bool gpuSleeping = caps.HasDiscreteGpu &&
+                           gpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+        if (gpuSleeping)
+        {
+            // Reset the cached LHM sample so waking the dGPU refreshes promptly.
+            _cachedLhmSample = null;
+            _lastLhmPoll = DateTime.MinValue;
+            snap.GpuUsagePercent = null;
+            snap.GpuClockMhz = null;
+            snap.GpuMemoryClockMhz = null;
+            snap.GpuTemperatureC = null;
+            snap.GpuMemoryTemperatureC = null;
+            snap.GpuPowerW = null;
+            snap.GpuMemoryUsedMb = null;
+            snap.GpuMemoryTotalMb = null;
+            return true;
+        }
+
+        snap.GpuUsagePercent = null;
+        snap.GpuClockMhz = null;
+        snap.GpuMemoryClockMhz = null;
+        snap.GpuTemperatureC = null;
+        snap.GpuMemoryTemperatureC = null;
+        snap.GpuPowerW = null;
+        snap.GpuMemoryUsedMb = null;
+        snap.GpuMemoryTotalMb = null;
+        // NVIDIA's read-only SMI/NVML interface gives temp/power/VRAM when an NVIDIA GPU
+        // is present; AMD/Intel-only machines skip it and use Windows/LHM sources.
+        double? gpuUsage = null, gpuClock = null, gpuTemp = null, gpuPower = null, gpuUsed = null, gpuTotal = null;
+        double? gpuMemClock = null, gpuMemTemp = null;
+        if (caps.HasNvidiaGpu &&
+            os.TryGetNvidiaTelemetry(out gpuUsage, out gpuClock, out gpuTemp, out gpuPower, out gpuUsed, out gpuTotal, out gpuMemClock, out gpuMemTemp))
+        {
+            snap.GpuUsagePercent = gpuUsage;
+            snap.GpuClockMhz = gpuClock;
+            snap.GpuMemoryClockMhz = gpuMemClock;
+            snap.GpuTemperatureC = gpuTemp;
+            snap.GpuMemoryTemperatureC = gpuMemTemp;
+            snap.GpuPowerW = gpuPower;
+            snap.GpuMemoryUsedMb = gpuUsed;
+            snap.GpuMemoryTotalMb = gpuTotal;
+        }
+        else
+        {
+            // Windows performance counters (Task Manager data source) filtered to the
+            // selected adapter so iGPU/NPU engines are not mixed into the GPU reading.
+            var adapter = os.FindGpuAdapter(snap.GpuName);
+            snap.GpuUsagePercent = os.SampleGpuUtilization(adapter);
+            snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
+            double? usedBytes = adapter is { Luid: not null }
+                ? os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true,
+                    adapter.MatchesPerfCounterInstance)
+                : os.TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true);
+            snap.GpuMemoryUsedMb = usedBytes.HasValue ? usedBytes.Value / (1024.0 * 1024.0) : null;
+        }
+
+        // LibreHardwareMonitorLib supplements missing vendor telemetry (VRAM junction
+        // temperature, clocks or power). Opening a Computer session takes ~200 ms and
+        // allocates heavily, so reuse one sample for 10 s and only create the provider
+        // when a field is actually missing.
+        if (!SupplementalSensorsEnabled)
+        {
+            _cachedLhmSample = null;
+        }
+        bool needsLhm = SupplementalSensorsEnabled &&
+                        (!snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
+                         !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
+                         !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
+                         !snap.GpuMemoryTotalMb.HasValue);
+        if ((caps.HasDiscreteGpu || caps.HasIntegratedGpu) && needsLhm)
+        {
+            var now = DateTime.UtcNow;
+            if (now >= _lhmPollNotBefore && (_cachedLhmSample is null || (now - _lastLhmPoll).TotalSeconds >= 10))
+            {
+                _lastLhmPoll = now;
+                _lhm ??= new LhmSensorService();
+                var fresh = _lhm.Sample();
+                if (fresh is not null) _cachedLhmSample = fresh;
+            }
+            var lhm = _cachedLhmSample;
+            if (lhm is not null)
+            {
+                if (!snap.GpuTemperatureC.HasValue) snap.GpuTemperatureC = lhm.CoreTempC;
+                if (!snap.GpuMemoryTemperatureC.HasValue) snap.GpuMemoryTemperatureC = lhm.MemoryTempC;
+                if (!snap.GpuClockMhz.HasValue) snap.GpuClockMhz = lhm.CoreClockMhz;
+                if (!snap.GpuMemoryClockMhz.HasValue) snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
+                if (!snap.GpuPowerW.HasValue) snap.GpuPowerW = lhm.PowerW;
+                if (!snap.GpuUsagePercent.HasValue) snap.GpuUsagePercent = lhm.UsagePercent;
+                if (!snap.GpuMemoryUsedMb.HasValue) snap.GpuMemoryUsedMb = lhm.MemoryUsedMb;
+                if (!snap.GpuMemoryTotalMb.HasValue) snap.GpuMemoryTotalMb = lhm.MemoryTotalMb;
+            }
+        }
+        if (!caps.HasDiscreteGpu)
+        {
+            // Integrated-only systems share system memory; keep the core clock and
+            // temperature when the EC or LHM provided them, but not dedicated VRAM fields.
+            snap.GpuMemoryClockMhz = null;
+            snap.GpuMemoryTemperatureC = null;
+            snap.GpuPowerW = null;
+            snap.GpuMemoryUsedMb = null;
+            snap.GpuMemoryTotalMb = null;
+        }
+        if (caps.HasNpu)
+        {
+            var nowNpu = DateTime.UtcNow;
+            if (nowNpu >= _npuPollNotBefore && (nowNpu - _lastNpuPoll).TotalSeconds >= 10)
+            {
+                _lastNpuPoll = nowNpu;
+                snap.NpuUsagePercent = os.TryGetNpuUsagePercent();
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Polls EC/PawnIO/MSR sensors and returns per-DIMM memory temperature readings.</summary>
+    private List<MemoryTemperatureReading> PollHardware(TelemetrySnapshot snap, HardwareCapabilities caps)
+    {
+        PollFanStatus(snap, caps);
+        // CPU temperature, per-core readings, voltage and package power are PawnIO-first.
+        if (caps.HasCpuTemperature)
+            snap.CpuTemperatureC = _hardware.TryReadCpuTemperature(out var cpuTemp) ? cpuTemp : null;
+        if (caps.HasCpuTemperature && _hardware.TryReadCpuCoreTemperatures(out var coreTemps))
+            snap.CpuCoreTemperaturesC = coreTemps.Select(t => double.IsNaN(t) ? (double?)null : t).ToList();
+        else
+            snap.CpuCoreTemperaturesC = [];
+        snap.CpuVoltageV = _hardware.TryReadCpuVoltage(out var cpuVolts) ? cpuVolts : null;
+        if (caps.HasCpuPower)
+            snap.CpuPowerW = _hardware.TryReadCpuPower(out var cpuPower) ? cpuPower : null;
+        if (caps.HasPchTemperature &&
+            _hardware.TryReadPchTemperature(out var pch, out var pchSource))
+        {
+            snap.PchTemperatureC = pch;
+            snap.PchTemperatureSource = pchSource;
+        }
+        else
+        {
+            snap.PchTemperatureC = null;
+            snap.PchTemperatureSource = null;
+        }
+        List<MemoryTemperatureReading> memReadings = [];
+        _hardware.TryReadMemoryTemperatures(out memReadings);
+        return memReadings;
+    }
+
+    /// <summary>Polls WMI/disk/battery telemetry and returns cached memory hardware details.</summary>
+    private MemoryHardwareInfo? PollOs(TelemetrySnapshot snap, OsHardwareProvider os, HardwareCapabilities caps)
+    {
+        // Detailed battery WMI queries are comparatively expensive; refresh every 10 s.
+        if ((DateTime.UtcNow - _lastBatteryPoll).TotalSeconds >= 10)
+        {
+            _lastBatteryPoll = DateTime.UtcNow;
+            var battery = os.GetBatteryDetails();
+            if (battery is not null)
+            {
+                snap.BatteryPercent = battery.Percent;
+                snap.BatteryStatus = battery.StatusText;
+                snap.BatteryChargeW = battery.ChargeRateW;
+                snap.BatteryDischargeW = battery.DischargeRateW;
+                snap.BatteryVoltageV = battery.VoltageV;
+            }
+        }
+        snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
+        if (os.TryGetMemoryCapacity(out var memUsed, out var memTotal))
+        {
+            snap.MemoryUsedGb = memUsed;
+            snap.MemoryTotalGb = memTotal;
+        }
+        var memInfo = os.GetMemoryHardwareInfo();
+        if (memInfo is not null)
+        {
+            snap.MemoryModuleCount = memInfo.Modules;
+            snap.MemorySlotCount = memInfo.Slots;
+            snap.MemoryType = memInfo.Type;
+            snap.MemorySpeedMts = memInfo.SpeedMts > 0 ? memInfo.SpeedMts : null;
+        }
+        snap.DiskUsagePercent = os.GetDiskUsagePercent("C:\\");
+        if (os.TryGetDiskCapacity("C:\\", out var diskUsed, out var diskTotal))
+        {
+            snap.DiskUsedGb = diskUsed;
+            snap.DiskTotalGb = diskTotal;
+        }
+        snap.Disks = os.GetDiskTelemetry();
+        snap.DiskTemperatureC = caps.HasDiskTemperature ? os.GetDiskTemperatureC() : null;
+        return memInfo;
     }
 
     private static TelemetrySnapshot Clone(TelemetrySnapshot s) => new()
