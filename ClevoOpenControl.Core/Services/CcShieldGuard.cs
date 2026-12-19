@@ -56,7 +56,10 @@ public sealed class CcShieldGuard : IDisposable
                     AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
             }
 
-            int stopped = _cleanup.StopProcessesOnly();
+            // Cheap name scan every tick; full path scan only every ~30 s so renamed helpers
+            // are still caught without opening every process module every 2 seconds.
+            bool fullScan = tick == 10 || tick % 15 == 0;
+            int stopped = _cleanup.StopProcessesOnly(includePathScan: fullScan);
             if (stopped > 0) AppEnvironment.Log($"CC guard stopped {stopped} respawned process(es)");
         }
         catch (Exception ex) { AppEnvironment.Log("CC guard tick failed", ex); }

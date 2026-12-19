@@ -224,7 +224,9 @@ public sealed class FanController : IDisposable
         if (cpuTemp is null) cpuTemp = _hardware.Os.GetThermalZoneTemperatureC();
         if (cpuTemp is null || cpuTemp < 15 || cpuTemp > 115) cpuTemp = null;
 
-        if ((now - _lastGpuPollUtc).TotalMilliseconds >= 2000)
+        // GPU temperature is a slow-moving signal; polling every 4 s halves nvidia-smi spawns
+        // during background fan control without affecting the 1 s CPU-temperature loop.
+        if ((now - _lastGpuPollUtc).TotalMilliseconds >= 4000)
         {
             _lastGpuPollUtc = now;
             var gpuState = caps.HasDiscreteGpu ? _dgpu.GetState() : GpuPowerState.Unknown;

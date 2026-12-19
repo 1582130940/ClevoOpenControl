@@ -17,15 +17,48 @@ namespace ClevoOpenControl;
 public partial class MainWindow : FluentWindow, IShellWindow
 {
     public Window OwnerWindow => this;
-    private readonly DashboardPage _dashboardPage = new();
-    private readonly CoolingPage _coolingPage = new();
-    private readonly PowerPage _powerPage = new();
-    private readonly LightingPage _lightingPage = new();
-    private readonly TemperaturePage _temperaturePage = new();
-    private readonly BatteryPage _batteryPage = new();
-    private readonly MiscPage _miscPage = new();
-    private readonly SettingsPage _settingsPage = new();
-    private readonly AboutPage _aboutPage = new();
+    // Pages are created on first navigation; keeping all nine XAML trees alive from startup
+    // wastes tens of MB when the app runs in the tray or the user stays on one page.
+    private DashboardPage? _dashboardPage;
+    private CoolingPage? _coolingPage;
+    private PowerPage? _powerPage;
+    private LightingPage? _lightingPage;
+    private TemperaturePage? _temperaturePage;
+    private BatteryPage? _batteryPage;
+    private MiscPage? _miscPage;
+    private SettingsPage? _settingsPage;
+    private AboutPage? _aboutPage;
+    private DashboardPage Dashboard => Ensure(ref _dashboardPage);
+    private CoolingPage Cooling => Ensure(ref _coolingPage);
+    private PowerPage Power => Ensure(ref _powerPage);
+    private LightingPage Lighting => Ensure(ref _lightingPage);
+    private TemperaturePage Temperature => Ensure(ref _temperaturePage);
+    private BatteryPage Battery => Ensure(ref _batteryPage);
+    private MiscPage Misc => Ensure(ref _miscPage);
+    private SettingsPage Settings => Ensure(ref _settingsPage);
+    private AboutPage About => Ensure(ref _aboutPage);
+
+    private static T Ensure<T>(ref T? field) where T : UserControl, new()
+    {
+        if (field is null)
+        {
+            var page = new T();
+            switch (page)
+            {
+                case DashboardPage p: p.ApplyLanguage(); break;
+                case CoolingPage p: p.ApplyLanguage(); break;
+                case PowerPage p: p.ApplyLanguage(); break;
+                case LightingPage p: p.ApplyLanguage(); break;
+                case TemperaturePage p: p.ApplyLanguage(); break;
+                case BatteryPage p: p.ApplyLanguage(); break;
+                case MiscPage p: p.ApplyLanguage(); break;
+                case SettingsPage p: p.ApplyLanguage(); break;
+                case AboutPage p: p.ApplyLanguage(); break;
+            }
+            field = page;
+        }
+        return field;
+    }
     private string _currentTag = "dashboard";
     private bool _initialized;
     private bool _reallyClose;
@@ -55,7 +88,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         MinHeight = Math.Min(MinHeight, maxHeight);
         Width = Math.Min(Width, maxWidth);
         Height = Math.Min(Height, maxHeight);
-        _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _ccWatchTimer.Tick += (_, _) => RefreshCcWarningState();
         Loaded += (_, _) =>
         {
@@ -71,7 +104,8 @@ public partial class MainWindow : FluentWindow, IShellWindow
         Closed += (_, _) => _ccWatchTimer.Stop();
         if (Application.Current is { } application)
             application.SessionEnding += (_, _) => (application as App)?.RequestExit();
-        StateChanged += (_, _) => UpdateWindowStateVisuals();
+        IsVisibleChanged += (_, _) => UpdateCcWatchTimer();
+        StateChanged += (_, _) => { UpdateWindowStateVisuals(); UpdateCcWatchTimer(); };
         ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
         LocalizationService.Instance.LanguageChanged += (_, _) => ApplyLanguage();
     }
@@ -87,14 +121,10 @@ public partial class MainWindow : FluentWindow, IShellWindow
         Title = AppEnvironment.AppName;
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
         UpdateThemeVisuals();
-        if (!AppEnvironment.IsSafeMode)
-        {
-            RefreshCcWarningState();
-            _ccWatchTimer.Start();
-        }
+        UpdateCcWatchTimer();
 
         AppServices.Telemetry.Updated += OnTelemetryUpdated;
-        _dashboardPage.UpdateTelemetry(AppServices.Telemetry.Current);
+        Dashboard.UpdateTelemetry(AppServices.Telemetry.Current);
         NavList.SelectedItem = NavDashboard;
         if (PageHost.Content is null) Navigate("dashboard");
     }
@@ -144,15 +174,15 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavAbout.ToolTip = loc["Nav.About"];
         ModelPill.ToolTip = loc["SysInfo.Tooltip"];
         UpdateWindowStateVisuals();
-        _dashboardPage.ApplyLanguage();
-        _coolingPage.ApplyLanguage();
-        _powerPage.ApplyLanguage();
-        _lightingPage.ApplyLanguage();
-        _temperaturePage.ApplyLanguage();
-        _batteryPage.ApplyLanguage();
-        _miscPage.ApplyLanguage();
-        _settingsPage.ApplyLanguage();
-        _aboutPage.ApplyLanguage();
+        _dashboardPage?.ApplyLanguage();
+        _coolingPage?.ApplyLanguage();
+        _powerPage?.ApplyLanguage();
+        _lightingPage?.ApplyLanguage();
+        _temperaturePage?.ApplyLanguage();
+        _batteryPage?.ApplyLanguage();
+        _miscPage?.ApplyLanguage();
+        _settingsPage?.ApplyLanguage();
+        _aboutPage?.ApplyLanguage();
         RefreshUpdateBannerText();
         RefreshPreferredHeightIfFitted();
     }
@@ -283,6 +313,18 @@ public partial class MainWindow : FluentWindow, IShellWindow
 
     private bool _ccWatchRunning;
 
+    private void UpdateCcWatchTimer()
+    {
+        if (AppEnvironment.IsSafeMode) { _ccWatchTimer.Stop(); return; }
+        bool visible = IsVisible && WindowState != WindowState.Minimized;
+        if (visible)
+        {
+            if (!_ccWatchTimer.IsEnabled) _ccWatchTimer.Start();
+            RefreshCcWarningState();
+        }
+        else _ccWatchTimer.Stop();
+    }
+
     private async void RefreshCcWarningState()
     {
         if (AppEnvironment.IsSafeMode || _ccWatchRunning) return;
@@ -301,7 +343,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
             if (key == _lastCcWarningKey) return;
             _lastCcWarningKey = key;
             CcWarningButton.Visibility = running.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _dashboardPage.SetCcWarning(running.Count > 0, running.ToArray(), shield);
+            _dashboardPage?.SetCcWarning(running.Count > 0, running.ToArray(), shield);
             RefreshContentHeight();
         }
         finally { _ccWatchRunning = false; }
@@ -351,15 +393,15 @@ public partial class MainWindow : FluentWindow, IShellWindow
         _currentTag = tag;
         UserControl page = tag switch
         {
-            "cooling" => _coolingPage,
-            "power" => _powerPage,
-            "lighting" => _lightingPage,
-            "temperature" => _temperaturePage,
-            "battery" => _batteryPage,
-            "misc" => _miscPage,
-            "settings" => _settingsPage,
-            "about" => _aboutPage,
-            _ => _dashboardPage,
+            "cooling" => Cooling,
+            "power" => Power,
+            "lighting" => Lighting,
+            "temperature" => Temperature,
+            "battery" => Battery,
+            "misc" => Misc,
+            "settings" => Settings,
+            "about" => About,
+            _ => Dashboard,
         };
         PageHost.Content = page;
         switch (page)
@@ -384,8 +426,8 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         Dispatcher.BeginInvoke(() =>
         {
-            _dashboardPage.UpdateTelemetry(snapshot);
-            _temperaturePage.UpdateTelemetry(snapshot);
+            _dashboardPage?.UpdateTelemetry(snapshot);
+            _temperaturePage?.UpdateTelemetry(snapshot);
             if (_telemetryFitted || snapshot.CpuUsagePercent is null && snapshot.MemoryUsagePercent is null) return;
             _telemetryFitted = true;
             RefreshContentHeight();
@@ -437,7 +479,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         double pageWidth = Math.Max(400, windowWidth - sidebar);
         try
         {
-            double pageHeight = _dashboardPage.MeasureNaturalHeight(pageWidth);
+            double pageHeight = _dashboardPage is null ? double.NaN : _dashboardPage.MeasureNaturalHeight(pageWidth);
             if (double.IsFinite(pageHeight) && pageHeight >= 120)
                 return Math.Ceiling(TitleBarHeight + pageHeight);
         }
@@ -478,15 +520,15 @@ public partial class MainWindow : FluentWindow, IShellWindow
     public void RefreshSystemState()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshSystemState); return; }
-        _dashboardPage.RefreshSystemState();
+        _dashboardPage?.RefreshSystemState();
     }
 
     public void OnPowerModeChangedExternally(PowerMode mode)
     {
         Dispatcher.BeginInvoke(() =>
         {
-            _dashboardPage.RefreshPowerModeFromHardware(mode);
-            _coolingPage.OnPowerModeChangedExternally();
+            _dashboardPage?.RefreshPowerModeFromHardware(mode);
+            _coolingPage?.OnPowerModeChangedExternally();
         });
     }
 

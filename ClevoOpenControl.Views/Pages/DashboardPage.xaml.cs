@@ -63,6 +63,10 @@ public partial class DashboardPage : UserControl
     private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
     private readonly DispatcherTimer _statePollTimer;
     private readonly DispatcherTimer _gpuActivityTimer;
+    private Window? _window;
+    private bool? _lastCapsLockState;
+    private bool? _lastNumLockState;
+    private bool? _lastScrollLockState;
     private int _statePolling;
     private int _gpuActivityRefreshing;
     private bool? _dashboardWide;
@@ -87,33 +91,77 @@ public partial class DashboardPage : UserControl
     public DashboardPage()
     {
         InitializeComponent();
-        _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _lockTimer.Tick += (_, _) => RefreshLockKeys();
         _blueTimer = Debounce(() => ApplyBlueLight());
         _brightnessTimer = Debounce(() => ApplyBrightness());
         _volumeTimer = Debounce(() => ApplyVolume());
-        _statePollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
+        _statePollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _statePollTimer.Tick += async (_, _) => await PollSystemStateAsync();
-        _gpuActivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _gpuActivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _gpuActivityTimer.Tick += async (_, _) => await RefreshGpuActivityAsync();
         Loaded += (_, _) =>
         {
-            _lockTimer.Start();
-            _statePollTimer.Start();
-            _gpuActivityTimer.Start();
+            _window = Window.GetWindow(this);
+            if (_window is not null)
+            {
+                _window.IsVisibleChanged -= OnWindowVisibilityChanged;
+                _window.IsVisibleChanged += OnWindowVisibilityChanged;
+                _window.Activated -= OnWindowStateChanged;
+                _window.Activated += OnWindowStateChanged;
+                _window.Deactivated -= OnWindowStateChanged;
+                _window.Deactivated += OnWindowStateChanged;
+            }
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             if (!_initialized) { _initialized = true; ReloadAll(); }
             UpdateDashboardLayout(ActualWidth, force: true);
+            UpdatePollingState();
             _ = RefreshGpuActivityAsync();
         };
         Unloaded += (_, _) =>
         {
-            _lockTimer.Stop();
-            _statePollTimer.Stop();
-            _gpuActivityTimer.Stop();
+            if (_window is not null)
+            {
+                _window.IsVisibleChanged -= OnWindowVisibilityChanged;
+                _window.Activated -= OnWindowStateChanged;
+                _window.Deactivated -= OnWindowStateChanged;
+            }
+            _window = null;
+            StopPollingTimers();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         };
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => UpdatePollingState();
+
+    private void OnWindowVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdatePollingState();
+
+    private void StopPollingTimers()
+    {
+        _lockTimer.Stop();
+        _statePollTimer.Stop();
+        _gpuActivityTimer.Stop();
+    }
+
+    /// <summary>
+    /// Periodic dashboard polling only runs while the page is attached, visible and the window
+    /// is foreground. The tray/minimized state therefore costs no polling CPU.
+    /// </summary>
+    private void UpdatePollingState()
+    {
+        var window = _window;
+        bool active = IsVisible && window is { IsVisible: true, WindowState: not WindowState.Minimized, IsActive: true };
+        if (!active)
+        {
+            StopPollingTimers();
+            return;
+        }
+        if (!_lockTimer.IsEnabled) _lockTimer.Start();
+        if (!_statePollTimer.IsEnabled) _statePollTimer.Start();
+        if (!_gpuActivityTimer.IsEnabled) _gpuActivityTimer.Start();
+        RefreshLockKeys();
+        _ = RefreshGpuActivityAsync();
     }
 
     private static DispatcherTimer Debounce(Action action)
@@ -128,6 +176,7 @@ public partial class DashboardPage : UserControl
         if (!_initialized) _initialized = true;
         ReloadAll();
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
+        UpdatePollingState();
     }
 
     private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) =>
@@ -624,6 +673,10 @@ public partial class DashboardPage : UserControl
         _gpuActivityRefreshing = 1;
         try
         {
+            if (!IsVisible || _window is { IsVisible: false } || _window is { IsActive: false })
+            {
+                return;
+            }
             var service = AppServices.Hardware.DiscreteGpu;
             bool eligible = GpuSwitchCard.Visibility == Visibility.Visible && service.HasGpuActivity;
             if (!eligible)
@@ -996,12 +1049,24 @@ public partial class DashboardPage : UserControl
             status.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
     }
 
-    private void RefreshLockKeys()
+    private void RefreshLockKeys(bool force = false)
     {
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        UpdateLockIndicator(_capsIndicator, caps);
-        UpdateLockIndicator(_numIndicator, num);
-        UpdateLockIndicator(_scrollIndicator, scroll);
+        if (force || _lastCapsLockState != caps)
+        {
+            _lastCapsLockState = caps;
+            UpdateLockIndicator(_capsIndicator, caps);
+        }
+        if (force || _lastNumLockState != num)
+        {
+            _lastNumLockState = num;
+            UpdateLockIndicator(_numIndicator, num);
+        }
+        if (force || _lastScrollLockState != scroll)
+        {
+            _lastScrollLockState = scroll;
+            UpdateLockIndicator(_scrollIndicator, scroll);
+        }
     }
 
     // -----------------------------------------------------------------
@@ -1100,7 +1165,7 @@ public partial class DashboardPage : UserControl
         {
             if (!_initialized || !IsVisible) return;
             var window = Window.GetWindow(this);
-            if (window is null || !window.IsVisible || window.WindowState == WindowState.Minimized) return;
+            if (window is null || !window.IsVisible || !window.IsActive || window.WindowState == WindowState.Minimized) return;
             var cap = AppServices.Hardware.Capabilities;
             bool needBrightness = cap.HasBrightness;
             bool needVolume = cap.HasVolume;
@@ -1410,7 +1475,7 @@ public partial class DashboardPage : UserControl
         BlueLightLabel.Text = loc["Controls.BlueLight"];
         BrightnessLabel.Text = loc["Controls.Brightness"];
         VolumeLabel.Text = loc["Controls.Volume"];
-        RefreshLockKeys();
+        RefreshLockKeys(force: true);
         if (AppServices.Hardware.Capabilities.HasFanControl && _initialized)
             ReloadFanRuleOptions();
         if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();

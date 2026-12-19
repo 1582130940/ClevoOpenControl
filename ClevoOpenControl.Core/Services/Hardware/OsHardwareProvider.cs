@@ -783,23 +783,40 @@ public sealed partial class OsHardwareProvider : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
+    private readonly object _thermalZoneGate = new();
+    private DateTime _thermalZoneAtUtc = DateTime.MinValue;
+    private double? _thermalZoneCached;
+
     public double? GetThermalZoneTemperatureC()
     {
-        try
+        // The ACPI thermal-zone WMI query costs ~100 ms and is only a fallback when PawnIO/MSR
+        // is unavailable; cache it briefly so the 2 s telemetry poll does not hammer WMI.
+        lock (_thermalZoneGate)
         {
-            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
-            foreach (ManagementObject obj in searcher.Get())
+            if (DateTime.UtcNow - _thermalZoneAtUtc < TimeSpan.FromSeconds(5)) return _thermalZoneCached;
+            _thermalZoneAtUtc = DateTime.UtcNow;
+            double? result = null;
+            try
             {
-                var v = obj["CurrentTemperature"];
-                if (v is not null && TryToDouble(v, out var raw))
+                using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    double c = raw / 10.0 - 273.15;
-                    if (c > 20 && c < 110) return c;
+                    using (obj)
+                    {
+                        var v = obj["CurrentTemperature"];
+                        if (v is not null && TryToDouble(v, out var raw))
+                        {
+                            double c = raw / 10.0 - 273.15;
+                            if (c > 20 && c < 110) { result = c; break; }
+                        }
+                    }
                 }
             }
+            catch { }
+            _thermalZoneCached = result;
+            return result;
         }
-        catch { }
-        return null;
     }
 
 

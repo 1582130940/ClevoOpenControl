@@ -25,6 +25,8 @@ public sealed class CcCleanupService
         "WakePanelUp_Hook", "HkeyTray",
     ];
 
+    private static readonly HashSet<string> CcProcessNameSet = new(CcProcessNames, StringComparer.OrdinalIgnoreCase);
+
     // Processes that are intentionally kept alive during shielding: CCDCHUService/DCHUService
     // provide the InsydeDCHU channel and HKClipSvc is a Windows service (stopped and removed
     // through sc.exe during deep clean instead of being killed as a user process).
@@ -47,11 +49,11 @@ public sealed class CcCleanupService
     }
 
     /// <summary>Stops Control Center user processes only (used by the startup shield guard).</summary>
-    public int StopProcessesOnly()
+    public int StopProcessesOnly(bool includePathScan = true)
     {
         if (AppEnvironment.IsSafeMode) return 0;
         var result = new CleanupResult();
-        StopCcProcesses(result, fast: true);
+        StopCcProcesses(result, fast: true, includePathScan);
         return result.Actions.Count(a => a.StartsWith("Stopped ", StringComparison.Ordinal));
     }
 
@@ -62,22 +64,56 @@ public sealed class CcCleanupService
     public IReadOnlyList<string> GetRunningCcProcessNames()
     {
         if (AppEnvironment.IsSafeMode) return Array.Empty<string>();
+        var targets = FindCcProcesses(includePathScan: false);
         var names = new List<string>();
+        foreach (var (_, name) in targets)
+        {
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// Single-pass process scan. Enumerating Process.GetProcesses() once is ~10x faster than
+    /// calling GetProcessesByName 20+ times; path inspection is optional because opening every
+    /// process module is comparatively expensive and only needed for renamed launchers.
+    /// </summary>
+    private static List<(int Pid, string Name)> FindCcProcesses(bool includePathScan)
+    {
+        int selfPid = Environment.ProcessId;
         var seen = new HashSet<int>();
-        foreach (var name in CcProcessNames)
+        var targets = new List<(int Pid, string Name)>();
+        Process[] processes;
+        try { processes = Process.GetProcesses(); }
+        catch { return targets; }
+        foreach (var proc in processes)
         {
             try
             {
-                foreach (var proc in Process.GetProcessesByName(name))
+                int pid = proc.Id;
+                if (pid == selfPid || seen.Contains(pid)) continue;
+                string name = proc.ProcessName;
+                if (CcProcessNameSet.Contains(name))
                 {
-                    if (seen.Add(proc.Id) && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
-                        names.Add(name);
-                    proc.Dispose();
+                    if (seen.Add(pid)) targets.Add((pid, name));
+                    continue;
                 }
+                if (!includePathScan || KeepProcessNames.Contains(name)) continue;
+                if (!TryGetProcessPath(proc, out var path) || string.IsNullOrWhiteSpace(path)) continue;
+                bool inCcTree =
+                    path.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("\\WindowsApps\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
+                if (!inCcTree) continue;
+                // Never terminate driver services or our own binaries.
+                if (KeepProcessNames.Contains(Path.GetFileNameWithoutExtension(path))) continue;
+                if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase)) continue;
+                if (seen.Add(pid)) targets.Add((pid, name));
             }
             catch { }
+            finally { proc.Dispose(); }
         }
-        return names;
+        return targets;
     }
 
     /// <summary>Disables Control Center startup hooks and scheduled tasks without touching processes.</summary>
@@ -749,46 +785,11 @@ public sealed class CcCleanupService
         }
     }
 
-    private static void StopCcProcesses(CleanupResult result, bool fast = false)
+    private static void StopCcProcesses(CleanupResult result, bool fast = false, bool includePathScan = true)
     {
-        int selfPid = Environment.ProcessId;
-        var seen = new HashSet<int>();
-        var targets = new List<(int Pid, string Name)>();
-
-        foreach (var name in CcProcessNames)
-        {
-            try
-            {
-                foreach (var proc in Process.GetProcessesByName(name))
-                {
-                    if (proc.Id != selfPid && seen.Add(proc.Id)) targets.Add((proc.Id, name));
-                }
-            }
-            catch { }
-        }
-
         // Catch renamed helpers or launchers that live inside the Control Center/AppX
         // directories even when their process name is not in the legacy list.
-        try
-        {
-            foreach (var proc in Process.GetProcesses())
-            {
-                if (proc.Id == selfPid || seen.Contains(proc.Id)) continue;
-                if (KeepProcessNames.Contains(proc.ProcessName)) continue;
-                if (!TryGetProcessPath(proc, out var path) || string.IsNullOrWhiteSpace(path)) continue;
-                bool inCcTree =
-                    path.Contains("\\ControlCenter\\", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains("\\WindowsApps\\CLEVOCO.", StringComparison.OrdinalIgnoreCase) ||
-                    path.Contains("\\CLEVOCO.", StringComparison.OrdinalIgnoreCase);
-                if (!inCcTree) continue;
-                // Never terminate driver services or our own binaries.
-                if (KeepProcessNames.Contains(Path.GetFileNameWithoutExtension(path))) continue;
-                if (path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase)) continue;
-                seen.Add(proc.Id);
-                targets.Add((proc.Id, proc.ProcessName));
-            }
-        }
-        catch { }
+        var targets = FindCcProcesses(includePathScan);
 
         foreach (var (pid, name) in targets)
         {
