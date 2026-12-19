@@ -1,3 +1,6 @@
+## 0.0.3.30
+- Anonymized safe mode: synthetic model, board, CPU/GPU names, BIOS, serial and UUID values are used and the real settings snapshot is not exposed.
+
 ## 0.0.3.29
 - Deferred WPF theme and control resource dictionaries until a window or dialog is shown, reducing tray-only memory use.
 

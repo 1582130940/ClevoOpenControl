@@ -117,16 +117,6 @@ public sealed partial class HardwareService : IDisposable
         // Safe mode returns before any WMI/COM/DLL probing: pure UI preview with no hardware access.
         if (AppEnvironment.IsSafeMode)
         {
-            string safeModel = "Safe mode notebook";
-            string safeCpu = "Safe mode CPU";
-            try
-            {
-                safeModel = Convert.ToString(Microsoft.Win32.Registry.GetValue(
-                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName", null)) ?? safeModel;
-                safeCpu = Convert.ToString(Microsoft.Win32.Registry.GetValue(
-                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null)) ?? safeCpu;
-            }
-            catch { }
             return new HardwareCapabilities
             {
                 IsSafeMode = true,
@@ -188,36 +178,36 @@ public sealed partial class HardwareService : IDisposable
                 HasGpuPower = true,
                 HasDiscreteGpu = true,
                 HasIntegratedGpu = true,
-                IntegratedGpuName = "Intel(R) Arc(TM) Graphics (safe mode)",
-                DiscreteGpuName = "NVIDIA GeForce RTX (safe mode)",
+                IntegratedGpuName = SafeModeData.IntegratedGpuName,
+                DiscreteGpuName = SafeModeData.GpuName,
                 HasNpu = true,
                 HasNpuUsage = true,
                 HasMemoryTemperature = true,
                 HasDiskTemperature = true,
                 HasPchTemperature = true,
-                NpuName = "Intel(R) AI Boost (safe mode)",
+                NpuName = SafeModeData.NpuName,
                 AcpiDevices =
                 [
                     new AcpiBridgeDevice
                     {
                         DeviceId = @"ACPI\CLV0001",
-                        Name = "Insyde AcpiBridge (safe mode)",
+                        Name = "AcpiBridge (safe mode)",
                         Status = "OK",
                         DriverVersion = "1.0.0.9",
                     },
                     new AcpiBridgeDevice
                     {
                         DeviceId = @"ACPI\CLV0002",
-                        Name = "Clevo AcpiBridge1 (safe mode)",
+                        Name = "AcpiBridge1 (safe mode)",
                         Status = "OK",
                         DriverVersion = "7.0.67.0",
                     },
                 ],
-                Model = safeModel,
-                BoardName = "Safe mode board",
-                BoardVendor = "Safe mode",
-                CpuName = safeCpu,
-                GpuName = "NVIDIA GeForce RTX (safe mode)",
+                Model = SafeModeData.Model,
+                BoardName = SafeModeData.BoardName,
+                BoardVendor = SafeModeData.BoardVendor,
+                CpuName = SafeModeData.CpuName,
+                GpuName = SafeModeData.GpuName,
                 Notes = "Safe mode (hardware access disabled)",
             };
         }

@@ -136,6 +136,13 @@ public sealed class SettingsService
                         loaded.TrayStatusEnabled = true;
                         loaded.SettingsSchema = 13;
                     }
+                    if (AppEnvironment.IsSafeMode)
+                    {
+                        // Safe mode keeps UI preferences but never exposes the saved real machine identity.
+                        loaded.LastHardwareModel = string.Empty;
+                        loaded.LastHardwareBoard = string.Empty;
+                        loaded.LastHardwareAcpi = string.Empty;
+                    }
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
                     if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))

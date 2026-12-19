@@ -20,12 +20,18 @@ public static class WindowsGraphicsSettingsService
     /// WDDM 2.7 hardware scheduling capability. Both are checked before showing the toggle.
     /// </summary>
     public static bool IsSupported =>
-        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) &&
-        AdapterCaps.Value is { Supported: true };
+        AppEnvironment.IsSafeMode ||
+        (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041) &&
+         AdapterCaps.Value is { Supported: true });
 
     /// <summary>Returns the configured HAGS state from HwSchMode, or the live driver state when unset.</summary>
     public static bool TryReadHags(out bool enabled)
     {
+        if (AppEnvironment.IsSafeMode)
+        {
+            enabled = true;
+            return true;
+        }
         enabled = false;
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) return false;
         try

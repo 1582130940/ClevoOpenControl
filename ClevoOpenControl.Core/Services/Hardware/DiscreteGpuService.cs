@@ -663,8 +663,8 @@ public sealed class DiscreteGpuService : IDisposable
     [
         new GpuAdapterActivity
         {
-            DeviceInstanceId = @"PCI\VEN_10DE&DEV_0000",
-            Name = "NVIDIA GeForce RTX (safe mode)",
+            DeviceInstanceId = @"PCI\SAFE\GPU0",
+            Name = SafeModeData.GpuName,
             IsDiscrete = true,
             PowerState = GpuPowerState.Active,
             DisplayStateKnown = true,
@@ -679,8 +679,8 @@ public sealed class DiscreteGpuService : IDisposable
         },
         new GpuAdapterActivity
         {
-            DeviceInstanceId = @"PCI\VEN_8086&DEV_0000",
-            Name = "Intel(R) Arc(TM) Graphics (safe mode)",
+            DeviceInstanceId = @"PCI\SAFE\GPU1",
+            Name = SafeModeData.IntegratedGpuName,
             IsDiscrete = false,
             PowerState = GpuPowerState.Active,
             DisplayStateKnown = true,

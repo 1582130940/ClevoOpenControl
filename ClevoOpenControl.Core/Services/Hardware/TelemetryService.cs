@@ -81,9 +81,6 @@ public sealed class TelemetryService : IDisposable
             var snap = Clone(Current);
             snap.Timestamp = DateTime.Now;
 
-            snap.CpuUsagePercent = os.GetCpuUsagePercent();
-            snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
-
             if (caps.IsSafeMode)
             {
                 PollFanStatus(snap, caps);
@@ -91,6 +88,8 @@ public sealed class TelemetryService : IDisposable
             }
             else
             {
+                snap.CpuUsagePercent = os.GetCpuUsagePercent();
+                snap.CpuFrequencyMhz = os.GetCpuFrequencyMhz();
                 // Independent subsystems (GPU counters/vendor telemetry, EC/PawnIO hardware
                 // sensors, WMI/disk/battery) have their own locks and caches, so poll them
                 // concurrently instead of adding up their latencies serially.

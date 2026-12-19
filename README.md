@@ -264,7 +264,7 @@ To preview the UI locally:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL and writes no hardware or system settings. Requirements: Windows 10 1809+
+Safe mode loads no hardware DLL, writes no hardware or system settings, and shows synthetic sample data instead of the real model, serial number, UUID, BIOS or sensor readings. Requirements: Windows 10 1809+
 (LTSC/Enterprise) or Windows 11 23H2+ (x64), matching .NET 11 support, and Windows PowerShell 5.1 or PowerShell 7.
 
 ## Translations
