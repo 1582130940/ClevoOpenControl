@@ -44,6 +44,22 @@ All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CL
 or PCI subsystem vendor `0x1558`) in addition to each feature's own capability bit. No
 Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or device paths are used.
 
+Compatibility fallbacks keep older Control Center 3.x firmware usable: cached AppSettings page 7
+capability flags when the live package 8 query is unavailable, classic 4-point fan curves through
+DCHU commands 13/14 (only the middle two points and R2 slope are written, with read-back
+verification), and legacy charge thresholds through DCHU integer 119 and commands 118/5-6 (with
+package 17 bytes 208/209 as a secondary read) when FlexiCharger package 30/31 is unavailable.
+Battery condition labels follow BatteryUtility thresholds read-only; diagnostic and refresh
+features are not exposed.
+
+When the model, board or capability signature changes between runs on supported Clevo
+hardware, saved configuration is migrated instead of being applied blindly: modern 10-point
+fan curves and legacy 4-point fan curves are converted in both directions, charge thresholds
+are snapped to the current firmware candidates (including legacy DCHU 118), and settings for
+absent fan channels, fan offset, turbo fan mode, power limits, keyboard lighting and the light
+bar are reset. A startup notice lists the migrated and removed items. Unsupported hardware
+still keeps the existing missing/unsupported hardware notice and capability-gated hiding.
+
 No additional driver is installed for WMI/CIM, PDH counters, CoreAudio (NAudio), SetupAPI/CfgMgr32,
 `powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry, the Service Control Manager API or the
 inbox `pnputil` tool.

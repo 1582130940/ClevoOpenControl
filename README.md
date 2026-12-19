@@ -109,7 +109,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
   active fan scheduler with temperature smoothing. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
   are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
   built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
-  hysteresis and trend prediction. Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
+  hysteresis and trend prediction. Firmware without the 10-point table falls back to the classic 4-point DCHU 13/14
+  table; only the middle two points are writable (endpoints stay read-only) and those curves are global.
+  Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
   installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
 - **Performance** — PL1 and PL2 with their time windows, Control Center saved values, DCHU-reported PL values and
@@ -153,9 +155,11 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
   from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. The OSD follows the
   active display work area and repositions after resolution or DPI changes. Every prompt has a centered icon badge.
-- **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), wear, cycle count, manufacture
+- **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), condition classification
+  (Healthy, Deteriorated or Replace from Control Center BatteryUtility thresholds), wear, cycle count, manufacture
   date, manufacturer, device name, serial number, unique ID and chemistry when reported by the battery firmware, charge
-  and discharge power, voltage and charging modes (verified after applying), plus a battery and power trend chart.
+  and discharge power, voltage and charging modes (verified after applying, with the legacy DCHU 118 path when
+  FlexiCharger package 30/31 is unavailable), plus a battery and power trend chart.
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
@@ -197,6 +201,10 @@ Screenshots are shared by all README languages and are refreshed only when the i
   **Reset zoom** or double-click to return to the full range. History is stored locally for the selected range,
   expired samples are removed automatically, and uninstall deletes it with user data; nothing is uploaded. After a
   restart, minimize or resume from sleep, a sampling gap leaves only the latest continuous curve.
+- **Hardware migration** — if the model, board or capability set changes between runs, saved settings are
+  converted for the current hardware (10-point ↔ 4-point fan curves and modern ↔ legacy charge thresholds) and
+  settings for unavailable features are reset with a startup notice. Unsupported hardware keeps the existing
+  unsupported/missing hardware notice.
 - **Drivers and uninstall** — installation requires both `ACPI\CLV0001` and `ACPI\CLV0002` and cancels with a
   notice on unsupported hardware. The setup helper checks the app-private DCHU file and installs AcpiBridge,
   AcpiBridge1 and `CCDCHUService`, plus PawnIO on Intel CPUs and AMD family 17h–1Ah CPUs. The app also checks component health while running,

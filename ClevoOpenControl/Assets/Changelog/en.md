@@ -1,3 +1,8 @@
+## 0.0.4.4
+- Added Control Center 3.x compatibility fallbacks for capability flags, classic 4-point fan curves (read-only EC endpoints), and legacy charge thresholds.
+- Added battery health classification (Good, Degraded, Replace) and moved legacy fan/battery rules into the native core.
+- Added hardware-change detection on startup to migrate saved profiles and reset unsupported settings with a notice.
+
 ## 0.0.4.3
 - Added battery manufacturer, device name, serial number, chemistry, and wear details, grouped cleanly by category.
 - Added a VRAM clock display mode toggle (chip vs. effective rate) with normalized NVIDIA readings, and unified memory usage/capacity snapshots.
