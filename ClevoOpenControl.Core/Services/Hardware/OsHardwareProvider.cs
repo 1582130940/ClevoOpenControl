@@ -853,18 +853,6 @@ public sealed partial class OsHardwareProvider : IDisposable
         catch { return false; }
     }
 
-    private static double? ParseDoubleOrNull(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        text = text.Trim();
-        if (text.StartsWith('[') && text.EndsWith(']')) text = text[1..^1].Trim();
-        if (text.Length == 0 || text.Equals("N/A", StringComparison.OrdinalIgnoreCase) ||
-            text.Equals("Not Supported", StringComparison.OrdinalIgnoreCase))
-            return null;
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) return value;
-        return null;
-    }
-
     private static long ToInt64(FILETIME ft) => ((long)ft.dwHighDateTime << 32) | (uint)ft.dwLowDateTime;
 
     // ---------------------------------------------------------------------

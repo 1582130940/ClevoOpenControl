@@ -6,6 +6,7 @@ use coc_core::fan_rules;
 use coc_core::fan_telemetry;
 use coc_core::fan_table;
 use coc_core::lighting_rules;
+use coc_core::nvidia_rules;
 use coc_core::power_rules;
 use coc_core::trend_codec;
 use coc_core::update_rules;
@@ -13,7 +14,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1003,6 +1004,159 @@ pub unsafe extern "C" fn coc_update_extract_tag(
     }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CocNvidiaTelemetry {
+    pub valid: i32,
+    pub has_usage: i32,
+    pub usage: f64,
+    pub has_clock: i32,
+    pub clock_mhz: f64,
+    pub has_mem_clock: i32,
+    pub mem_clock_mhz: f64,
+    pub has_temp: i32,
+    pub temp_c: f64,
+    pub has_mem_temp: i32,
+    pub mem_temp_c: f64,
+    pub has_power: i32,
+    pub power_w: f64,
+    pub has_mem_used: i32,
+    pub mem_used_mb: f64,
+    pub has_mem_total: i32,
+    pub mem_total_mb: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CocGpuPowerLimit {
+    pub valid: i32,
+    pub has_requested: i32,
+    pub has_enforced: i32,
+    pub current_w: f64,
+    pub min_w: f64,
+    pub max_w: f64,
+    pub default_w: f64,
+    pub requested_w: f64,
+    pub enforced_w: f64,
+}
+
+fn pack_optional(value: Option<f64>) -> (i32, f64) {
+    match value {
+        Some(v) => (1, v),
+        None => (0, 0.0),
+    }
+}
+
+fn pack_power_limit(limit: Option<nvidia_rules::GpuPowerLimit>) -> CocGpuPowerLimit {
+    match limit {
+        Some(v) => {
+            let (has_requested, requested_w) = pack_optional(v.requested_w);
+            let (has_enforced, enforced_w) = pack_optional(v.enforced_w);
+            CocGpuPowerLimit {
+                valid: 1,
+                has_requested,
+                has_enforced,
+                current_w: v.current_w,
+                min_w: v.min_w,
+                max_w: v.max_w,
+                default_w: v.default_w,
+                requested_w,
+                enforced_w,
+            }
+        }
+        None => CocGpuPowerLimit::default(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_nvidia_parse_telemetry_csv(
+    output: *const u8,
+    len: i32,
+    fields: i32,
+    out: *mut CocNvidiaTelemetry,
+) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    let Some(text) = utf8_arg(output, len) else {
+        *out = CocNvidiaTelemetry::default();
+        return 0;
+    };
+    match nvidia_rules::parse_telemetry_csv(text, fields) {
+        Some(t) => {
+            let (has_usage, usage) = pack_optional(t.usage);
+            let (has_clock, clock_mhz) = pack_optional(t.clock_mhz);
+            let (has_mem_clock, mem_clock_mhz) = pack_optional(t.mem_clock_mhz);
+            let (has_temp, temp_c) = pack_optional(t.temp_c);
+            let (has_mem_temp, mem_temp_c) = pack_optional(t.mem_temp_c);
+            let (has_power, power_w) = pack_optional(t.power_w);
+            let (has_mem_used, mem_used_mb) = pack_optional(t.mem_used_mb);
+            let (has_mem_total, mem_total_mb) = pack_optional(t.mem_total_mb);
+            *out = CocNvidiaTelemetry {
+                valid: 1,
+                has_usage,
+                usage,
+                has_clock,
+                clock_mhz,
+                has_mem_clock,
+                mem_clock_mhz,
+                has_temp,
+                temp_c,
+                has_mem_temp,
+                mem_temp_c,
+                has_power,
+                power_w,
+                has_mem_used,
+                mem_used_mb,
+                has_mem_total,
+                mem_total_mb,
+            };
+            1
+        }
+        None => {
+            *out = CocNvidiaTelemetry::default();
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_nvidia_parse_power_csv(
+    output: *const u8,
+    len: i32,
+    modern: i32,
+    out: *mut CocGpuPowerLimit,
+) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    let Some(text) = utf8_arg(output, len) else {
+        *out = CocGpuPowerLimit::default();
+        return 0;
+    };
+    let parsed = nvidia_rules::parse_power_csv(text, modern != 0);
+    *out = pack_power_limit(parsed);
+    if parsed.is_some() { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_nvidia_parse_power_details(
+    output: *const u8,
+    len: i32,
+    out: *mut CocGpuPowerLimit,
+) -> i32 {
+    if out.is_null() {
+        return 0;
+    }
+    let Some(text) = utf8_arg(output, len) else {
+        *out = CocGpuPowerLimit::default();
+        return 0;
+    };
+    let parsed = nvidia_rules::parse_power_details(text);
+    *out = pack_power_limit(parsed);
+    if parsed.is_some() { 1 } else { 0 }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
@@ -1139,6 +1293,55 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn nvidia_rules_abi_round_trip() {
+        let line = b"10, 1200, 9001, 45, N/A, 23.4, 5000, 24463";
+        let mut telemetry = CocNvidiaTelemetry::default();
+        assert_eq!(
+            unsafe {
+                coc_nvidia_parse_telemetry_csv(
+                    line.as_ptr(),
+                    line.len() as i32,
+                    8,
+                    &mut telemetry,
+                )
+            },
+            1
+        );
+        assert_eq!(telemetry.valid, 1);
+        assert_eq!(telemetry.has_power, 1);
+        assert_eq!(telemetry.power_w, 23.4);
+        assert_eq!(telemetry.has_mem_temp, 0);
+
+        let csv = b"150.00, 175.00, 150.00, 5.00, 175.00";
+        let mut limit = CocGpuPowerLimit::default();
+        assert_eq!(
+            unsafe {
+                coc_nvidia_parse_power_csv(
+                    csv.as_ptr(),
+                    csv.len() as i32,
+                    1,
+                    &mut limit,
+                )
+            },
+            1
+        );
+        assert_eq!(limit.valid, 1);
+        assert_eq!(limit.current_w, 175.0);
+        assert_eq!(limit.has_requested, 1);
+        assert_eq!(limit.requested_w, 150.0);
+        assert_eq!(limit.has_enforced, 1);
+        assert_eq!(limit.enforced_w, 175.0);
+        let bad = b"garbage";
+        assert_eq!(
+            unsafe {
+                coc_nvidia_parse_power_details(bad.as_ptr(), bad.len() as i32, &mut limit)
+            },
+            0
+        );
+        assert_eq!(limit.valid, 0);
     }
 
     #[test]
