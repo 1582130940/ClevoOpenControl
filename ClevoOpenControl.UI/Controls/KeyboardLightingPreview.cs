@@ -17,7 +17,6 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 {
     private const int LedCount = 120;
     private const int IdlePollIntervalMs = 500;
-    private const double MinFrameIntervalSeconds = 1.0 / 30.0;
     private readonly DispatcherTimer _sleepTimer;
     private Window? _window;
     private double _phase; // animation clock in seconds
@@ -134,9 +133,6 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         }
         long now = Stopwatch.GetTimestamp();
         double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
-        // Cap redraws at 30 fps; on 120-165 Hz panels CompositionTarget.Rendering fires far more
-        // often than a small illustrative preview needs.
-        if (dt < MinFrameIntervalSeconds) return;
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
         _phase += dt;

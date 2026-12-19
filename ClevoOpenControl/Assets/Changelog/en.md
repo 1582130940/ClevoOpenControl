@@ -1,3 +1,6 @@
+## 0.0.3.7
+- Let lighting previews animate at full compositor frame rate while their page is active and foreground.
+
 ## 0.0.3.6
 - Replaced per-instance GPU Engine performance counters with a single PDH query to reduce CPU usage.
 
