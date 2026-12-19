@@ -160,7 +160,7 @@
                             </StackPanel>
                             <ui:ToggleSwitch x:Name="PStateToggle" Grid.Column="1" VerticalAlignment="Center" Click="PStateToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
-                        <Border Style="{StaticResource SectionDividerStyle}" />
+                        <Border x:Name="CpuFeatureFirstDivider" Style="{StaticResource SectionDividerStyle}" />
                         <StackPanel x:Name="EppRow">
                             <TextBlock x:Name="EppTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="EppDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,8" />
@@ -174,6 +174,23 @@
                                 <TextBox x:Name="EppBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" MaxLength="3"
                                          LostFocus="EppBox_LostFocus" KeyDown="EppBox_KeyDown" />
                                 <ui:Button x:Name="EppApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="EppApplyButton_Click" Margin="8,0,0,0" />
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel x:Name="MaxFreqRow" Visibility="Collapsed" Margin="0,12,0,0">
+                            <TextBlock x:Name="MaxFreqTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="MaxFreqDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,8" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="MaxFreqSlider" Grid.Column="0" Minimum="0" Maximum="6000" SmallChange="100" LargeChange="500" TickFrequency="100" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="MaxFreqSlider_ValueChanged" />
+                                <TextBox x:Name="MaxFreqBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" MaxLength="4"
+                                         LostFocus="MaxFreqBox_LostFocus" KeyDown="MaxFreqBox_KeyDown" />
+                                <TextBlock x:Name="MaxFreqUnit" Grid.Column="2" Text="MHz" Style="{StaticResource MetricLabelStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                <ui:Button x:Name="MaxFreqApplyButton" Grid.Column="3" Style="{StaticResource AppButtonStyle}" Click="MaxFreqApplyButton_Click" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
                     </StackPanel>

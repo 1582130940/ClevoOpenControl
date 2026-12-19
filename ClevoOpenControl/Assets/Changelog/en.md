@@ -1,3 +1,8 @@
+## 0.0.4.1
+- Replayed the pre-suspend power and fan state when firmware resets it on resume.
+- Added a maximum processor frequency cap through the active Windows power plan.
+- Primed the DCHU keyboard capability read with command 70 for older firmware.
+
 ## 0.0.4.0
 - Anchored the OSD to the active display work area and followed resolution and DPI changes.
 - Preserved the maximized state when restoring the main window from the tray.

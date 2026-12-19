@@ -5,8 +5,9 @@ namespace ClevoOpenControl.Services;
 /// <summary>
 /// Processor power policies through the active Windows power scheme, available on both
 /// Intel and AMD systems when Windows exposes the settings. No raw MSR writes are used:
-/// P-state range = PROCTHROTTLEMIN/MAX, energy performance preference = PERFEPP.
-/// UI labels are vendor-aware; unsupported policies are hidden by the capability probe.
+/// P-state range = PROCTHROTTLEMIN/MAX, energy performance preference = PERFEPP and
+/// maximum processor frequency = PROCFREQMAX. UI labels are vendor-aware; unsupported
+/// policies are hidden by the capability probe.
 /// </summary>
 public static class WindowsProcessorPolicyService
 {
@@ -14,17 +15,21 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid ProcThrottleMin = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
     private static readonly Guid ProcThrottleMax = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
     private static readonly Guid PerfEpp = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
+    private static readonly Guid ProcMaxFreq = new("75b0ae3f-bce0-45a7-8c89-c9611c25e100");
     private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
 
     private static readonly object MockGate = new();
     private static bool _mockPStates = true;
     private static int _mockEpp = 50;
+    private static int _mockMaxFrequencyMhz;
     private static bool _mockCoreUnpark;
 
     public const int EppMin = 0;
     public const int EppMax = 100;
     public const int ProcessorStateMin = 5;
     public const int ProcessorStateMax = 100;
+    public const int MaxFrequencyMinMhz = 400;
+    public const int MaxFrequencyMaxMhz = 6000;
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
@@ -94,17 +99,18 @@ public static class WindowsProcessorPolicyService
     }
 
     /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
-    public static void Probe(out bool pStates, out bool epp, out bool coreUnpark)
+    public static void Probe(out bool pStates, out bool epp, out bool coreUnpark, out bool maxFrequency)
     {
-        pStates = epp = coreUnpark = false;
+        pStates = epp = coreUnpark = maxFrequency = false;
         if (AppEnvironment.IsSafeMode)
         {
-            pStates = epp = coreUnpark = true;
+            pStates = epp = coreUnpark = maxFrequency = true;
             return;
         }
         if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) pStates = true;
         epp = TryReadPair(PerfEpp, out _, out _);
         coreUnpark = TryReadPair(ProcMinCores, out _, out _);
+        maxFrequency = TryReadPair(ProcMaxFreq, out _, out _);
     }
 
     /// <summary>
@@ -224,5 +230,35 @@ public static class WindowsProcessorPolicyService
         }
         if (!TryWritePair(PerfEpp, (uint)value, (uint)value)) return false;
         return TryReadPair(PerfEpp, out var ac, out var dc) && ac == (uint)value && dc == (uint)value;
+    }
+
+    /// <summary>Reads the configured maximum processor frequency in MHz; 0 means unlimited.</summary>
+    public static bool TryReadMaxFrequency(out int acMhz, out int dcMhz)
+    {
+        acMhz = dcMhz = 0;
+        if (AppEnvironment.IsSafeMode)
+        {
+            lock (MockGate) { acMhz = dcMhz = _mockMaxFrequencyMhz; return true; }
+        }
+        if (!TryReadPair(ProcMaxFreq, out var ac, out var dc)) return false;
+        if (ac > 20000 || dc > 20000) return false;
+        acMhz = (int)ac;
+        dcMhz = (int)dc;
+        return true;
+    }
+
+    /// <summary>
+    /// Sets PROCFREQMAX on the active Windows power plan for AC and battery. Zero means
+    /// unlimited; other values are clamped to 400–6000 MHz. The write is verified by read-back.
+    /// </summary>
+    public static bool SetMaxFrequency(int mhz)
+    {
+        if (mhz != 0) mhz = Math.Clamp(mhz, MaxFrequencyMinMhz, MaxFrequencyMaxMhz);
+        if (AppEnvironment.IsSafeMode)
+        {
+            lock (MockGate) { _mockMaxFrequencyMhz = mhz; return true; }
+        }
+        if (!TryWritePair(ProcMaxFreq, (uint)mhz, (uint)mhz)) return false;
+        return TryReadPair(ProcMaxFreq, out var ac, out var dc) && ac == (uint)mhz && dc == (uint)mhz;
     }
 }

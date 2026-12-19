@@ -164,6 +164,19 @@ public sealed partial class HardwareService
         return WindowsProcessorPolicyService.SetEpp(value);
     }
 
+    public bool TryReadMaxFrequency(out int mhz)
+    {
+        mhz = 0;
+        if (!Capabilities.HasMaxFrequencyControl) return false;
+        return WindowsProcessorPolicyService.TryReadMaxFrequency(out mhz, out _);
+    }
+
+    public bool SetMaxFrequency(int mhz)
+    {
+        if (!Capabilities.HasMaxFrequencyControl) return false;
+        return WindowsProcessorPolicyService.SetMaxFrequency(mhz);
+    }
+
     // ---------------------------------------------------------------------
     // GPU board power limit (NVIDIA nvidia-smi)
     // ---------------------------------------------------------------------

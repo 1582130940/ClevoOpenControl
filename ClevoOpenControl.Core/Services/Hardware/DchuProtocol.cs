@@ -55,6 +55,27 @@ public static partial class DchuProtocol
         finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
+    /// <summary>
+    /// Performs the vendor keyboard/capability page warm-up read (GetDCHU_Data_Integer(70))
+    /// that Control Center's BaseKB::GetWmi13 issues before GetDCHU_Data_Buffer(13). The
+    /// return value is intentionally ignored. Read-only and fenced like every other read.
+    /// </summary>
+    public static bool TryPrimeRead()
+    {
+        if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _getInteger is null) return false;
+        try
+        {
+            lock (LoadGate)
+            {
+                if (!AllowCommandReadLocked()) return false;
+                int value = 0;
+                _getInteger(70, ref value);
+                return true;
+            }
+        }
+        catch { return false; }
+    }
+
     public static bool TryGetInteger(int cmd, out int value)
     {
         value = 0;

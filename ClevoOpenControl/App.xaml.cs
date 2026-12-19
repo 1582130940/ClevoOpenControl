@@ -32,6 +32,8 @@ public partial class App : Application
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
     private bool? _lastActivityActive;
+    private PowerMode? _powerModeBeforeSuspend;
+    private FanMode? _fanModeBeforeSuspend;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -729,6 +731,15 @@ public partial class App : Application
         if (AppEnvironment.IsSafeMode) return;
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
+            // Remember the live firmware state so resume can restore it only if the EC forgets.
+            try
+            {
+                if (AppServices.Hardware.Capabilities.HasPowerModes)
+                    _powerModeBeforeSuspend = AppServices.Hardware.GetPowerMode();
+                if (AppServices.Hardware.Capabilities.HasFanControl)
+                    _fanModeBeforeSuspend = AppServices.Hardware.GetFanMode();
+            }
+            catch (Exception ex) { AppEnvironment.Log("Suspend state capture failed", ex); }
             // Manual C1 duties would otherwise stay active while the system sleeps.
             try { AppServices.Hardware.RestoreFirmwareFanAuto(); } catch { }
         }
@@ -736,15 +747,67 @@ public partial class App : Application
         {
             _ = Task.Run(() =>
             {
-                try
-                {
-                    var mode = AppServices.Hardware.GetFanMode();
-                    if (mode is FanMode.Max or FanMode.MaxQ)
-                        AppServices.Hardware.SetFanMode(mode);
-                }
-                catch (Exception ex) { AppEnvironment.Log("Fan resume restore failed", ex); }
+                try { RestoreStateAfterResume(); }
+                catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
             });
             try { Dispatcher.BeginInvoke(new Action(ApplySavedBlueLight)); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Re-applies the power and fan state captured before suspend when the firmware has reset
+    /// it (some Clevo EC builds fall back to their default mode after standby). Unchanged state
+    /// is left untouched.
+    /// </summary>
+    private void RestoreStateAfterResume()
+    {
+        var hw = AppServices.Hardware;
+        var caps = hw.Capabilities;
+        PowerMode? savedPower = _powerModeBeforeSuspend;
+        FanMode? savedFan = _fanModeBeforeSuspend;
+        _powerModeBeforeSuspend = null;
+        _fanModeBeforeSuspend = null;
+
+        if (caps.HasPowerModes && savedPower is PowerMode power &&
+            hw.GetPowerMode() != power && hw.GetAvailablePowerModes().Contains(power))
+        {
+            if (hw.SetPowerMode(power))
+            {
+                AppServices.Settings.Current.LastPowerMode = power;
+                AppServices.Settings.Save();
+                Dispatcher.BeginInvoke(new Action(() => AppServices.Shell?.OnPowerModeChangedExternally(power)));
+            }
+            else
+            {
+                AppEnvironment.Log($"Resume power mode restore failed: {power}");
+            }
+        }
+
+        if (!caps.HasFanControl || savedFan is not FanMode fan || hw.GetFanMode() == fan) return;
+        if (fan == FanMode.Custom)
+        {
+            if (!hw.SetFanMode(FanMode.Custom))
+            {
+                AppEnvironment.Log("Resume fan mode restore failed: Custom");
+                return;
+            }
+            var settings = AppServices.Settings.Current;
+            var curves = settings.GetFanCurves(hw.GetPowerMode());
+            if (settings.ActiveFanControl)
+            {
+                if (hw.WriteFanCurves(curves))
+                    AppServices.FanController?.Activate(curves);
+                else
+                    AppEnvironment.Log("Fan curve resume restore failed");
+            }
+            else
+            {
+                hw.RestoreFirmwareFanAuto();
+            }
+        }
+        else if (!hw.SetFanMode(fan))
+        {
+            AppEnvironment.Log($"Resume fan mode restore failed: {fan}");
         }
     }
 

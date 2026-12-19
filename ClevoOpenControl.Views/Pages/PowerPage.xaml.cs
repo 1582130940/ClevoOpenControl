@@ -447,11 +447,13 @@ public partial class PowerPage : UserControl
     private void ReloadCpuFeatures()
     {
         var cap = AppServices.Hardware.Capabilities;
-        bool any = cap.HasPStateControl || cap.HasEppControl;
+        bool any = cap.HasPStateControl || cap.HasEppControl || cap.HasMaxFrequencyControl;
         CpuFeatureCard.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         if (!any) return;
         PStateRow.Visibility = cap.HasPStateControl ? Visibility.Visible : Visibility.Collapsed;
         EppRow.Visibility = cap.HasEppControl ? Visibility.Visible : Visibility.Collapsed;
+        MaxFreqRow.Visibility = cap.HasMaxFrequencyControl ? Visibility.Visible : Visibility.Collapsed;
+        CpuFeatureFirstDivider.Visibility = cap.HasPStateControl && (cap.HasEppControl || cap.HasMaxFrequencyControl) ? Visibility.Visible : Visibility.Collapsed;
         bool previous = _loading;
         _loading = true;
         try
@@ -463,6 +465,13 @@ public partial class PowerPage : UserControl
                 int epp = Math.Clamp(AppServices.Hardware.TryReadEpp(out var ac, out var dc) ? ac : 50, 0, 100);
                 EppSlider.Value = epp;
                 EppBox.Text = epp.ToString(CultureInfo.InvariantCulture);
+            }
+            if (cap.HasMaxFrequencyControl)
+            {
+                int mhz = AppServices.Hardware.TryReadMaxFrequency(out var freq) ? freq : 0;
+                mhz = Math.Clamp(mhz, 0, WindowsProcessorPolicyService.MaxFrequencyMaxMhz);
+                MaxFreqSlider.Value = mhz;
+                MaxFreqBox.Text = mhz.ToString(CultureInfo.InvariantCulture);
             }
         }
         finally { _loading = previous; }
@@ -552,6 +561,58 @@ public partial class PowerPage : UserControl
         if (ok)
         {
             AppServices.Osd.Show(AppServices.Loc[EppTitleKey()], $"EPP {value}", OsdGlyphs.Tuning);
+            ReloadCpuFeatures();
+        }
+        else
+        {
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            ReloadCpuFeatures();
+        }
+    }
+
+    private void MaxFreqSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (MaxFreqBox is null) return;
+        MaxFreqBox.Text = $"{Math.Round(e.NewValue):0}";
+    }
+
+    private void MaxFreqBox_LostFocus(object sender, RoutedEventArgs e) => CommitMaxFreqBox();
+
+    private void MaxFreqBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitMaxFreqBox();
+        e.Handled = true;
+    }
+
+    private void CommitMaxFreqBox()
+    {
+        if (MaxFreqBox is null) return;
+        if (int.TryParse(MaxFreqBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            if (value != 0)
+                value = Math.Clamp(value, WindowsProcessorPolicyService.MaxFrequencyMinMhz, WindowsProcessorPolicyService.MaxFrequencyMaxMhz);
+            MaxFreqSlider.Value = value;
+            MaxFreqBox.Text = value.ToString(CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            MaxFreqBox.Text = $"{Math.Round(MaxFreqSlider.Value):0}";
+        }
+    }
+
+    private void MaxFreqApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        CommitMaxFreqBox();
+        int value = (int)Math.Round(MaxFreqSlider.Value);
+        MaxFreqApplyButton.IsEnabled = false;
+        bool ok;
+        try { ok = AppServices.Hardware.SetMaxFrequency(value); }
+        finally { MaxFreqApplyButton.IsEnabled = true; }
+        if (ok)
+        {
+            string text = value == 0 ? AppServices.Loc["Power.MaxFreqUnlimited"] : $"{value} MHz";
+            AppServices.Osd.Show(AppServices.Loc["Power.MaxFreq"], text, OsdGlyphs.Tuning);
             ReloadCpuFeatures();
         }
         else
@@ -789,6 +850,9 @@ public partial class PowerPage : UserControl
         PStateDesc.Text = loc[IsIntelPlatform ? "Power.PStateDesc" : "Power.PStateDesc.Generic"];
         EppTitle.Text = loc[EppTitleKey()];
         EppDesc.Text = loc[IsIntelPlatform ? "Power.EppDesc" : "Power.EppDesc.Generic"];
+        MaxFreqTitle.Text = loc["Power.MaxFreq"];
+        MaxFreqDesc.Text = loc["Power.MaxFreqDesc"];
+        MaxFreqApplyButton.Content = loc["Common.Apply"];
         CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
         CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
         EppApplyButton.Content = loc["Common.Apply"];

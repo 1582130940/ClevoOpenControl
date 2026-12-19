@@ -83,9 +83,11 @@ falls back to WMI SMART classes; airplane mode uses the Radio Management COM ser
   so that sensor stays hidden. Per-core temperatures and RAPL envelope fields remain Intel-only.
 - **Other CPUs** — no matching module; PawnIO is skipped and ACPI/EC/Windows fallbacks are used.
 
-P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`) and EPP (`PERFEPP`) are Windows power-policy
-settings edited through `powrprof.dll`, never MSRs. Intel uses SpeedStep/Speed Shift names; AMD and
-other CPUs use vendor-neutral labels and hide the rows when the Windows policy is unavailable.
+P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`), EPP (`PERFEPP`) and maximum processor
+frequency (`PROCFREQMAX`, 0 = unlimited, 400–6000 MHz, verified by read-back) are Windows
+power-policy settings edited through `powrprof.dll`, never MSRs. Intel uses SpeedStep/Speed Shift
+names; AMD and other CPUs use vendor-neutral labels and hide the rows when the Windows policy is
+unavailable.
 Core unparking applies to both AC and battery power; HAGS is a Windows graphics setting.
 
 ## GPU and NPU notes

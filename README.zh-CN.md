@@ -100,8 +100,9 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **性能** — 显示 PL1、PL2 及时间窗、Control Center 保存值、BIOS 默认值、实时 CPU 与 GPU 功耗，并在平台支持时
   显示 RAPL 实时限制和处理器策略控制。可设置 PL1、PL2 与 PL1 时间，有效范围为 1–330 W、1–128 秒；PL2 时间
   未由 DCHU 单独保存，实时值由 RAPL 提供；PL4 支持只读显示。Intel CPU 显示 Intel SpeedStep 与 Speed Shift EPP；AMD 及其他 CPU 使用同一组
-  Windows 处理器策略（P-State 范围与 EPP，受支持的 AMD CPU 映射到 CPPC），标题不标注厂商名称，系统未提供时自动
-  隐藏。NVIDIA 显卡在驱动提供可写范围时显示整卡功耗上限。“Windows 功能”卡片包含硬件加速 GPU 计划（HAGS）与
+  Windows 处理器策略（P-State 范围、EPP 与处理器最高频率，受支持的 AMD CPU 映射到 CPPC），标题不标注厂商名称，
+  系统未提供时自动隐藏；最高频率通过当前电源计划的 PROCFREQMAX 设置（0 表示不限制）。NVIDIA 显卡在驱动提供可写
+  范围时显示整卡功耗上限。“Windows 功能”卡片包含硬件加速 GPU 计划（HAGS）与
   处理器核心解除停泊（交流与电池），底部为功耗趋势图。
 - **遥测来源** — 在 Intel CPU 上，CPU 温度、封装功耗、电压与实时限制通过签名的 PawnIO `IntelMSR` 读取；PCH 温度
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作为回退；DDR5 内存温度通过 PawnIO `SmbusI801` 读取 SPD5118。

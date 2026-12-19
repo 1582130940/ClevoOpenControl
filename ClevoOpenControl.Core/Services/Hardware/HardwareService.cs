@@ -164,6 +164,7 @@ public sealed partial class HardwareService : IDisposable
                 PowerModeMask = 0x0F,
                 HasPStateControl = true,
                 HasEppControl = true,
+                HasMaxFrequencyControl = true,
                 HasCoreUnparkControl = true,
                 HasGpuPowerLimit = true,
                 HasFanControl = true,
@@ -283,6 +284,9 @@ public sealed partial class HardwareService : IDisposable
         });
         var dchuRawTask = Task.Run(() =>
         {
+            // Some Insyde EC builds require command 70 before the keyboard/capability page
+            // becomes readable (same warm-up as Control Center's BaseKB::GetWmi13).
+            DchuProtocol.TryPrimeRead();
             bool dchu = DchuProtocol.TryGetBuffer(12, out var b12);
             var b13 = new byte[256];
             bool fanInfo = DchuProtocol.TryGetBuffer(13, out b13);
@@ -312,8 +316,8 @@ public sealed partial class HardwareService : IDisposable
         });
         var policyTask = Task.Run(() =>
         {
-            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark);
-            return (ss, sh, coreUnpark);
+            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark, out var maxFreq);
+            return (ss, sh, coreUnpark, maxFreq);
         });
         Task.WaitAll(identityTask, deviceTask, dchuRawTask, pawnIoTask, policyTask);
 
@@ -555,6 +559,7 @@ public sealed partial class HardwareService : IDisposable
         bool pStates = policyTask.Result.ss;
         bool epp = policyTask.Result.sh;
         bool coreUnpark = policyTask.Result.coreUnpark;
+        bool maxFrequency = policyTask.Result.maxFreq;
         if (memoryTemp.HasValue)
         {
             lock (_memoryTempGate)
@@ -582,6 +587,7 @@ public sealed partial class HardwareService : IDisposable
             PowerModeMask = powerModeMask,
             HasPStateControl = pStates,
             HasEppControl = epp,
+            HasMaxFrequencyControl = maxFrequency,
             HasCoreUnparkControl = coreUnpark,
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,

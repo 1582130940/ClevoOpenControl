@@ -100,8 +100,9 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 - **效能** — 顯示 PL1、PL2 及時間視窗、Control Center 儲存值、BIOS 預設值、即時 CPU 與 GPU 功耗，並在平台支援時
   顯示 RAPL 即時限制與處理器原則控制。可設定 PL1、PL2 與 PL1 時間，有效範圍為 1–330 W、1–128 秒；PL2 時間
   未由 DCHU 單獨儲存，即時值由 RAPL 提供；PL4 支援唯讀顯示。Intel CPU 顯示 Intel SpeedStep 與 Speed Shift EPP；AMD 及其他 CPU 使用同一組
-  Windows 處理器原則（P-State 範圍與 EPP，受支援的 AMD CPU 對應到 CPPC），標題不標註廠商名稱，系統未提供時自動
-  隱藏。NVIDIA 顯示卡在驅動提供可寫入範圍時顯示整卡功耗上限。「Windows 功能」卡片包含硬體加速 GPU 排程（HAGS）與
+  Windows 處理器原則（P-State 範圍、EPP 與處理器最高頻率，受支援的 AMD CPU 對應到 CPPC），標題不標註廠商名稱，
+  系統未提供時自動隱藏；最高頻率透過目前電源計畫的 PROCFREQMAX 設定（0 表示不限制）。NVIDIA 顯示卡在驅動提供可寫入
+  範圍時顯示整卡功耗上限。「Windows 功能」卡片包含硬體加速 GPU 排程（HAGS）與
   處理器核心解除停泊（交流與電池），底部為功耗趨勢圖。
 - **遙測來源** — 在 Intel CPU 上，CPU 溫度、封裝功耗、電壓與即時限制透過簽署的 PawnIO `IntelMSR` 讀取；PCH 溫度
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作為備援；DDR5 記憶體溫度透過 PawnIO `SmbusI801` 讀取 SPD5118。
