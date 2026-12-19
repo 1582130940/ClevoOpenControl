@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class FanControlMathNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 13;
+    private const uint ExpectedAbiVersion = 14;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeFilterState

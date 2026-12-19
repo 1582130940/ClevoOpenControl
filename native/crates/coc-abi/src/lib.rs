@@ -16,7 +16,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1417,6 +1417,33 @@ pub extern "C" fn coc_battery_verify_policy(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn coc_power_available_modes(
+    mask: i32,
+    out_modes: *mut i32,
+    capacity: i32,
+) -> i32 {
+    if capacity < 0 || capacity as usize > 16 {
+        return -1;
+    }
+    let modes = power_rules::available_power_modes(mask);
+    if modes.len() > capacity as usize {
+        return -1;
+    }
+    if !modes.is_empty() {
+        if out_modes.is_null() {
+            return -1;
+        }
+        slice::from_raw_parts_mut(out_modes, modes.len()).copy_from_slice(&modes);
+    }
+    modes.len() as i32
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_cycle_mode(current: i32, mask: i32) -> i32 {
+    power_rules::cycle_power_mode(current, mask)
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -1581,6 +1608,19 @@ mod tests {
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
         );
+    }
+
+    #[test]
+    fn power_mode_abi_round_trip() {
+        let mut modes = [0i32; 4];
+        let count = unsafe { coc_power_available_modes(0x0C, modes.as_mut_ptr(), 4) };
+        assert_eq!(count, 3);
+        assert_eq!(&modes[..3], &[0, 2, 1]);
+        let count = unsafe { coc_power_available_modes(0, modes.as_mut_ptr(), 4) };
+        assert_eq!(count, 4);
+        assert_eq!(&modes[..4], &[0, 2, 1, 3]);
+        assert_eq!(coc_power_cycle_mode(0, 0x0C), 2);
+        assert_eq!(coc_power_cycle_mode(1, 0x0C), 0);
     }
 
     #[test]
