@@ -13,6 +13,7 @@ pub const POINT_RECORD_SIZE: usize = RECORD_OVERHEAD + POINT_PAYLOAD_SIZE;
 pub const MAX_LEGACY_POINTS: i32 = 24000;
 pub const MAX_RANGE_MINUTES: i32 = 180;
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrendPoint {
     pub timestamp_binary: i64,

@@ -141,6 +141,7 @@ internal static class TrendCodecNative
         torn = nativeTorn != 0;
         retentionMinutes = nativeRetention;
         if (count < 0) return;
+        if (points.Capacity < points.Count + count) points.Capacity = points.Count + count;
         for (int i = 0; i < count; i++) points.Add(FromNative(in native[i]));
     }
 
@@ -166,6 +167,7 @@ internal static class TrendCodecNative
             }
         }
         if (decoded < 0) return false;
+        if (points.Capacity < points.Count + decoded) points.Capacity = points.Count + decoded;
         for (int i = 0; i < decoded; i++) points.Add(FromNative(in native[i]));
         return true;
     }
