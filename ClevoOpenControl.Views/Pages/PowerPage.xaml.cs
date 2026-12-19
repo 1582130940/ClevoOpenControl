@@ -24,6 +24,7 @@ public partial class PowerPage : UserControl
     private int _plAppliedPl1;
     private int _plAppliedPl2;
     private double _plAppliedTime;
+    private int _lastGpuPowerState = (int)GpuPowerState.Unknown;
 
     public PowerPage()
     {
@@ -49,6 +50,14 @@ public partial class PowerPage : UserControl
             if (!_initialized) { _initialized = true; ReloadAll(); }
             AppServices.Trends.Updated -= OnTrendsUpdated;
             AppServices.Trends.Updated += OnTrendsUpdated;
+            AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
+            AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
+            if (AppServices.Telemetry is { } telemetry)
+            {
+                telemetry.Updated -= OnTelemetryUpdatedForGpu;
+                telemetry.Updated += OnTelemetryUpdatedForGpu;
+            }
+            _lastGpuPowerState = (int)(AppServices.Telemetry?.Current.GpuPowerState ?? GpuPowerState.Unknown);
             UpdatePowerTrend();
             _livePowerTimer.Start();
         };
@@ -56,6 +65,8 @@ public partial class PowerPage : UserControl
         {
             _livePowerTimer.Stop();
             AppServices.Trends.Updated -= OnTrendsUpdated;
+            AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
+            if (AppServices.Telemetry is { } telemetry) telemetry.Updated -= OnTelemetryUpdatedForGpu;
         };
     }
 
@@ -64,6 +75,29 @@ public partial class PowerPage : UserControl
         if (!_initialized) _initialized = true;
         ReloadAll();
         PageScroll.ScrollToTop();
+    }
+
+    private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => OnHardwareCapabilitiesChanged(sender, e)); return; }
+        if (IsLoaded) ReloadAll();
+    }
+
+    private void OnTelemetryUpdatedForGpu(object? sender, TelemetrySnapshot snapshot)
+    {
+        var previous = (GpuPowerState)Interlocked.Exchange(ref _lastGpuPowerState, (int)snapshot.GpuPowerState);
+        if (previous is not (GpuPowerState.D3Sleep or GpuPowerState.Disabled) ||
+            snapshot.GpuPowerState != GpuPowerState.Active) return;
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ReloadGpuLimitIfNeeded); return; }
+        ReloadGpuLimitIfNeeded();
+    }
+
+    private void ReloadGpuLimitIfNeeded()
+    {
+        if (!IsLoaded || _gpuInfo is not null || _gpuLoading) return;
+        var caps = AppServices.Hardware.Capabilities;
+        if (!caps.HasGpuPowerLimit || !caps.HasNvidiaGpu) return;
+        ReloadGpuLimit();
     }
 
     private void ReloadAll()

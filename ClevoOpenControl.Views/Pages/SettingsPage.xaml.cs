@@ -401,7 +401,18 @@ public partial class SettingsPage : UserControl
         ResultBar.Severity = success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
         ResultBar.Title = title;
         ResultBar.Message = message;
+        ResultBar.ToolTip = null;
         ResultBar.IsOpen = true;
+    }
+
+    private static string FormatFailureDetails(IReadOnlyList<string> errors)
+    {
+        var details = errors.Where(e => !string.IsNullOrWhiteSpace(e))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
+        if (details.Count == 0) return string.Empty;
+        string text = string.Join("; ", details);
+        if (errors.Count > details.Count) text += " …";
+        return text;
     }
 
     private void LanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -598,9 +609,13 @@ public partial class SettingsPage : UserControl
                 var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
                 if (!AppServices.Settings.Current.CcShieldEnabled) return;
                 AppServices.CcGuard.Start();
-                if (result.Errors.Count > 0) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
-                ShowResult(result.Errors.Count == 0, AppServices.Loc["Settings.ApplyShield"],
-                    result.Errors.Count == 0 ? AppServices.Loc["Settings.Saved"] : AppServices.Loc["Settings.ActionPartial"]);
+                bool ok = result.Errors.Count == 0;
+                if (!ok) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
+                string message = ok
+                    ? AppServices.Loc["Settings.Saved"]
+                    : string.Format(AppServices.Loc["Settings.ActionPartialDetails"], FormatFailureDetails(result.Errors));
+                ShowResult(ok, AppServices.Loc["Settings.ApplyShield"], message);
+                if (!ok) ResultBar.ToolTip = AppEnvironment.LogDir;
             }
             else
             {
@@ -631,10 +646,13 @@ public partial class SettingsPage : UserControl
             AppServices.Settings.Save();
             if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
             bool clean = result.Errors.Count == 0;
-            ShowResult(clean, loc["Settings.ImportClean"], clean ? loc["Settings.CleanupDone"] : loc["Settings.CleanupPartial"]);
+            string message = clean
+                ? loc["Settings.CleanupDone"]
+                : string.Format(loc["Settings.CleanupPartialDetails"], FormatFailureDetails(result.Errors));
+            ShowResult(clean, loc["Settings.ImportClean"], message);
             ResultBar.ToolTip = AppEnvironment.LogDir;
             if (result.RestartRecommended)
-                await AskRestart(clean ? loc["Settings.ImportClean.Done"] : loc["Settings.CleanupPartial"]);
+                await AskRestart(clean ? loc["Settings.ImportClean.Done"] : message);
         }
         catch (Exception ex)
         {
