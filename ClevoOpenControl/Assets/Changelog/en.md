@@ -1,3 +1,6 @@
+## 0.0.3.16
+- Moved power limit decoding, GPU switch rules and power-limit validation to the Rust native core.
+
 ## 0.0.3.15
 - Audited the Rust core and optimized CRC32, fan curve evaluation and per-key matrix handling.
 
