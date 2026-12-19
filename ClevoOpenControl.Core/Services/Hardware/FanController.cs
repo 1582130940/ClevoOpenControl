@@ -18,13 +18,6 @@ public sealed class FanController : IDisposable
     private readonly DgpuPowerService _dgpu = new();
 
     private const int SampleIntervalMs = 1000;
-    private const double HysteresisBandC = 4.0;
-    private const double TempAttackAlpha = 0.45;
-    private const double TempReleaseAlpha = 0.15;
-    private const double MaxSlopeCPerSecond = 6.0;
-    private const double PredictionSeconds = 0.5;
-    private const double PredictionMinSlopeCPerSecond = 0.5;
-    private const double TargetDutyDeadbandPercent = 2.5;
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
@@ -290,18 +283,14 @@ public sealed class FanController : IDisposable
         // sustained; 4 °C hysteresis stops duty chatter when temperature hovers near a point.
         // The hard thermal guard below still uses the raw temperature reading.
         double cpuControlTemp = ApplyHysteresis(cpuSmoothed, ref _cpuHysteresisTemp);
-        double cpuPrediction = _cpuTempSlope >= PredictionMinSlopeCPerSecond
-            ? Math.Min(MaxSlopeCPerSecond, _cpuTempSlope) * PredictionSeconds
-            : 0;
+        double cpuPrediction = FanControlMathNative.PredictionOffset(_cpuTempSlope);
         double cpuEvalTemp = cpuControlTemp + cpuPrediction;
         double? gpuEvalTemp = null;
         if (_cachedGpuTemp.HasValue)
         {
             double gpuSmoothed = _gpuSmoothedTemp ?? _cachedGpuTemp.Value;
             double gpuControlTemp = ApplyHysteresis(gpuSmoothed, ref _gpuHysteresisTemp);
-            double gpuPrediction = _gpuTempSlope >= PredictionMinSlopeCPerSecond
-                ? Math.Min(MaxSlopeCPerSecond, _gpuTempSlope) * PredictionSeconds
-                : 0;
+            double gpuPrediction = FanControlMathNative.PredictionOffset(_gpuTempSlope);
             gpuEvalTemp = gpuControlTemp + gpuPrediction;
         }
         double cpuDuty;
@@ -322,9 +311,6 @@ public sealed class FanController : IDisposable
 
         double dt = Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.1, 1.5);
         _lastTickUtc = now;
-        double risingSlope = Math.Max(0, Math.Max(_cpuTempSlope, _gpuTempSlope));
-        double upRate = 25.0 + Math.Min(20.0, risingSlope * 8.0);
-        double downRate = maxTemp >= 80 ? 2.5 : 4.5;
         int count = Math.Clamp(caps.FanCount, 1, 4);
         double[] targets = new double[count];
         for (int i = 0; i < count; i++) targets[i] = target;
@@ -339,23 +325,16 @@ public sealed class FanController : IDisposable
         }
         else
         {
-            bool guardActive = maxTemp >= 86;
             for (int i = 0; i < count; i++)
             {
                 // A small deadband keeps the target steady when temperature hovers around a
                 // curve knee; thermal guard steps bypass it.
-                if (guardActive || Math.Abs(targets[i] - _targetDuties[i]) >= TargetDutyDeadbandPercent)
-                    _targetDuties[i] = targets[i];
+                _targetDuties[i] = FanControlMathNative.TargetWithDeadband(_targetDuties[i], targets[i], maxTemp);
             }
             for (int i = 0; i < count; i++)
             {
-                double cur = _currentDuties[i];
-                double diff = _targetDuties[i] - cur;
-                double rate = diff > 0
-                    ? (guardActive ? Math.Max(60.0, upRate) : upRate)
-                    : downRate; // % per second: responsive rise, gentle fall
-                double maxStep = rate * dt;
-                _currentDuties[i] = Math.Clamp(cur + Math.Clamp(diff, -maxStep, maxStep), 0, 100);
+                _currentDuties[i] = FanControlMathNative.SlewDuty(
+                    _currentDuties[i], _targetDuties[i], dt, _cpuTempSlope, _gpuTempSlope, maxTemp);
             }
         }
         int[] rounded = new int[count];
@@ -391,42 +370,14 @@ public sealed class FanController : IDisposable
         }
     }
 
-    private static double UpdateTemperatureFilter(double rawC, double dtSeconds, ref double? smoothed, ref double slope)
-    {
-        if (smoothed is null)
-        {
-            smoothed = rawC;
-            slope = 0;
-            return rawC;
-        }
-        double previous = smoothed.Value;
-        double alpha = rawC > previous ? TempAttackAlpha : TempReleaseAlpha;
-        double next = previous + alpha * (rawC - previous);
-        smoothed = next;
-        if (dtSeconds > 0.05)
-        {
-            double instant = Math.Clamp((next - previous) / dtSeconds, -MaxSlopeCPerSecond, MaxSlopeCPerSecond);
-            slope = slope * 0.6 + instant * 0.4;
-            // Never keep a positive prediction while the reading is already falling.
-            if (rawC <= previous && slope > 0) slope = 0;
-        }
-        return next;
-    }
+    private static double UpdateTemperatureFilter(double rawC, double dtSeconds, ref double? smoothed, ref double slope) =>
+        FanControlMathNative.UpdateTemperatureFilter(rawC, dtSeconds, ref smoothed, ref slope);
 
-    private static double ApplyHysteresis(double temperatureC, ref double? anchorC)
-    {
-        if (anchorC is null || temperatureC > anchorC.Value) anchorC = temperatureC;
-        else if (temperatureC <= anchorC.Value - HysteresisBandC) anchorC = temperatureC;
-        return anchorC.Value;
-    }
+    private static double ApplyHysteresis(double temperatureC, ref double? anchorC) =>
+        FanControlMathNative.ApplyHysteresis(temperatureC, ref anchorC);
 
-    private static double MathGuard(double curveDuty, double maxTemp)
-    {
-        double duty = curveDuty;
-        if (maxTemp >= 92) duty = 100;
-        else if (maxTemp >= 86) duty = Math.Max(duty, 80);
-        return Math.Clamp(duty, 0, 100);
-    }
+    private static double MathGuard(double curveDuty, double maxTemp) =>
+        FanControlMathNative.ThermalGuard(curveDuty, maxTemp);
 
     public void Dispose() => Dispose(restoreFirmwareAuto: true);
 
