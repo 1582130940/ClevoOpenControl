@@ -1,3 +1,6 @@
+## 0.0.3.26
+- Moved NVIDIA telemetry and power-limit output parsing to the Rust native core.
+
 ## 0.0.3.25
 - Moved release version and tag rules to the Rust native core.
 
