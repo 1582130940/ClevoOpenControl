@@ -1,3 +1,6 @@
+## 0.0.3.2
+- Moved fan curve calculation to the Rust native core.
+
 ## 0.0.3.1
 - Split DCHU protocol, OS hardware providers and trend history codec into focused modules.
 

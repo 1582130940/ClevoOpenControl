@@ -7,7 +7,16 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <CocNativeProfile Condition="'$(Configuration)' == 'Debug'">debug</CocNativeProfile>
+    <CocNativeProfile Condition="'$(Configuration)' != 'Debug'">release</CocNativeProfile>
+    <CocNativeDll>$(MSBuildThisFileDirectory)..\native\target\$(CocNativeProfile)\coc_native.dll</CocNativeDll>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(CocNativeDll)" Link="coc_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildCocNative" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="11.0.1" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.1" />
