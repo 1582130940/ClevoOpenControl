@@ -65,6 +65,7 @@ public static class SetupEngine
 
     public static int Run(SetupOptions options, Action<SetupReport>? report)
     {
+        lock (LogGate) LogBuffer.Clear();
         string baseDir = AppContext.BaseDirectory;
         _logFile = Path.Combine(AppEnvironment.LogDir, "setup-helper.log");
         try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
@@ -372,7 +373,7 @@ public static class SetupEngine
             return 0;
         }
         log(SetupText.T("LogRetry"));
-        code = RunProcess(setup, "-install", out output);
+        code = RunProcess(setup, arguments, out output);
         log(SetupText.T("LogExit", "PawnIO_setup.exe", code) + (string.IsNullOrWhiteSpace(output) ? string.Empty : " — " + Truncate(output, 300)));
         if (code is 0 or 183 or 3010)
         {
@@ -635,13 +636,28 @@ public static class SetupEngine
             };
             using var proc = Process.Start(psi);
             if (proc is null) { output = SetupText.T("ProcessFailedToStart"); return -1; }
-            string stdout = proc.StandardOutput.ReadToEnd();
-            string stderr = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(180_000)) { try { proc.Kill(true); } catch { } output = SetupText.T("ProcessTimeout"); return -2; }
+            // Drain both pipes concurrently so neither side can block on a full buffer.
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(180_000))
+            {
+                try { proc.Kill(true); } catch { }
+                try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
+                output = SetupText.T("ProcessTimeout");
+                return -2;
+            }
+            string stdout = ReadCompleted(stdoutTask);
+            string stderr = ReadCompleted(stderrTask);
             output = (stdout + " " + stderr).Trim();
             return proc.ExitCode;
         }
         catch (Exception ex) { output = ex.Message; return -1; }
+    }
+
+    private static string ReadCompleted(Task<string> task)
+    {
+        try { return task.Wait(2000) ? task.Result : string.Empty; }
+        catch { return string.Empty; }
     }
 
     private static bool DetectRebootRequired(string output)

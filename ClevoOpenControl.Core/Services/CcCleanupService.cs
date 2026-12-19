@@ -997,9 +997,18 @@ public sealed class CcCleanupService
             };
             using var proc = Process.Start(psi);
             if (proc is null) { error = "Failed to start PowerShell"; return lines; }
-            var stdout = proc.StandardOutput.ReadToEnd();
-            var stderr = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(timeoutSeconds * 1000)) { try { proc.Kill(true); } catch { } }
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            bool exited = proc.WaitForExit(timeoutSeconds * 1000);
+            if (!exited)
+            {
+                try { proc.Kill(true); } catch { }
+                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
+                error = "PowerShell timed out";
+                return lines;
+            }
+            var stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
+            var stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
             foreach (var line in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 lines.Add(line);
             if (!string.IsNullOrWhiteSpace(stderr)) error = stderr.Trim();
@@ -1022,9 +1031,17 @@ public sealed class CcCleanupService
             };
             using var proc = Process.Start(psi);
             if (proc is null) { output = "Failed to start process"; return -1; }
-            string stdout = proc.StandardOutput.ReadToEnd();
-            string stderr = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(timeoutMs)) { try { proc.Kill(true); } catch { } output = "Timeout"; return -2; }
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(timeoutMs))
+            {
+                try { proc.Kill(true); } catch { }
+                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
+                output = "Timeout";
+                return -2;
+            }
+            string stdout = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty;
+            string stderr = stderrTask.Wait(1000) ? stderrTask.Result : string.Empty;
             output = (stdout + " " + stderr).Trim();
             return proc.ExitCode;
         }

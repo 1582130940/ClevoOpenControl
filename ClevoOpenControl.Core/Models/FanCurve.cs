@@ -53,7 +53,7 @@ public sealed class FanCurve
     /// <summary>True when this curve is the built-in smooth 10-point template.</summary>
     public bool IsBuiltInTemplate()
     {
-        if (Points.Count != PointCount) return false;
+        if (Points is null || Points.Count != PointCount || Points.Any(p => p is null)) return false;
         var template = CreateDefaultPoints();
         for (int i = 0; i < PointCount; i++)
         {
@@ -66,7 +66,7 @@ public sealed class FanCurve
     /// <summary>True when this curve is still the untouched legacy Control Center default table.</summary>
     public bool IsControlCenterDefault()
     {
-        if (Points.Count != PointCount) return false;
+        if (Points is null || Points.Count != PointCount || Points.Any(p => p is null)) return false;
         var cc = CreateControlCenterDefaultPoints();
         for (int i = 0; i < PointCount; i++)
         {
@@ -76,10 +76,16 @@ public sealed class FanCurve
         return true;
     }
 
-    public FanCurve Clone() => new()
+    public FanCurve Clone()
     {
-        Points = Points.Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList(),
-    };
+        var points = Points ?? [];
+        return new FanCurve
+        {
+            Points = points.Select(p => p is null
+                ? new FanCurvePoint()
+                : new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList(),
+        };
+    }
 
     /// <summary>
     /// Returns a sanitized copy following the firmware edit rules: temperatures 0–100°C and
@@ -115,7 +121,8 @@ public sealed class FanCurve
     /// </summary>
     public void SmoothDuties(int passes = 5)
     {
-        if (Points.Count < 3) return;
+        if (Points is null || Points.Count < 3) return;
+        for (int i = 0; i < Points.Count; i++) Points[i] ??= new FanCurvePoint();
         passes = Math.Clamp(passes, 1, 8);
         for (int pass = 0; pass < passes; pass++)
         {
@@ -136,7 +143,8 @@ public sealed class FanCurve
     /// </summary>
     public double Evaluate(double temperatureC)
     {
-        var ordered = Points
+        var source = Points ?? [];
+        var ordered = source
             .Where(p => p is not null)
             .Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = Math.Clamp(p.Duty, MinDutyPercent, 100) })
             .OrderBy(p => p.Temperature)

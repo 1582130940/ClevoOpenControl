@@ -89,6 +89,9 @@ public sealed class PawnIoSmbusMemoryTemperature : IDisposable
                     try { owns = mutex.WaitOne(350); } catch (AbandonedMutexException) { owns = true; }
                 }
                 catch { mutex = null; }
+                // Never touch the SMBus without the cross-process mutex; another tool may be
+                // performing a transfer and a failed lock is a normal transient condition.
+                if (!owns) return false;
 
                 for (int address = SpdMinAddress; address <= SpdMaxAddress; address++)
                 {

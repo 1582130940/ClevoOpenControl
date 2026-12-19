@@ -609,13 +609,21 @@ public sealed partial class HardwareService : IDisposable
 
     private static bool ReadCcHotkeyFlag(string name)
     {
-        try { return Convert.ToString(Registry.CurrentUser.OpenSubKey(@"Software\hotkey")?.GetValue(name)) == "1"; }
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\hotkey");
+            return Convert.ToString(key?.GetValue(name)) == "1";
+        }
         catch { return false; }
     }
 
     private static string? ReadCcRegistry(string subKey, string value)
     {
-        try { return Registry.CurrentUser.OpenSubKey(subKey)?.GetValue(value)?.ToString(); }
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(subKey);
+            return key?.GetValue(value)?.ToString();
+        }
         catch { return null; }
     }
 }

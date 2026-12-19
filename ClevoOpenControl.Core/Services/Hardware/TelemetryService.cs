@@ -19,7 +19,8 @@ public sealed class TelemetryService : IDisposable
     private volatile bool _paused;
     private int _timerPollActive;
 
-    public TelemetrySnapshot Current { get; private set; } = new();
+    private TelemetrySnapshot _current = new();
+    public TelemetrySnapshot Current => Volatile.Read(ref _current);
     public event EventHandler<TelemetrySnapshot>? Updated;
     /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
     public bool Paused { get => _paused; set => _paused = value; }
@@ -44,12 +45,12 @@ public sealed class TelemetryService : IDisposable
     private void SeedNames()
     {
         var c = _hardware.Capabilities;
-        Current = new TelemetrySnapshot
+        Volatile.Write(ref _current, new TelemetrySnapshot
         {
             CpuName = string.IsNullOrWhiteSpace(c.CpuName) ? _hardware.Os.GetCpuName() : c.CpuName,
             GpuName = string.IsNullOrWhiteSpace(c.GpuName) ? _hardware.Os.GetGpuName() : c.GpuName,
             NpuName = c.NpuName,
-        };
+        });
     }
 
     public async Task PollOnceAsync()
@@ -59,7 +60,9 @@ public sealed class TelemetryService : IDisposable
         {
             if (_disposed || Paused) return;
             var os = _hardware.Os;
-            var snap = Current;
+            // Work on a private copy and publish it in one reference swap so readers never
+            // observe a half-updated snapshot.
+            var snap = Clone(Current);
             snap.Timestamp = DateTime.Now;
 
             snap.CpuUsagePercent = os.GetCpuUsagePercent();
@@ -271,6 +274,7 @@ public sealed class TelemetryService : IDisposable
                 snap.MemoryTemperatureC = memOk && memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
 
+            Volatile.Write(ref _current, snap);
             Updated?.Invoke(this, snap);
         }
         finally
@@ -278,6 +282,54 @@ public sealed class TelemetryService : IDisposable
             _gate.Release();
         }
     }
+
+    private static TelemetrySnapshot Clone(TelemetrySnapshot s) => new()
+    {
+        CpuName = s.CpuName,
+        CpuUsagePercent = s.CpuUsagePercent,
+        CpuFrequencyMhz = s.CpuFrequencyMhz,
+        CpuFanRpm = s.CpuFanRpm,
+        SystemFanRpm = s.SystemFanRpm,
+        CpuTemperatureC = s.CpuTemperatureC,
+        CpuPowerW = s.CpuPowerW,
+        CpuVoltageV = s.CpuVoltageV,
+        CpuCoreTemperaturesC = [.. s.CpuCoreTemperaturesC],
+        GpuName = s.GpuName,
+        GpuPowerState = s.GpuPowerState,
+        GpuUsagePercent = s.GpuUsagePercent,
+        GpuClockMhz = s.GpuClockMhz,
+        GpuMemoryClockMhz = s.GpuMemoryClockMhz,
+        GpuFanRpm = s.GpuFanRpm,
+        GpuTemperatureC = s.GpuTemperatureC,
+        GpuMemoryTemperatureC = s.GpuMemoryTemperatureC,
+        GpuPowerW = s.GpuPowerW,
+        GpuMemoryUsedMb = s.GpuMemoryUsedMb,
+        GpuMemoryTotalMb = s.GpuMemoryTotalMb,
+        NpuName = s.NpuName,
+        NpuUsagePercent = s.NpuUsagePercent,
+        PchTemperatureC = s.PchTemperatureC,
+        PchTemperatureSource = s.PchTemperatureSource,
+        BatteryStatus = s.BatteryStatus,
+        BatteryPercent = s.BatteryPercent,
+        BatteryChargeW = s.BatteryChargeW,
+        BatteryDischargeW = s.BatteryDischargeW,
+        BatteryVoltageV = s.BatteryVoltageV,
+        MemoryUsagePercent = s.MemoryUsagePercent,
+        MemoryUsedGb = s.MemoryUsedGb,
+        MemoryTotalGb = s.MemoryTotalGb,
+        MemoryModuleCount = s.MemoryModuleCount,
+        MemorySlotCount = s.MemorySlotCount,
+        MemoryType = s.MemoryType,
+        MemorySpeedMts = s.MemorySpeedMts,
+        MemoryTemperatureC = s.MemoryTemperatureC,
+        MemoryModules = [.. s.MemoryModules],
+        DiskUsagePercent = s.DiskUsagePercent,
+        DiskUsedGb = s.DiskUsedGb,
+        DiskTotalGb = s.DiskTotalGb,
+        DiskTemperatureC = s.DiskTemperatureC,
+        Disks = [.. s.Disks],
+        Timestamp = s.Timestamp,
+    };
 
     private static void ApplyMockTelemetry(TelemetrySnapshot snap)
     {
@@ -346,7 +398,6 @@ public sealed class TelemetryService : IDisposable
         try { _timer.Dispose(); } catch { }
         bool locked = false;
         try { locked = _gate.Wait(5000); } catch { }
-        if (!locked) return;
         try
         {
             try { _lhm.Dispose(); } catch { }
@@ -355,7 +406,7 @@ public sealed class TelemetryService : IDisposable
         finally
         {
             // Keep the semaphore alive: a late timer callback may still be unwinding.
-            try { _gate.Release(); } catch { }
+            if (locked) { try { _gate.Release(); } catch { } }
         }
     }
 }

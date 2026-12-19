@@ -40,6 +40,8 @@ public static class ThemeService
 
     public static void Apply(ThemePreference preference, Window window)
     {
+        window.Closed -= OnWindowClosed;
+        window.Closed += OnWindowClosed;
         try
         {
             switch (preference)
@@ -65,6 +67,13 @@ public static class ThemeService
             AppEnvironment.Log("Theme apply failed", ex);
         }
         ThemeApplied?.Invoke(null, EventArgs.Empty);
+    }
+
+    private static void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (sender is not Window window) return;
+        window.Closed -= OnWindowClosed;
+        try { SystemThemeWatcher.UnWatch(window); } catch { }
     }
 
     public static ApplicationTheme Resolve(ThemePreference preference) => preference switch
