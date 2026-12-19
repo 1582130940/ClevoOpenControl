@@ -7,8 +7,13 @@ name = "coc-abi"
 version = "0.0.3"
 dependencies = [
  "coc-core",
+ "coc-protocol",
 ]
 
 [[package]]
 name = "coc-core"
+version = "0.0.3"
+
+[[package]]
+name = "coc-protocol"
 version = "0.0.3"
