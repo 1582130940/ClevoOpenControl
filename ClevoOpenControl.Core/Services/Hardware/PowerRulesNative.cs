@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class PowerRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 16;
+    private const uint ExpectedAbiVersion = 17;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct PlState

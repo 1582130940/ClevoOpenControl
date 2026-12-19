@@ -93,76 +93,21 @@ public sealed partial class OsHardwareProvider : IDisposable
         }
     }
 
-    public static bool IsVirtualGpuName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        return name.Contains("Oray", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("GameViewer", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Basic Display", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Remote Display", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("Parsec", StringComparison.OrdinalIgnoreCase);
-    }
+    // GPU name normalization/classification lives in the Rust core (native/crates/coc-core/src/gpu_rules.rs).
+    public static bool IsVirtualGpuName(string name) => GpuRulesNative.IsVirtualGpuName(name);
 
     /// <summary>Removes marketing suffixes such as (TM)/(R) so vendor and model checks match consistently.</summary>
-    public static string NormalizeGpuName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-        string text = System.Text.RegularExpressions.Regex.Replace(name, @"\((?:TM|R)\)|[®™]", string.Empty,
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
-    }
+    public static string NormalizeGpuName(string? name) => GpuRulesNative.NormalizeGpuName(name);
 
-    public static bool GpuNamesMatch(string? a, string? b)
-    {
-        string na = NormalizeGpuName(a), nb = NormalizeGpuName(b);
-        if (na.Length == 0 || nb.Length == 0) return false;
-        return na.Equals(nb, StringComparison.OrdinalIgnoreCase) ||
-               na.Contains(nb, StringComparison.OrdinalIgnoreCase) ||
-               nb.Contains(na, StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool GpuNamesMatch(string? a, string? b) => GpuRulesNative.GpuNamesMatch(a, b);
 
-    public static bool IsNvidiaGpuName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        string n = NormalizeGpuName(name);
-        return n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("GeForce", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("Quadro", StringComparison.OrdinalIgnoreCase) ||
-               n.StartsWith("RTX ", StringComparison.OrdinalIgnoreCase) ||
-               n.StartsWith("GTX ", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsNvidiaGpuName(string name) => GpuRulesNative.IsNvidiaGpuName(name);
 
-    public static bool IsAmdGpuName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        string n = NormalizeGpuName(name);
-        return n.Contains("AMD", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("FirePro", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsAmdGpuName(string name) => GpuRulesNative.IsAmdGpuName(name);
 
-    public static bool IsIntelGpuName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        string n = NormalizeGpuName(name);
-        return n.Contains("Intel", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("Iris", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("UHD Graphics", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsIntelGpuName(string name) => GpuRulesNative.IsIntelGpuName(name);
 
-    public static bool IsDiscreteGpuName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (IsNvidiaGpuName(name)) return true;
-        string n = NormalizeGpuName(name);
-        if (n.Contains("FirePro", StringComparison.OrdinalIgnoreCase)) return true;
-        if (System.Text.RegularExpressions.Regex.IsMatch(n, @"\bRadeon\s+(?:RX|Pro)\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
-        // Intel Arc A/B-series discrete cards; "Arc Graphics" without a model is an integrated GPU.
-        return System.Text.RegularExpressions.Regex.IsMatch(n, @"\bArc(?:\s+Pro)?\s+[AB]\d",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    }
+    public static bool IsDiscreteGpuName(string name) => GpuRulesNative.IsDiscreteGpuName(name);
 
     /// <summary>Reads present Insyde ACPI bridge devices (ACPI\CLV0001 and ACPI\CLV0002) from the PnP registry.</summary>
     public List<AcpiBridgeDevice> GetAcpiBridgeDevices()

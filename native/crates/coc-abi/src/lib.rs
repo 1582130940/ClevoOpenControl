@@ -4,6 +4,7 @@
 use coc_core::battery_rules;
 use coc_core::cleanup_rules;
 use coc_core::fan_curve;
+use coc_core::gpu_rules;
 use coc_core::hardware_rules;
 use coc_core::fan_rules;
 use coc_core::fan_telemetry;
@@ -17,7 +18,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 17;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1571,6 +1572,73 @@ pub unsafe extern "C" fn coc_hw_build_keyboard_request(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn coc_gpu_is_virtual_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if gpu_rules::is_virtual_gpu_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_normalize_name(
+    text: *const u8,
+    len: i32,
+    out: *mut u8,
+    capacity: i32,
+) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return -1;
+    };
+    let normalized = gpu_rules::normalize_gpu_name(value);
+    write_utf8(&normalized, out, capacity)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_names_match(
+    a: *const u8,
+    a_len: i32,
+    b: *const u8,
+    b_len: i32,
+) -> i32 {
+    let (Some(left), Some(right)) = (utf8_arg(a, a_len), utf8_arg(b, b_len)) else {
+        return 0;
+    };
+    if gpu_rules::gpu_names_match(left, right) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_is_nvidia_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if gpu_rules::is_nvidia_gpu_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_is_amd_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if gpu_rules::is_amd_gpu_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_is_intel_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if gpu_rules::is_intel_gpu_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_gpu_is_discrete_name(text: *const u8, len: i32) -> i32 {
+    let Some(value) = utf8_arg(text, len) else {
+        return 0;
+    };
+    if gpu_rules::is_discrete_gpu_name(value) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -1734,6 +1802,35 @@ mod tests {
         assert_eq!(
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
+        );
+    }
+
+    #[test]
+    fn gpu_rules_abi_round_trip() {
+        let name = b"NVIDIA GeForce RTX(TM) 4090";
+        let mut normalized = [0u8; 128];
+        let n = unsafe { coc_gpu_normalize_name(name.as_ptr(), name.len() as i32, normalized.as_mut_ptr(), 128) };
+        assert_eq!(&normalized[..n as usize], b"NVIDIA GeForce RTX 4090");
+        assert_eq!(unsafe { coc_gpu_is_nvidia_name(name.as_ptr(), name.len() as i32) }, 1);
+        assert_eq!(unsafe { coc_gpu_is_discrete_name(name.as_ptr(), name.len() as i32) }, 1);
+        let radeon = b"AMD Radeon(TM) Graphics";
+        assert_eq!(unsafe { coc_gpu_is_amd_name(radeon.as_ptr(), radeon.len() as i32) }, 1);
+        assert_eq!(unsafe { coc_gpu_is_discrete_name(radeon.as_ptr(), radeon.len() as i32) }, 0);
+        let arc = b"Intel(R) Arc(TM) A770 Graphics";
+        assert_eq!(unsafe { coc_gpu_is_intel_name(arc.as_ptr(), arc.len() as i32) }, 1);
+        assert_eq!(unsafe { coc_gpu_is_discrete_name(arc.as_ptr(), arc.len() as i32) }, 1);
+        let virt = b"Parsec Virtual Display Adapter";
+        assert_eq!(unsafe { coc_gpu_is_virtual_name(virt.as_ptr(), virt.len() as i32) }, 1);
+        assert_eq!(
+            unsafe {
+                coc_gpu_names_match(
+                    b"NVIDIA GeForce RTX 4090".as_ptr(),
+                    22,
+                    b"NVIDIA GeForce RTX(TM) 4090".as_ptr(),
+                    26,
+                )
+            },
+            1
         );
     }
 
