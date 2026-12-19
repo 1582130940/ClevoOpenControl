@@ -21,6 +21,7 @@ public sealed class FanController : IDisposable
     private const int SampleIntervalMs = 1000;
     private FanCurve _cpuCurve = new();
     private FanCurve _gpuCurve = new();
+    private bool _legacyCurves;
     private volatile bool _active;
     private volatile bool _stopRequested;
     private bool _deactivatePending;
@@ -66,12 +67,21 @@ public sealed class FanController : IDisposable
     {
         lock (_curveLock)
         {
-            var cpu = curves.TryGetValue(0, out var cpuCurve) && cpuCurve is not null
-                ? cpuCurve.Normalized()
-                : new FanCurve().Normalized();
+            bool legacy = _hardware.Capabilities.HasLegacyFanTable;
+            FanCurve Normalize(FanCurve? curve)
+            {
+                if (legacy)
+                {
+                    var candidate = curve?.Clone() ?? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                    return candidate.NormalizeLegacy() ?? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                }
+                return (curve ?? new FanCurve()).Normalized();
+            }
+            var cpu = Normalize(curves.TryGetValue(0, out var cpuCurve) ? cpuCurve : null);
             var gpu = curves.TryGetValue(1, out var gpuCurve) && gpuCurve is not null
-                ? gpuCurve.Normalized()
+                ? Normalize(gpuCurve)
                 : cpu.Clone();
+            _legacyCurves = legacy;
             _cpuCurve = cpu;
             _gpuCurve = gpu;
         }
@@ -335,8 +345,11 @@ public sealed class FanController : IDisposable
         double gpuDuty;
         lock (_curveLock)
         {
-            cpuDuty = _cpuCurve.Evaluate(cpuEvalTemp);
-            gpuDuty = gpuEvalTemp.HasValue ? _gpuCurve.Evaluate(gpuEvalTemp.Value) : 0;
+            bool legacy = _legacyCurves;
+            cpuDuty = legacy ? _cpuCurve.EvaluateLegacyLinear(cpuEvalTemp) : _cpuCurve.Evaluate(cpuEvalTemp);
+            gpuDuty = gpuEvalTemp.HasValue
+                ? (legacy ? _gpuCurve.EvaluateLegacyLinear(gpuEvalTemp.Value) : _gpuCurve.Evaluate(gpuEvalTemp.Value))
+                : 0;
         }
         // An awake dGPU whose temperature cannot be read must not receive a low duty.
         if (caps.HasGpuFan && _gpuAwake && !_cachedGpuTemp.HasValue) gpuDuty = 100;
@@ -377,11 +390,12 @@ public sealed class FanController : IDisposable
         }
         int[] rounded = new int[count];
         bool changed = false;
+        int minDuty = _legacyCurves ? 0 : FanCurve.MinDutyPercent;
         for (int i = 0; i < count; i++)
         {
             double value = _currentDuties[i];
             if (!double.IsFinite(value)) value = 100;
-            rounded[i] = Math.Clamp((int)Math.Round(value), FanCurve.MinDutyPercent, 100);
+            rounded[i] = Math.Clamp((int)Math.Round(value), minDuty, 100);
             if (Math.Abs(rounded[i] - _lastWrittenDuties[i]) >= 2.0) changed = true;
         }
         _currentDuty = _currentDuties.Length > 0 ? _currentDuties.Max() : 0;

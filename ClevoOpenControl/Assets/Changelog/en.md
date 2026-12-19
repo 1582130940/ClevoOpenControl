@@ -1,3 +1,10 @@
+## 0.0.4.4
+- Add compatibility fallbacks for Control Center 3.x firmware: cached page 7 capability flags, classic 4-point DCHU 13/14 fan curves and legacy DCHU 118 charge thresholds.
+- Show legacy fan and charge modes in the UI, keep the EC-owned fan curve endpoints read-only and store legacy fan curves globally.
+- Classify battery condition as Healthy, Deteriorated or Replace from Control Center BatteryUtility thresholds without adding diagnostics or refresh features.
+- Move legacy fan curve encoding and battery condition classification into the Rust native core and update the native ABI to 21.
+- Migrate saved hardware settings when the model board or capability set changes and reset unsupported fan charge power and lighting settings with a startup notice.
+
 ## 0.0.4.3
 - Show battery manufacturer, device name, serial number, unique ID, chemistry and wear on the battery page.
 - Add a Settings toggle to display the VRAM chip frequency or effective data rate and normalize NVIDIA memory clock values.

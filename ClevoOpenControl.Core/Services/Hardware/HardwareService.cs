@@ -302,8 +302,18 @@ public sealed partial class HardwareService : IDisposable
             bool fanInfo = DchuProtocol.TryGetBuffer(13, out b13);
             if (!dchu && fanInfo) dchu = true;
             if (!dchu && !fanInfo) b12 = new byte[256];
-            byte[]? capValue = DchuProtocol.TryGetCapabilities(out var liveCap) ? liveCap : null;
-            return (dchu, b12, b13, fanInfo, capValue);
+            byte[]? capValue = null;
+            bool cachedCapability = false;
+            if (DchuProtocol.TryGetCapabilities(out var liveCap))
+            {
+                capValue = liveCap;
+            }
+            else if (DchuProtocol.TryGetCachedCapabilities(out var cachedCap))
+            {
+                capValue = cachedCap;
+                cachedCapability = true;
+            }
+            return (dchu, b12, b13, fanInfo, capValue, cachedCapability);
         });
         var pawnIoTask = Task.Run(() =>
         {
@@ -383,6 +393,9 @@ public sealed partial class HardwareService : IDisposable
         byte[] buf13 = dchuRaw.Item3;
         bool hasFanInfo = dchuRaw.Item4;
         byte[]? cap = dchuRaw.Item5;
+        bool usesCachedCapabilityPage = dchuRaw.Item6;
+        if (usesCachedCapabilityPage)
+            AppEnvironment.Log("DCHU live capability packet unavailable; using cached AppSettings page 7");
         bool extendedCap = cap is not null && cap[0] == 1;
         // Firmware feature flags (WMI 16/82/96/122). v1.0 capability packets carry live copies
         // at the same offsets as the cached page-7 layout; fall back to GetDCHU_Data_Integer.
@@ -498,6 +511,31 @@ public sealed partial class HardwareService : IDisposable
         }
         bool fanControl = hasDchu && !fanless && (hasFanInfo ? (fanMask != 0 || buf13[12] is >= 1 and <= 4) : buf12[2] != 0 || buf12[3] != 0 || buf12[16] != 0);
 
+        // Compatibility fallback: firmware without the 10-point package 40-43 table exposes
+        // the classic 4-point command 13/14 table instead. Prefer the modern table whenever a
+        // valid package 40 block can be read; only then probe the legacy layout.
+        bool hasLegacyFanTable = false;
+        int fanCurvePointCount = FanCurve.PointCount;
+        int fanCurveChannelCount = Math.Clamp(fanCount, 1, 4);
+        if (hasDchu && isClevoPlatform && fanControl && hasFanInfo)
+        {
+            bool modernFanTable = false;
+            if (DchuProtocol.HasPackageChannel && DchuProtocol.TryPackage(40, null, out var fanProbe))
+                modernFanTable = FanTableNative.IsValidTable(fanProbe, 0) || FanTableNative.IsValidTable(fanProbe, 128);
+            if (!modernFanTable && LegacyFanNative.TryDecode(buf13, out var legacyProbe))
+            {
+                int highest = -1;
+                for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+                    if (legacyProbe.Present[fan]) highest = fan;
+                if (highest >= 0)
+                {
+                    hasLegacyFanTable = true;
+                    fanCurvePointCount = FanCurve.LegacyPointCount;
+                    fanCurveChannelCount = Math.Min(LegacyFanNative.ChannelCount, highest + 1);
+                }
+            }
+        }
+
         // Turbo fan capability: page 4 offset 4 = 5 (MaxQ), offset 8 = Turbo enabled, or
         // package cmd4/sub1 [1,11,...] turbo duty readback.
         bool fanTurbo = false;
@@ -599,6 +637,7 @@ public sealed partial class HardwareService : IDisposable
             HasAmdGpu = hasAmdGpu,
             HasIntelGpu = hasIntelGpu,
             HasDchu = hasDchu,
+            UsesCachedCapabilityPage = usesCachedCapabilityPage,
             HasCcdchuService = hasCcdchuService,
             HasPawnIo = hasPawnIo,
             HasPowerModes = hasDchu,
@@ -622,6 +661,9 @@ public sealed partial class HardwareService : IDisposable
             HasFanTurbo = fanTurbo,
             HasTurboFanSwitch = hasTurboSwitch,
             HasFanOffsetControl = hasFanOffset,
+            HasLegacyFanTable = hasLegacyFanTable,
+            FanCurvePointCount = fanCurvePointCount,
+            FanCurveChannelCount = fanCurveChannelCount,
             HasNoiselessMode = noiselessMode,
             HasDtt = dttSupported,
             HasPl1Pl2 = pl1Pl2,
@@ -645,6 +687,7 @@ public sealed partial class HardwareService : IDisposable
             HasKeyboardSleepTimer = backend != KeyboardBackend.None,
             HasBattery = hasBattery,
             HasBatteryChargeMode = chargeInfo is not null,
+            BatteryChargeModeIsLegacy = chargeInfo?.IsLegacy == true,
             HasBatteryChargePower = hasBattery,
             HasBrightness = hasBrightness,
             HasBlueLightFilter = true,

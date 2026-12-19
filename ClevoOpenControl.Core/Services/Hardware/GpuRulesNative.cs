@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class GpuRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 20;
+    private const uint ExpectedAbiVersion = 21;
     private const int StackBufferLimit = 1024;
 
     private enum Rule

@@ -39,7 +39,7 @@ internal struct BatteryDerivedResult
 internal static class BatteryRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 20;
+    private const uint ExpectedAbiVersion = 21;
     private const int MaxCandidates = 16;
     internal const int PolicyOk = 0;
     internal const int PolicyInvalidRange = -1;
@@ -87,6 +87,10 @@ internal static class BatteryRulesNative
 
     [DllImport(Library, EntryPoint = "coc_battery_decode_date_number", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int DecodeDateNumberNative(long value, out int year, out int month, out int day);
+
+    [DllImport(Library, EntryPoint = "coc_battery_classify_health", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int ClassifyHealthNative(int hasHealth, double healthPercent,
+        int hasCycles, int cycleCount, int hasAge, double ageYears);
 
     internal static bool TryDecodeChargeMode(byte[] packet, out ChargeModeInfo info)
     {
@@ -194,6 +198,25 @@ internal static class BatteryRulesNative
 
     internal static bool TryDecodeBatteryDateNumber(long value, out int year, out int month, out int day) =>
         DecodeDateNumberNative(value, out year, out month, out day) != 0;
+
+    /// <summary>
+    /// Read-only condition classification absorbed from Control Center 3.x BatteryUtility
+    /// (battery.ini defaults). Returns Unknown when the available data cannot decide.
+    /// </summary>
+    internal static BatteryHealthState ClassifyBatteryHealth(bool hasHealth, double healthPercent,
+        int? cycleCount, double? ageYears)
+    {
+        int result = ClassifyHealthNative(hasHealth ? 1 : 0, healthPercent,
+            cycleCount.HasValue ? 1 : 0, cycleCount ?? 0,
+            ageYears.HasValue ? 1 : 0, ageYears ?? 0.0);
+        return result switch
+        {
+            1 => BatteryHealthState.Healthy,
+            2 => BatteryHealthState.Deteriorated,
+            3 => BatteryHealthState.Replace,
+            _ => BatteryHealthState.Unknown,
+        };
+    }
 
     internal static string StatusText(int statusCode) => statusCode switch
     {

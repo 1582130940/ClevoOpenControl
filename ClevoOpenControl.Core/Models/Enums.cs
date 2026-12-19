@@ -133,3 +133,15 @@ public enum VramClockDisplayMode
     Frequency = 0,
     Effective = 1,
 }
+
+/// <summary>
+/// Read-only battery condition derived from the Control Center 3.0/4.x BatteryUtility
+/// thresholds (battery.ini defaults). The vendor diagnostic/refresh worker is not reproduced.
+/// </summary>
+public enum BatteryHealthState
+{
+    Unknown = 0,
+    Healthy = 1,
+    Deteriorated = 2,
+    Replace = 3,
+}

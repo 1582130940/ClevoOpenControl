@@ -25,7 +25,8 @@ public static partial class DchuProtocol
     public static bool TryGetBuffer(int cmd, out byte[] buffer)
     {
         buffer = new byte[PacketSize];
-        if (cmd is not (12 or 13 or 18))
+        // 17 is the compatibility charge-threshold block read by Control Center 3.x EnergySave.
+        if (cmd is not (12 or 13 or 17 or 18))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Buffer({cmd}) is not an allowed read command");
             return false;
@@ -79,7 +80,8 @@ public static partial class DchuProtocol
     public static bool TryGetInteger(int cmd, out int value)
     {
         value = 0;
-        if (cmd is not (16 or 82 or 96 or 122))
+        // 119 is the compatibility packed charge policy read (enabled/start/stop).
+        if (cmd is not (16 or 82 or 96 or 119 or 122))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Integer({cmd}) is not an allowed read command");
             return false;
@@ -92,6 +94,15 @@ public static partial class DchuProtocol
                 if (!AllowCommandReadLocked()) return false;
                 int result = value;
                 int status = _getInteger(cmd, ref result);
+                if (cmd == 119)
+                {
+                    // Legacy charge read (Control Center 3.x): some DLL builds return the packed
+                    // data value as status while older builds echo the command ID and fill result.
+                    if (status <= 0) return false;
+                    if (status != cmd && status != result) return false;
+                    value = result;
+                    return true;
+                }
                 // Verified contract: GetDCHU_Data_Integer echoes the payload; 0 means failure.
                 if (status == 0 || status == cmd || status != result) return false;
                 value = result;
@@ -193,7 +204,9 @@ public static partial class DchuProtocol
                 string key = cmd switch
                 {
                     4 => $"pk04:{payload[1]}",
+                    14 => "fan14",
                     103 => $"kb103:{payload[3]:X2}",
+                    118 => $"sys118:{payload[3]}",
                     121 => $"sys121:{payload[3]}",
                     34 => "cmd34",
                     0x69 => "cmd69",
@@ -202,7 +215,9 @@ public static partial class DchuProtocol
                 int duplicateWindow = cmd switch
                 {
                     4 => 80,
+                    14 => 150,
                     103 => 15,
+                    118 => 120,
                     121 => 40,
                     34 => 100,
                     0x69 => 60,
@@ -399,11 +414,29 @@ public static partial class DchuProtocol
     {
         capabilityPacket = new byte[PacketSize];
         if (!TryPackage(8, CapabilityRequestPrefix, out var packet)) return false;
-        if (packet.All(b => b == 0)) return false;
-        // Known versions: 0.0 (legacy) or 1.0 (extended); other headers are rejected.
-        if (!(packet[0] == 0 && packet[1] == 0) && !(packet[0] == 1 && packet[1] == 0)) return false;
+        if (!IsValidCapabilityPacket(packet)) return false;
         capabilityPacket = packet;
         return true;
+    }
+
+    /// <summary>
+    /// Compatibility fallback: reads the cached AppSettings page 7 capability block used by
+    /// Control Center 3.x FanSpeedSetting when the live package 8 query is unavailable.
+    /// </summary>
+    public static bool TryGetCachedCapabilities(out byte[] capabilityPacket)
+    {
+        capabilityPacket = new byte[PacketSize];
+        if (!TryReadApp(7, 0, PacketSize, out var cached)) return false;
+        if (!IsValidCapabilityPacket(cached)) return false;
+        capabilityPacket = cached;
+        return true;
+    }
+
+    private static bool IsValidCapabilityPacket(byte[] packet)
+    {
+        if (packet.Length < PacketSize || packet.All(b => b == 0)) return false;
+        // Known versions: 0.0 (legacy) or 1.0 (extended); other headers are rejected.
+        return (packet[0] == 0 && packet[1] == 0) || (packet[0] == 1 && packet[1] == 0);
     }
 
     private static IntPtr AllocateOutput()

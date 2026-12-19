@@ -186,6 +186,7 @@ public partial class BatteryPage : UserControl
             MinChargeValue.Text = loc["Common.Dash"];
             BatteryVoltageValue.Text = loc["Common.Dash"];
             BatteryHealthValue.Text = loc["Common.Dash"];
+            BatteryHealthValue.ToolTip = null;
             BatteryCyclesValue.Text = loc["Common.Dash"];
             BatteryManufactureValue.Text = loc["Common.Dash"];
             BatteryDeviceText.Text = string.Empty;
@@ -230,10 +231,20 @@ public partial class BatteryPage : UserControl
         BatteryVoltageValue.Text = info.VoltageV.HasValue ? $"{info.VoltageV.Value:0.##} V" : loc["Common.Dash"];
         BatteryHealthRow.Visibility = Visibility.Visible;
         BatteryCycleRow.Visibility = Visibility.Visible;
-        BatteryHealthValue.Text = info.HealthPercent.HasValue ? $"{info.HealthPercent.Value:0.#}%" : loc["Common.Dash"];
-        BatteryHealthValue.ToolTip = info.HealthPercent.HasValue
+        string? healthStateText = info.HealthState == BatteryHealthState.Unknown
+            ? null
+            : loc[HealthStateKey(info.HealthState)];
+        BatteryHealthValue.Text = info.HealthPercent.HasValue
+            ? (healthStateText is null
+                ? $"{info.HealthPercent.Value:0.#}%"
+                : $"{info.HealthPercent.Value:0.#}% · {healthStateText}")
+            : loc["Common.Dash"];
+        string healthTip = info.HealthPercent.HasValue
             ? string.Format(loc["Battery.HealthTip"], info.FullChargeCapacityWh ?? 0, info.DesignCapacityWh ?? 0)
             : loc["Battery.HealthUnavailable"];
+        if (healthStateText is not null)
+            healthTip += "\n" + string.Format(loc["Battery.HealthStateTip"], healthStateText);
+        BatteryHealthValue.ToolTip = healthTip;
         BatteryCyclesValue.Text = info.CycleCount.HasValue ? info.CycleCount.Value.ToString() : loc["Common.Dash"];
         BatteryCyclesValue.ToolTip = info.CycleCount.HasValue ? loc["Battery.CycleTip"] : loc["Battery.CycleUnavailable"];
         BatteryManufactureValue.Text = info.ManufactureDate.HasValue
@@ -322,6 +333,14 @@ public partial class BatteryPage : UserControl
         return null;
     }
 
+    private static string HealthStateKey(BatteryHealthState state) => state switch
+    {
+        BatteryHealthState.Healthy => "Battery.HealthState.Healthy",
+        BatteryHealthState.Deteriorated => "Battery.HealthState.Deteriorated",
+        BatteryHealthState.Replace => "Battery.HealthState.Replace",
+        _ => "Battery.HealthState.Unknown",
+    };
+
     private static string FormatCapacity(double? wh, long? mah, LocalizationService loc)
     {
         if (wh.HasValue && wh.Value > 0) return $"{wh.Value:0.0} Wh";
@@ -338,6 +357,7 @@ public partial class BatteryPage : UserControl
             if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode)
             {
                 ChargeCard.Visibility = Visibility.Collapsed;
+                if (ChargeLegacyNote is not null) ChargeLegacyNote.Visibility = Visibility.Collapsed;
                 AdaptiveCardPanel.SetSpan(BatteryTrendCard, 2);
                 return;
             }
@@ -348,10 +368,16 @@ public partial class BatteryPage : UserControl
                 ChargeOptionsPanel.Visibility = Visibility.Collapsed;
                 ChargeUnavailableText.Visibility = Visibility.Visible;
                 ChargeUnavailableText.Text = _chargeReadFailed ? AppServices.Loc["Battery.ReadFailed"] : AppServices.Loc["Battery.NotSupported"];
+                if (ChargeLegacyNote is not null) ChargeLegacyNote.Visibility = Visibility.Collapsed;
                 return;
             }
             ChargeOptionsPanel.Visibility = Visibility.Visible;
             ChargeUnavailableText.Visibility = Visibility.Collapsed;
+            if (ChargeLegacyNote is not null)
+            {
+                ChargeLegacyNote.Text = AppServices.Loc["Battery.ChargeLegacyNote"];
+                ChargeLegacyNote.Visibility = info.IsLegacy ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             var starts = info.AllowedStarts.ToList();
             var stops = info.AllowedStops.ToList();
@@ -522,6 +548,7 @@ public partial class BatteryPage : UserControl
         BatteryChemistryLabel.Text = loc["Battery.Chemistry"];
         BatteryWearLabel.Text = loc["Battery.Wear"];
         ChargeTitle.Text = loc["Battery.Mode"];
+        ChargeLegacyNote.Text = loc["Battery.ChargeLegacyNote"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
         RbMaximumDesc.Text = loc["Battery.Mode.Maximum.Desc"];

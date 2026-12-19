@@ -756,9 +756,15 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode)
         {
             var mock = new Dictionary<int, FanCurve>();
-            for (int i = 0; i < Capabilities.FanCount; i++) mock[i] = new FanCurve();
+            for (int i = 0; i < Capabilities.FanCount; i++)
+            {
+                mock[i] = Capabilities.HasLegacyFanTable
+                    ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
+                    : new FanCurve();
+            }
             return mock;
         }
+        if (Capabilities.HasLegacyFanTable) return ReadLegacyFanCurvesCore();
         var tables = ReadFanTablesRaw();
         if (tables is null) return null;
         var result = new Dictionary<int, FanCurve>();
@@ -777,6 +783,32 @@ public sealed partial class HardwareService
                 };
             }
             result[i] = curve;
+        }
+        return result.Count > 0 ? result : null;
+    }
+
+    /// <summary>
+    /// Compatibility fallback: reads the classic 4-point fan curve table from command 13.
+    /// Three channels (CPU, GPU1, GPU2) live at offsets 0x10..0x27.
+    /// </summary>
+    private Dictionary<int, FanCurve>? ReadLegacyFanCurvesCore()
+    {
+        if (!DchuProtocol.TryGetBuffer(13, out var buf) || !LegacyFanNative.TryDecode(buf, out var decoded))
+            return null;
+        var result = new Dictionary<int, FanCurve>();
+        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        {
+            if (!decoded.Present[fan]) continue;
+            var curve = new FanCurve { Points = new List<FanCurvePoint>(FanCurve.LegacyPointCount) };
+            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
+            {
+                curve.Points.Add(new FanCurvePoint
+                {
+                    Temperature = decoded.Temperatures[fan, point],
+                    Duty = decoded.DutyPercent(fan, point),
+                });
+            }
+            result[fan] = curve;
         }
         return result.Count > 0 ? result : null;
     }
@@ -822,6 +854,7 @@ public sealed partial class HardwareService
             AppEnvironment.Log("Fan curve write rejected: EC is not in Custom fan mode");
             return false;
         }
+        if (Capabilities.HasLegacyFanTable) return WriteLegacyFanCurvesCore(curves);
         var raw = ReadFanTablesRaw();
         if (raw is null) return false;
         var tables = new byte[4][];
@@ -913,6 +946,86 @@ public sealed partial class HardwareService
                 AppEnvironment.Log($"Fan curve write verification failed: fan {i + 1} readback differs, rollback={(restored ? "ok" : "failed")}");
                 return false;
             }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Compatibility fallback: writes the classic 4-point fan curve via command 14.
+    /// Only middle points (T2/D2, T3/D3) and the R2 slope are sent; T1/T4 stay EC-owned.
+    /// The EC replaces the whole table, so live channels are merged and absent ones skipped.
+    /// </summary>
+    private bool WriteLegacyFanCurvesCore(IReadOnlyDictionary<int, FanCurve> curves)
+    {
+        if (!DchuProtocol.TryGetBuffer(13, out var before) || !LegacyFanNative.TryDecode(before, out var current))
+        {
+            AppEnvironment.Log("Legacy fan curve write failed: command 13 read unavailable");
+            return false;
+        }
+        var temps = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
+        var duties = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
+        var present = new bool[LegacyFanNative.ChannelCount];
+        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        {
+            present[fan] = current.Present[fan];
+            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
+            {
+                temps[fan, point] = current.Temperatures[fan, point];
+                duties[fan, point] = current.DutyPercent(fan, point);
+            }
+        }
+        var originalTemps = (int[,])temps.Clone();
+        var originalDuties = (int[,])duties.Clone();
+        var originalPresent = (bool[])present.Clone();
+        var modified = new bool[LegacyFanNative.ChannelCount];
+        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        {
+            if (!curves.TryGetValue(fan, out var curve) || curve is null) continue;
+            if (!current.Present[fan]) continue; // channel absent in the EC table; leave it alone
+            var normalized = curve.NormalizeLegacy();
+            if (normalized is null)
+            {
+                AppEnvironment.Log($"Legacy fan curve write rejected: fan {fan + 1} needs 4 points with T2 < T3 and non-decreasing duties");
+                return false;
+            }
+            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
+            {
+                temps[fan, point] = normalized.Points[point].Temperature;
+                duties[fan, point] = normalized.Points[point].Duty;
+            }
+            modified[fan] = true;
+        }
+        if (!modified.Any(m => m)) return false;
+        if (!LegacyFanNative.TryEncode(temps, duties, present, out var payload, out var encodeError))
+        {
+            AppEnvironment.Log($"Legacy fan curve write rejected: encode error {encodeError}");
+            return false;
+        }
+        byte[]? restorePayload = LegacyFanNative.TryEncode(originalTemps, originalDuties, originalPresent, out var restore, out _)
+            ? restore : null;
+        if (!DchuProtocol.TrySetData(14, payload, 256))
+        {
+            AppEnvironment.Log("Legacy fan curve write failed: command 14 rejected");
+            return false;
+        }
+        if (!DchuProtocol.TryGetBuffer(13, out var after) || !LegacyFanNative.TryDecode(after, out var readBack))
+        {
+            bool restored = restorePayload is not null && DchuProtocol.TrySetData(14, restorePayload, 256);
+            AppEnvironment.Log($"Legacy fan curve write verification failed: readback unavailable, rollback={(restored ? "ok" : "failed")}");
+            return false;
+        }
+        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        {
+            if (!present[fan]) continue;
+            int writeBase = 2 + fan * 4;
+            bool matches = readBack.Temperatures[fan, 1] == payload[writeBase]
+                && readBack.DutiesRaw[fan, 1] == payload[writeBase + 1]
+                && readBack.Temperatures[fan, 2] == payload[writeBase + 2]
+                && readBack.DutiesRaw[fan, 2] == payload[writeBase + 3];
+            if (matches) continue;
+            bool restored = restorePayload is not null && DchuProtocol.TrySetData(14, restorePayload, 256);
+            AppEnvironment.Log($"Legacy fan curve write verification failed: fan {fan + 1} readback differs, rollback={(restored ? "ok" : "failed")}");
+            return false;
         }
         return true;
     }

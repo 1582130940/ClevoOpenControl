@@ -189,6 +189,7 @@
                         <ui:Button x:Name="ChargeApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
                                    Click="ChargeApplyButton_Click" VerticalAlignment="Center" />
                     </Grid>
+                    <TextBlock x:Name="ChargeLegacyNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" />
                     <TextBlock x:Name="ChargeUnavailableText" Style="{StaticResource SubtleTextStyle}" Visibility="Collapsed" Margin="0,0,0,8" />
                     <StackPanel x:Name="ChargeOptionsPanel">
                         <UniformGrid Columns="3">

@@ -33,6 +33,11 @@ public sealed class HardwareCapabilities
     /// <summary>True only when a Clevo ACPI bridge or Clevo PCI subsystem vendor (0x1558) is present.</summary>
     public bool IsClevoPlatform { get; set; }
     public bool HasDchu { get; set; }
+    /// <summary>
+    /// Compatibility fallback: the live package 4/8 capability query was unavailable, so flags
+    /// came from the cached AppSettings page 7 block read by Control Center 3.0.
+    /// </summary>
+    public bool UsesCachedCapabilityPage { get; set; }
     public bool HasCcdchuService { get; set; }
     public bool HasPawnIo { get; set; }
     public bool HasPowerModes { get; set; }
@@ -60,6 +65,15 @@ public sealed class HardwareCapabilities
     public bool HasFanTurbo { get; set; }
     public bool HasTurboFanSwitch { get; set; }
     public bool HasFanOffsetControl { get; set; }
+    /// <summary>
+    /// Compatibility fallback: firmware lacks the 10-point table capability bit and exposes the
+    /// classic 4-point DCHU command 13/14 fan table instead.
+    /// </summary>
+    public bool HasLegacyFanTable { get; set; }
+    /// <summary>Editable fan curve point count (10 = package 40-43, 4 = legacy command 13/14, 0 = unavailable).</summary>
+    public int FanCurvePointCount { get; set; } = 10;
+    /// <summary>Fan channels exposed by the selected fan curve table (legacy command 13/14 has at most 3).</summary>
+    public int FanCurveChannelCount { get; set; } = 2;
     public bool HasNoiselessMode { get; set; }
     /// <summary>Firmware declares Dynamic Tuning (DCHU 121/25 bit 7).</summary>
     public bool HasDtt { get; set; }
@@ -90,6 +104,12 @@ public sealed class HardwareCapabilities
 
     public bool HasBattery { get; set; }
     public bool HasBatteryChargeMode { get; set; }
+    /// <summary>
+    /// Compatibility fallback: FlexiCharger package 30/31 is unavailable and charge thresholds
+    /// come from DCHU integer 119 (Control Center 3.x EnergySave protocol), with package 17
+    /// bytes 208/209 as a secondary read and DCHU 118 sub-commands 5/6 for writes.
+    /// </summary>
+    public bool BatteryChargeModeIsLegacy { get; set; }
     public bool HasBatteryChargePower { get; set; }
 
     public bool HasBrightness { get; set; }
@@ -237,6 +257,7 @@ public sealed class BatteryDetailedInfo
     public double? DischargeRateW { get; set; }
     public double? VoltageV { get; set; }
     public double? HealthPercent { get; set; }
+    public BatteryHealthState HealthState { get; set; }
     public int? CycleCount { get; set; }
     public DateTime? ManufactureDate { get; set; }
     public string? Manufacturer { get; set; }
@@ -257,6 +278,8 @@ public sealed class ChargeModeInfo
     public int StopPercent { get; set; }
     public IReadOnlyList<int> AllowedStarts { get; set; } = [];
     public IReadOnlyList<int> AllowedStops { get; set; } = [];
+    /// <summary>Compatibility fallback values read from package 17 instead of FlexiCharger package 30.</summary>
+    public bool IsLegacy { get; set; }
 }
 
 public sealed class GpuSwitchInfo

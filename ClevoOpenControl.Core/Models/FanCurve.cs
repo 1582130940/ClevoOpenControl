@@ -8,15 +8,19 @@ public sealed class FanCurvePoint
 }
 
 /// <summary>
-/// Editable 10-point fan curve for one fan. The firmware table is fixed at 10 levels
+/// Fan curve for one fan. The modern firmware table is fixed at 10 levels
 /// (10 up temperatures, 10 down temperatures, 10 up RPMs and 10 down RPMs), so more
-/// breakpoints cannot be written to the EC. Evaluation uses monotone cubic Hermite
-/// interpolation (PCHIP), which produces a smooth curve without overshoot between points.
-/// The curve math lives in the portable Rust core (native/crates/coc-core).
+/// breakpoints cannot be written to the EC. A compatibility fallback uses the classic
+/// 4-point command 13/14 table; only its middle two points (indices 1 and 2) are writable.
+/// Evaluation of 10-point curves uses monotone cubic Hermite interpolation (PCHIP), which
+/// produces a smooth curve without overshoot between points. The curve math lives in the
+/// portable Rust core (native/crates/coc-core).
 /// </summary>
 public sealed class FanCurve
 {
     public const int PointCount = 10;
+    /// <summary>Compatibility fallback point count for the classic DCHU command 13/14 table.</summary>
+    public const int LegacyPointCount = 4;
     /// <summary>Firmware editing floor (20%): keeps both fans turning at the lowest level.</summary>
     public const int MinDutyPercent = 20;
     public const int MaxTemperatureC = 100;
@@ -38,6 +42,18 @@ public sealed class FanCurve
     /// <summary>The legacy Control Center default 10-point table (used only as a firmware fallback).</summary>
     public static List<FanCurvePoint> CreateControlCenterDefaultPoints() =>
         FanCurveNative.GetDefaultPoints(controlCenter: true).ToList();
+
+    /// <summary>
+    /// Compatibility default for the classic 4-point table, matching the CC3 FanSpeedSetting
+    /// validation fallback (T1=40,D1=50; T2=60,D2=60; T3=80,D3=70; T4=100,D4=100).
+    /// </summary>
+    public static List<FanCurvePoint> CreateLegacyDefaultPoints() =>
+    [
+        new FanCurvePoint { Temperature = 40, Duty = 50 },
+        new FanCurvePoint { Temperature = 60, Duty = 60 },
+        new FanCurvePoint { Temperature = 80, Duty = 70 },
+        new FanCurvePoint { Temperature = 100, Duty = 100 },
+    ];
 
     /// <summary>True when this curve is the built-in smooth 10-point template.</summary>
     public bool IsBuiltInTemplate()
@@ -108,6 +124,61 @@ public sealed class FanCurve
                 points.Add(new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty });
         }
         return FanCurveNative.Evaluate(points, temperatureC);
+    }
+
+    /// <summary>
+    /// Compatibility sanitizer for the classic 4-point table. The EC only stores the middle two
+    /// points; the first and last points stay firmware-owned and are preserved as read (they may
+    /// be zero on partially populated channels). Returns null when the editable middle points
+    /// are not a valid rising pair or the middle duties decrease.
+    /// </summary>
+    public FanCurve? NormalizeLegacy()
+    {
+        if (Points is null || Points.Count != LegacyPointCount || Points.Any(p => p is null)) return null;
+        var points = Points.Select(p => new FanCurvePoint
+        {
+            Temperature = Math.Clamp(p.Temperature, 0, MaxTemperatureC),
+            Duty = Math.Clamp(p.Duty, 0, 100),
+        }).ToList();
+        if (points[1].Temperature <= 0 ||
+            points[2].Temperature <= points[1].Temperature ||
+            points[2].Temperature > MaxTemperatureC)
+            return null;
+        if (points[0].Temperature > 0 && points[1].Temperature <= points[0].Temperature) return null;
+        if (points[3].Temperature > 0 && points[2].Temperature >= points[3].Temperature) return null;
+        if (points[2].Duty < points[1].Duty) return null;
+        return new FanCurve { Points = points };
+    }
+
+    /// <summary>
+    /// Compatibility preview evaluator for the legacy 4-point table. The firmware interpolates
+    /// its 4 points directly; do not apply the 10-point PCHIP template rules or thermal guard.
+    /// </summary>
+    public double EvaluateLegacyLinear(double temperatureC)
+    {
+        var points = (Points ?? [])
+            .Where(p => p is not null)
+            .Select(p => new FanCurvePoint { Temperature = Math.Clamp(p.Temperature, 0, MaxTemperatureC), Duty = Math.Clamp(p.Duty, 0, 100) })
+            .ToList();
+        // A zero temperature on an endpoint is the EC's "not populated" marker; ignore it
+        // when real curve points exist.
+        var populated = points.Where(p => p.Temperature > 0).OrderBy(p => p.Temperature).ToList();
+        if (populated.Count > 0) points = populated;
+        else points = points.OrderBy(p => p.Temperature).ToList();
+        if (points.Count == 0) return 0;
+        if (temperatureC <= points[0].Temperature) return points[0].Duty;
+        if (temperatureC >= points[^1].Temperature) return points[^1].Duty;
+        for (int i = 1; i < points.Count; i++)
+        {
+            if (temperatureC > points[i].Temperature) continue;
+            var a = points[i - 1];
+            var b = points[i];
+            int span = b.Temperature - a.Temperature;
+            if (span <= 0) return b.Duty;
+            double t = (temperatureC - a.Temperature) / span;
+            return Math.Clamp(a.Duty + (b.Duty - a.Duty) * t, 0, 100);
+        }
+        return points[^1].Duty;
     }
 }
 

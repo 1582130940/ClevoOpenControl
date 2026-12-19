@@ -97,6 +97,12 @@ internal static class Program
         };
         foreach (var (name, value) in featureFlags)
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
+        if (caps.HasLegacyFanTable)
+            Console.WriteLine($"  fan curves             legacy 4-point ({caps.FanCurveChannelCount} channels)");
+        if (caps.BatteryChargeModeIsLegacy)
+            Console.WriteLine("  charge mode            legacy DCHU 118");
+        if (caps.UsesCachedCapabilityPage)
+            Console.WriteLine("  capability source      cached AppSettings page 7");
         if (caps.HasEppControl)
             Console.WriteLine($"  EPP range              {caps.EppMin}-{caps.EppMax} step {caps.EppIncrement}");
         foreach (var cpuClass in caps.ProcessorClasses)

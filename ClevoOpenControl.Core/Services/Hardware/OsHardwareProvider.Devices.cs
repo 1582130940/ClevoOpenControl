@@ -422,6 +422,11 @@ public sealed partial class OsHardwareProvider
 
             var derived = BatteryRulesNative.DeriveBattery(designMWh, fullMWh, remainingMWh, voltageV,
                 designVoltageMv, percent, charging, discharging, online, batteryStatus);
+            double? ageYears = manufactureDate.HasValue
+                ? BatteryAgeYears(manufactureDate.Value, DateTime.Now)
+                : null;
+            var healthState = BatteryRulesNative.ClassifyBatteryHealth(
+                derived.HasHealth != 0, derived.HealthPercent, cycleCount, ageYears);
             return new BatteryDetailedInfo
             {
                 Percent = percent,
@@ -438,6 +443,7 @@ public sealed partial class OsHardwareProvider
                 DischargeRateW = dischargeRateW,
                 VoltageV = derived.HasVoltage != 0 ? derived.VoltageV : null,
                 HealthPercent = derived.HasHealth != 0 ? derived.HealthPercent : null,
+                HealthState = healthState,
                 CycleCount = cycleCount,
                 ManufactureDate = manufactureDate,
                 Manufacturer = manufacturer,
@@ -454,6 +460,16 @@ public sealed partial class OsHardwareProvider
             AppEnvironment.Log("Battery details read failed", ex);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Control Center 3.x BatteryUtility age formula: packed dates are
+    /// `(year - 1980) * 512 + month * 32 + day` and the difference is divided by 512.
+    /// </summary>
+    private static double BatteryAgeYears(DateTime manufactured, DateTime now)
+    {
+        static double Encode(DateTime value) => (value.Year - 1980) * 512 + value.Month * 32 + value.Day;
+        return Math.Round((Encode(now) - Encode(manufactured)) / 512.0, 1);
     }
 
     // ---------------------------------------------------------------------

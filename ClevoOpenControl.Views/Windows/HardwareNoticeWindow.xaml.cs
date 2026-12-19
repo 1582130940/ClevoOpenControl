@@ -6,8 +6,9 @@ using FluentWindow = Wpf.Ui.Controls.FluentWindow;
 namespace ClevoOpenControl.Views;
 
 /// <summary>
-/// Startup hardware notice shown when the Clevo Insyde ACPI bridge is missing or the detected
-/// model/board differs from the previous run. Dismissing it keeps the app in capability-gated mode.
+/// Startup hardware notice shown when the Clevo Insyde ACPI bridge is missing, the detected
+/// model/board/capabilities differ from the previous run, or saved settings were migrated for
+/// the current hardware. Dismissing it keeps the app in capability-gated mode.
 /// </summary>
 public partial class HardwareNoticeWindow : FluentWindow
 {

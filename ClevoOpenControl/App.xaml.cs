@@ -237,10 +237,36 @@ public partial class App : Application
             var caps = AppServices.Hardware.Capabilities;
             var hardwareReport = HardwareEnvironment.Evaluate(caps,
                 settings.LastHardwareModel, settings.LastHardwareBoard, settings.LastHardwareAcpi);
-            ShowHardwareNoticeIfNeeded(hardwareReport, settings);
+            string capabilitySignature = HardwareConfigMigrator.BuildCapabilitySignature(caps);
+            bool hadCapabilitySnapshot = !string.IsNullOrWhiteSpace(settings.LastHardwareCapabilitySignature);
+            bool capabilityChanged = hadCapabilitySnapshot &&
+                !string.Equals(settings.LastHardwareCapabilitySignature, capabilitySignature, StringComparison.Ordinal);
+            bool hardwareChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged || capabilityChanged;
+            bool supportedHardware = caps.IsClevoPlatform && caps.HasDchu && hardwareReport.AcpiComplete;
+            HardwareConfigMigrationResult? migration = null;
+            if (hardwareChanged && supportedHardware)
+            {
+                try
+                {
+                    var chargeInfo = caps.HasBatteryChargeMode ? AppServices.Hardware.GetChargeModeInfo() : null;
+                    migration = HardwareConfigMigrator.Migrate(settings, caps, chargeInfo,
+                        settings.LastLegacyFanTable, hadCapabilitySnapshot);
+                    if (migration.Changed)
+                        AppEnvironment.Log("Hardware configuration migrated: " +
+                            string.Join(", ", migration.Changes.Select(c => c.Key)));
+                }
+                catch (Exception ex) { AppEnvironment.Log("Hardware configuration migration failed", ex); }
+            }
+            ShowHardwareNoticeIfNeeded(hardwareReport, settings, migration, capabilityChanged);
             settings.LastHardwareModel = caps.Model ?? string.Empty;
             settings.LastHardwareBoard = caps.BoardName ?? string.Empty;
             settings.LastHardwareAcpi = ClevoHardware.BuildSignature(hardwareReport.CurrentAcpiIds);
+            if (supportedHardware)
+            {
+                settings.LastHardwareCapabilitySignature = capabilitySignature;
+                settings.LastLegacyFanTable = caps.HasLegacyFanTable;
+                settings.LastLegacyChargeMode = caps.BatteryChargeModeIsLegacy;
+            }
             AppServices.Settings.Save();
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
@@ -257,14 +283,15 @@ public partial class App : Application
                 {
                     // The EC custom table resets on reboot; restore the saved per-mode curve
                     // before handing control to the active scheduler or back to firmware.
+                    var startupCurves = AppServices.GetFanCurvesForMode(settings, startupPowerMode);
                     try
                     {
-                        if (!AppServices.Hardware.WriteFanCurves(settings.GetFanCurves(startupPowerMode)))
+                        if (!AppServices.Hardware.WriteFanCurves(startupCurves))
                             AppEnvironment.Log("Fan curve startup restore failed");
                     }
                     catch (Exception ex) { AppEnvironment.Log("Fan curve startup restore failed", ex); }
                     if (settings.ActiveFanControl)
-                        AppServices.FanController.Activate(settings.GetFanCurves(startupPowerMode));
+                        AppServices.FanController.Activate(startupCurves);
                     else
                         AppServices.Hardware.RestoreFirmwareFanAuto();
                 }
@@ -456,11 +483,12 @@ public partial class App : Application
     private static string JoinHardwareIds(IEnumerable<string> ids) =>
         string.Join(AppServices.Loc["Common.ListSeparator"], ids);
 
-    private static void ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings)
+    private static void ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings,
+        HardwareConfigMigrationResult? migration, bool capabilityChanged)
     {
         bool missing = report.MissingAcpiIds.Count > 0;
-        bool changed = report.ModelChanged || report.BoardChanged;
-        if (!missing && !changed) return;
+        bool changed = report.ModelChanged || report.BoardChanged || capabilityChanged;
+        if (!missing && !changed && migration is not { Changed: true }) return;
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
         string title = loc["HardwareNotice.Title"];
@@ -479,6 +507,21 @@ public partial class App : Application
             heading = loc["HardwareNotice.Heading.Unsupported"];
             subtitle = loc["HardwareNotice.Subtitle.Unsupported"];
             body = string.Format(loc["HardwareNotice.Body.Unsupported"], JoinHardwareIds(report.MissingAcpiIds));
+        }
+        else if (migration is { Changed: true })
+        {
+            heading = loc["HardwareNotice.Heading.Migrated"];
+            subtitle = loc["HardwareNotice.Subtitle.Migrated"];
+            var changes = migration.Changes
+                .Select(c => "• " + loc["HardwareNotice.Migration." + c.Key])
+                .ToArray();
+            body = loc["HardwareNotice.Body.Migrated"] + Environment.NewLine + string.Join(Environment.NewLine, changes);
+        }
+        else if (capabilityChanged && !report.ModelChanged && !report.BoardChanged)
+        {
+            heading = loc["HardwareNotice.Heading.Changed"];
+            subtitle = loc["HardwareNotice.Subtitle.CapabilitiesChanged"];
+            body = loc["HardwareNotice.Body.CapabilitiesChanged"];
         }
         else
         {
@@ -501,7 +544,9 @@ public partial class App : Application
         }
         AppEnvironment.Log(missing
             ? $"Hardware notice: missing ACPI devices [{JoinHardwareIds(report.MissingAcpiIds)}], previous [{JoinHardwareIds(report.PreviousAcpiIds)}], model={currentModel}, board={currentBoard}"
-            : $"Hardware notice: model/board changed, model={currentModel}, board={currentBoard}");
+            : migration is { Changed: true }
+                ? $"Hardware migration notice: model={currentModel}, board={currentBoard}, changes=[{string.Join(", ", migration.Changes.Select(c => c.Key))}]"
+                : $"Hardware notice: hardware changed, model={currentModel}, board={currentBoard}");
         try
         {
             ApplicationResourceLoader.EnsureLoaded();
@@ -831,7 +876,7 @@ public partial class App : Application
             }
             var powerMode = hw.GetPowerMode();
             var (activeControl, curves) = AppServices.Settings.Read(s =>
-                (s.ActiveFanControl, s.GetFanCurves(powerMode)));
+                (s.ActiveFanControl, AppServices.GetFanCurvesForMode(s, powerMode)));
             if (activeControl)
             {
                 if (modeReset && !hw.WriteFanCurves(curves))

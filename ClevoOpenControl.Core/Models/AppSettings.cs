@@ -13,7 +13,7 @@ public sealed class AppSettings
     public const int DefaultOsdDurationMs = 2000;
     public int OsdDurationMs { get; set; } = DefaultOsdDurationMs; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 13;
+    public int SettingsSchema { get; set; } = 14;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
@@ -49,6 +49,11 @@ public sealed class AppSettings
     public int FanOffsetPercent { get; set; }
     /// <summary>Custom fan curves stored separately per power mode and per fan (CC profile_Fan.xml layout).</summary>
     public Dictionary<PowerMode, Dictionary<int, FanCurve>> CustomFanCurvesByMode { get; set; } = CreateDefaultFanCurvesByMode();
+    /// <summary>
+    /// Compatibility fallback: saved 4-point curves for firmware using DCHU command 13/14
+    /// instead of the modern 10-point package 40-43 table. The EC table is global, not per mode.
+    /// </summary>
+    public Dictionary<int, FanCurve> LegacyFanCurves { get; set; } = CreateDefaultLegacyFanCurves();
 
     /// <summary>Single-curve settings used before 0.0.1.9; migrated into every power mode on load.</summary>
     [JsonPropertyName("CustomFanCurves")]
@@ -74,6 +79,15 @@ public sealed class AppSettings
     public string LastHardwareModel { get; set; } = string.Empty;
     public string LastHardwareBoard { get; set; } = string.Empty;
     public string LastHardwareAcpi { get; set; } = string.Empty;
+    /// <summary>
+    /// Snapshot of the last supported hardware capability set used to detect firmware/hardware
+    /// changes and migrate saved settings even when the model and board strings are unchanged.
+    /// </summary>
+    public string LastHardwareCapabilitySignature { get; set; } = string.Empty;
+    /// <summary>Previous fan table format (false = 10-point, true = classic 4-point) for migration direction.</summary>
+    public bool LastLegacyFanTable { get; set; }
+    /// <summary>Previous battery charge interface (true = legacy DCHU 118) for migration diagnostics.</summary>
+    public bool LastLegacyChargeMode { get; set; }
     public string LastNotifiedVersion { get; set; } = string.Empty;
     public bool CcConfigImported { get; set; }
     public bool UnsupportedConfigsCleaned { get; set; }
@@ -91,6 +105,14 @@ public sealed class AppSettings
         var result = new Dictionary<PowerMode, Dictionary<int, FanCurve>>();
         foreach (PowerMode mode in Enum.GetValues<PowerMode>())
             result[mode] = CreateDefaultFanCurves();
+        return result;
+    }
+
+    public static Dictionary<int, FanCurve> CreateDefaultLegacyFanCurves()
+    {
+        var result = new Dictionary<int, FanCurve>();
+        for (int i = 0; i < 3; i++)
+            result[i] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
         return result;
     }
 
@@ -138,6 +160,33 @@ public sealed class AppSettings
                 target[i] = old.Clone();
         }
         CustomFanCurvesByMode[mode] = target;
+    }
+
+    /// <summary>Returns the compatibility 4-point fan curves, repairing missing channels.</summary>
+    public Dictionary<int, FanCurve> GetLegacyFanCurves()
+    {
+        LegacyFanCurves ??= CreateDefaultLegacyFanCurves();
+        for (int i = 0; i < 3; i++)
+        {
+            if (!LegacyFanCurves.TryGetValue(i, out var curve) || curve is null || curve.Points.Count != FanCurve.LegacyPointCount)
+                LegacyFanCurves[i] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+        }
+        return LegacyFanCurves;
+    }
+
+    /// <summary>Stores compatibility 4-point curves; untouched fans keep their previous curve.</summary>
+    public void SetLegacyFanCurves(IReadOnlyDictionary<int, FanCurve> curves)
+    {
+        var existing = GetLegacyFanCurves();
+        var target = new Dictionary<int, FanCurve>();
+        for (int i = 0; i < 3; i++)
+        {
+            if (curves.TryGetValue(i, out var curve) && curve is not null && curve.Points.Count == FanCurve.LegacyPointCount)
+                target[i] = curve.Clone();
+            else if (existing.TryGetValue(i, out var old) && old is not null)
+                target[i] = old.Clone();
+        }
+        LegacyFanCurves = target;
     }
 
 }

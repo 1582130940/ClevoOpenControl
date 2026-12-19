@@ -315,6 +315,71 @@ pub fn derive_battery(
     derived
 }
 
+pub const HEALTH_UNKNOWN: i32 = 0;
+pub const HEALTH_HEALTHY: i32 = 1;
+pub const HEALTH_DETERIORATED: i32 = 2;
+pub const HEALTH_REPLACE: i32 = 3;
+
+/// Read-only battery condition classification absorbed from Control Center 3.x
+/// BatteryUtility (battery.ini defaults). Only the classification is reproduced;
+/// the vendor diagnostic/refresh worker is intentionally not implemented.
+///
+/// Thresholds:
+/// - Replace: capacity <= 65%, cycles >= 700, age >= 7 years, or
+///   (65% < capacity <= 70% and 600 <= cycles < 700).
+/// - Deteriorated: 6 <= age < 7 years (the active Warning=F criterion used by
+///   Control Center 3.x), or data is present but does not satisfy Healthy.
+/// - Healthy: (capacity > 85% and cycles < 560) or
+///   (80% < capacity <= 85% and cycles < 500).
+pub fn classify_battery_health(
+    has_health: bool,
+    health_percent: f64,
+    has_cycles: bool,
+    cycle_count: i32,
+    has_age: bool,
+    age_years: f64,
+) -> i32 {
+    if !has_health && !has_cycles && !has_age {
+        return HEALTH_UNKNOWN;
+    }
+    let capacity = if has_health && health_percent.is_finite() {
+        Some(health_percent.round() as i32)
+    } else {
+        None
+    };
+    let cycles = if has_cycles {
+        Some(cycle_count.max(0))
+    } else {
+        None
+    };
+    let age = if has_age && age_years.is_finite() {
+        Some(age_years)
+    } else {
+        None
+    };
+
+    let replace = capacity.map_or(false, |c| c <= 65)
+        || cycles.map_or(false, |c| c >= 700)
+        || age.map_or(false, |a| a >= 7.0)
+        || (capacity.map_or(false, |c| c > 65 && c <= 70)
+            && cycles.map_or(false, |c| (600..700).contains(&c)));
+    if replace {
+        return HEALTH_REPLACE;
+    }
+    if age.map_or(false, |a| (6.0..7.0).contains(&a)) {
+        return HEALTH_DETERIORATED;
+    }
+    let (Some(cap), Some(cyc)) = (capacity, cycles) else {
+        return HEALTH_UNKNOWN;
+    };
+    let healthy = (cap > 85 && cyc < 560) || (cap > 80 && cap <= 85 && cyc < 500);
+    if healthy {
+        HEALTH_HEALTHY
+    } else {
+        HEALTH_DETERIORATED
+    }
+}
+
 fn days_in_month(year: i32, month: i32) -> i32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -507,6 +572,26 @@ mod tests {
             50, false, false, false, 4,
         );
         assert_eq!(unknown.status_code, BATTERY_STATUS_UNKNOWN);
+    }
+
+    #[test]
+    fn battery_health_classification_matches_cc3_rules() {
+        assert_eq!(classify_battery_health(false, 0.0, false, 0, false, 0.0), HEALTH_UNKNOWN);
+        assert_eq!(classify_battery_health(true, 99.1, true, 128, true, 2.0), HEALTH_HEALTHY);
+        assert_eq!(classify_battery_health(true, 84.0, true, 450, true, 3.0), HEALTH_HEALTHY);
+        assert_eq!(classify_battery_health(true, 84.0, true, 520, true, 3.0), HEALTH_DETERIORATED);
+        assert_eq!(classify_battery_health(true, 80.0, true, 100, true, 3.0), HEALTH_DETERIORATED);
+        assert_eq!(classify_battery_health(true, 75.0, true, 100, true, 3.0), HEALTH_DETERIORATED);
+        assert_eq!(classify_battery_health(true, 68.0, true, 620, true, 3.0), HEALTH_REPLACE);
+        assert_eq!(classify_battery_health(true, 68.0, true, 580, true, 3.0), HEALTH_DETERIORATED);
+        assert_eq!(classify_battery_health(true, 60.0, true, 10, true, 1.0), HEALTH_REPLACE);
+        assert_eq!(classify_battery_health(true, 95.0, true, 700, true, 1.0), HEALTH_REPLACE);
+        assert_eq!(classify_battery_health(true, 95.0, true, 10, true, 7.0), HEALTH_REPLACE);
+        assert_eq!(classify_battery_health(true, 95.0, true, 10, true, 6.0), HEALTH_DETERIORATED);
+        assert_eq!(classify_battery_health(true, 95.0, false, 0, true, 2.0), HEALTH_UNKNOWN);
+        assert_eq!(classify_battery_health(false, 0.0, true, 700, false, 0.0), HEALTH_REPLACE);
+        // A missing age must not fabricate a healthy/deteriorated result.
+        assert_eq!(classify_battery_health(true, 50.0, false, 0, false, 0.0), HEALTH_REPLACE);
     }
 
     #[test]

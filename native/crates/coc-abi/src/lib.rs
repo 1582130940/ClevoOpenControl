@@ -10,6 +10,7 @@ use coc_core::hardware_rules;
 use coc_core::fan_rules;
 use coc_core::fan_telemetry;
 use coc_core::fan_table;
+use coc_core::legacy_fan;
 use coc_core::lighting_rules;
 use coc_core::nvidia_rules;
 use coc_core::power_rules;
@@ -20,7 +21,7 @@ use coc_safety as safety;
 use std::mem::align_of;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 20;
+pub const ABI_VERSION: u32 = 21;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_DISPLAY_MODES: usize = 4096;
@@ -1561,6 +1562,82 @@ pub unsafe extern "C" fn coc_battery_decode_date_number(
 }
 
 #[no_mangle]
+pub extern "C" fn coc_battery_classify_health(
+    has_health: i32,
+    health_percent: f64,
+    has_cycles: i32,
+    cycle_count: i32,
+    has_age: i32,
+    age_years: f64,
+) -> i32 {
+    battery_rules::classify_battery_health(
+        has_health != 0,
+        health_percent,
+        has_cycles != 0,
+        cycle_count,
+        has_age != 0,
+        age_years,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_legacy_fan_decode(
+    payload: *const u8,
+    length: i32,
+    out_temps: *mut u8,
+    out_duty_raw: *mut u8,
+    out_present: *mut u8,
+) -> i32 {
+    if payload.is_null()
+        || out_temps.is_null()
+        || out_duty_raw.is_null()
+        || out_present.is_null()
+        || length < 0
+    {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(payload, length as usize);
+    let Some(decoded) = legacy_fan::decode_legacy_fan_curves(bytes) else {
+        return 0;
+    };
+    slice::from_raw_parts_mut(out_temps, 12).copy_from_slice(&decoded.temperatures);
+    slice::from_raw_parts_mut(out_duty_raw, 12).copy_from_slice(&decoded.duties_raw);
+    let present = slice::from_raw_parts_mut(out_present, 3);
+    for i in 0..3 {
+        present[i] = if decoded.present[i] { 1 } else { 0 };
+    }
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_legacy_fan_encode(
+    temps: *const u8,
+    duties_pct: *const u8,
+    present: *const u8,
+    out_payload: *mut u8,
+) -> i32 {
+    if temps.is_null() || duties_pct.is_null() || present.is_null() || out_payload.is_null() {
+        return -1;
+    }
+    let mut temperatures = [0u8; 12];
+    let mut duties = [0u8; 12];
+    let mut present_flags = [false; 3];
+    temperatures.copy_from_slice(slice::from_raw_parts(temps, 12));
+    duties.copy_from_slice(slice::from_raw_parts(duties_pct, 12));
+    for i in 0..3 {
+        present_flags[i] = *present.add(i) != 0;
+    }
+    match legacy_fan::encode_legacy_fan_curves(&temperatures, &duties, &present_flags) {
+        Ok(payload) => {
+            slice::from_raw_parts_mut(out_payload, legacy_fan::LEGACY_FAN_PAYLOAD_LEN)
+                .copy_from_slice(&payload);
+            0
+        }
+        Err(code) => code,
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_power_available_modes(
     mask: i32,
     out_modes: *mut i32,
@@ -3009,6 +3086,60 @@ mod tests {
             unsafe { coc_battery_decode_date_number(20_230_229, &mut year, &mut month, &mut day) },
             0
         );
+        assert_eq!(
+            coc_battery_classify_health(1, 99.1, 1, 128, 1, 2.0),
+            battery_rules::HEALTH_HEALTHY
+        );
+        assert_eq!(
+            coc_battery_classify_health(1, 60.0, 1, 10, 1, 1.0),
+            battery_rules::HEALTH_REPLACE
+        );
+    }
+
+    #[test]
+    fn legacy_fan_abi_decode_and_encode() {
+        let mut reply = [0u8; 0x28];
+        reply[0x10..0x18].copy_from_slice(&[40, 63, 60, 91, 80, 135, 100, 255]);
+        let mut temps = [0u8; 12];
+        let mut raw = [0u8; 12];
+        let mut present = [0u8; 3];
+        assert_eq!(
+            unsafe {
+                coc_legacy_fan_decode(
+                    reply.as_ptr(),
+                    reply.len() as i32,
+                    temps.as_mut_ptr(),
+                    raw.as_mut_ptr(),
+                    present.as_mut_ptr(),
+                )
+            },
+            1
+        );
+        assert_eq!(present, [1, 0, 0]);
+        assert_eq!(temps[0..4], [40, 60, 80, 100]);
+
+        let mut duties = [0u8; 12];
+        let base = [50u8, 60, 70, 100];
+        for fan in 0..3 {
+            duties[fan * 4..fan * 4 + 4].copy_from_slice(&base);
+        }
+        let flags = [1u8, 0, 0];
+        let mut payload = [0u8; 256];
+        assert_eq!(
+            unsafe {
+                coc_legacy_fan_encode(
+                    temps.as_ptr(),
+                    duties.as_ptr(),
+                    flags.as_ptr(),
+                    payload.as_mut_ptr(),
+                )
+            },
+            0
+        );
+        assert_eq!(&payload[2..6], &[60, 153, 80, 179]);
+        assert_eq!(&payload[6..14], &[0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(&payload[28..32], &[0, 0, 0, 0]);
+        assert_eq!(unsafe { coc_legacy_fan_encode(temps.as_ptr(), duties.as_ptr(), flags.as_ptr(), std::ptr::null_mut()) }, -1);
     }
 
     #[test]

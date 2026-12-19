@@ -31,6 +31,18 @@ public partial class CoolingPage : UserControl
     private int _appliedFanOffset;
     private const string FanCurveFileSchema = "coc.fan-curves.v1";
     private static readonly JsonSerializerOptions CurveJsonOptions = new() { WriteIndented = true };
+    private static bool IsLegacyFan => AppServices.Hardware.Capabilities.HasLegacyFanTable;
+    private static int CurvePointCount => IsLegacyFan ? FanCurve.LegacyPointCount : FanCurve.PointCount;
+    private static int CurveChannelCount
+    {
+        get
+        {
+            var cap = AppServices.Hardware.Capabilities;
+            return IsLegacyFan
+                ? Math.Clamp(cap.FanCurveChannelCount, 1, 3)
+                : Math.Max(1, cap.FanCount);
+        }
+    }
 
     public CoolingPage()
     {
@@ -97,9 +109,14 @@ public partial class CoolingPage : UserControl
         finally { _loading = false; }
         UpdateFanControlInterlocks(current);
 
-        if (_fanCurves.Count == 0 || _curvesMode != _powerMode)
+        if (_fanCurves.Count == 0 || (!IsLegacyFan && _curvesMode != _powerMode))
         {
             LoadCurvesForPowerMode();
+        }
+        else if (IsLegacyFan)
+        {
+            _curvesMode = _powerMode;
+            UpdateFanCurveNote();
         }
         UpdateFanCurveEditingState(current);
         AppServices.FanController?.SetCurves(_fanCurves);
@@ -114,11 +131,15 @@ public partial class CoolingPage : UserControl
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
         if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable && _curveDirty;
         if (FanResetButton is not null) FanResetButton.IsEnabled = editable;
-        if (FanSmoothButton is not null) FanSmoothButton.IsEnabled = editable && !_curveSmoothed;
+        if (FanSmoothButton is not null)
+        {
+            FanSmoothButton.Visibility = IsLegacyFan ? Visibility.Collapsed : Visibility.Visible;
+            FanSmoothButton.IsEnabled = editable && !_curveSmoothed && !IsLegacyFan;
+        }
         if (FanCurveHint is not null) FanCurveHint.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
         if (FanCurveSmoothHint is not null)
         {
-            bool showSmoothHint = editable && _curveSmoothed && _smoothHintShown;
+            bool showSmoothHint = editable && _curveSmoothed && _smoothHintShown && !IsLegacyFan;
             FanCurveSmoothHint.Visibility = showSmoothHint ? Visibility.Visible : Visibility.Collapsed;
         }
     }
@@ -370,30 +391,70 @@ public partial class CoolingPage : UserControl
         ShowFanCurve(FanSelectorCombo.SelectedIndex);
     }
 
-    /// <summary>Loads the saved curves for the active power mode (same layout as CC profile_Fan.xml).</summary>
+    /// <summary>
+    /// Loads saved curves for the active power mode (same layout as CC profile_Fan.xml).
+    /// Compatibility fallback: the classic 4-point table stores one global curve set.
+    /// </summary>
     private void LoadCurvesForPowerMode()
     {
-        int count = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+        int count = CurveChannelCount;
         _fanCurves.Clear();
-        for (int i = 0; i < count; i++)
-            _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(_powerMode, i).Clone();
+        if (IsLegacyFan)
+        {
+            var legacy = AppServices.Settings.Current.GetLegacyFanCurves();
+            for (int i = 0; i < count; i++)
+            {
+                var curve = legacy.TryGetValue(i, out var saved) && saved is not null
+                    ? saved
+                    : new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                _fanCurves[i] = curve.Clone();
+            }
+        }
+        else
+        {
+            for (int i = 0; i < count; i++)
+                _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(_powerMode, i).Clone();
+        }
         _curvesMode = _powerMode;
         InitializeFanSelector(count);
+        UpdateFanCurveNote();
+    }
+
+    private void UpdateFanCurveNote()
+    {
+        if (FanCurveNote is null) return;
+        var loc = AppServices.Loc;
+        FanCurveNote.Text = loc[IsLegacyFan ? "Fan.Curve.LegacyNote" : "Fan.Curve.CCNote"];
+        if (FanResetButton is not null)
+            FanResetButton.ToolTip = loc[IsLegacyFan ? "Fan.Curve.LegacyResetTip" : "Controls.Fan.ResetTip"];
     }
 
     private void ShowFanCurve(int index)
     {
         _selectedFanIndex = Math.Max(0, index);
-        var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var c) ? c : new FanCurve();
+        var defaultCurve = IsLegacyFan
+            ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
+            : new FanCurve();
+        var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var c) && c is not null ? c : defaultCurve;
         _fanRows.Clear();
         // The built-in template is already smooth; the Smooth button stays disabled until an edit.
-        _curveSmoothed = curve.IsBuiltInTemplate();
+        _curveSmoothed = !IsLegacyFan && curve.IsBuiltInTemplate();
         _curveDirty = false;
         _smoothHintShown = false;
-        for (int i = 0; i < FanCurve.PointCount; i++)
+        int pointCount = CurvePointCount;
+        for (int i = 0; i < pointCount; i++)
         {
             var p = curve.Points.ElementAtOrDefault(i) ?? new FanCurvePoint();
-            var row = new FanPointRow { Index = i + 1, Temperature = p.Temperature, Duty = p.Duty, OffsetPercent = CurrentFanOffsetPreview };
+            // Compatibility fallback: command 14 never carries T1/T4, so keep them read-only.
+            bool readOnly = IsLegacyFan && (i == 0 || i == pointCount - 1);
+            var row = new FanPointRow
+            {
+                Index = i + 1,
+                Temperature = p.Temperature,
+                Duty = p.Duty,
+                OffsetPercent = CurrentFanOffsetPreview,
+                IsReadOnly = readOnly,
+            };
             row.Changed += (_, _) =>
             {
                 if (!_applyingCurveChange)
@@ -414,15 +475,27 @@ public partial class CoolingPage : UserControl
 
     private FanCurve BuildCurveFromRows()
     {
-        var curve = new FanCurve();
-        for (int i = 0; i < curve.Points.Count; i++)
+        int pointCount = CurvePointCount;
+        var curve = new FanCurve { Points = new List<FanCurvePoint>(pointCount) };
+        for (int i = 0; i < pointCount; i++)
         {
             var row = i < _fanRows.Count ? _fanRows[i] : null;
-            curve.Points[i] = row is null
-                ? new FanCurvePoint { Temperature = 50, Duty = 50 }
-                : new FanCurvePoint { Temperature = row.Temperature, Duty = row.Duty };
+            int temperature = row is null ? 50 : row.Temperature;
+            int duty = row is null ? 50 : row.Duty;
+            if (IsLegacyFan)
+            {
+                temperature = Math.Clamp(temperature, 0, FanCurve.MaxTemperatureC);
+                duty = Math.Clamp(duty, 0, 100);
+            }
+            curve.Points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
         }
-        return curve.Normalized();
+        return IsLegacyFan ? curve : curve.Normalized();
+    }
+
+    private FanCurve? BuildCurveForApply()
+    {
+        var curve = BuildCurveFromRows();
+        return IsLegacyFan ? curve.NormalizeLegacy() : curve.Normalized();
     }
 
     private void FanCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFanCurvePreview();
@@ -438,7 +511,15 @@ public partial class CoolingPage : UserControl
         {
             FanCurveCanvas.Children.Clear();
             var curve = BuildCurveFromRows();
-            var points = curve.Normalized().Points;
+            bool legacy = IsLegacyFan;
+            var points = (legacy ? curve.Points : curve.Normalized().Points)
+                .Where(p => p is not null)
+                .OrderBy(p => p.Temperature)
+                .ToList();
+            if (points.Count == 0) return;
+            double EvaluateAt(double temperature) => legacy
+                ? curve.EvaluateLegacyLinear(temperature)
+                : curve.Evaluate(temperature);
             double minTemp = Math.Min(30, points.Min(p => p.Temperature));
             double maxTemp = Math.Max(100, points.Max(p => p.Temperature));
             if (maxTemp - minTemp < 10) maxTemp = minTemp + 10;
@@ -531,11 +612,11 @@ public partial class CoolingPage : UserControl
             var area = new StreamGeometry();
             using (var ctx = area.Open())
             {
-                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: true, isFilled: true);
+                ctx.BeginFigure(new Point(X(minTemp), Y(EvaluateAt(minTemp))), isClosed: true, isFilled: true);
                 for (int i = 1; i <= samples; i++)
                 {
                     double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, false);
+                    ctx.LineTo(new Point(X(t), Y(EvaluateAt(t))), true, false);
                 }
                 ctx.LineTo(new Point(X(maxTemp), top + plotH), true, false);
                 ctx.LineTo(new Point(X(minTemp), top + plotH), true, false);
@@ -546,11 +627,11 @@ public partial class CoolingPage : UserControl
             var line = new StreamGeometry();
             using (var ctx = line.Open())
             {
-                ctx.BeginFigure(new Point(X(minTemp), Y(curve.Evaluate(minTemp))), isClosed: false, isFilled: false);
+                ctx.BeginFigure(new Point(X(minTemp), Y(EvaluateAt(minTemp))), isClosed: false, isFilled: false);
                 for (int i = 1; i <= samples; i++)
                 {
                     double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(curve.Evaluate(t))), true, true);
+                    ctx.LineTo(new Point(X(t), Y(EvaluateAt(t))), true, true);
                 }
             }
             line.Freeze();
@@ -572,11 +653,11 @@ public partial class CoolingPage : UserControl
             var offsetLine = new StreamGeometry();
             using (var ctx = offsetLine.Open())
             {
-                ctx.BeginFigure(new Point(X(minTemp), Y(Math.Min(100, curve.Evaluate(minTemp) + offset))), isClosed: false, isFilled: false);
+                ctx.BeginFigure(new Point(X(minTemp), Y(Math.Min(100, EvaluateAt(minTemp) + offset))), isClosed: false, isFilled: false);
                 for (int i = 1; i <= samples; i++)
                 {
                     double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(Math.Min(100, curve.Evaluate(t) + offset))), true, true);
+                    ctx.LineTo(new Point(X(t), Y(Math.Min(100, EvaluateAt(t) + offset))), true, true);
                 }
             }
             offsetLine.Freeze();
@@ -785,7 +866,12 @@ public partial class CoolingPage : UserControl
     private void FanApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
-        var curve = BuildCurveFromRows();
+        var curve = BuildCurveForApply();
+        if (curve is null)
+        {
+            FluentDialog.Warn(AppServices.Loc["Fan.Curve.LegacyInvalid"]);
+            return;
+        }
         var previous = _fanCurves.TryGetValue(_selectedFanIndex, out var old) ? old : null;
         _fanCurves[_selectedFanIndex] = curve;
         bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
@@ -797,16 +883,26 @@ public partial class CoolingPage : UserControl
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
-        AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
+        SaveCurvesToSettings();
         ShowFanCurve(_selectedFanIndex);
         AppServices.SyncFanController(FanMode.Custom);
     }
 
-    /// <summary>Loads the built-in smooth 10-point template into the editor.</summary>
+    private void SaveCurvesToSettings()
+    {
+        if (IsLegacyFan)
+            AppServices.Settings.Update(s => s.SetLegacyFanCurves(_fanCurves));
+        else
+            AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
+    }
+
+    /// <summary>Loads the built-in template into the editor (10-point or legacy 4-point).</summary>
     private void FanResetButton_Click(object sender, RoutedEventArgs e)
     {
         if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
-        var defaults = new FanCurve();
+        var defaults = IsLegacyFan
+            ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
+            : new FanCurve();
         _applyingCurveChange = true;
         try
         {
@@ -818,7 +914,7 @@ public partial class CoolingPage : UserControl
         }
         finally { _applyingCurveChange = false; }
         // The built-in template is the final smooth curve; smoothing it again would flatten it.
-        _curveSmoothed = true;
+        _curveSmoothed = !IsLegacyFan;
         _curveDirty = true;
         _smoothHintShown = false;
         UpdateFanCurveEditingState(FanMode.Custom);
@@ -827,7 +923,7 @@ public partial class CoolingPage : UserControl
 
     private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
     {
-        if (AppServices.Hardware.GetFanMode() != FanMode.Custom || _curveSmoothed) return;
+        if (IsLegacyFan || AppServices.Hardware.GetFanMode() != FanMode.Custom || _curveSmoothed) return;
         var curve = BuildCurveFromRows();
         curve.SmoothDuties();
         _applyingCurveChange = true;
@@ -852,19 +948,29 @@ public partial class CoolingPage : UserControl
             {
                 Title = AppServices.Loc["Fan.Curve.ExportTitle"],
                 Filter = "JSON (*.json)|*.json",
-                FileName = $"coc-fan-curves-{_powerMode}.json",
+                FileName = IsLegacyFan ? "coc-fan-curves-legacy.json" : $"coc-fan-curves-{_powerMode}.json",
                 DefaultExt = ".json",
                 AddExtension = true,
                 OverwritePrompt = true,
             };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-            int fanCount = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+            int fanCount = CurveChannelCount;
             var fans = new Dictionary<string, object?>();
             for (int i = 0; i < fanCount; i++)
             {
-                var curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
-                    ? existing.Normalized()
-                    : new FanCurve().Normalized();
+                FanCurve curve;
+                if (IsLegacyFan)
+                {
+                    curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
+                        ? existing.NormalizeLegacy() ?? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
+                        : new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                }
+                else
+                {
+                    curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
+                        ? existing.Normalized()
+                        : new FanCurve().Normalized();
+                }
                 fans[i.ToString(CultureInfo.InvariantCulture)] = curve.Points
                     .Select(p => new { temperature = p.Temperature, duty = p.Duty })
                     .ToList();
@@ -872,7 +978,8 @@ public partial class CoolingPage : UserControl
             var payload = new
             {
                 schema = FanCurveFileSchema,
-                powerMode = _powerMode.ToString(),
+                powerMode = IsLegacyFan ? "Global" : _powerMode.ToString(),
+                pointCount = CurvePointCount,
                 fans,
             };
             string json = JsonSerializer.Serialize(payload, CurveJsonOptions);
@@ -905,21 +1012,35 @@ public partial class CoolingPage : UserControl
                 FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
                 return;
             }
-            if (!TryParseFanCurvesFile(System.IO.File.ReadAllText(dialog.FileName), out var imported, out var error))
+            if (!TryParseFanCurvesFile(System.IO.File.ReadAllText(dialog.FileName), CurvePointCount, IsLegacyFan,
+                    out var imported, out var error))
             {
                 AppEnvironment.Log("Fan curve import rejected: " + error);
                 FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
                 return;
             }
-            int fanCount = Math.Max(1, AppServices.Hardware.Capabilities.FanCount);
+            int fanCount = CurveChannelCount;
             for (int i = 0; i < fanCount; i++)
             {
                 if (imported.TryGetValue(i, out var curve))
-                    _fanCurves[i] = curve.Normalized();
+                {
+                    var normalized = IsLegacyFan ? curve.NormalizeLegacy() : curve.Normalized();
+                    if (normalized is null)
+                    {
+                        AppEnvironment.Log("Fan curve import rejected: legacy curve validation failed");
+                        FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
+                        return;
+                    }
+                    _fanCurves[i] = normalized;
+                }
                 else if (!_fanCurves.ContainsKey(i))
-                    _fanCurves[i] = new FanCurve();
+                {
+                    _fanCurves[i] = IsLegacyFan
+                        ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
+                        : new FanCurve();
+                }
             }
-            AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
+            SaveCurvesToSettings();
             ShowFanCurve(Math.Clamp(_selectedFanIndex, 0, fanCount - 1));
             bool ok = true;
             if (AppServices.Hardware.GetFanMode() == FanMode.Custom)
@@ -937,7 +1058,8 @@ public partial class CoolingPage : UserControl
         }
     }
 
-    private static bool TryParseFanCurvesFile(string json, out Dictionary<int, FanCurve> curves, out string error)
+    private static bool TryParseFanCurvesFile(string json, int expectedPointCount, bool legacy,
+        out Dictionary<int, FanCurve> curves, out string error)
     {
         curves = new Dictionary<int, FanCurve>();
         error = string.Empty;
@@ -961,9 +1083,12 @@ public partial class CoolingPage : UserControl
                 error = "missing fans object";
                 return false;
             }
+            int maxFanIndex = legacy ? 2 : 3;
+            int minDuty = legacy ? 0 : FanCurve.MinDutyPercent;
             foreach (var fan in fans.EnumerateObject())
             {
-                if (!int.TryParse(fan.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) || index is < 0 or > 3)
+                if (!int.TryParse(fan.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) ||
+                    index < 0 || index > maxFanIndex)
                 {
                     error = "invalid fan index " + fan.Name;
                     return false;
@@ -980,26 +1105,50 @@ public partial class CoolingPage : UserControl
                         return false;
                     }
                     if (temperature is < 0 or > FanCurve.MaxTemperatureC ||
-                        duty is < FanCurve.MinDutyPercent or > 100)
+                        duty < minDuty || duty > 100)
                     {
                         error = "point out of range";
                         return false;
                     }
                     points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
                 }
-                if (points.Count != FanCurve.PointCount) { error = "curve must contain 10 points"; return false; }
-                for (int i = 1; i < points.Count; i++)
-                    if (points[i].Temperature <= points[i - 1].Temperature)
+                if (points.Count != expectedPointCount)
+                {
+                    error = $"curve must contain {expectedPointCount} points";
+                    return false;
+                }
+                if (legacy)
+                {
+                    // Compatibility fallback: endpoints may be zero on partially populated channels.
+                    if (points[1].Temperature <= 0 ||
+                        points[2].Temperature <= points[1].Temperature ||
+                        (points[0].Temperature > 0 && points[1].Temperature <= points[0].Temperature) ||
+                        (points[3].Temperature > 0 && points[2].Temperature >= points[3].Temperature))
                     {
-                        error = "temperatures must be strictly increasing";
+                        error = "legacy temperatures must rise across the middle points";
                         return false;
                     }
-                for (int i = 1; i < points.Count; i++)
-                    if (points[i].Duty < points[i - 1].Duty)
+                    if (points[2].Duty < points[1].Duty)
                     {
                         error = "duty values must be non-decreasing";
                         return false;
                     }
+                }
+                else
+                {
+                    for (int i = 1; i < points.Count; i++)
+                        if (points[i].Temperature <= points[i - 1].Temperature)
+                        {
+                            error = "temperatures must be strictly increasing";
+                            return false;
+                        }
+                    for (int i = 1; i < points.Count; i++)
+                        if (points[i].Duty < points[i - 1].Duty)
+                        {
+                            error = "duty values must be non-decreasing";
+                            return false;
+                        }
+                }
                 curves[index] = new FanCurve { Points = points };
             }
             if (curves.Count == 0) { error = "no fan curves found"; return false; }
@@ -1067,7 +1216,7 @@ public partial class CoolingPage : UserControl
         ActiveFanHeader.Title = loc["Controls.Fan.Active"];
         ActiveFanHeader.Subtitle = loc["Controls.Fan.ActiveNote"];
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
-        FanCurveNote.Text = loc["Fan.Curve.CCNote"];
+        UpdateFanCurveNote();
         FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
         FanCurveSmoothHint.Text = loc["Fan.Curve.Smoothed"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
@@ -1078,7 +1227,7 @@ public partial class CoolingPage : UserControl
         FanOffsetLegendText.Text = string.Format(loc["Controls.Fan.OffsetCurve"], Math.Max(0, CurrentFanOffsetPreview));
         FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
-        FanResetButton.ToolTip = loc["Controls.Fan.ResetTip"];
+        UpdateFanCurveNote();
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
         FanImportButton.Content = loc["Fan.Curve.Import"];
         FanImportButton.ToolTip = loc["Fan.Curve.ImportTip"];

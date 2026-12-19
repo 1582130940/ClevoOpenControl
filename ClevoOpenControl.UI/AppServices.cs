@@ -33,6 +33,15 @@ public static class AppServices
     public static TrayStatusService? TrayStatus { get; set; }
     public static IShellWindow? Shell { get; set; }
 
+    /// <summary>
+    /// Returns the saved fan curves for a power mode. Firmware with the classic 4-point
+    /// command 13/14 table keeps one global curve set instead of the per-mode 10-point table.
+    /// </summary>
+    public static Dictionary<int, FanCurve> GetFanCurvesForMode(AppSettings settings, PowerMode powerMode) =>
+        Hardware.Capabilities.HasLegacyFanTable
+            ? settings.GetLegacyFanCurves()
+            : settings.GetFanCurves(powerMode);
+
     /// <summary>Starts or stops the active custom fan scheduler to match the selected fan mode.</summary>
     public static void SyncFanController(FanMode fanMode)
     {
@@ -41,7 +50,8 @@ public static class AppServices
         if (fanMode == FanMode.Custom && Hardware.Capabilities.HasFanControl)
         {
             var powerMode = Hardware.GetPowerMode();
-            var (activeControl, curves) = Settings.Read(s => (s.ActiveFanControl, s.GetFanCurves(powerMode)));
+            var (activeControl, curves) = Settings.Read(s =>
+                (s.ActiveFanControl, GetFanCurvesForMode(s, powerMode)));
             if (activeControl)
             {
                 controller.SetCurves(curves);
@@ -58,7 +68,7 @@ public static class AppServices
     /// </summary>
     public static bool ApplyCustomFanCurvesForMode(PowerMode mode)
     {
-        var curves = Settings.Read(s => s.GetFanCurves(mode));
+        var curves = Settings.Read(s => GetFanCurvesForMode(s, mode));
         bool ok = Hardware.WriteFanCurves(curves);
         if (!ok) AppEnvironment.Log($"Fan curve apply failed for power mode {mode}");
         return ok;

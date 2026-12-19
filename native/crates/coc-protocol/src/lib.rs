@@ -76,6 +76,62 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
                 _ => false,
             }
         }
+        118 => {
+            // Compatibility fallback: Control Center 3.x charge limit block.
+            // sub 5 = enable (0x05000001) / disable (0x05000000), sub 6 = start/stop thresholds.
+            if length != 4 {
+                return false;
+            }
+            match sub {
+                5 => payload[0] <= 1 && payload[1] == 0 && payload[2] == 0,
+                6 => {
+                    payload[2] == 0
+                        && (1..=99).contains(&payload[0])
+                        && (2..=100).contains(&payload[1])
+                        && payload[0] < payload[1]
+                }
+                _ => false,
+            }
+        }
+        14 => {
+            // Compatibility fallback: classic 4-point fan curve write (three channels).
+            // Read layout uses offsets 0x10..0x27; the write layout is T2/D2/T3/D3 at
+            // [2..13] and big-endian slopes at [14..31]. Only R2 is allowed here; R1/R3
+            // are owned by the EC because command 14 never carries T1/T4.
+            if length != PACKET_SIZE {
+                return false;
+            }
+            if payload[0] != 0 || payload[1] != 0 || payload[32..].iter().any(|&b| b != 0) {
+                return false;
+            }
+            for fan in 0..3usize {
+                let base = 2 + fan * 4;
+                let t2 = payload[base];
+                let d2 = payload[base + 1];
+                let t3 = payload[base + 2];
+                let d3 = payload[base + 3];
+                let absent = t2 == 0 && t3 == 0;
+                if absent {
+                    if d2 != 0 || d3 != 0 {
+                        return false;
+                    }
+                } else if t2 > 100 || t3 > 100 || t2 >= t3 {
+                    return false;
+                }
+                let slope_base = 14 + fan * 6;
+                if payload[slope_base] != 0
+                    || payload[slope_base + 1] != 0
+                    || payload[slope_base + 4] != 0
+                    || payload[slope_base + 5] != 0
+                {
+                    return false;
+                }
+                if absent && (payload[slope_base + 2] != 0 || payload[slope_base + 3] != 0) {
+                    return false;
+                }
+            }
+            true
+        }
         0x69 => length == 4 && (1..=0x0F).contains(&value),
         _ => false,
     }
@@ -259,6 +315,48 @@ mod tests {
         assert!(validate_set_data(121, &mode, 4));
         let bad_mode = [0u8, 1, 0, 25];
         assert!(!validate_set_data(121, &bad_mode, 4));
+
+        // Compatibility charge commands (Control Center 3.x EnergySave).
+        assert!(validate_set_data(118, &[0, 0, 0, 5], 4));
+        assert!(validate_set_data(118, &[1, 0, 0, 5], 4));
+        assert!(!validate_set_data(118, &[2, 0, 0, 5], 4));
+        assert!(validate_set_data(118, &[70, 80, 0, 6], 4));
+        assert!(!validate_set_data(118, &[80, 70, 0, 6], 4));
+        assert!(!validate_set_data(118, &[70, 80, 1, 6], 4));
+        assert!(!validate_set_data(118, &[70, 0, 0, 6], 4));
+        assert!(!validate_set_data(118, &[0, 0, 0, 7], 4));
+    }
+
+    #[test]
+    fn legacy_fan_write_validator_accepts_middle_points_and_r2_only() {
+        let mut payload = [0u8; 256];
+        payload[2] = 60;
+        payload[3] = 153;
+        payload[4] = 80;
+        payload[5] = 179;
+        payload[16] = 0;
+        payload[17] = 24;
+        assert!(validate_set_data(14, &payload, 256));
+        // Missing temperature ordering is rejected.
+        let mut bad = payload;
+        bad[4] = 60;
+        assert!(!validate_set_data(14, &bad, 256));
+        // R1/R3 slots must stay zero.
+        let mut r1 = payload;
+        r1[14] = 1;
+        assert!(!validate_set_data(14, &r1, 256));
+        let mut r3 = payload;
+        r3[18] = 1;
+        assert!(!validate_set_data(14, &r3, 256));
+        // Absent channels must carry zero duties and slope.
+        let mut absent = payload;
+        absent[6] = 0;
+        absent[7] = 0;
+        absent[8] = 0;
+        absent[9] = 0;
+        absent[22] = 1;
+        assert!(!validate_set_data(14, &absent, 256));
+        assert!(!validate_set_data(14, &payload[..255], 255));
     }
 
     #[test]

@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Models;
 internal static class FanCurveNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 20;
+    private const uint ExpectedAbiVersion = 21;
     private const int MaxPoints = 256;
 
     [StructLayout(LayoutKind.Sequential)]

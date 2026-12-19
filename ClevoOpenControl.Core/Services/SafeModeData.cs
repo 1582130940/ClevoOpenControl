@@ -34,6 +34,7 @@ public static class SafeModeData
         DischargeRateW = 0,
         VoltageV = 15.18,
         HealthPercent = 99.1,
+        HealthState = BatteryHealthState.Healthy,
         CycleCount = 128,
         ManufactureDate = new DateTime(2024, 3, 18),
         Manufacturer = "Example",

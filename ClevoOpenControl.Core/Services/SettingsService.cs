@@ -141,13 +141,23 @@ public sealed class SettingsService
                         loaded.TrayStatusEnabled = true;
                         loaded.SettingsSchema = 13;
                     }
+                    // Schema 14 (0.0.4.4): hardware capability snapshot for configuration migration.
+                    if (loaded.SettingsSchema < 14)
+                    {
+                        loaded.SettingsSchema = 14;
+                    }
                     if (AppEnvironment.IsSafeMode)
                     {
                         // Safe mode keeps UI preferences but never exposes the saved real machine identity.
                         loaded.LastHardwareModel = string.Empty;
                         loaded.LastHardwareBoard = string.Empty;
                         loaded.LastHardwareAcpi = string.Empty;
+                        loaded.LastHardwareCapabilitySignature = string.Empty;
                     }
+                    if (loaded.LastHardwareModel is null) loaded.LastHardwareModel = string.Empty;
+                    if (loaded.LastHardwareBoard is null) loaded.LastHardwareBoard = string.Empty;
+                    if (loaded.LastHardwareAcpi is null) loaded.LastHardwareAcpi = string.Empty;
+                    if (loaded.LastHardwareCapabilitySignature is null) loaded.LastHardwareCapabilitySignature = string.Empty;
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
                     if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))
@@ -172,6 +182,8 @@ public sealed class SettingsService
                         loaded.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
                     foreach (PowerMode mode in Enum.GetValues<PowerMode>())
                         _ = loaded.GetFanCurves(mode);
+                    // Compatibility fallback curves for older 4-point DCHU command 13/14 tables.
+                    _ = loaded.GetLegacyFanCurves();
                     return loaded;
                 }
             }
