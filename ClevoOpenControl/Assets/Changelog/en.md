@@ -1,3 +1,8 @@
+## 0.0.3.0
+- Fixed startup, shutdown and single-instance cleanup issues.
+- Fixed tray, setup helper and telemetry stability issues.
+- Reduced race conditions during fan control and device loading.
+
 ## 0.0.2.23
 - Refined active fan control for steadier fan speeds and lower noise.
 - Fan curve offset preview and read-only PL4 on the Performance page.
