@@ -1,3 +1,6 @@
+## 0.0.3.37
+- Moved internal display mode filtering/sorting, GPU performance counter PID/LUID matching and keyboard scan-code mapping rules to the Rust native core.
+
 ## 0.0.3.36
 - Moved GPU adapter name normalization and vendor/model classification rules to the Rust native core.
 
