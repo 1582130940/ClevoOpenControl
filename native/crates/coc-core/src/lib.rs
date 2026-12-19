@@ -5,6 +5,8 @@
 
 pub mod fan_curve;
 
+pub mod hardware_rules;
+
 pub mod fan_rules;
 
 pub mod fan_telemetry;
