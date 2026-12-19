@@ -97,11 +97,12 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   趋势预测。
   最大与 MAX-Q 模式在 EC 忽略模式位时通过 PK04(1)/0xC1 占空比通道强制满载，切回自动、休眠恢复或正常退出时
   还原固件控制；安装更新期间保持当前占空比供新实例接管，超时后自动回退到固件控制。
-- **性能** — 显示 PL1、PL2 及时间窗、Control Center 保存值、BIOS 默认值、实时 CPU 与 GPU 功耗，并在平台支持时
-  显示 RAPL 实时限制和处理器策略控制。可设置 PL1、PL2 与 PL1 时间，有效范围为 1–330 W、1–128 秒；PL2 时间
-  未由 DCHU 单独保存，实时值由 RAPL 提供；PL4 支持只读显示。Intel CPU 显示 Intel SpeedStep 与 Speed Shift EPP；AMD 及其他 CPU 使用同一组
+- **性能** — 显示 PL1、PL2 及时间窗、Control Center 保存值、DCHU 报告值与实时 CPU 与 GPU 功耗，并在平台支持时
+  显示 MSR 实时限制和处理器策略控制。可设置 PL1、PL2 与 PL1 时间，有效范围为 1–330 W、1–128 秒；PL2 时间
+  未由 DCHU 单独保存，实时值从 MSR 0x610 读取；PL4 支持只读显示。DCHU package 18 报告的是当前 PL 值，不是 BIOS 静态默认值。Intel CPU 显示 Intel SpeedStep 与 Speed Shift EPP；AMD 及其他 CPU 使用同一组
   Windows 处理器策略（P-State 范围、EPP 与处理器最高频率，受支持的 AMD CPU 映射到 CPPC），标题不标注厂商名称，
-  系统未提供时自动隐藏；最高频率通过当前电源计划的 PROCFREQMAX 设置（0 表示不限制）。NVIDIA 显卡在驱动提供可写
+  系统未提供时自动隐藏；大小核 CPU 的最高频率按处理器涡轮频率上限分别显示大核与小核控制（0 表示不限制），
+  EPP 使用 Windows 提供的范围并同时写入所有核心类别。NVIDIA 显卡在驱动提供可写
   范围时显示整卡功耗上限。“Windows 功能”卡片包含硬件加速 GPU 计划（HAGS）与
   处理器核心解除停泊（交流与电池），底部为功耗趋势图。
 - **遥测来源** — 在 Intel CPU 上，CPU 温度、封装功耗、电压与实时限制通过签名的 PawnIO `IntelMSR` 读取；PCH 温度
@@ -144,8 +145,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **概览与遥测** — 仅显示当前机型支持且可读取的指标，隐藏项不占空间。混合显卡处于 D3 休眠时不会为了读取传感器
   而唤醒显卡，显卡卡片显示“D3 休眠”，系统或应用正常唤醒后恢复。显卡切换需要重启，操作前会先确认。内屏显示卡片显示
   内屏型号与可用模式，内屏关闭或不可用时自动置灰。关闭窗口默认最小化到托盘，可在设置中改为直接退出；从托盘恢复时保留之前的普通或最大化状态。
-- **性能与温度** — PL1、PL2 与 PL1 时间通过 DCHU 写入；PL2 时间没有独立的 DCHU 字段，实时值由 RAPL 提供。Intel 平台的
-  MSR 0x610/RAPL 实时值取决于固件是否开放及 BIOS 锁定状态，不可用或未配置的项目显示 N/A。P-State 范围与 EPP 等
+- **性能与温度** — PL1、PL2 与 PL1 时间通过 DCHU 写入；PL2 时间没有独立的 DCHU 字段，实时值从 MSR 0x610 读取。Intel 平台的
+  MSR 0x610/0x601 实时值取决于固件是否开放及固件/MSR 锁定状态，不可用或未配置的项目显示 N/A。P-State 范围与 EPP 等
   处理器策略只修改 Windows 电源计划，不写 MSR；标题随 CPU 厂商调整，Windows 未提供时自动隐藏。核心解除停泊同时
   应用于交流与电池供电，关闭后恢复为 4%。EC 固件在高温下可能忽略过低的自定义风扇曲线，切回自动模式即可恢复默认策略。
 - **灯光与电池** — 取色器与配置摘要即时更新；立即熄灭会记住熄灭前的状态，供恢复上次灯光使用。蓝光滤镜通过显示 Gamma
@@ -160,7 +161,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 
 ## 兼容性
 
-Clevo Open Control 面向同时提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的 Clevo Insyde 机型及其 OEM
+Clevo Open Control 需要管理员权限：主程序、安装助手与探测工具均使用 `requireAdministrator` 清单，并拒绝在
+非提升令牌下运行。软件面向同时提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的 Clevo Insyde 机型及其 OEM
 机型，涵盖 Intel 与 AMD 平台；安装程序会检查这两项并拒绝其他机型，包括 Clevo AMI 机型。所有功能都会根据 CPU 厂商、
 显卡厂商、固件标志和系统策略进行能力判断，Intel 专用传感器、NVIDIA 专用功耗控制以及系统不提供的处理器设置会隐藏
 而非报错。Flexikey 宏与超频功能不实现。
@@ -195,7 +197,7 @@ ClevoOpenControl.UI\          共享样式、控件、OSD、托盘与组合服�
 ClevoOpenControl.Views\       功能页面与对话框
 ClevoOpenControl\             主程序入口与主窗口
 ClevoOpenControl.SetupHelper\ 本地化安装助手
-ClevoOpenControl.Probe\       只读能力与遥测探测工具
+ClevoOpenControl.Probe\       只读能力与遥测探测工具（需要管理员权限）
 native\                       Rust 工作区（可移植核心逻辑，生成 coc_native.dll）
 drivers\                      PawnIO、AcpiBridge 驱动包与 DCHU 组件
 installer\                    FluentSetup 工程

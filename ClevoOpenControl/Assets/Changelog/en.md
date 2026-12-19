@@ -1,3 +1,8 @@
+## 0.0.4.2
+- Derived processor max-frequency limits from CPU turbo ratios with separate P-core and E-core rows on hybrid CPUs, hiding the control when unavailable.
+- Read EPP ranges from the active Windows power plan and applied EPP across all processor core classes.
+- Required administrator elevation consistently across app, installer, and probe tools, and unified trend card headings and compact power-limit tables.
+
 ## 0.0.4.1
 - Restored pre-sleep power and fan modes after resume if firmware reset them.
 - Added Windows power-plan processor maximum frequency control and improved legacy keyboard capability probing.
@@ -272,7 +277,7 @@
 ## 0.0.1.6
 - Fixed Max / MAX-Q fan modes, per-key RGB and light bar control.
 - Lighting applies immediately; added per-key Blink, Ripple and FadeInOut.
-- Reworked Power into a 2×2 layout with live GPU power and BIOS defaults.
+- Reworked Power into a 2×2 layout with live GPU power and DCHU-reported PL values.
 - Fixed NVIDIA power limit detection.
 
 ## 0.0.1.5
