@@ -123,10 +123,10 @@ Screenshots are shared by all README languages and are refreshed only when the i
   temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
   module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are
   performed. Other CPUs and unavailable AMD sensors fall back to ACPI thermal zones or the EC telemetry package and
-  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART; LibreHardwareMonitor supplements GPU sensors such as VRAM
-  junction temperature. GPU telemetry uses the installed NVIDIA driver's `nvidia-smi` with older-driver field
-  fallbacks; AMD sensors use LibreHardwareMonitor through the AMD display driver when available, and all vendors
-  fall back to Windows GPU counters filtered by adapter LUID. NPU usage is read from the Windows neural GPU Engine
+  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART. GPU telemetry uses the installed
+  NVIDIA driver's `nvidia-smi` with older-driver field fallbacks, and all vendors fall back to Windows GPU counters
+  filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
+  fields such as VRAM temperature that these interfaces do not report. NPU usage is read from the Windows neural GPU Engine
   counter for Intel AI Boost or AMD NPU devices when the installed driver exposes it; otherwise the row is hidden.
   When a hybrid GPU is in D3 sleep or disabled it is not woken for polling, and the Dashboard marks the state. The
   sampling interval is 1, 2, 3 or 5 seconds, default 2 s.

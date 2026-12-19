@@ -107,9 +107,9 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作为回退；DDR5 内存温度通过 PawnIO `SmbusI801` 读取 SPD5118。
   在 AMD 17h–1Ah 系列 CPU 上，通过签名的 PawnIO `AMDFamily17` 模块以只读方式读取 Tctl/Tdie 温度、封装功耗与
   SVI2 电压，不执行 SMU/PM 表写入；其他 CPU 及不可用的 AMD 传感器回退到 ACPI 热区或 EC 遥测包，无法读取的项目
-  保持隐藏。硬盘温度优先读取原生 NVMe SMART；LibreHardwareMonitor 用于补充 GPU 显存结温等传感器。GPU 遥测优先使用已安装
-  NVIDIA 驱动的 `nvidia-smi` 并兼容旧驱动的字段回退；AMD 传感器在驱动支持时通过 LibreHardwareMonitor 的 AMD 显示
-  驱动接口读取，所有显卡都会回退到按适配器 LUID 过滤的 Windows GPU 计数器。NPU 使用率通过 Windows 的神经网络
+  保持隐藏。硬盘温度优先读取原生 NVMe SMART。GPU 遥测优先使用已安装 NVIDIA 驱动的 `nvidia-smi` 并兼容旧驱动的
+  字段回退，所有显卡都会回退到按适配器 LUID 过滤的 Windows GPU 计数器。设置中开启后，LibreHardwareMonitor 仅作为
+  后备补充这些接口未提供的 GPU 字段（如显存温度）。NPU 使用率通过 Windows 的神经网络
   GPU Engine 计数器读取，支持 Intel AI Boost 与 AMD NPU；驱动未提供计数器时隐藏该行。混合显卡处于 D3 休眠或
   停用时不唤醒显卡，暂停相关轮询，并在概览页标注状态。采样间隔可选 1、2、3、5 秒，默认 2 秒。
 - **灯光** — 支持单键 RGB、3 区、4 区与 6 区 RGB 以及旧款 DCHU 15 色键盘，必要时回退 `CLEVO_GET` WMI，覆盖

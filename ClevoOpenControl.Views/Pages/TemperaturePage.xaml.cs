@@ -266,6 +266,7 @@ public partial class TemperaturePage : UserControl
 
         GpuCoreTempValue.Text = FormatTemp(s.GpuTemperatureC, loc);
         GpuMemoryTempValue.Text = FormatTemp(s.GpuMemoryTemperatureC, loc);
+        GpuMemoryTempRow.Visibility = s.GpuMemoryTemperatureC.HasValue ? Visibility.Visible : Visibility.Collapsed;
 
         for (int i = 0; i < _memoryValues.Count; i++)
         {

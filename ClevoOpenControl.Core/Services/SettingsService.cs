@@ -116,6 +116,12 @@ public sealed class SettingsService
                         loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
                         loaded.SettingsSchema = 11;
                     }
+                    // Schema 12 (0.0.3.5): supplemental GPU sensor fallback is opt-out.
+                    if (loaded.SettingsSchema < 12)
+                    {
+                        loaded.SupplementalGpuSensors = true;
+                        loaded.SettingsSchema = 12;
+                    }
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
                     if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))

@@ -197,7 +197,7 @@ public partial class App : Application
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000))
-        { Paused = true };
+        { Paused = true, SupplementalSensorsEnabled = settings.SupplementalGpuSensors };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
         {
