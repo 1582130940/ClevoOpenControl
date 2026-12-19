@@ -122,6 +122,12 @@ public sealed class SettingsService
                         loaded.SupplementalGpuSensors = true;
                         loaded.SettingsSchema = 12;
                     }
+                    // Schema 13 (0.0.3.19): tray status tooltip is enabled by default.
+                    if (loaded.SettingsSchema < 13)
+                    {
+                        loaded.TrayStatusEnabled = true;
+                        loaded.SettingsSchema = 13;
+                    }
                     if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
                         loaded.LogRetentionDays = 3;
                     if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))

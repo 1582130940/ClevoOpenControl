@@ -30,6 +30,7 @@ public static class AppServices
     public static UpdateService Updates { get; } = new();
     public static UpdateCheckScheduler UpdateScheduler { get; } = new(Updates, Settings);
     public static TrayService? Tray { get; set; }
+    public static TrayStatusService? TrayStatus { get; set; }
     public static IShellWindow? Shell { get; set; }
 
     /// <summary>Starts or stops the active custom fan scheduler to match the selected fan mode.</summary>

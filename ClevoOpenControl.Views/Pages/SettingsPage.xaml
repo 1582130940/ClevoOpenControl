@@ -57,6 +57,11 @@
                             <TextBlock x:Name="CloseToTrayLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" VerticalAlignment="Center" Click="CloseToTrayToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
+                        <Grid Margin="0,0,0,8" MinHeight="32">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TrayStatusLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="TrayStatusToggle" Grid.Column="1" VerticalAlignment="Center" Click="TrayStatusToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
                         <Grid MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />

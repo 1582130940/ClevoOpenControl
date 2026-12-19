@@ -177,6 +177,7 @@ public partial class SettingsPage : UserControl
             UpdateIntervalCombo.IsEnabled = s.AutoUpdateCheck;
             RefreshUpdateStatus();
             CloseToTrayToggle.IsChecked = s.CloseToTray;
+            TrayStatusToggle.IsChecked = s.TrayStatusEnabled;
             OsdToggle.IsChecked = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 0, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
@@ -536,6 +537,13 @@ public partial class SettingsPage : UserControl
         AppServices.Settings.Save();
     }
 
+    private void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        AppServices.Settings.Current.TrayStatusEnabled = TrayStatusToggle.IsChecked == true;
+        AppServices.Settings.Save();
+    }
+
     private void SupplementalSensorsToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -714,6 +722,9 @@ public partial class SettingsPage : UserControl
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
         CloseToTrayLabel.Text = loc["Settings.CloseToTray"];
         CloseToTrayToggle.ToolTip = loc["Settings.CloseToTray.Desc"];
+        TrayStatusLabel.Text = loc["Settings.TrayStatus"];
+        TrayStatusLabel.ToolTip = loc["Settings.TrayStatus.Desc"];
+        TrayStatusToggle.ToolTip = loc["Settings.TrayStatus.Desc"];
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         AutoStartToggle.ToolTip = loc["Settings.AutoStart.Desc"];
         CcTitle.Text = loc["Settings.CcSection"];

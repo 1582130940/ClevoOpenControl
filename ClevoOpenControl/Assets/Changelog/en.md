@@ -1,3 +1,6 @@
+## 0.0.3.19
+- Added a tray hover status tooltip with the active mode, CPU and GPU temperature/power, and fan speed.
+
 ## 0.0.3.18
 - Read NVIDIA telemetry through NVML with nvidia-smi fallback and replaced sc.exe service cleanup with native SCM calls.
 
