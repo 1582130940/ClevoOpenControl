@@ -1,3 +1,6 @@
+## 0.0.3.17
+- Moved EC fan telemetry decoding and temperature plausibility filtering to the Rust native core.
+
 ## 0.0.3.16
 - Moved power limit decoding, GPU switch rules and power-limit validation to the Rust native core.
 

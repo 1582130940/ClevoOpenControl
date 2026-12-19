@@ -467,8 +467,6 @@ public sealed partial class HardwareService
         return ok;
     }
 
-    private static int RpmFromCounter(int counter) => FanRulesNative.RpmFromCounter(counter);
-
     public FanStatus GetFanStatus()
     {
         if (AppEnvironment.IsSafeMode)
@@ -491,20 +489,22 @@ public sealed partial class HardwareService
             if (Capabilities.HasClevoWmi && ClevoWmiService.TryReadFanTelemetry(out var wmi)) b = wmi;
             else return new FanStatus();
         }
+        if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t)) return new FanStatus();
+        static double? Temp(int value) => value < 0 ? null : value;
         return new FanStatus
         {
-            Fan1Rpm = RpmFromCounter((b[2] << 8) | b[3]),
-            Fan2Rpm = RpmFromCounter((b[4] << 8) | b[5]),
-            Fan3Rpm = RpmFromCounter((b[6] << 8) | b[7]),
-            Fan4Rpm = RpmFromCounter((b[36] << 8) | b[37]),
-            Fan1Duty = b[16],
-            Fan2Duty = b[19],
-            Fan3Duty = b[22],
-            Fan4Duty = b[38],
-            CpuTemperatureC = PlausibleTemp(b[18]),
-            GpuTemperatureC = PlausibleTemp(b[21]),
-            Gpu2TemperatureC = PlausibleTemp(b[24]),
-            SysTemperatureC = PlausibleTemp(b[40]),
+            Fan1Rpm = t.Fan1Rpm,
+            Fan2Rpm = t.Fan2Rpm,
+            Fan3Rpm = t.Fan3Rpm,
+            Fan4Rpm = t.Fan4Rpm,
+            Fan1Duty = t.Fan1Duty,
+            Fan2Duty = t.Fan2Duty,
+            Fan3Duty = t.Fan3Duty,
+            Fan4Duty = t.Fan4Duty,
+            CpuTemperatureC = Temp(t.CpuTempC),
+            GpuTemperatureC = Temp(t.GpuTempC),
+            Gpu2TemperatureC = Temp(t.Gpu2TempC),
+            SysTemperatureC = Temp(t.SysTempC),
         };
     }
 
