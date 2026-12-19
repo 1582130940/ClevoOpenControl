@@ -19,7 +19,6 @@ public sealed class LightBarPreview : FrameworkElement
 {
     private const int SegmentCount = 12;
     private const int IdlePollIntervalMs = 500;
-    private const double MinFrameIntervalSeconds = 1.0 / 30.0;
     private static readonly LinearGradientBrush DarkHousing = CreateHousing(true);
     private static readonly LinearGradientBrush LightHousing = CreateHousing(false);
     private readonly DispatcherTimer _sleepTimer;
@@ -126,7 +125,6 @@ public sealed class LightBarPreview : FrameworkElement
         }
         long now = Stopwatch.GetTimestamp();
         double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
-        if (dt < MinFrameIntervalSeconds) return;
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
         _phase += dt;
