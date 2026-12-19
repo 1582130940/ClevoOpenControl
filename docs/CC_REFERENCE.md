@@ -132,3 +132,5 @@ Not implemented from CC 7.102:
    intentionally excluded.
 4. Clevo-only DCHU/ACPI/WMI paths require a Clevo ACPI bridge or PCI subsystem signature; no
    non-Clevo ODM (Tongfang/Uniwill/TUXEDO) device identifiers are used.
+5. EC Mode 4 (`121/25` bit 6, value `0x42`) is not exposed: it bypasses the EC 180 W throttle and
+   requires a 230 W adapter plus BIOS power-limit changes. Only firmware-declared modes 0–3 are used.

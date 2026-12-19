@@ -115,8 +115,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
   time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from RAPL when available,
   and PL4 is shown read-only when available. On Intel
   CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
-  (P-state range and EPP, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels and are hidden if
-  unavailable. NVIDIA adapters add the board power-limit range when the driver exposes a writable range. The Windows
+  (P-state range, EPP and maximum processor frequency, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels
+  and are hidden if unavailable. The frequency cap writes PROCFREQMAX to the active power plan (0 = unlimited). NVIDIA
+  adapters add the board power-limit range when the driver exposes a writable range. The Windows
   features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking (AC and battery), with a power
   trend chart at the bottom.
 - **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed

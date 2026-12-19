@@ -17,7 +17,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour) | No license file | Legacy DCHU command 103 keyboard protocol and keyboard type identification facts |
 | [Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit) | GPL-3.0 | Card rows, navigation rail, service structure, status-dot styling |
 | [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend hover readout, drag range, zoom reset, append-only history persistence |
-| [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
+| [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX maximum-frequency cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapply after display changes |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for supplemental GPU sensors |
@@ -27,27 +27,27 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
 | [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | Anti-dust, thermal cutoff and FlexiCharger research; no unverified writes added |
 | [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | FlexiCharger command 118 and battery calibration notes; pending validation |
-| [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe reference, ITE 829x keyboard notes |
+| [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe and resume state replay reference, ITE 829x keyboard notes |
 | [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects |
 | [N-Glow7](https://github.com/NOVA2528/N-Glow7) | MIT | Single-zone DCHU 103 keyboard colour/brightness/mode packets and GRB colour order |
 | [machenike-clevo-keyboard-rgb](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb) | MIT | Legacy DCHU 103 1-/3-zone keyboard routing, KB type gating and 7-bit EC colour range |
 | [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
-| [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU priming/return-value behavior |
+| [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU command 70 read priming and return-value behavior |
 
 ## Absorption timeline
 
 | Date | Commit | Absorbed or applied |
 |---|---|---|
-| 2026-12-16 | `a133013` | Initial DCHU/ACPI probing, fan, power, keyboard lighting and dashboard shell |
-| 2026-12-16 | `1ef3ef5` | DCHU capability table and fan controls, Clevo WMI fallback, fan offset/turbo, CPU policies, lighting and tray workflows |
-| 2026-12-16 | `eb0b87c` | Per-key RGB layout and HID transport, keyboard type and light-bar protocol, NPU telemetry |
-| 2026-12-17 | `6ad22e5` | Wake-free GPU D3 state, LibreHardwareMonitor GPU sensors, core unpark, HAGS, telemetry and trend foundation |
-| 2026-12-17 | `29e5058` | Trend hover, drag range and zoom reset, lighting trends, power page refinements |
-| 2026-12-17 | `3adbdd4` | Adaptive card layouts, append-only trend history cleanup and lower disk writes |
-| 2026-12-18 | `f675630` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
-| 2026-12-18 | `89f79c1` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
-| 2026-12-18 | `397e6ae` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
-| 2026-12-18 | `0924b57` | Visible disable reasons, unified spacing, per-app GPU app closing |
+| 2026-12-16 | `89f3348` | Initial DCHU/ACPI probing, fan, power, keyboard lighting and dashboard shell |
+| 2026-12-16 | `feb7c32` | DCHU capability table and fan controls, Clevo WMI fallback, fan offset/turbo, CPU policies, lighting and tray workflows |
+| 2026-12-16 | `951ee33` | Per-key RGB layout and HID transport, keyboard type and light-bar protocol, NPU telemetry |
+| 2026-12-17 | `10119f6` | Wake-free GPU D3 state, LibreHardwareMonitor GPU sensors, core unpark, HAGS, telemetry and trend foundation |
+| 2026-12-17 | `3fc31b7` | Trend hover, drag range and zoom reset, lighting trends, power page refinements |
+| 2026-12-17 | `28948a8` | Adaptive card layouts, append-only trend history cleanup and lower disk writes |
+| 2026-12-18 | `74f0d5e` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
+| 2026-12-18 | `079d853` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
+| 2026-12-18 | `555de3a` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
+| 2026-12-18 | `fd26df4` | Visible disable reasons, unified spacing, per-app GPU app closing |
 
 ## Repository groups
 

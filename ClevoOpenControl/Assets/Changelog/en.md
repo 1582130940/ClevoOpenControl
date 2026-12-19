@@ -1,3 +1,7 @@
+## 0.0.4.1
+- Restored pre-sleep power and fan modes after resume if firmware reset them.
+- Added Windows power-plan processor maximum frequency control and improved legacy keyboard capability probing.
+
 ## 0.0.4.0
 - Anchored the OSD to the active display work area and followed resolution and DPI changes.
 - Preserved the maximized state when restoring the main window from the tray.
