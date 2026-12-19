@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
@@ -326,7 +325,8 @@ public sealed class CcCleanupService
             if (LooksLikeCcInstallDir(entry.InstallLocation))
                 installDirs.Add(Path.GetFullPath(entry.InstallLocation!.Trim().Trim('"')).TrimEnd('\\'));
 
-            var (exe, args) = BuildUninstallCommand(entry);
+            var (exe, args) = CleanupRulesNative.BuildUninstallCommand(entry.QuietUninstallString,
+                entry.UninstallString, entry.ProductCode, entry.IsMsi);
             if (string.IsNullOrEmpty(exe))
             {
                 // The cached MSI/uninstaller is gone (for example after Control Center's own
@@ -565,61 +565,6 @@ public sealed class CcCleanupService
                 result.Errors.Add("Leftover file still in use: " + Path.GetFileName(target));
             }
         }
-    }
-
-    private static (string Exe, string Args) BuildUninstallCommand(UninstallEntry entry)
-    {
-        if (!string.IsNullOrWhiteSpace(entry.QuietUninstallString))
-        {
-            var (exe, args) = SplitCommandLine(entry.QuietUninstallString.Trim());
-            if (!string.IsNullOrEmpty(exe)) return (exe, NormalizeMsiArgs(exe, args, entry.ProductCode));
-        }
-        if (!string.IsNullOrWhiteSpace(entry.UninstallString))
-        {
-            var (exe, args) = SplitCommandLine(entry.UninstallString.Trim());
-            if (!string.IsNullOrEmpty(exe))
-            {
-                string name = Path.GetFileNameWithoutExtension(exe);
-                if (name.Equals("msiexec", StringComparison.OrdinalIgnoreCase))
-                    return (exe, NormalizeMsiArgs(exe, args, entry.ProductCode));
-                if (name.StartsWith("unins", StringComparison.OrdinalIgnoreCase))
-                    return (exe, (args + " /VERYSILENT /NORESTART /SUPPRESSMSGBOXES").Trim());
-                if (name.Contains("uninst", StringComparison.OrdinalIgnoreCase))
-                    return (exe, (args + " /S").Trim());
-                if (!entry.IsMsi)
-                    return (exe, args);
-            }
-        }
-        if (entry.IsMsi && !string.IsNullOrEmpty(entry.ProductCode))
-            return ("msiexec.exe", $"/x {entry.ProductCode} /qn /norestart");
-        return (string.Empty, string.Empty);
-    }
-
-    private static string NormalizeMsiArgs(string exe, string args, string? productCode)
-    {
-        if (!Path.GetFileNameWithoutExtension(exe).Equals("msiexec", StringComparison.OrdinalIgnoreCase)) return args;
-        string a = args;
-        if (string.IsNullOrWhiteSpace(a) && !string.IsNullOrEmpty(productCode))
-            a = $"/x {productCode}";
-        a = Regex.Replace(a, @"(^|\s)/I(?=\s|$|\{)", "$1/X", RegexOptions.IgnoreCase);
-        if (!Regex.IsMatch(a, @"/q(n|b|r|f)?\b", RegexOptions.IgnoreCase))
-            a += " /qn";
-        if (!a.Contains("/norestart", StringComparison.OrdinalIgnoreCase)) a += " /norestart";
-        return a.Trim();
-    }
-
-    private static (string Exe, string Args) SplitCommandLine(string commandLine)
-    {
-        string line = commandLine.Trim();
-        if (line.Length == 0) return (string.Empty, string.Empty);
-        if (line[0] == '"')
-        {
-            int endQuote = line.IndexOf('"', 1);
-            if (endQuote < 0) return (line.Trim('"'), string.Empty);
-            return (line[1..endQuote], line[(endQuote + 1)..].Trim());
-        }
-        int space = line.IndexOf(' ');
-        return space < 0 ? (line, string.Empty) : (line[..space], line[(space + 1)..].Trim());
     }
 
     // ------------------------------------------------------------------

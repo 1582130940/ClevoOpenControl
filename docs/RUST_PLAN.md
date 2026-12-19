@@ -9,7 +9,7 @@ system-wide.
 
 | Path | Responsibility |
 |---|---|
-| `native/crates/coc-core` | Pure portable domain logic: fan curve math, fan mode rules, fan telemetry decoding and fan table layout rules, power limit, GPU switch and power mode rules, battery charge rules, Control Center cleanup matching rules, GPU adapter name and performance-counter matching rules, internal display mode rules, ACPI bridge/component and keyboard settings rules, release version and tag rules, nvidia-smi output parsers, keyboard lighting encoders, keyboard scan mapping, light bar rules and trend history record codec |
+| `native/crates/coc-core` | Pure portable domain logic: fan curve math, fan mode rules, fan telemetry decoding and fan table layout rules, power limit, GPU switch and power mode rules, battery charge rules, Control Center cleanup matching and uninstall command rules, GPU adapter name and performance-counter matching rules, internal display mode rules, ACPI bridge/component and keyboard settings rules, release version and tag rules, nvidia-smi output parsers, keyboard lighting encoders, keyboard scan mapping, light bar state/command rules and trend history record codec |
 | `native/crates/coc-protocol` | DCHU packet allow-lists, range checks, fan-table package-pair validation, EC request checks and payload hashing |
 | `native/crates/coc-safety` | Fan control temperature filter, hysteresis, thermal guard, target deadband and slew limiting |
 | `native/crates/coc-abi` | Stable C ABI cdylib (`coc_native.dll`) with caller-owned buffers and `coc_abi_version` |

@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services;
 internal static class DisplayRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 18;
+    private const uint ExpectedAbiVersion = 19;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct ModeCandidate

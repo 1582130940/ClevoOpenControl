@@ -146,6 +146,151 @@ pub fn looks_like_cc_install_dir(full_path: &str, program_files: &str, program_f
     contains_ignore_ascii_case(file_name, "ControlCenter")
 }
 
+fn file_stem(path: &str) -> &str {
+    let base = path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path);
+    match base.rfind('.') {
+        Some(index) => &base[..index],
+        None => base,
+    }
+}
+
+/// Splits a registry uninstall command line into executable and arguments. Quoted
+/// executables keep spaces; unquoted command lines split on the first space.
+pub fn split_command_line(command_line: &str) -> (String, String) {
+    let line = command_line.trim();
+    if line.is_empty() {
+        return (String::new(), String::new());
+    }
+    if line.starts_with('"') {
+        let bytes = line.as_bytes();
+        match bytes[1..].iter().position(|&b| b == b'"') {
+            Some(relative) => {
+                let end = 1 + relative;
+                (line[1..end].to_string(), line[end + 1..].trim().to_string())
+            }
+            None => (line.trim_matches('"').to_string(), String::new()),
+        }
+    } else {
+        match line.find(' ') {
+            Some(space) => (line[..space].to_string(), line[space + 1..].trim().to_string()),
+            None => (line.to_string(), String::new()),
+        }
+    }
+}
+
+fn replace_msi_install_flag(args: &str) -> String {
+    let chars: Vec<char> = args.chars().collect();
+    let mut out = String::with_capacity(args.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '/'
+            && i + 1 < chars.len()
+            && chars[i + 1].eq_ignore_ascii_case(&'i')
+            && (i == 0 || chars[i - 1].is_whitespace())
+            && (i + 2 == chars.len() || chars[i + 2].is_whitespace() || chars[i + 2] == '{')
+        {
+            out.push('/');
+            out.push('X');
+            i += 2;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn has_msi_quiet_flag(args: &str) -> bool {
+    let chars: Vec<char> = args.chars().collect();
+    let mut i = 0usize;
+    while i + 1 < chars.len() {
+        if chars[i] == '/' && chars[i + 1].eq_ignore_ascii_case(&'q') {
+            let mut after = i + 2;
+            if after < chars.len()
+                && matches!(chars[after].to_ascii_lowercase(), 'n' | 'b' | 'r' | 'f')
+            {
+                after += 1;
+            }
+            if after == chars.len() || !is_word_char(chars[after]) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Normalizes msiexec arguments: switches /I to /X, defaults to /qn and appends /norestart.
+pub fn normalize_msi_args(exe: &str, args: &str, product_code: &str) -> String {
+    if !file_stem(exe).eq_ignore_ascii_case("msiexec") {
+        return args.to_string();
+    }
+    let mut a = args.to_string();
+    if a.trim().is_empty() && !product_code.is_empty() {
+        a = format!("/x {}", product_code);
+    }
+    a = replace_msi_install_flag(&a);
+    if !has_msi_quiet_flag(&a) {
+        a.push_str(" /qn");
+    }
+    if !contains_ignore_ascii_case(&a, "/norestart") {
+        a.push_str(" /norestart");
+    }
+    a.trim().to_string()
+}
+
+/// Builds the quiet uninstall command for a Control Center registry entry.
+pub fn build_uninstall_command(
+    quiet_uninstall: &str,
+    uninstall: &str,
+    product_code: &str,
+    is_msi: bool,
+) -> (String, String) {
+    if !quiet_uninstall.trim().is_empty() {
+        let (exe, args) = split_command_line(quiet_uninstall.trim());
+        if !exe.is_empty() {
+            let normalized = normalize_msi_args(&exe, &args, product_code);
+            return (exe, normalized);
+        }
+    }
+    if !uninstall.trim().is_empty() {
+        let (exe, args) = split_command_line(uninstall.trim());
+        if !exe.is_empty() {
+            let name = file_stem(&exe);
+            if name.eq_ignore_ascii_case("msiexec") {
+                let normalized = normalize_msi_args(&exe, &args, product_code);
+                return (exe, normalized);
+            }
+            if starts_with_ignore_ascii_case(name, "unins") {
+                return (
+                    exe,
+                    format!("{} /VERYSILENT /NORESTART /SUPPRESSMSGBOXES", args)
+                        .trim()
+                        .to_string(),
+                );
+            }
+            if contains_ignore_ascii_case(name, "uninst") {
+                return (exe, format!("{} /S", args).trim().to_string());
+            }
+            if !is_msi {
+                return (exe, args);
+            }
+        }
+    }
+    if is_msi && !product_code.is_empty() {
+        return (
+            "msiexec.exe".to_string(),
+            format!("/x {} /qn /norestart", product_code),
+        );
+    }
+    (String::new(), String::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +345,98 @@ mod tests {
             "C:\\Program Files",
             "C:\\Program Files (x86)"
         ));
+    }
+
+    #[test]
+    fn command_line_splitting() {
+        assert_eq!(
+            split_command_line("  \"C:\\Program Files\\CC\\unins000.exe\" /S  "),
+            ("C:\\Program Files\\CC\\unins000.exe".to_string(), "/S".to_string())
+        );
+        assert_eq!(
+            split_command_line("msiexec.exe /x {ABC}"),
+            ("msiexec.exe".to_string(), "/x {ABC}".to_string())
+        );
+        assert_eq!(
+            split_command_line("C:\\Tools\\unins.exe"),
+            ("C:\\Tools\\unins.exe".to_string(), String::new())
+        );
+        assert_eq!(
+            split_command_line("\"C:\\Unclosed"),
+            ("C:\\Unclosed".to_string(), String::new())
+        );
+        assert_eq!(split_command_line("   "), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn msi_argument_normalization() {
+        assert_eq!(
+            normalize_msi_args("C:\\Windows\\System32\\msiexec.exe", "/I {PRODUCT}", "{PRODUCT}"),
+            "/X {PRODUCT} /qn /norestart"
+        );
+        assert_eq!(
+            normalize_msi_args("msiexec.exe", "", "{PRODUCT}"),
+            "/x {PRODUCT} /qn /norestart"
+        );
+        assert_eq!(
+            normalize_msi_args("MsiExec", " /I{P} /qb /NORESTART ", "{P}"),
+            "/X{P} /qb /NORESTART"
+        );
+        assert_eq!(
+            normalize_msi_args("msiexec.exe", "/x {P} /qn", "{P}"),
+            "/x {P} /qn /norestart"
+        );
+        assert_eq!(
+            normalize_msi_args("msiexec.exe", "/x {P} /qbf", "{P}"),
+            "/x {P} /qbf /qn /norestart"
+        );
+        assert_eq!(
+            normalize_msi_args("C:\\CC\\unins000.exe", "/S", "{P}"),
+            "/S"
+        );
+        assert_eq!(
+            normalize_msi_args("msiexec.exe", "/quiet", "{P}"),
+            "/quiet /qn /norestart"
+        );
+        assert_eq!(
+            normalize_msi_args("msiexec.exe", "/q", "{P}"),
+            "/q /norestart"
+        );
+    }
+
+    #[test]
+    fn uninstall_command_selection() {
+        assert_eq!(
+            build_uninstall_command("", "\"C:\\CC\\unins000.exe\" /LOG", "{P}", false),
+            ("C:\\CC\\unins000.exe".to_string(), "/LOG /VERYSILENT /NORESTART /SUPPRESSMSGBOXES".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "C:\\CC\\myuninst.exe /x", "{P}", false),
+            ("C:\\CC\\myuninst.exe".to_string(), "/x /S".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "\"C:\\Program Files\\CC\\uninst.exe\"", "{P}", false),
+            ("C:\\Program Files\\CC\\uninst.exe".to_string(), "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "C:\\CC\\remove.exe /x", "{P}", false),
+            ("C:\\CC\\remove.exe".to_string(), "/x".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "C:\\CC\\remove.exe /x", "{P}", true),
+            ("msiexec.exe".to_string(), "/x {P} /qn /norestart".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("\"C:\\Windows\\System32\\msiexec.exe\" /I {P}", "", "{P}", true),
+            ("C:\\Windows\\System32\\msiexec.exe".to_string(), "/X {P} /qn /norestart".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "", "{P}", true),
+            ("msiexec.exe".to_string(), "/x {P} /qn /norestart".to_string())
+        );
+        assert_eq!(
+            build_uninstall_command("", "", "{P}", false),
+            (String::new(), String::new())
+        );
     }
 }

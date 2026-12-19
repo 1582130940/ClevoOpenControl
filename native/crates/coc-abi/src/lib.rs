@@ -19,7 +19,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 18;
+pub const ABI_VERSION: u32 = 19;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_DISPLAY_MODES: usize = 4096;
@@ -1876,6 +1876,139 @@ pub extern "C" fn coc_lighting_map_scan(scan: i32) -> i32 {
     lighting_rules::map_scan_key(scan)
 }
 
+#[no_mangle]
+pub extern "C" fn coc_lighting_lightbar_palette_rgb(id: i32) -> i32 {
+    lighting_rules::lightbar_palette_rgb(id)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_hsv_hue_color(hue: f64) -> i32 {
+    lighting_rules::hsv_hue_color(hue)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_lighting_lightbar_plan(
+    firmware_mode: i32,
+    brightness: i32,
+    speed: i32,
+    color_id: i32,
+    existing: *const u8,
+    existing_len: i32,
+    out_mode: *mut i32,
+    out_brightness: *mut i32,
+    out_speed: *mut i32,
+    out_color: *mut i32,
+    out_state: *mut u8,
+    state_capacity: i32,
+    out_commands: *mut u8,
+    commands_capacity: i32,
+) -> i32 {
+    if out_mode.is_null()
+        || out_brightness.is_null()
+        || out_speed.is_null()
+        || out_color.is_null()
+        || out_state.is_null()
+        || out_commands.is_null()
+    {
+        return -1;
+    }
+    let required_commands =
+        1 + lighting_rules::LIGHTBAR_MAX_PACKETS as i32 * 3;
+    if state_capacity < lighting_rules::LIGHTBAR_STATE_SIZE as i32
+        || commands_capacity < required_commands
+    {
+        return -1;
+    }
+    if existing_len < 0
+        || existing_len as usize > 256
+        || (existing_len > 0 && existing.is_null())
+    {
+        return -1;
+    }
+    let existing_slice = if existing_len > 0 {
+        Some(slice::from_raw_parts(existing, existing_len as usize))
+    } else {
+        None
+    };
+    let plan = lighting_rules::build_lightbar_plan(
+        firmware_mode,
+        brightness,
+        speed,
+        color_id,
+        existing_slice,
+    );
+    *out_mode = plan.firmware_mode;
+    *out_brightness = plan.brightness;
+    *out_speed = plan.speed;
+    *out_color = plan.color_id;
+    let state = slice::from_raw_parts_mut(out_state, lighting_rules::LIGHTBAR_STATE_SIZE);
+    state.copy_from_slice(&plan.state);
+    let commands =
+        slice::from_raw_parts_mut(out_commands, 1 + plan.command_count * 3);
+    commands[0] = plan.command_count as u8;
+    for (index, command) in plan.commands.iter().take(plan.command_count).enumerate() {
+        let offset = 1 + index * 3;
+        commands[offset] = command.len as u8;
+        commands[offset + 1] = command.data[0];
+        commands[offset + 2] = command.data[1];
+    }
+    plan.command_count as i32
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_mode_to_hardware(mode: i32) -> i32 {
+    power_rules::power_mode_to_hardware(mode)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_power_mode_from_hardware(value: i32) -> i32 {
+    power_rules::power_mode_from_hardware(value)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_cleanup_build_uninstall(
+    quiet: *const u8,
+    quiet_len: i32,
+    uninstall: *const u8,
+    uninstall_len: i32,
+    product_code: *const u8,
+    product_len: i32,
+    is_msi: i32,
+    out_exe: *mut u8,
+    exe_capacity: i32,
+    out_exe_len: *mut i32,
+    out_args: *mut u8,
+    args_capacity: i32,
+    out_args_len: *mut i32,
+) -> i32 {
+    if out_exe_len.is_null()
+        || out_args_len.is_null()
+        || exe_capacity < 0
+        || args_capacity < 0
+    {
+        return -1;
+    }
+    *out_exe_len = 0;
+    *out_args_len = 0;
+    let (Some(quiet), Some(uninstall), Some(product)) = (
+        utf8_arg(quiet, quiet_len),
+        utf8_arg(uninstall, uninstall_len),
+        utf8_arg(product_code, product_len),
+    ) else {
+        return -1;
+    };
+    let (exe, args) =
+        cleanup_rules::build_uninstall_command(quiet, uninstall, product, is_msi != 0);
+    *out_exe_len = exe.len() as i32;
+    *out_args_len = args.len() as i32;
+    if exe.len() > exe_capacity as usize || args.len() > args_capacity as usize {
+        return -1;
+    }
+    write_utf8(&exe, out_exe, exe_capacity);
+    write_utf8(&args, out_args, args_capacity);
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2614,5 +2747,81 @@ mod tests {
         );
         assert_eq!(coc_lighting_decode_scan(0x1C, 13, 1), 0xE01C);
         assert_eq!(coc_lighting_map_scan(0xE036), 0x36);
+    }
+
+    #[test]
+    fn lightbar_cleanup_power_abi_round_trip() {
+        let mut state = [0u8; 19];
+        let mut commands = [0u8; 13];
+        let mut mode = 0;
+        let mut brightness = 0;
+        let mut speed = 0;
+        let mut color = 0;
+        let existing = [4u8; 19];
+        let count = unsafe {
+            coc_lighting_lightbar_plan(
+                0,
+                2,
+                2,
+                3,
+                existing.as_ptr(),
+                existing.len() as i32,
+                &mut mode,
+                &mut brightness,
+                &mut speed,
+                &mut color,
+                state.as_mut_ptr(),
+                state.len() as i32,
+                commands.as_mut_ptr(),
+                commands.len() as i32,
+            )
+        };
+        assert_eq!(count, 4);
+        assert_eq!((mode, brightness, speed, color), (0, 2, 2, 3));
+        assert_eq!(commands[0], 4);
+        assert_eq!(&commands[1..4], &[2, 1, 2]);
+        assert_eq!(&commands[4..7], &[1, 5, 0]);
+        assert_eq!(&commands[7..10], &[2, 3, 3]);
+        assert_eq!(&commands[10..13], &[2, 2, 3]);
+        assert_eq!(state[0], 0);
+        assert_eq!(state[1], 2);
+        assert_eq!(state[2], 2);
+        assert_eq!(state[3], 3);
+        assert_eq!(state[4], 4);
+        assert_eq!(coc_lighting_lightbar_palette_rgb(6), 0x0000FF);
+        assert_eq!(coc_lighting_hsv_hue_color(240.0), 0x2828FF);
+        assert_eq!(coc_power_mode_to_hardware(3), 1);
+        assert_eq!(coc_power_mode_from_hardware(1), 3);
+
+        let quiet = b"";
+        let uninstall = b"C:\\CC\\unins000.exe /LOG";
+        let product = b"{P}";
+        let mut exe = [0u8; 256];
+        let mut args = [0u8; 256];
+        let mut exe_len = 0;
+        let mut args_len = 0;
+        let result = unsafe {
+            coc_cleanup_build_uninstall(
+                quiet.as_ptr(),
+                quiet.len() as i32,
+                uninstall.as_ptr(),
+                uninstall.len() as i32,
+                product.as_ptr(),
+                product.len() as i32,
+                0,
+                exe.as_mut_ptr(),
+                exe.len() as i32,
+                &mut exe_len,
+                args.as_mut_ptr(),
+                args.len() as i32,
+                &mut args_len,
+            )
+        };
+        assert_eq!(result, 0);
+        assert_eq!(&exe[..exe_len as usize], b"C:\\CC\\unins000.exe");
+        assert_eq!(
+            &args[..args_len as usize],
+            b"/LOG /VERYSILENT /NORESTART /SUPPRESSMSGBOXES"
+        );
     }
 }

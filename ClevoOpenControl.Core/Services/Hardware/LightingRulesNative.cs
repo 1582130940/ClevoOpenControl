@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class LightingRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 18;
+    private const uint ExpectedAbiVersion = 19;
     internal const int PerKeyMatrixSize = 384;
     internal const int MultiZonePayloadSize = 37;
 
@@ -69,6 +69,17 @@ internal static class LightingRulesNative
 
     [DllImport(Library, EntryPoint = "coc_lighting_map_scan", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int MapScanNative(int scan);
+
+    [DllImport(Library, EntryPoint = "coc_lighting_lightbar_palette_rgb", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int LightBarPaletteRgbNative(int id);
+
+    [DllImport(Library, EntryPoint = "coc_lighting_hsv_hue_color", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int HsvHueColorNative(double hue);
+
+    [DllImport(Library, EntryPoint = "coc_lighting_lightbar_plan", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int LightBarPlanNative(int firmwareMode, int brightness, int speed, int colorId,
+        byte* existing, int existingLength, out int outMode, out int outBrightness, out int outSpeed, out int outColor,
+        byte* outState, int stateCapacity, byte* outCommands, int commandsCapacity);
 
     internal static int PerKeyMatrixOffset(int ledIndex) => PerKeyMatrixOffsetNative(ledIndex);
 
@@ -141,4 +152,60 @@ internal static class LightingRulesNative
         DecodeScanNative(rawScan, vkCode, flags);
 
     internal static int MapScanKey(int scan) => MapScanNative(scan);
+
+    internal static int LightBarPaletteRgb(int id) => LightBarPaletteRgbNative(id);
+
+    internal static int HsvHueColor(double hue) => HsvHueColorNative(hue);
+
+    internal static unsafe LightBarPlanResult BuildLightBarPlan(int firmwareMode, int brightness, int speed,
+        int colorId, byte[]? existing)
+    {
+        const int StateLength = 19;
+        const int CommandsLength = 13;
+        var state = new byte[StateLength];
+        byte[] existingBytes = existing ?? [];
+        byte* commands = stackalloc byte[CommandsLength];
+        int outMode, outBrightness, outSpeed, outColor;
+        int count;
+        fixed (byte* statePtr = state)
+        fixed (byte* existingPtr = existingBytes)
+        {
+            count = LightBarPlanNative(firmwareMode, brightness, speed, colorId,
+                existingPtr, existingBytes.Length,
+                out outMode, out outBrightness, out outSpeed, out outColor,
+                statePtr, StateLength, commands, CommandsLength);
+        }
+        if (count < 0 || count > 4)
+            throw new InvalidOperationException("coc_native light bar plan failed.");
+        var parsed = new byte[count][];
+        for (int i = 0; i < count; i++)
+        {
+            int offset = 1 + i * 3;
+            int len = commands[offset];
+            if (len > 2)
+                throw new InvalidOperationException("coc_native light bar command invalid.");
+            var packet = new byte[len];
+            for (int j = 0; j < len; j++) packet[j] = commands[offset + 1 + j];
+            parsed[i] = packet;
+        }
+        return new LightBarPlanResult
+        {
+            FirmwareMode = outMode,
+            Brightness = outBrightness,
+            Speed = outSpeed,
+            ColorId = outColor,
+            State = state,
+            Commands = parsed,
+        };
+    }
+}
+
+internal sealed class LightBarPlanResult
+{
+    public int FirmwareMode { get; init; }
+    public int Brightness { get; init; }
+    public int Speed { get; init; }
+    public int ColorId { get; init; }
+    public byte[] State { get; init; } = [];
+    public byte[][] Commands { get; init; } = [];
 }

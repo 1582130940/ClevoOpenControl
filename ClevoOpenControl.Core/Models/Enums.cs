@@ -1,3 +1,5 @@
+using ClevoOpenControl.Services.Hardware;
+
 namespace ClevoOpenControl.Models;
 
 /// <summary>UI power modes mapped to Clevo EC power-mode IDs.</summary>
@@ -12,22 +14,11 @@ public enum PowerMode
 public static class PowerModeExtensions
 {
     // EC / DCHU values (same order as Control Center): 0 quiet, 1 power saving, 2 performance, 3 entertainment.
-    public static byte ToHardware(this PowerMode mode) => mode switch
-    {
-        PowerMode.Quiet => 0,
-        PowerMode.PowerSaving => 1,
-        PowerMode.Performance => 2,
-        PowerMode.Entertainment => 3,
-        _ => 3,
-    };
+    public static byte ToHardware(this PowerMode mode) =>
+        (byte)PowerRulesNative.PowerModeToHardware((int)mode);
 
-    public static PowerMode FromHardware(byte value) => value switch
-    {
-        1 => PowerMode.PowerSaving,
-        2 => PowerMode.Performance,
-        3 => PowerMode.Entertainment,
-        _ => PowerMode.Quiet,
-    };
+    public static PowerMode FromHardware(byte value) =>
+        (PowerMode)PowerRulesNative.PowerModeFromHardware(value);
 }
 
 /// <summary>Fan table IDs from the decompiled fan control component.</summary>

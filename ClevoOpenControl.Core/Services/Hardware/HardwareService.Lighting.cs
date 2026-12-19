@@ -96,22 +96,10 @@ public sealed partial class HardwareService
             state.LightBarSpeed = Math.Clamp((int)lb[1], 1, 3);
             state.LightBarBrightness = Math.Clamp((int)lb[2], 0, 4);
             byte colorId = state.LightBarEffect == LightBarEffect.Scan ? lb[4] : lb[3];
-            if (colorId is >= 1 and <= 7) state.LightBarColor = PaletteIdToRgb(colorId);
+            if (colorId is >= 1 and <= 7) state.LightBarColor = LightingRulesNative.LightBarPaletteRgb(colorId);
         }
         return state;
     }
-
-    private static int PaletteIdToRgb(byte id) => id switch
-    {
-        1 => 0xFF0000,
-        2 => 0xFFFF00,
-        3 => 0x80FF00,
-        4 => 0x00FF00,
-        5 => 0x00FFFF,
-        6 => 0x0000FF,
-        7 => 0x8000FF,
-        _ => 0x0000FF,
-    };
 
     private bool LegacyKeyboardType38 => AppEnvironment.IsSafeMode
         ? false
