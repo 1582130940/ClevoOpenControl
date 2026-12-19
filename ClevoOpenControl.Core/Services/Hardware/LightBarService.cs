@@ -192,11 +192,7 @@ public sealed class LightBarService : IDisposable
         if (AppEnvironment.IsSafeMode) return false;
         if (!DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var raw)) return false;
         state = raw;
-        if (state[0] > 5 || state[1] is < 1 or > 3 || state[2] > 4) return false;
-        if (state[3] > 7 || state[4] > 7) return false;
-        if (state[0] == 0 && state[3] is < 1 or > 7) return false;
-        if (state[0] == 4 && state[4] is < 1 or > 7) return false;
-        return true;
+        return LightingRulesNative.LightBarStateValid(state);
     }
 
     /// <summary>
@@ -287,22 +283,7 @@ public sealed class LightBarService : IDisposable
         catch { return false; }
     }
 
-    public static int ColorToPaletteId(int rgb)
-    {
-        int r = (rgb >> 16) & 0xFF;
-        int g = (rgb >> 8) & 0xFF;
-        int b = rgb & 0xFF;
-        (int Rgb, int Id)[] palette =
-        [
-            (0xFF0000, 1), (0xFFFF00, 2), (0x80FF00, 3), (0x00FF00, 4),
-            (0x00FFFF, 5), (0x0000FF, 6), (0x8000FF, 7),
-        ];
-        return palette.OrderBy(p =>
-        {
-            int pr = (p.Rgb >> 16) & 0xFF, pg = (p.Rgb >> 8) & 0xFF, pb = p.Rgb & 0xFF;
-            return (pr - r) * (pr - r) + (pg - g) * (pg - g) + (pb - b) * (pb - b);
-        }).First().Id;
-    }
+    public static int ColorToPaletteId(int rgb) => LightingRulesNative.LightBarPaletteId(rgb);
 
     public void Dispose()
     {

@@ -4,6 +4,8 @@ pub mod fan_curve;
 
 pub mod fan_rules;
 
+pub mod lighting_rules;
+
 pub mod fan_table;
 
 pub mod trend_codec;

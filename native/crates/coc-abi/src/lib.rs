@@ -4,12 +4,13 @@
 use coc_core::fan_curve;
 use coc_core::fan_rules;
 use coc_core::fan_table;
+use coc_core::lighting_rules;
 use coc_core::trend_codec;
 use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -576,6 +577,122 @@ pub extern "C" fn coc_fan_rule_rpm_from_counter(counter: i32) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn coc_lighting_per_key_matrix_offset(led_index: i32) -> i32 {
+    lighting_rules::per_key_matrix_offset(led_index)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_per_key_brightness_raw(brightness: i32) -> i32 {
+    lighting_rules::per_key_brightness_raw(brightness)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_lighting_per_key_matrix(
+    colors: *const i32,
+    count: i32,
+    out: *mut u8,
+    len: i32,
+) -> i32 {
+    if count < 0 || count as usize > 1024 || out.is_null() || len < 0 {
+        return -1;
+    }
+    if len as usize > MAX_TREND_BYTES {
+        return -1;
+    }
+    let color_slice = if count == 0 {
+        &[][..]
+    } else if colors.is_null() {
+        return -1;
+    } else {
+        slice::from_raw_parts(colors, count as usize)
+    };
+    let out_slice = slice::from_raw_parts_mut(out, len as usize);
+    lighting_rules::build_per_key_matrix(color_slice, out_slice)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_legacy_effect_from_byte(value: u8) -> i32 {
+    lighting_rules::legacy_effect_from_byte(value)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_legacy_effect_to_byte(effect: i32) -> i32 {
+    lighting_rules::legacy_effect_to_byte(effect)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_legacy_brightness(brightness: i32, type38: i32) -> i32 {
+    lighting_rules::legacy_brightness_level(brightness, type38 != 0)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_legacy_effect_packet(effect: i32, speed: i32) -> u32 {
+    lighting_rules::legacy_effect_packet(effect, speed)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_legacy_zone_packet(
+    sub_command: u8,
+    rgb: i32,
+    full_blue_range: i32,
+) -> u32 {
+    lighting_rules::legacy_zone_packet(sub_command, rgb, full_blue_range != 0)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_multizone_effect(effect: i32) -> i32 {
+    lighting_rules::multizone_effect(effect)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_lighting_multizone_payload(
+    effect: i32,
+    speed: i32,
+    brightness: i32,
+    enabled: i32,
+    zone_count: i32,
+    colors: *const i32,
+    out: *mut u8,
+    len: i32,
+) -> i32 {
+    if colors.is_null() || out.is_null() || len < 0 || len as usize > 256 {
+        return -1;
+    }
+    let color_slice = slice::from_raw_parts(colors, 6);
+    let mut zone_colors = [0_i32; 6];
+    zone_colors.copy_from_slice(color_slice);
+    let out_slice = slice::from_raw_parts_mut(out, len as usize);
+    lighting_rules::build_multizone_payload(
+        effect,
+        speed,
+        brightness,
+        enabled != 0,
+        zone_count,
+        &zone_colors,
+        out_slice,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_lightbar_palette(rgb: i32) -> i32 {
+    lighting_rules::lightbar_palette_id(rgb)
+}
+
+#[no_mangle]
+pub extern "C" fn coc_lighting_lightbar_effect_mode(effect: i32) -> i32 {
+    lighting_rules::lightbar_effect_mode(effect)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_lighting_lightbar_valid(state: *const u8, len: i32) -> i32 {
+    if state.is_null() || len < 0 || len as usize > 256 {
+        return 0;
+    }
+    let bytes = slice::from_raw_parts(state, len as usize);
+    if lighting_rules::lightbar_validate_persisted(bytes) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -711,6 +828,57 @@ mod tests {
         assert_eq!(coc_fan_prediction_offset(0.4), 0.0);
         assert_eq!(coc_fan_target_with_deadband(50.0, 51.0, 60.0), 50.0);
         assert_eq!(coc_fan_slew_duty(20.0, 100.0, 1.0, 0.0, 0.0, 60.0), 45.0);
+    }
+
+    #[test]
+    fn lighting_rules_abi_round_trip() {
+        assert_eq!(coc_lighting_per_key_matrix_offset(5), 16);
+        assert_eq!(coc_lighting_per_key_brightness_raw(2), 4);
+        let colors = [0x11_2233i32; 120];
+        let mut matrix = [0u8; lighting_rules::PER_KEY_MATRIX_SIZE];
+        assert_eq!(
+            unsafe {
+                coc_lighting_per_key_matrix(colors.as_ptr(), 120, matrix.as_mut_ptr(), matrix.len() as i32)
+            },
+            0
+        );
+        assert_eq!(&matrix[0..3], &[0x11, 0x22, 0x33]);
+        assert_eq!(coc_lighting_legacy_effect_to_byte(3), 1);
+        assert_eq!(coc_lighting_legacy_effect_from_byte(3), 13);
+        assert_eq!(coc_lighting_legacy_brightness(2, 1), 102);
+        assert_eq!(coc_lighting_legacy_effect_packet(13, 2), 0x3301_0002);
+        assert_eq!(coc_lighting_legacy_zone_packet(0xF1, 0x0000FF, 0), 0xF1C8_0000);
+        assert_eq!(coc_lighting_multizone_effect(0), 1);
+        let zone_colors = [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0x123456, 0xABCDEF];
+        let mut payload = [0u8; lighting_rules::MULTIZONE_PAYLOAD_SIZE];
+        assert_eq!(
+            unsafe {
+                coc_lighting_multizone_payload(
+                    0,
+                    2,
+                    3,
+                    1,
+                    6,
+                    zone_colors.as_ptr(),
+                    payload.as_mut_ptr(),
+                    payload.len() as i32,
+                )
+            },
+            0
+        );
+        assert_eq!(payload[1], 1);
+        assert_eq!(payload[29], 0x12);
+        assert_eq!(coc_lighting_lightbar_palette(0x0000FF), 6);
+        assert_eq!(coc_lighting_lightbar_effect_mode(12), 5);
+        let mut state = [0u8; 19];
+        state[0] = 0;
+        state[1] = 2;
+        state[2] = 2;
+        state[3] = 1;
+        state[4] = 1;
+        assert_eq!(unsafe { coc_lighting_lightbar_valid(state.as_ptr(), 19) }, 1);
+        state[3] = 0;
+        assert_eq!(unsafe { coc_lighting_lightbar_valid(state.as_ptr(), 19) }, 0);
     }
 
     #[test]

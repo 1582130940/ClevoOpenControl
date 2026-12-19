@@ -274,14 +274,8 @@ public sealed partial class HardwareService
         return ok;
     }
 
-    private static byte PerKeyBrightnessRaw(int brightness) => brightness switch
-    {
-        0 => 0,
-        1 => 2,
-        2 => 4,
-        3 => 6,
-        _ => 10,
-    };
+    private static byte PerKeyBrightnessRaw(int brightness) =>
+        (byte)LightingRulesNative.PerKeyBrightnessRaw(brightness);
 
     /// <summary>Sends only the per-key brightness/speed command [9, level, speed, 0, 0].</summary>
     private bool TrySendPerKeyLevel(int brightness, int speedIndex, bool enabled)
@@ -334,15 +328,7 @@ public sealed partial class HardwareService
     private bool WritePerKeyColorMatrix(int[]? colors)
     {
         if (colors is null) return false;
-        var matrix = new byte[384];
-        for (int i = 0; i < 120 && i < colors.Length; i++)
-        {
-            int offset = PerKeyMatrixOffset(i);
-            int rgb = colors[i] & 0xFFFFFF;
-            matrix[offset] = (byte)((rgb >> 16) & 0xFF);
-            matrix[offset + 1] = (byte)((rgb >> 8) & 0xFF);
-            matrix[offset + 2] = (byte)(rgb & 0xFF);
-        }
+        var matrix = LightingRulesNative.BuildPerKeyMatrix(colors);
         bool ok = DchuProtocol.TryWriteApp(2, 128, matrix[..128]);
         ok &= DchuProtocol.TryWriteApp(3, 0, matrix[128..]);
         return ok;
@@ -477,12 +463,7 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     private const int AppPerKeyMatrixAddress = 640; // page 2 offset 128
 
-    private static int PerKeyMatrixOffset(int ledIndex)
-    {
-        int row = ledIndex / 20;
-        int col = ledIndex % 20;
-        return row * 64 + col * 3 + col / 5;
-    }
+    private static int PerKeyMatrixOffset(int ledIndex) => LightingRulesNative.PerKeyMatrixOffset(ledIndex);
 
     /// <summary>Reads the saved 120-LED static color matrix (page2 128..255 + page3 0..255).</summary>
     public bool TryReadPerKeyColors(out int[] colors)
@@ -619,27 +600,11 @@ public sealed partial class HardwareService
         return ok;
     }
 
-    private static KeyboardEffect MapLegacyEffectFromByte(byte value) => value switch
-    {
-        1 => KeyboardEffect.Random,
-        2 => KeyboardEffect.Breathe,
-        3 => KeyboardEffect.FadeInOut, // cycle
-        4 => KeyboardEffect.Wave,
-        5 => KeyboardEffect.Scan,      // dance
-        7 => KeyboardEffect.Blink,     // flash
-        _ => KeyboardEffect.Custom,
-    };
+    private static KeyboardEffect MapLegacyEffectFromByte(byte value) =>
+        LightingRulesNative.LegacyEffectFromByte(value);
 
-    private static byte MapLegacyEffectToByte(KeyboardEffect effect) => effect switch
-    {
-        KeyboardEffect.Random => 1,
-        KeyboardEffect.Breathe => 2,
-        KeyboardEffect.FadeInOut => 3,
-        KeyboardEffect.Wave => 4,
-        KeyboardEffect.Scan => 5,
-        KeyboardEffect.Blink => 7,
-        _ => 0,
-    };
+    private static byte MapLegacyEffectToByte(KeyboardEffect effect) =>
+        LightingRulesNative.LegacyEffectToByte(effect);
 
     private int[] GetLegacyZoneColors(KeyboardState state) =>
         Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone
@@ -690,25 +655,14 @@ public sealed partial class HardwareService
             _settings.Current.Keyboard.Enabled = false;
             return ok;
         }
-        byte level = LegacyKeyboardType38
-            ? (byte)(brightness switch { 1 => 47, 2 => 102, 3 => 155, _ => 212 })
-            : (byte)(brightness switch { 1 => 47, 2 => 95, 3 => 143, _ => 191 });
+        byte level = LightingRulesNative.LegacyBrightnessLevel(brightness, LegacyKeyboardType38);
         ok &= SendLegacyKbPacket(0xF4000000u | level);
         bool effectMode = Capabilities.HasLegacyRgbEffects && effect != KeyboardEffect.Custom;
         if (effectMode)
         {
             // Breathe uses the current zone colors plus the EC breathe packet.
             if (effect == KeyboardEffect.Breathe) ok &= WriteLegacyZones(colors);
-            uint effectPacket = effect switch
-            {
-                KeyboardEffect.Random => 0x70000000u,
-                KeyboardEffect.Breathe => 0x1002A000u,
-                KeyboardEffect.FadeInOut => 0x33010000u | (uint)speed, // cycle
-                KeyboardEffect.Wave => 0xB0000000u | (uint)speed,
-                KeyboardEffect.Scan => 0x80000000u | (uint)speed,       // dance
-                KeyboardEffect.Blink => 0xA0000000u | (uint)speed,      // flash
-                _ => 0u,
-            };
+            uint effectPacket = LightingRulesNative.LegacyEffectPacket(effect, speed);
             ok &= SendLegacyKbPacket(effectPacket);
         }
         else
@@ -726,22 +680,11 @@ public sealed partial class HardwareService
         if (colors is null) return false;
         bool ok = true;
         int[] subs = Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone ? [0xF0] : [0xF0, 0xF1, 0xF2];
+        bool fullBlueRange = _legacyKbType is 6 or 22;
         for (int i = 0; i < subs.Length; i++)
         {
             int rgb = colors.ElementAtOrDefault(i) & 0xFFFFFF;
-            int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-            int blue;
-            if (_legacyKbType is 6 or 22)
-            {
-                // KB types 6/22 use the full blue range; spring green has a dedicated code.
-                blue = r == 0 && g == 255 && b == 127 ? 70 : b;
-            }
-            else
-            {
-                blue = (int)Math.Round(200.0 / 255.0 * b);
-            }
-            uint payload = (uint)(((blue & 0xFF) << 16) | (r << 8) | g);
-            ok &= SendLegacyKbPacket(((uint)subs[i] << 24) | (payload & 0x00FFFFFF));
+            ok &= SendLegacyKbPacket(LightingRulesNative.LegacyZonePacket((byte)subs[i], rgb, fullBlueRange));
         }
         return ok;
     }
@@ -769,44 +712,18 @@ public sealed partial class HardwareService
             AppEnvironment.Log($"Multi-zone keyboard effect {state.Effect} is not supported");
             return false;
         }
-        int zoneCount = Math.Clamp(Capabilities.MultiZoneCount, 3, 6);
-        var buf = new byte[37];
-        buf[1] = (byte)effect;
-        buf[2] = (byte)Math.Clamp(state.Speed, 1, 3);
-        int brightness = !state.Enabled || state.Brightness == 0 ? 0 : Math.Clamp(state.Brightness, 1, 4);
-        buf[16] = (byte)brightness;
-        for (int i = 0; i < 4; i++)
+        var zoneColors = new int[6];
+        for (int i = 0; i < zoneColors.Length; i++) zoneColors[i] = state.ZoneColors.ElementAtOrDefault(i);
+        if (!LightingRulesNative.TryBuildMultizonePayload(state.Effect, state.Speed, state.Brightness,
+                state.Enabled, Capabilities.MultiZoneCount, zoneColors, out var buf))
         {
-            // A 3-zone keyboard leaves the fourth field dark.
-            var c = i < zoneCount ? RgbBytes(state.ZoneColors.ElementAtOrDefault(i)) : new byte[3];
-            buf[17 + i * 3] = c[0]; buf[18 + i * 3] = c[1]; buf[19 + i * 3] = c[2];
-        }
-        if (zoneCount >= 5)
-        {
-            var c5 = RgbBytes(state.ZoneColors.ElementAtOrDefault(4));
-            buf[29] = c5[0]; buf[30] = c5[1]; buf[31] = c5[2];
-            buf[32] = (byte)brightness;
-        }
-        if (zoneCount >= 6)
-        {
-            var c6 = RgbBytes(state.ZoneColors.ElementAtOrDefault(5));
-            buf[33] = c6[0]; buf[34] = c6[1]; buf[35] = c6[2];
-            buf[36] = (byte)brightness;
+            AppEnvironment.Log($"Multi-zone keyboard effect {state.Effect} is not supported");
+            return false;
         }
         return DchuProtocol.TryPackage(44, buf, out _);
     }
 
-    private static int MapMultiZoneEffect(KeyboardEffect effect) => effect switch
-    {
-        KeyboardEffect.Wave => 1,
-        KeyboardEffect.Breathe => 2,
-        KeyboardEffect.Random => 3,
-        KeyboardEffect.Scan => 4,
-        KeyboardEffect.Ripple => 5,
-        KeyboardEffect.Snake => 6,
-        KeyboardEffect.Custom => 7,
-        _ => 0,
-    };
+    private static int MapMultiZoneEffect(KeyboardEffect effect) => LightingRulesNative.MultizoneEffect(effect);
 
     /// <summary>Applies light bar settings through the OEM HID light bar device.</summary>
     public bool ApplyLightBar(LightBarEffect effect, int brightness, int speed, int color)
@@ -816,30 +733,12 @@ public sealed partial class HardwareService
         if (!Enum.IsDefined(typeof(LightBarEffect), effect)) return false;
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
-        int firmwareMode = effect switch
-        {
-            LightBarEffect.Static => 0,
-            LightBarEffect.Breathe => 1,
-            LightBarEffect.Wave => 2,
-            LightBarEffect.Random => 3,
-            LightBarEffect.Scan => 4,
-            LightBarEffect.Color => 5,
-            _ => 0,
-        };
+        int firmwareMode = MapLightBarEffect(effect);
         int colorId = LightBarService.ColorToPaletteId(color);
         return LightBar.Apply(firmwareMode, brightness, speed, colorId);
     }
 
-    public static int MapLightBarEffect(LightBarEffect effect) => effect switch
-    {
-        LightBarEffect.Static => 0,
-        LightBarEffect.Breathe => 1,
-        LightBarEffect.Wave => 2,
-        LightBarEffect.Random => 3,
-        LightBarEffect.Scan => 4,
-        LightBarEffect.Color => 5,
-        _ => 0,
-    };
+    public static int MapLightBarEffect(LightBarEffect effect) => LightingRulesNative.LightBarEffectMode(effect);
 
     private static int Rgb(byte[] data, int offset) =>
         (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
