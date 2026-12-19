@@ -273,7 +273,8 @@ public sealed partial class OsHardwareProvider
             string? model = null;
             using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus, DesignVoltage, Name, DeviceID FROM Win32_Battery"))
             {
-                var first = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                using var results = searcher.Get();
+                using var first = results.Cast<ManagementObject>().FirstOrDefault();
                 if (first is null) return null;
                 if (first["EstimatedChargeRemaining"] is not null) int.TryParse(first["EstimatedChargeRemaining"].ToString(), out percent);
                 if (first["BatteryStatus"] is not null) int.TryParse(first["BatteryStatus"].ToString(), out batteryStatus);
@@ -289,16 +290,20 @@ public sealed partial class OsHardwareProvider
             try
             {
                 using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStatus");
-                foreach (ManagementObject obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    if (obj["PowerOnline"] is bool po) online = po;
-                    if (obj["Charging"] is bool ch) charging = ch;
-                    if (obj["Discharging"] is bool dis) discharging = dis;
-                    if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMWh = rem;
-                    if (obj["Voltage"] is not null && TryToDouble(obj["Voltage"], out var volt) && volt > 0) voltageV = volt / 1000.0;
-                    if (obj["ChargeRate"] is not null && TryToDouble(obj["ChargeRate"], out var cr) && cr > 0) chargeRateW = cr / 1000.0;
-                    if (obj["DischargeRate"] is not null && TryToDouble(obj["DischargeRate"], out var dr) && dr > 0) dischargeRateW = dr / 1000.0;
-                    break;
+                    using (obj)
+                    {
+                        if (obj["PowerOnline"] is bool po) online = po;
+                        if (obj["Charging"] is bool ch) charging = ch;
+                        if (obj["Discharging"] is bool dis) discharging = dis;
+                        if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMWh = rem;
+                        if (obj["Voltage"] is not null && TryToDouble(obj["Voltage"], out var volt) && volt > 0) voltageV = volt / 1000.0;
+                        if (obj["ChargeRate"] is not null && TryToDouble(obj["ChargeRate"], out var cr) && cr > 0) chargeRateW = cr / 1000.0;
+                        if (obj["DischargeRate"] is not null && TryToDouble(obj["DischargeRate"], out var dr) && dr > 0) dischargeRateW = dr / 1000.0;
+                        break;
+                    }
                 }
             }
             catch { }
@@ -314,12 +319,16 @@ public sealed partial class OsHardwareProvider
             try
             {
                 using var fullSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
-                foreach (ManagementObject obj in fullSearcher.Get())
+                using var fullResults = fullSearcher.Get();
+                foreach (ManagementObject obj in fullResults)
                 {
-                    if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc) && fc > 0)
+                    using (obj)
                     {
-                        fullMWh = fc;
-                        break;
+                        if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc) && fc > 0)
+                        {
+                            fullMWh = fc;
+                            break;
+                        }
                     }
                 }
             }
@@ -328,13 +337,17 @@ public sealed partial class OsHardwareProvider
             try
             {
                 using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStaticData");
-                foreach (ManagementObject obj in searcher.Get())
+                using var results = searcher.Get();
+                foreach (ManagementObject obj in results)
                 {
-                    if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
-                    manufacturer = obj["Manufacturer"]?.ToString();
-                    model ??= obj["DeviceName"]?.ToString();
-                    manufactureDate = ParseBatteryManufactureDate(obj["ManufactureDate"]);
-                    break;
+                    using (obj)
+                    {
+                        if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
+                        manufacturer = obj["Manufacturer"]?.ToString();
+                        model ??= obj["DeviceName"]?.ToString();
+                        manufactureDate = ParseBatteryManufactureDate(obj["ManufactureDate"]);
+                        break;
+                    }
                 }
             }
             catch { /* optional WMI battery class may be absent */ }
@@ -407,12 +420,16 @@ public sealed partial class OsHardwareProvider
         {
             var scope = new ManagementScope(@"\\.\root\wmi");
             using var cls = new ManagementClass(scope, new ManagementPath("WmiMonitorBrightness"), null);
-            foreach (ManagementObject obj in cls.GetInstances())
+            using var instances = cls.GetInstances();
+            foreach (ManagementObject obj in instances)
             {
-                if (obj["CurrentBrightness"] is not null)
+                using (obj)
                 {
-                    brightness = Convert.ToInt32(obj["CurrentBrightness"]);
-                    return true;
+                    if (obj["CurrentBrightness"] is not null)
+                    {
+                        brightness = Convert.ToInt32(obj["CurrentBrightness"]);
+                        return true;
+                    }
                 }
             }
         }
@@ -427,10 +444,14 @@ public sealed partial class OsHardwareProvider
         {
             var scope = new ManagementScope(@"\\.\root\wmi");
             using var cls = new ManagementClass(scope, new ManagementPath("WmiMonitorBrightnessMethods"), null);
-            foreach (ManagementObject obj in cls.GetInstances())
+            using var instances = cls.GetInstances();
+            foreach (ManagementObject obj in instances)
             {
-                obj.InvokeMethod("WmiSetBrightness", [1u, (byte)value]);
-                return true;
+                using (obj)
+                {
+                    obj.InvokeMethod("WmiSetBrightness", [1u, (byte)value]);
+                    return true;
+                }
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Set brightness failed", ex); }

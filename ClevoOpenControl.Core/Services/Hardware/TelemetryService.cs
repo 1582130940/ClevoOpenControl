@@ -10,10 +10,12 @@ public sealed class TelemetryService : IDisposable
     private readonly System.Threading.Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly DgpuPowerService _dgpu = new();
-    private readonly LhmSensorService _lhm = new();
+    private LhmSensorService? _lhm;
     private int _intervalMs = 2000;
     private DateTime _lastBatteryPoll = DateTime.MinValue;
     private DateTime _lastFanPoll = DateTime.MinValue;
+    private DateTime _lastLhmPoll = DateTime.MinValue;
+    private LhmGpuSample? _cachedLhmSample;
     private FanStatus _cachedFans = new();
     private volatile bool _disposed;
     private volatile bool _paused;
@@ -72,8 +74,8 @@ public sealed class TelemetryService : IDisposable
             snap.CpuFanRpm = null;
             snap.GpuFanRpm = null;
             snap.SystemFanRpm = null;
-            // Fan RPM comes from the EC telemetry package; throttle it so the EC is read at most every 3 s.
-            if (caps.HasFanControl && (DateTime.UtcNow - _lastFanPoll).TotalMilliseconds >= 3000)
+            // Fan RPM comes from the EC telemetry package; throttle it so the EC is read at most every 5 s.
+            if (caps.HasFanControl && (DateTime.UtcNow - _lastFanPoll).TotalMilliseconds >= 5000)
             {
                 _lastFanPoll = DateTime.UtcNow;
                 _cachedFans = _hardware.GetFanStatus();
@@ -101,6 +103,9 @@ public sealed class TelemetryService : IDisposable
                                    gpuState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
                 if (gpuSleeping)
                 {
+                    // Reset the cached LHM sample so waking the dGPU refreshes promptly.
+                    _cachedLhmSample = null;
+                    _lastLhmPoll = DateTime.MinValue;
                     snap.GpuUsagePercent = null;
                     snap.GpuClockMhz = null;
                     snap.GpuMemoryClockMhz = null;
@@ -151,15 +156,24 @@ public sealed class TelemetryService : IDisposable
                     }
 
                     // LibreHardwareMonitorLib supplements missing vendor telemetry (VRAM junction
-                    // temperature, clocks or power). Skip opening a session when nvidia-smi already
-                    // returned every field; LHM's NVIDIA group starts an internal polling task.
+                    // temperature, clocks or power). Opening a Computer session takes ~200 ms and
+                    // allocates heavily, so reuse one sample for 10 s and only create the provider
+                    // when a field is actually missing.
                     bool needsLhm = !snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
                                     !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
                                     !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
                                     !snap.GpuMemoryTotalMb.HasValue;
                     if ((caps.HasDiscreteGpu || caps.HasIntegratedGpu) && needsLhm)
                     {
-                        var lhm = _lhm.Sample();
+                        var now = DateTime.UtcNow;
+                        if (_cachedLhmSample is null || (now - _lastLhmPoll).TotalSeconds >= 10)
+                        {
+                            _lastLhmPoll = now;
+                            _lhm ??= new LhmSensorService();
+                            var fresh = _lhm.Sample();
+                            if (fresh is not null) _cachedLhmSample = fresh;
+                        }
+                        var lhm = _cachedLhmSample;
                         if (lhm is not null)
                         {
                             if (!snap.GpuTemperatureC.HasValue) snap.GpuTemperatureC = lhm.CoreTempC;
@@ -400,7 +414,7 @@ public sealed class TelemetryService : IDisposable
         try { locked = _gate.Wait(5000); } catch { }
         try
         {
-            try { _lhm.Dispose(); } catch { }
+            try { _lhm?.Dispose(); } catch { }
             try { _dgpu.Dispose(); } catch { }
         }
         finally

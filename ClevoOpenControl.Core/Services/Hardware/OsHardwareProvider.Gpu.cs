@@ -17,45 +17,103 @@ public sealed partial class OsHardwareProvider
     // ---------------------------------------------------------------------
     private static string? ResolveNvidiaSmi() => NvidiaSmiLocator.Find();
 
+    // nvidia-smi spawns a process (~80 ms, ~15-90 ms CPU). Telemetry, GPU memory lookup and
+    // FanController all read the same values, so share a short-lived result instead of running
+    // the tool multiple times per poll.
+    private static readonly TimeSpan NvidiaTelemetryCacheLifetime = TimeSpan.FromSeconds(3);
+    private readonly object _nvidiaTelemetryGate = new();
+    private bool _nvidiaTelemetryValid;
+    private DateTime _nvidiaTelemetryAtUtc;
+    private NvidiaTelemetrySample _nvidiaTelemetryCache = new();
+
+    private sealed class NvidiaTelemetrySample
+    {
+        public bool Ok;
+        public double? Usage;
+        public double? ClockMhz;
+        public double? TempC;
+        public double? PowerW;
+        public double? MemUsedMb;
+        public double? MemTotalMb;
+        public double? MemClockMhz;
+        public double? MemTempC;
+    }
+
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
         out double? memUsedMb, out double? memTotalMb, out double? memClockMhz, out double? memTempC)
     {
-        usage = clockMhz = tempC = powerW = memUsedMb = memTotalMb = memClockMhz = memTempC = null;
+        lock (_nvidiaTelemetryGate)
+        {
+            if (_nvidiaTelemetryValid && DateTime.UtcNow - _nvidiaTelemetryAtUtc < NvidiaTelemetryCacheLifetime)
+            {
+                var cached = _nvidiaTelemetryCache;
+                usage = cached.Usage;
+                clockMhz = cached.ClockMhz;
+                tempC = cached.TempC;
+                powerW = cached.PowerW;
+                memUsedMb = cached.MemUsedMb;
+                memTotalMb = cached.MemTotalMb;
+                memClockMhz = cached.MemClockMhz;
+                memTempC = cached.MemTempC;
+                return cached.Ok;
+            }
+
+            var sample = ReadNvidiaTelemetry();
+            sample.Ok = sample.Usage.HasValue || sample.ClockMhz.HasValue || sample.TempC.HasValue ||
+                        sample.PowerW.HasValue || sample.MemUsedMb.HasValue || sample.MemTotalMb.HasValue;
+            _nvidiaTelemetryCache = sample;
+            _nvidiaTelemetryAtUtc = DateTime.UtcNow;
+            _nvidiaTelemetryValid = true;
+            usage = sample.Usage;
+            clockMhz = sample.ClockMhz;
+            tempC = sample.TempC;
+            powerW = sample.PowerW;
+            memUsedMb = sample.MemUsedMb;
+            memTotalMb = sample.MemTotalMb;
+            memClockMhz = sample.MemClockMhz;
+            memTempC = sample.MemTempC;
+            return sample.Ok;
+        }
+    }
+
+    private static NvidiaTelemetrySample ReadNvidiaTelemetry()
+    {
+        var sample = new NvidiaTelemetrySample();
         try
         {
             var nvidiaSmi = ResolveNvidiaSmi();
-            if (nvidiaSmi is null) return false;
+            if (nvidiaSmi is null) return sample;
 
             if (TryRunNvidiaTelemetry(nvidiaSmi,
                     "--query-gpu=utilization.gpu,clocks.current.graphics,clocks.current.memory,temperature.gpu,temperature.memory,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
                     out var parts) && parts.Length >= 8)
             {
-                usage = ParseDoubleOrNull(parts[0]);
-                clockMhz = ParseDoubleOrNull(parts[1]);
-                memClockMhz = ParseDoubleOrNull(parts[2]);
-                tempC = ParseDoubleOrNull(parts[3]);
-                memTempC = ParseDoubleOrNull(parts[4]);
-                powerW = ParseDoubleOrNull(parts[5]);
-                memUsedMb = ParseDoubleOrNull(parts[6]);
-                memTotalMb = ParseDoubleOrNull(parts[7]);
-                return true;
+                sample.Usage = ParseDoubleOrNull(parts[0]);
+                sample.ClockMhz = ParseDoubleOrNull(parts[1]);
+                sample.MemClockMhz = ParseDoubleOrNull(parts[2]);
+                sample.TempC = ParseDoubleOrNull(parts[3]);
+                sample.MemTempC = ParseDoubleOrNull(parts[4]);
+                sample.PowerW = ParseDoubleOrNull(parts[5]);
+                sample.MemUsedMb = ParseDoubleOrNull(parts[6]);
+                sample.MemTotalMb = ParseDoubleOrNull(parts[7]);
+                return sample;
             }
             // Older drivers without memory clock/temperature fields: fall back to the 6-field query.
             if (TryRunNvidiaTelemetry(nvidiaSmi,
                     "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
                     out parts) && parts.Length >= 6)
             {
-                usage = ParseDoubleOrNull(parts[0]);
-                clockMhz = ParseDoubleOrNull(parts[1]);
-                tempC = ParseDoubleOrNull(parts[2]);
-                powerW = ParseDoubleOrNull(parts[3]);
-                memUsedMb = ParseDoubleOrNull(parts[4]);
-                memTotalMb = ParseDoubleOrNull(parts[5]);
-                return true;
+                sample.Usage = ParseDoubleOrNull(parts[0]);
+                sample.ClockMhz = ParseDoubleOrNull(parts[1]);
+                sample.TempC = ParseDoubleOrNull(parts[2]);
+                sample.PowerW = ParseDoubleOrNull(parts[3]);
+                sample.MemUsedMb = ParseDoubleOrNull(parts[4]);
+                sample.MemTotalMb = ParseDoubleOrNull(parts[5]);
+                return sample;
             }
-            return false;
+            return sample;
         }
-        catch { return false; }
+        catch { return sample; }
     }
 
     private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string[] parts)
