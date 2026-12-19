@@ -37,6 +37,7 @@ public sealed class OsdService : IDisposable
     private readonly DispatcherTimer _hideTimer;
     private readonly LowLevelKeyboardHook _hook;
     private bool _enabled;
+    private bool _disposed;
 
     public event EventHandler? CapsLockPressed;
 
@@ -154,9 +155,13 @@ public sealed class OsdService : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+        _enabled = false;
         _hideTimer.Stop();
         _hook.Dispose();
         try { _window?.Close(); } catch { }
+        _window = null;
     }
 }
 
