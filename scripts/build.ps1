@@ -43,7 +43,7 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.3.35"
+$version = "0.0.3.36"
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"

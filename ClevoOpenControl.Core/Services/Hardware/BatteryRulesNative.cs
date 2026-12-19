@@ -18,7 +18,7 @@ internal sealed class ChargePolicyResult
 internal static class BatteryRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 16;
+    private const uint ExpectedAbiVersion = 17;
     private const int MaxCandidates = 16;
     internal const int PolicyOk = 0;
     internal const int PolicyInvalidRange = -1;

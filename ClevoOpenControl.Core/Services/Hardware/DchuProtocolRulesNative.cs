@@ -9,7 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class DchuProtocolRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 16;
+    private const uint ExpectedAbiVersion = 17;
 
     [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern uint AbiVersion();

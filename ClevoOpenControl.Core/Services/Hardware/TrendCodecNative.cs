@@ -14,7 +14,7 @@ internal static class TrendCodecNative
     private const int PointLegacySize = 72;
     private const int MaxLegacyPoints = 24000;
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 16;
+    private const uint ExpectedAbiVersion = 17;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeTrendPoint

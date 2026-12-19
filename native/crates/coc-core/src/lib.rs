@@ -6,6 +6,8 @@ pub mod cleanup_rules;
 
 pub mod fan_curve;
 
+pub mod gpu_rules;
+
 pub mod hardware_rules;
 
 pub mod fan_rules;
