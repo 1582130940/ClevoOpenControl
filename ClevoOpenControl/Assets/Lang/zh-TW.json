@@ -833,5 +833,7 @@
   "Controls.Fan.BaseCurve": "基礎曲線",
   "Controls.Fan.OffsetCurve": "補償後（+{0}%）",
   "Power.LivePl4": "PL4",
-  "Power.Pl4Tip": "PL4 峰值功耗限制，由韌體設定，唯讀"
+  "Power.Pl4Tip": "PL4 峰值功耗限制，由韌體設定，唯讀",
+  "Settings.SupplementalSensors": "補充 GPU 感測器",
+  "Settings.SupplementalSensors.Desc": "在 NVIDIA 或 Windows 未提供 GPU 感測器讀數時使用 LibreHardwareMonitor 作為備援（會增加記憶體與 CPU 使用量）"
 }

@@ -252,10 +252,9 @@ public sealed partial class HardwareService : IDisposable
             double? gpuT = null, gpuP = null;
             // AMD/Intel-only systems must not spawn nvidia-smi or report NVIDIA limits.
             bool nv = hasNvidiaGpu && Os.TryGetNvidiaTelemetry(out _, out _, out gpuT, out gpuP, out _, out _, out _, out _);
-            double? npuUsage = Os.TryGetNpuUsagePercent();
             bool gpuLimit = hasNvidiaGpu && Os.TryGetNvidiaPowerLimits(out _);
             bool clevoWmi = ClevoWmiService.IsAvailable();
-            return (battery, brightness, volume, wireless, disk, thermal, nv, gpuT, gpuP, npuUsage, gpuLimit, clevoWmi);
+            return (battery, brightness, volume, wireless, disk, thermal, nv, gpuT, gpuP, gpuLimit, clevoWmi);
         });
         var dchuRawTask = Task.Run(() =>
         {
@@ -318,8 +317,10 @@ public sealed partial class HardwareService : IDisposable
         bool nvidia = hasNvidiaGpu && device.Item7;
         double? gpuTemp = device.Item8;
         double? gpuPower = hasNvidiaGpu ? device.Item9 : null;
-        bool hasNpuUsage = npuName is not null && device.Item10.HasValue;
-        bool gpuPowerLimit = hasNvidiaGpu && device.Item11;
+        bool gpuPowerLimit = hasNvidiaGpu && device.Item10;
+        // NPU presence is detected from PnP; usage is sampled lazily by telemetry so startup
+        // never waits for the Windows GPU Engine counter provider.
+        bool hasNpuUsage = npuName is not null;
         // Vendor-specific DCHU commands are only meaningful on Clevo/Insyde hardware.
         // Require a Clevo ACPI bridge (CLV0001/CLV0002) or Clevo PCI subsystem vendor 0x1558
         // before exposing any DCHU-backed write feature, so a portable build on another OEM
@@ -327,7 +328,7 @@ public sealed partial class HardwareService : IDisposable
         bool isClevoPlatform = acpiDevices.Any(d =>
                                   ClevoHardware.CoreAcpiIds.Contains(d.DeviceId, StringComparer.OrdinalIgnoreCase))
                               || clevoModelId != 0;
-        bool hasClevoWmi = device.Item12 && isClevoPlatform;
+        bool hasClevoWmi = device.Item11 && isClevoPlatform;
         var dchuRaw = dchuRawTask.Result;
         bool hasDchu = dchuRaw.Item1 && isClevoPlatform;
         byte[] buf12 = dchuRaw.Item2;

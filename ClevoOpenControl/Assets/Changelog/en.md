@@ -1,3 +1,7 @@
+## 0.0.3.5
+- Keep LibreHardwareMonitor as an optional fallback for GPU sensors not reported by NVIDIA or Windows.
+- Avoid probing GPU Engine counters during startup and defer NPU usage sampling.
+
 ## 0.0.3.4
 - Moved DCHU packet validation and payload hashing to the Rust native core.
 
