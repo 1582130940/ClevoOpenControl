@@ -426,16 +426,26 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         Dispatcher.BeginInvoke(() =>
         {
-            _dashboardPage?.UpdateTelemetry(snapshot);
-            _temperaturePage?.UpdateTelemetry(snapshot);
-            if (_telemetryFitted || snapshot.CpuUsagePercent is null && snapshot.MemoryUsagePercent is null) return;
-            _telemetryFitted = true;
-            RefreshContentHeight();
+            // Only the visible page needs a refresh; other pages catch up in OnNavigatedTo.
+            if (ReferenceEquals(PageHost.Content, _dashboardPage))
+            {
+                _dashboardPage?.UpdateTelemetry(snapshot);
+                if (!_telemetryFitted && (snapshot.CpuUsagePercent is not null || snapshot.MemoryUsagePercent is not null))
+                {
+                    _telemetryFitted = true;
+                    RefreshContentHeight();
+                }
+            }
+            else if (ReferenceEquals(PageHost.Content, _temperaturePage))
+            {
+                _temperaturePage?.UpdateTelemetry(snapshot);
+            }
         });
     }
 
     public void ShowFromTray(bool resetPlacement = false)
     {
+        if (!_initialized) Initialize();
         // The first time the main window is opened in a session, and always right after an
         // update/install, restore the default size and centre it so no stale or off-screen
         // placement is carried over.

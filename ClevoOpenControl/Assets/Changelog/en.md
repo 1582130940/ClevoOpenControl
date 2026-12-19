@@ -1,3 +1,6 @@
+## 0.0.3.21
+- Deferred main window and OSD creation until first use and limited telemetry refreshes to the visible page.
+
 ## 0.0.3.20
 - Polled independent telemetry groups concurrently to shorten each update without increasing background polling.
 

@@ -96,13 +96,8 @@ public sealed class OsdService : IDisposable
 
     public void Initialize()
     {
-        var app = System.Windows.Application.Current;
-        if (app is null) return;
-        app.Dispatcher.Invoke(() =>
-        {
-            _window ??= new OsdWindow();
-            _window.OpacityPercent = _opacityPercent;
-        });
+        // The layered transparent OSD window is created on first Show() so tray-only sessions
+        // do not pay for a hidden layered window at startup.
     }
 
     public void Show(string title, string subtitle = "", string glyph = "", bool disabled = false)
