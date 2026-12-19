@@ -8,6 +8,8 @@ pub mod fan_telemetry;
 
 pub mod lighting_rules;
 
+pub mod nvidia_rules;
+
 pub mod power_rules;
 
 pub mod fan_table;

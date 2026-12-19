@@ -100,29 +100,29 @@ public sealed partial class OsHardwareProvider
 
             if (TryRunNvidiaTelemetry(nvidiaSmi,
                     "--query-gpu=utilization.gpu,clocks.current.graphics,clocks.current.memory,temperature.gpu,temperature.memory,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
-                    out var parts) && parts.Length >= 8)
+                    out var line) && NvidiaParseNative.TryParseTelemetryCsv(line, 8, out var telemetry))
             {
-                sample.Usage = ParseDoubleOrNull(parts[0]);
-                sample.ClockMhz = ParseDoubleOrNull(parts[1]);
-                sample.MemClockMhz = ParseDoubleOrNull(parts[2]);
-                sample.TempC = ParseDoubleOrNull(parts[3]);
-                sample.MemTempC = ParseDoubleOrNull(parts[4]);
-                sample.PowerW = ParseDoubleOrNull(parts[5]);
-                sample.MemUsedMb = ParseDoubleOrNull(parts[6]);
-                sample.MemTotalMb = ParseDoubleOrNull(parts[7]);
+                sample.Usage = telemetry.Usage;
+                sample.ClockMhz = telemetry.ClockMhz;
+                sample.MemClockMhz = telemetry.MemClockMhz;
+                sample.TempC = telemetry.TempC;
+                sample.MemTempC = telemetry.MemTempC;
+                sample.PowerW = telemetry.PowerW;
+                sample.MemUsedMb = telemetry.MemUsedMb;
+                sample.MemTotalMb = telemetry.MemTotalMb;
                 return sample;
             }
             // Older drivers without memory clock/temperature fields: fall back to the 6-field query.
             if (TryRunNvidiaTelemetry(nvidiaSmi,
                     "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
-                    out parts) && parts.Length >= 6)
+                    out line) && NvidiaParseNative.TryParseTelemetryCsv(line, 6, out telemetry))
             {
-                sample.Usage = ParseDoubleOrNull(parts[0]);
-                sample.ClockMhz = ParseDoubleOrNull(parts[1]);
-                sample.TempC = ParseDoubleOrNull(parts[2]);
-                sample.PowerW = ParseDoubleOrNull(parts[3]);
-                sample.MemUsedMb = ParseDoubleOrNull(parts[4]);
-                sample.MemTotalMb = ParseDoubleOrNull(parts[5]);
+                sample.Usage = telemetry.Usage;
+                sample.ClockMhz = telemetry.ClockMhz;
+                sample.TempC = telemetry.TempC;
+                sample.PowerW = telemetry.PowerW;
+                sample.MemUsedMb = telemetry.MemUsedMb;
+                sample.MemTotalMb = telemetry.MemTotalMb;
                 return sample;
             }
             return sample;
@@ -130,9 +130,9 @@ public sealed partial class OsHardwareProvider
         catch { return sample; }
     }
 
-    private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string[] parts)
+    private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string line)
     {
-        parts = [];
+        line = string.Empty;
         var psi = new ProcessStartInfo(nvidiaSmi, arguments)
         {
             RedirectStandardOutput = true,
@@ -155,10 +155,10 @@ public sealed partial class OsHardwareProvider
         try { text = stdoutTask.Wait(1000) ? stdoutTask.Result : string.Empty; }
         catch { return false; }
         try { stderrTask.Wait(500); } catch { }
-        var line = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(line)) return false;
-        parts = line.Split(',', StringSplitOptions.TrimEntries);
-        return parts.Length > 0;
+        var firstLine = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(firstLine)) return false;
+        line = firstLine;
+        return true;
     }
 
     /// <summary>
@@ -179,17 +179,17 @@ public sealed partial class OsHardwareProvider
             if (RunNvidiaSmi(nvidiaSmi,
                     ["--query-gpu=power.limit,enforced.power.limit,power.default_limit,power.min_limit,power.max_limit", "--format=csv,noheader,nounits"],
                     out var output, out var exitCode) && exitCode == 0 &&
-                TryParseNvidiaPowerCsv(output, modern: true, out info))
+                NvidiaParseNative.TryParsePowerCsv(output, modern: true, out info))
                 return true;
 
             if (RunNvidiaSmi(nvidiaSmi,
                     ["--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
                     out output, out exitCode) && exitCode == 0 &&
-                TryParseNvidiaPowerCsv(output, modern: false, out info))
+                NvidiaParseNative.TryParsePowerCsv(output, modern: false, out info))
                 return true;
 
             if (RunNvidiaSmi(nvidiaSmi, ["-q", "-d", "POWER"], out var details, out exitCode) && exitCode == 0 &&
-                TryParseNvidiaPowerDetails(details, out info))
+                NvidiaParseNative.TryParsePowerDetails(details, out info))
                 return true;
 
             return false;
@@ -199,92 +199,6 @@ public sealed partial class OsHardwareProvider
             AppEnvironment.Log("NVIDIA power limit query failed", ex);
             return false;
         }
-    }
-
-    private static bool TryParseNvidiaPowerCsv(string output, bool modern, out GpuPowerLimitInfo info)
-    {
-        info = new GpuPowerLimitInfo();
-        var line = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(line)) return false;
-        var parts = line.Split(',', StringSplitOptions.TrimEntries);
-        double? requested, enforced, def, min, max;
-        if (modern)
-        {
-            if (parts.Length < 5) return false;
-            requested = ParseDoubleOrNull(parts[0]);
-            enforced = ParseDoubleOrNull(parts[1]);
-            def = ParseDoubleOrNull(parts[2]);
-            min = ParseDoubleOrNull(parts[3]);
-            max = ParseDoubleOrNull(parts[4]);
-        }
-        else
-        {
-            if (parts.Length < 3) return false;
-            requested = ParseDoubleOrNull(parts[0]);
-            enforced = null;
-            min = ParseDoubleOrNull(parts[1]);
-            max = ParseDoubleOrNull(parts[2]);
-            def = parts.Length > 3 ? ParseDoubleOrNull(parts[3]) : null;
-        }
-        return BuildGpuPowerLimitInfo(enforced ?? requested ?? def, min, max, def, requested, enforced, out info);
-    }
-
-    private static bool TryParseNvidiaPowerDetails(string output, out GpuPowerLimitInfo info)
-    {
-        info = new GpuPowerLimitInfo();
-        double? current = null, requested = null, def = null, min = null, max = null;
-        bool inGpuBlock = false;
-        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            var line = rawLine.Trim();
-            if (line.StartsWith("GPU Power Readings", StringComparison.OrdinalIgnoreCase))
-            {
-                inGpuBlock = true;
-                continue;
-            }
-            if (!inGpuBlock) continue;
-            if (line.StartsWith("Power Samples", StringComparison.OrdinalIgnoreCase) ||
-                line.StartsWith("GPU Memory Power Readings", StringComparison.OrdinalIgnoreCase) ||
-                line.StartsWith("Module Power Readings", StringComparison.OrdinalIgnoreCase))
-                break;
-            int colon = line.IndexOf(':');
-            if (colon <= 0) continue;
-            var label = line[..colon].Trim();
-            if (label.Equals("Current Power Limit", StringComparison.OrdinalIgnoreCase)) current = ParseNvidiaWatts(line[(colon + 1)..]);
-            else if (label.Equals("Requested Power Limit", StringComparison.OrdinalIgnoreCase)) requested = ParseNvidiaWatts(line[(colon + 1)..]);
-            else if (label.Equals("Default Power Limit", StringComparison.OrdinalIgnoreCase)) def = ParseNvidiaWatts(line[(colon + 1)..]);
-            else if (label.Equals("Min Power Limit", StringComparison.OrdinalIgnoreCase)) min = ParseNvidiaWatts(line[(colon + 1)..]);
-            else if (label.Equals("Max Power Limit", StringComparison.OrdinalIgnoreCase)) max = ParseNvidiaWatts(line[(colon + 1)..]);
-        }
-        return BuildGpuPowerLimitInfo(current ?? requested ?? def, min, max, def, requested, current, out info);
-    }
-
-    private static double? ParseNvidiaWatts(string text)
-    {
-        var cleaned = text.Trim();
-        if (cleaned.Length == 0 || cleaned.StartsWith("N/A", StringComparison.OrdinalIgnoreCase)) return null;
-        if (cleaned.EndsWith("W", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[..^1].Trim();
-        return ParseDoubleOrNull(cleaned);
-    }
-
-    private static bool BuildGpuPowerLimitInfo(double? current, double? min, double? max, double? def,
-        double? requested, double? enforced, out GpuPowerLimitInfo info)
-    {
-        info = new GpuPowerLimitInfo();
-        if (current is null || min is null || max is null) return false;
-        if (max <= 0 || min < 0 || min > max) return false;
-        if (current < min - 0.5 || current > max + 0.5) return false;
-        double defaultW = def is { } d && d >= min && d <= max ? d : current.Value;
-        info = new GpuPowerLimitInfo
-        {
-            CurrentW = current.Value,
-            MinW = min.Value,
-            MaxW = max.Value,
-            DefaultW = defaultW,
-            RequestedW = requested is { } r && r >= min && r <= max ? r : null,
-            EnforcedW = enforced is { } e && e >= min && e <= max ? e : null,
-        };
-        return true;
     }
 
     /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
