@@ -30,6 +30,8 @@ public partial class App : Application
     private DateTime _lastModeCycleUtc = DateTime.MinValue;
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
+    private MainWindow? _mainWindow;
+    private bool _lastActivityActive;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -282,40 +284,6 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         ApplySavedBlueLight();
 
-        var window = new MainWindow();
-        AppServices.Shell = window;
-        MainWindow = window;
-        window.Initialize();
-
-        bool lastActivityActive = false;
-        void UpdateTelemetryActivity()
-        {
-            if (AppServices.Telemetry is null) return;
-            bool active = window.IsVisible && window.WindowState != WindowState.Minimized;
-            // StateChanged fires for maximize/restore too; only react when the active state flips.
-            if (lastActivityActive == active) return;
-            lastActivityActive = active;
-            AppServices.Telemetry.Paused = !active;
-            AppServices.TrayStatus?.SetForeground(active);
-            ProcessPowerService.SetEcoQoS(!active);
-            if (active)
-            {
-                // Never run hardware polling inline on the UI thread: doing so inside StateChanged
-                // froze the window during maximize/restore animations.
-                _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
-            }
-            else
-            {
-                // Let the minimize animation finish before the blocking compacting GC/trim.
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(600).ConfigureAwait(false);
-                    AppEnvironment.TrimWorkingSet();
-                });
-            }
-        }
-        window.IsVisibleChanged += (_, _) => UpdateTelemetryActivity();
-        window.StateChanged += (_, _) => UpdateTelemetryActivity();
         UpdateTelemetryActivity();
         // One trim after startup has settled (fonts/theme/tray initialized).
         var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
@@ -329,7 +297,7 @@ public partial class App : Application
         AppServices.Tray = new TrayService();
         AppServices.TrayStatus = new TrayStatusService(AppServices.Hardware, AppServices.Telemetry, AppServices.Settings);
         AppServices.TrayStatus.Attach(AppServices.Tray);
-        AppServices.TrayStatus.SetForeground(window.IsVisible && window.WindowState != WindowState.Minimized);
+        AppServices.TrayStatus.SetForeground(_mainWindow is { IsVisible: true, WindowState: not WindowState.Minimized });
         AppServices.Tray.ShowRequested += (_, _) => ShowMainWindow();
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
@@ -338,15 +306,7 @@ public partial class App : Application
         // still look up the last known release metadata saved by a previous session.
         AppServices.UpdateScheduler.Checked += OnUpdateChecked;
         if (!AppEnvironment.IsSafeMode)
-        {
-            if (!string.IsNullOrWhiteSpace(settings.LastKnownUpdateVersion) &&
-                UpdateService.CompareVersions(settings.LastKnownUpdateVersion, AppEnvironment.VersionOnly) > 0)
-            {
-                window.ShowUpdateAvailable(settings.LastKnownUpdateVersion,
-                    settings.LastKnownUpdateTitle, settings.LastKnownUpdateUrl);
-            }
             AppServices.UpdateScheduler.Start();
-        }
 
         // Clevo Fn hotkeys are delivered through DCHUService's OutLog Arg001 events. Handle the
         // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
@@ -382,7 +342,7 @@ public partial class App : Application
 
         if (shouldShow)
         {
-            window.ShowFromTray(resetPlacement: firstRun || versionChanged);
+            EnsureMainWindow().ShowFromTray(resetPlacement: firstRun || versionChanged);
         }
         else
         {
@@ -400,7 +360,7 @@ public partial class App : Application
                 try
                 {
                     var changelog = new ChangelogWindow();
-                    changelog.ShowForOwner(window.IsVisible ? window : null);
+                    changelog.ShowForOwner(_mainWindow is { IsVisible: true } owner ? owner : null);
                 }
                 catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
@@ -413,6 +373,57 @@ public partial class App : Application
 
         if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
             ShowTrayMenu(520, 520);
+    }
+
+    /// <summary>
+    /// Creates the main window on first use. A logon/tray start keeps the process without a
+    /// WPF window or page visual trees until the user actually opens it.
+    /// </summary>
+    private MainWindow EnsureMainWindow()
+    {
+        if (_mainWindow is not null) return _mainWindow;
+        var window = new MainWindow();
+        _mainWindow = window;
+        AppServices.Shell = window;
+        MainWindow = window;
+        window.IsVisibleChanged += (_, _) => UpdateTelemetryActivity();
+        window.StateChanged += (_, _) => UpdateTelemetryActivity();
+        var settings = AppServices.Settings.Current;
+        if (!AppEnvironment.IsSafeMode &&
+            !string.IsNullOrWhiteSpace(settings.LastKnownUpdateVersion) &&
+            UpdateService.CompareVersions(settings.LastKnownUpdateVersion, AppEnvironment.VersionOnly) > 0)
+        {
+            window.ShowUpdateAvailable(settings.LastKnownUpdateVersion,
+                settings.LastKnownUpdateTitle, settings.LastKnownUpdateUrl);
+        }
+        return window;
+    }
+
+    private void UpdateTelemetryActivity()
+    {
+        if (AppServices.Telemetry is null) return;
+        bool active = _mainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+        // StateChanged fires for maximize/restore too; only react when the active state flips.
+        if (_lastActivityActive == active) return;
+        _lastActivityActive = active;
+        AppServices.Telemetry.Paused = !active;
+        AppServices.TrayStatus?.SetForeground(active);
+        ProcessPowerService.SetEcoQoS(!active);
+        if (active)
+        {
+            // Never run hardware polling inline on the UI thread: doing so inside StateChanged
+            // froze the window during maximize/restore animations.
+            _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
+        }
+        else
+        {
+            // Let the minimize animation finish before the blocking compacting GC/trim.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(600).ConfigureAwait(false);
+                AppEnvironment.TrimWorkingSet();
+            });
+        }
     }
 
     private static string JoinHardwareIds(IEnumerable<string> ids) =>
@@ -603,8 +614,7 @@ public partial class App : Application
 
     public void ShowMainWindow()
     {
-        if (AppServices.Shell is null) return;
-        AppServices.Shell.ShowFromTray();
+        EnsureMainWindow().ShowFromTray();
     }
 
     private void ShowTrayMenu(int screenX, int screenY)
@@ -683,7 +693,7 @@ public partial class App : Application
     private void HandleUpdateResult(UpdateCheckResult result)
     {
         if (!result.Success) return;
-        var window = MainWindow as MainWindow;
+        var window = _mainWindow;
         var settings = AppServices.Settings.Current;
         if (!result.UpdateAvailable || string.IsNullOrWhiteSpace(result.LatestVersion))
         {
