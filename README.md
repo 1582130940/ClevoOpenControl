@@ -163,7 +163,7 @@ Screenshots are shared by all README languages and are refreshed only when the i
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, the main window, pages and OSD are created on first use, the tray status
-  tooltip refreshes only a small sensor subset, Windows EcoQoS is enabled in the tray and the working set is trimmed. Update checks and the About page only fetch public
+  tooltip refreshes only a small sensor subset, Windows EcoQoS and below-normal process priority are applied in the tray and the working set is trimmed. Update checks and the About page only fetch public
   GitHub metadata and cache the avatar locally for 24 hours; logs rotate automatically.
 
 ## Usage notes
