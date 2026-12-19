@@ -22,6 +22,7 @@ public partial class PowerPage : UserControl
     private bool _trendRangeInitializing;
     private readonly DispatcherTimer _livePowerTimer;
     private int _liveReadBusy;
+    private int _livePowerGeneration;
     private int _plAppliedPl1;
     private int _plAppliedPl2;
     private double _plAppliedTime;
@@ -198,6 +199,7 @@ public partial class PowerPage : UserControl
     /// <summary>Reloads both the read-only status card and the editable input fields.</summary>
     private void ReloadPowerLimits()
     {
+        Interlocked.Increment(ref _livePowerGeneration);
         bool previous = _loading;
         _loading = true;
         try
@@ -294,6 +296,7 @@ public partial class PowerPage : UserControl
     private async Task RefreshLivePowerAsync()
     {
         if (Interlocked.Exchange(ref _liveReadBusy, 1) == 1) return;
+        int generation = Volatile.Read(ref _livePowerGeneration);
         try
         {
             var hardware = AppServices.Hardware;
@@ -306,6 +309,7 @@ public partial class PowerPage : UserControl
                 if (!cpuW.HasValue && hardware.TryReadCpuPower(out var packageW)) cpuW = packageW;
                 return (liveOk, pl1, pl2, time1, time2, pl4Ok, pl4, cpuW);
             });
+            if (generation != Volatile.Read(ref _livePowerGeneration)) return;
             if (LivePl1Value is null) return;
             ApplyLivePowerReadout(result.liveOk, result.pl1, result.pl2, result.time1, result.time2,
                 result.pl4Ok, result.pl4);
@@ -402,9 +406,7 @@ public partial class PowerPage : UserControl
         }
         if (ok)
         {
-            AppServices.Settings.Current.Pl1Watts = pl1;
-            AppServices.Settings.Current.Pl2Watts = pl2;
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s => { s.Pl1Watts = pl1; s.Pl2Watts = pl2; });
             AppServices.Osd.Show(loc["Fan.PowerLimits"], $"PL1 {pl1} W · PL2 {pl2} W", OsdGlyphs.Tuning);
             ReloadPowerLimits();
         }
