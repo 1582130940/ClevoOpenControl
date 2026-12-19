@@ -1,3 +1,6 @@
+## 0.0.3.22
+- Lowered process priority and enabled EcoQoS while hidden in the tray, restoring normal priority when the window is shown.
+
 ## 0.0.3.21
 - Deferred main window and OSD creation until first use and limited telemetry refreshes to the visible page.
 
