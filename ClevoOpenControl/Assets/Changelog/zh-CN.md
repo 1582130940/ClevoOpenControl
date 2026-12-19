@@ -1,3 +1,6 @@
+## 0.0.3.6
+- 使用单个 PDH 查询替代逐实例 GPU Engine 性能计数器，降低 CPU 占用。
+
 ## 0.0.3.5
 - 保留 LibreHardwareMonitor 作为可选的 GPU 传感器后备，仅在 NVIDIA 或 Windows 未提供读数时使用。
 - 启动阶段不再探测 GPU Engine 计数器，并延迟 NPU 使用率采样。

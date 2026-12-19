@@ -20,6 +20,8 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     private readonly GpuPerfCounterSampler _gpuPerfSampler = new();
     private readonly GpuPerfCounterSampler _npuPerfSampler = new();
+    private readonly object _pdhQueriesGate = new();
+    private readonly Dictionary<(string Category, string Counter), PdhCounterQuery> _pdhQueries = new();
     private long _prevIdle, _prevKernel, _prevUser;
     private bool _hasCpuSample;
     private bool _batteryCycleQueried;

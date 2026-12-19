@@ -1,3 +1,6 @@
+## 0.0.3.6
+- 使用單一 PDH 查詢取代逐執行個體 GPU Engine 效能計數器，降低 CPU 使用量。
+
 ## 0.0.3.5
 - 保留 LibreHardwareMonitor 作為可選的 GPU 感測器備援，僅在 NVIDIA 或 Windows 未提供讀數時使用。
 - 啟動階段不再探測 GPU Engine 計數器，並延遲 NPU 使用率取樣。

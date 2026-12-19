@@ -350,55 +350,45 @@ public sealed partial class OsHardwareProvider
         }
     }
 
+    private PdhCounterQuery? GetPdhQuery(string categoryName, string counterName)
+    {
+        lock (_pdhQueriesGate)
+        {
+            var key = (categoryName, counterName);
+            if (_pdhQueries.TryGetValue(key, out var existing)) return existing;
+            var query = new PdhCounterQuery(categoryName, counterName);
+            _pdhQueries[key] = query;
+            return query;
+        }
+    }
+
     public double? TryGetPerfCounterMax(string categoryName, string counterName, Func<string, bool>? instanceFilter = null)
     {
-        try
+        var query = GetPdhQuery(categoryName, counterName);
+        if (query is null) return null;
+        double max = 0;
+        bool any = false;
+        bool ok = query.Read((instance, value) =>
         {
-            var category = new PerformanceCounterCategory(categoryName);
-            var instances = category.GetInstanceNames();
-            if (instances.Length == 0) return null;
-            double max = 0;
-            bool any = false;
-            foreach (var instance in instances)
-            {
-                if (instanceFilter is not null && !instanceFilter(instance)) continue;
-                try
-                {
-                    using var counter = new PerformanceCounter(categoryName, counterName, instance, readOnly: true);
-                    var v = counter.NextValue();
-                    if (v >= 0 && v < 1000) { max = Math.Max(max, v); any = true; }
-                }
-                catch { }
-            }
-            return any ? max : null;
-        }
-        catch { return null; }
+            if (instanceFilter is not null && !instanceFilter(instance)) return;
+            if (value >= 0 && value < 1000) { max = Math.Max(max, value); any = true; }
+        });
+        return ok && any ? max : null;
     }
 
     public double? TryGetPerfCounterSum(string categoryName, string counterName, bool isBytes = false,
         Func<string, bool>? instanceFilter = null)
     {
-        try
+        var query = GetPdhQuery(categoryName, counterName);
+        if (query is null) return null;
+        double sum = 0;
+        bool any = false;
+        bool ok = query.Read((instance, value) =>
         {
-            var category = new PerformanceCounterCategory(categoryName);
-            var instances = category.GetInstanceNames();
-            if (instances.Length == 0) return null;
-            double sum = 0;
-            bool any = false;
-            foreach (var instance in instances)
-            {
-                if (instanceFilter is not null && !instanceFilter(instance)) continue;
-                try
-                {
-                    using var counter = new PerformanceCounter(categoryName, counterName, instance, readOnly: true);
-                    var v = counter.NextValue();
-                    if (v >= 0 && (!isBytes || v < 1e13)) { sum += v; any = true; }
-                }
-                catch { }
-            }
-            return any ? sum : null;
-        }
-        catch { return null; }
+            if (instanceFilter is not null && !instanceFilter(instance)) return;
+            if (value >= 0 && (!isBytes || value < 1e13)) { sum += value; any = true; }
+        });
+        return ok && any ? sum : null;
     }
 
     private readonly object _gpuAdaptersGate = new();
@@ -456,5 +446,13 @@ public sealed partial class OsHardwareProvider
     {
         _gpuPerfSampler.Dispose();
         _npuPerfSampler.Dispose();
+        lock (_pdhQueriesGate)
+        {
+            foreach (var query in _pdhQueries.Values)
+            {
+                try { query.Dispose(); } catch { }
+            }
+            _pdhQueries.Clear();
+        }
     }
 }
