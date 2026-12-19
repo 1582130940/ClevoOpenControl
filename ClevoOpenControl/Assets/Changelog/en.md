@@ -1,3 +1,6 @@
+## 0.0.3.35
+- Moved keyboard lock/swap policy decoding and package request encoding to the Rust native core.
+
 ## 0.0.3.34
 - Moved Control Center process/path/product matching rules to the Rust native core.
 

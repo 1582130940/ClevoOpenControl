@@ -120,6 +120,47 @@ pub fn missing_components(
     mask
 }
 
+/// Decoded keyboard lock/swap policy from package 24 (bytes 0..3 must each be 1 or 2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyboardSettings {
+    pub fn_lock: bool,
+    pub win_lock: bool,
+    pub swap_win_fn: bool,
+}
+
+pub fn decode_keyboard_settings(packet: &[u8]) -> Option<KeyboardSettings> {
+    if packet.len() < 5 {
+        return None;
+    }
+    let valid_state = |v: u8| v == 1 || v == 2;
+    if !valid_state(packet[0]) || !valid_state(packet[1]) || !valid_state(packet[2]) {
+        return None;
+    }
+    let settings = KeyboardSettings {
+        fn_lock: packet[0] == 1,
+        win_lock: packet[1] == 2,
+        swap_win_fn: packet[2] == 1,
+    };
+    Some(settings)
+}
+
+/// Builds the 3-byte saved policy and the 6-byte package 25 request prefix.
+pub fn build_keyboard_request(
+    win_lock: bool,
+    swap_win_fn: bool,
+    fn_lock: bool,
+    live3: u8,
+    live4: u8,
+) -> ([u8; 3], [u8; 6]) {
+    let target = [
+        if fn_lock { 1 } else { 2 },
+        if win_lock { 2 } else { 1 },
+        if swap_win_fn { 1 } else { 2 },
+    ];
+    let request = [0, target[0], target[1], target[2], live3, live4];
+    (target, request)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +211,24 @@ mod tests {
         assert!(report.had_snapshot);
         assert!(!report.previously_complete);
         assert!(report.model_changed);
+    }
+
+    #[test]
+    fn keyboard_settings_rules() {
+        assert_eq!(decode_keyboard_settings(&[1, 2, 1, 9, 8]), Some(KeyboardSettings {
+            fn_lock: true,
+            win_lock: true,
+            swap_win_fn: true,
+        }));
+        assert_eq!(decode_keyboard_settings(&[2, 1, 2, 0, 0]), Some(KeyboardSettings::default()));
+        assert_eq!(decode_keyboard_settings(&[3, 2, 1, 0, 0]), None);
+        assert_eq!(decode_keyboard_settings(&[1, 2, 1, 0]), None);
+        let (target, request) = build_keyboard_request(true, false, true, 7, 9);
+        assert_eq!(target, [1, 2, 2]);
+        assert_eq!(request, [0, 1, 2, 2, 7, 9]);
+        let (target, request) = build_keyboard_request(false, true, false, 0, 0);
+        assert_eq!(target, [2, 1, 1]);
+        assert_eq!(request, [0, 2, 1, 1, 0, 0]);
     }
 
     #[test]

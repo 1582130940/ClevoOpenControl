@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class HardwareRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 15;
+    private const uint ExpectedAbiVersion = 16;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct EnvironmentResult
@@ -51,6 +51,14 @@ internal static class HardwareRulesNative
     [DllImport(Library, EntryPoint = "coc_hw_missing_components", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int MissingComponentsNative(int acpiMissing, int acpiBad, int hasCcdchuService,
         int needsPawnIo, int hasPawnIo, int hasDchu);
+
+    [DllImport(Library, EntryPoint = "coc_hw_decode_keyboard_settings", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int DecodeKeyboardSettingsNative(byte* packet, int length,
+        out int fnLock, out int winLock, out int swapWinFn);
+
+    [DllImport(Library, EntryPoint = "coc_hw_build_keyboard_request", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int BuildKeyboardRequestNative(int winLock, int swapWinFn, int fnLock,
+        int live3, int live4, byte* target, int targetCapacity, byte* request, int requestCapacity);
 
     internal static int CoreIdIndex(string? id)
     {
@@ -98,4 +106,39 @@ internal static class HardwareRulesNative
         bool needsPawnIo, bool hasPawnIo, bool hasDchu) =>
         MissingComponentsNative(acpiMissing ? 1 : 0, acpiBad ? 1 : 0, hasCcdchuService ? 1 : 0,
             needsPawnIo ? 1 : 0, hasPawnIo ? 1 : 0, hasDchu ? 1 : 0);
+
+    internal static bool TryDecodeKeyboardSettings(byte[] packet, out bool fnLock, out bool winLock, out bool swapWinFn)
+    {
+        fnLock = winLock = swapWinFn = false;
+        if (packet.Length == 0) return false;
+        int ok, fn, win, swap;
+        unsafe
+        {
+            fixed (byte* ptr = packet)
+                ok = DecodeKeyboardSettingsNative(ptr, packet.Length, out fn, out win, out swap);
+        }
+        if (ok == 0) return false;
+        fnLock = fn != 0;
+        winLock = win != 0;
+        swapWinFn = swap != 0;
+        return true;
+    }
+
+    internal static bool BuildKeyboardRequest(bool winLock, bool swapWinFn, bool fnLock, byte live3, byte live4,
+        out byte[] target, out byte[] request)
+    {
+        target = new byte[3];
+        request = new byte[6];
+        int ok;
+        unsafe
+        {
+            fixed (byte* targetPtr = target)
+            fixed (byte* requestPtr = request)
+            {
+                ok = BuildKeyboardRequestNative(winLock ? 1 : 0, swapWinFn ? 1 : 0, fnLock ? 1 : 0,
+                    live3, live4, targetPtr, target.Length, requestPtr, request.Length);
+            }
+        }
+        return ok != 0;
+    }
 }

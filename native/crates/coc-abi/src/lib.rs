@@ -17,7 +17,7 @@ use coc_protocol as protocol;
 use coc_safety as safety;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_TREND_POINTS: usize = 1_000_000;
@@ -1512,6 +1512,65 @@ pub unsafe extern "C" fn coc_cleanup_looks_like_install_dir(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn coc_hw_decode_keyboard_settings(
+    packet: *const u8,
+    len: i32,
+    out_fn_lock: *mut i32,
+    out_win_lock: *mut i32,
+    out_swap_win_fn: *mut i32,
+) -> i32 {
+    if out_fn_lock.is_null() || out_win_lock.is_null() || out_swap_win_fn.is_null() {
+        return 0;
+    }
+    *out_fn_lock = 0;
+    *out_win_lock = 0;
+    *out_swap_win_fn = 0;
+    let Some(bytes) = trend_bytes(packet, len) else {
+        return 0;
+    };
+    match hardware_rules::decode_keyboard_settings(bytes) {
+        Some(settings) => {
+            *out_fn_lock = if settings.fn_lock { 1 } else { 0 };
+            *out_win_lock = if settings.win_lock { 1 } else { 0 };
+            *out_swap_win_fn = if settings.swap_win_fn { 1 } else { 0 };
+            1
+        }
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn coc_hw_build_keyboard_request(
+    win_lock: i32,
+    swap_win_fn: i32,
+    fn_lock: i32,
+    live3: i32,
+    live4: i32,
+    out_target: *mut u8,
+    target_capacity: i32,
+    out_request: *mut u8,
+    request_capacity: i32,
+) -> i32 {
+    if out_target.is_null()
+        || out_request.is_null()
+        || target_capacity < 3
+        || request_capacity < 6
+    {
+        return 0;
+    }
+    let (target, request) = hardware_rules::build_keyboard_request(
+        win_lock != 0,
+        swap_win_fn != 0,
+        fn_lock != 0,
+        (live3 & 0xFF) as u8,
+        (live4 & 0xFF) as u8,
+    );
+    slice::from_raw_parts_mut(out_target, 3).copy_from_slice(&target);
+    slice::from_raw_parts_mut(out_request, 6).copy_from_slice(&request);
+    1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn coc_trend_encode_record(
     point: *const CocTrendPoint,
     out: *mut u8,
@@ -1676,6 +1735,47 @@ mod tests {
             offset_of!(CocTrendPoint, gpu_fan),
             offset_of!(trend_codec::TrendPoint, gpu_fan)
         );
+    }
+
+    #[test]
+    fn keyboard_settings_abi_round_trip() {
+        let packet = [1u8, 2, 1, 9, 8];
+        let mut fn_lock = 0;
+        let mut win_lock = 0;
+        let mut swap = 0;
+        assert_eq!(
+            unsafe {
+                coc_hw_decode_keyboard_settings(
+                    packet.as_ptr(),
+                    5,
+                    &mut fn_lock,
+                    &mut win_lock,
+                    &mut swap,
+                )
+            },
+            1
+        );
+        assert_eq!((fn_lock, win_lock, swap), (1, 1, 1));
+        let mut target = [0u8; 3];
+        let mut request = [0u8; 6];
+        assert_eq!(
+            unsafe {
+                coc_hw_build_keyboard_request(
+                    1,
+                    0,
+                    1,
+                    7,
+                    9,
+                    target.as_mut_ptr(),
+                    3,
+                    request.as_mut_ptr(),
+                    6,
+                )
+            },
+            1
+        );
+        assert_eq!(target, [1, 2, 2]);
+        assert_eq!(request, [0, 1, 2, 2, 7, 9]);
     }
 
     #[test]
