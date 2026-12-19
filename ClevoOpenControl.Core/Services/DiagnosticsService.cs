@@ -100,7 +100,7 @@ public static class DiagnosticsService
             sb.AppendLine("[Telemetry]");
             sb.AppendLine($"Timestamp: {telemetry.Timestamp:yyyy-MM-dd HH:mm:ss}");
             sb.AppendLine($"CPU: {telemetry.CpuTemperatureC:0.#} °C | {telemetry.CpuUsagePercent:0.#}% | {telemetry.CpuPowerW:0.#} W | {telemetry.CpuVoltageV:0.000} V | fan {telemetry.CpuFanRpm} RPM");
-            sb.AppendLine($"GPU: {telemetry.GpuTemperatureC:0.#} °C | {telemetry.GpuUsagePercent:0.#}% | {telemetry.GpuPowerW:0.#} W | VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB | state {telemetry.GpuPowerState}");
+            sb.AppendLine($"GPU: {telemetry.GpuTemperatureC:0.#} °C | {telemetry.GpuUsagePercent:0.#}% | {telemetry.GpuPowerW:0.#} W | VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB | VRAM clock {telemetry.GpuMemoryClockMhz:0}/{telemetry.GpuMemoryClockEffectiveMhz:0} MHz | state {telemetry.GpuPowerState}");
             sb.AppendLine($"PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}) | NPU: {telemetry.NpuUsagePercent:0.#}%");
             sb.AppendLine($"Battery: {telemetry.BatteryPercent}% {telemetry.BatteryStatus} | Memory: {telemetry.MemoryUsedGb:0.0}/{telemetry.MemoryTotalGb:0.0} GB");
             sb.AppendLine($"Memory modules: {string.Join("; ", telemetry.MemoryModules.Select(m => $"{m.Locator} {(m.TemperatureC.HasValue ? $"{m.TemperatureC:0.#} C" : "N/A")}"))}");

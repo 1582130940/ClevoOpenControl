@@ -108,7 +108,7 @@ public static class SetupEngine
                 Emit(done: true, running: false);
                 return exit;
             }
-            RepairPrivateDchu(baseDir, options.DryRun, AddLog);
+            CheckPrivateDchu(baseDir, AddLog);
             exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog, MarkReboot);
             exit |= HandleAcpiBridge(baseDir, options.DryRun, SetAcpi, AddLog, MarkReboot);
             exit |= HandleCoreComponents(baseDir, options.DryRun, SetComponents, AddLog, MarkReboot);
@@ -164,31 +164,13 @@ public static class SetupEngine
     // ------------------------------------------------------------------
     // Required components (DCHU DLL, ACPI devices, CCDDCHUService, PawnIO)
     // ------------------------------------------------------------------
-    private static void RepairPrivateDchu(string baseDir, bool dryRun, Action<string> log)
+    private static void CheckPrivateDchu(string baseDir, Action<string> log)
     {
         string target = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
-        if (File.Exists(target)) return;
-        string fallback = Path.Combine(baseDir, "drivers", "AcpiBridge1", "InsydeDCHU.dll");
-        if (!File.Exists(fallback))
-        {
+        if (!File.Exists(target))
             log(SetupText.T("LogDchuMissing", target));
-            return;
-        }
-        if (dryRun)
-        {
-            log(SetupText.T("DryRunSkippedItem", @"DCHU\InsydeDCHU.dll"));
-            return;
-        }
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(fallback, target, overwrite: true);
-            log(SetupText.T("LogDchuRestored", target));
-        }
-        catch (Exception ex)
-        {
-            log(SetupText.T("LogDchuMissing", ex.Message));
-        }
+        // Never restore this from drivers\AcpiBridge1: that package ships an older
+        // InsydeDCHU.dll without SetDCHU_DataEx, so copying it would disable package features.
     }
 
     private static int HandleCoreComponents(string baseDir, bool dryRun, Action<string, bool?> setStatus, Action<string> log, Action markReboot)

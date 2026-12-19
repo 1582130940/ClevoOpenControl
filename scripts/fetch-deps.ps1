@@ -61,5 +61,5 @@ if (Test-Path $DchuSource) {
     Copy-Item $DchuSource (Join-Path $dchuOut "InsydeDCHU.dll") -Force
     Write-Host "Copied InsydeDCHU.dll from $DchuSource into the private DCHU payload"
 } else {
-    Write-Warning "InsydeDCHU.dll source not found: $DchuSource (app will fall back to the CCDCHUService driver directory)"
+    Write-Warning "InsydeDCHU.dll source not found: $DchuSource (app-private DCHU payload will be missing; package-based DCHU features will be unavailable until it is provided)"
 }

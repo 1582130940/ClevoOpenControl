@@ -14,6 +14,11 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     public KeyboardState ReadKeyboardState()
     {
+        lock (_hardwareWriteGate) { return ReadKeyboardStateCore(); }
+    }
+
+    private KeyboardState ReadKeyboardStateCore()
+    {
         var state = new KeyboardState();
         if (AppEnvironment.IsSafeMode) return CloneState(_mockKeyboard);
         if (Capabilities.KeyboardBackend != KeyboardBackend.None)
@@ -168,6 +173,11 @@ public sealed partial class HardwareService
     /// <summary>Restores the keyboard to CC defaults, applies them, and persists the state.</summary>
     public KeyboardState ResetKeyboardDefaults()
     {
+        lock (_hardwareWriteGate) { return ResetKeyboardDefaultsCore(); }
+    }
+
+    private KeyboardState ResetKeyboardDefaultsCore()
+    {
         var defaults = CreateCcDefaultState();
         if (Capabilities.LegacyRgbKeyboard) defaults.Effect = KeyboardEffect.Custom;
         if (Capabilities.KeyboardBackend != KeyboardBackend.None)
@@ -188,28 +198,39 @@ public sealed partial class HardwareService
                 DchuProtocol.WriteAppLinearByte(AppFadeStatus, 0);
             }
         }
-        _settings.Current.Keyboard = CloneState(defaults);
-        _settings.Save();
+        _settings.Update(s => s.Keyboard = CloneState(defaults));
         return defaults;
     }
 
     /// <summary>Restores the light bar to the CC default static blue state.</summary>
     public bool ResetLightBarDefaults()
     {
+        lock (_hardwareWriteGate) { return ResetLightBarDefaultsCore(); }
+    }
+
+    private bool ResetLightBarDefaultsCore()
+    {
         var defaults = CreateCcDefaultState();
         if (Capabilities.HasLightBar &&
             !ApplyLightBar(defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor))
             return false;
-        var saved = _settings.Current.Keyboard;
-        saved.LightBarEffect = defaults.LightBarEffect;
-        saved.LightBarBrightness = defaults.LightBarBrightness;
-        saved.LightBarSpeed = defaults.LightBarSpeed;
-        saved.LightBarColor = defaults.LightBarColor;
-        _settings.Save();
+        _settings.Update(s =>
+        {
+            var saved = s.Keyboard;
+            saved.LightBarEffect = defaults.LightBarEffect;
+            saved.LightBarBrightness = defaults.LightBarBrightness;
+            saved.LightBarSpeed = defaults.LightBarSpeed;
+            saved.LightBarColor = defaults.LightBarColor;
+        });
         return true;
     }
 
     public bool SetKeyboardBrightness(int brightness)
+    {
+        lock (_hardwareWriteGate) { return SetKeyboardBrightnessCore(brightness); }
+    }
+
+    private bool SetKeyboardBrightnessCore(int brightness)
     {
         brightness = Math.Clamp(brightness, 0, 4);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Brightness = brightness; _mockKeyboard.Enabled = brightness > 0; return true; }
@@ -243,6 +264,11 @@ public sealed partial class HardwareService
     }
 
     public bool SetKeyboardSpeed(int speed)
+    {
+        lock (_hardwareWriteGate) { return SetKeyboardSpeedCore(speed); }
+    }
+
+    private bool SetKeyboardSpeedCore(int speed)
     {
         speed = Math.Clamp(speed, 1, 3);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.Speed = speed; return true; }
@@ -412,6 +438,11 @@ public sealed partial class HardwareService
 
     public bool SetKeyboardSleepTimer(bool enabled, int seconds)
     {
+        lock (_hardwareWriteGate) { return SetKeyboardSleepTimerCore(enabled, seconds); }
+    }
+
+    private bool SetKeyboardSleepTimerCore(bool enabled, int seconds)
+    {
         seconds = Math.Clamp(seconds, 5, 43200);
         if (AppEnvironment.IsSafeMode) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerSeconds = seconds; return true; }
         if (!Capabilities.HasKeyboardSleepTimer) return false;
@@ -430,6 +461,11 @@ public sealed partial class HardwareService
     /// this command is sent again). FnKey sends the same command at startup.
     /// </summary>
     public bool ReapplyKeyboardSleepTimer()
+    {
+        lock (_hardwareWriteGate) { return ReapplyKeyboardSleepTimerCore(); }
+    }
+
+    private bool ReapplyKeyboardSleepTimerCore()
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasKeyboardLed || !Capabilities.HasKeyboardSleepTimer) return false;
@@ -455,6 +491,11 @@ public sealed partial class HardwareService
 
     /// <summary>Reads the saved 120-LED static color matrix (page2 128..255 + page3 0..255).</summary>
     public bool TryReadPerKeyColors(out int[] colors)
+    {
+        lock (_hardwareWriteGate) { return TryReadPerKeyColorsCore(out colors); }
+    }
+
+    private bool TryReadPerKeyColorsCore(out int[] colors)
     {
         colors = new int[120];
         if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
@@ -482,6 +523,11 @@ public sealed partial class HardwareService
     /// matrix at absolute 640 with row padding row*64 + col*3 + col/5.
     /// </summary>
     public bool ApplyPerKeyCustom(int[]? colors, int brightness, int speed, bool enabled)
+    {
+        lock (_hardwareWriteGate) { return ApplyPerKeyCustomCore(colors, brightness, speed, enabled); }
+    }
+
+    private bool ApplyPerKeyCustomCore(int[]? colors, int brightness, int speed, bool enabled)
     {
         if (colors is null || colors.Length < 120) return false;
         if (!Capabilities.IsClevoPlatform) return false;
@@ -518,6 +564,11 @@ public sealed partial class HardwareService
     }
 
     public bool ApplyKeyboardState(KeyboardState? state)
+    {
+        lock (_hardwareWriteGate) { return ApplyKeyboardStateCore(state); }
+    }
+
+    private bool ApplyKeyboardStateCore(KeyboardState? state)
     {
         if (state is null) return false;
         if (!Capabilities.IsClevoPlatform) return false;
@@ -620,6 +671,11 @@ public sealed partial class HardwareService
     /// </summary>
     public bool ApplyLegacyRgb(int[]? colors, int brightness, bool enabled, KeyboardEffect effect = KeyboardEffect.Custom, int speed = 1)
     {
+        lock (_hardwareWriteGate) { return ApplyLegacyRgbCore(colors, brightness, enabled, effect, speed); }
+    }
+
+    private bool ApplyLegacyRgbCore(int[]? colors, int brightness, bool enabled, KeyboardEffect effect, int speed)
+    {
         if (colors is null) return false;
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.IsClevoPlatform || !Capabilities.LegacyRgbKeyboard) return false;
@@ -639,8 +695,7 @@ public sealed partial class HardwareService
         {
             ok &= SendLegacyKbPacket(0xF4000000u); // brightness 0 first (CC order)
             ok &= SendLegacyKbPacket(0xE0000007u); // master off
-            _settings.Current.Keyboard.Brightness = brightness;
-            _settings.Current.Keyboard.Enabled = false;
+            _settings.Update(s => { s.Keyboard.Brightness = brightness; s.Keyboard.Enabled = false; });
             return ok;
         }
         byte level = LightingRulesNative.LegacyBrightnessLevel(brightness, LegacyKeyboardType38);
@@ -723,7 +778,10 @@ public sealed partial class HardwareService
         if (!Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
         int firmwareMode = MapLightBarEffect(effect);
         int colorId = LightBarService.ColorToPaletteId(color);
-        return LightBar.Apply(firmwareMode, brightness, speed, colorId);
+        lock (_hardwareWriteGate)
+        {
+            return LightBar.Apply(firmwareMode, brightness, speed, colorId);
+        }
     }
 
     public static int MapLightBarEffect(LightBarEffect effect) => LightingRulesNative.LightBarEffectMode(effect);

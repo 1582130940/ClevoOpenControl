@@ -21,8 +21,12 @@ public sealed class AppSettings
     public bool TrayStatusEnabled { get; set; } = true;
     public const int DefaultTelemetryIntervalMs = 2000;
     public int TelemetryIntervalMs { get; set; } = DefaultTelemetryIntervalMs;
-    /// <summary>Optional LibreHardwareMonitor fallback for GPU fields the vendor/OS interfaces do not report.</summary>
-    public bool SupplementalGpuSensors { get; set; } = true;
+    /// <summary>Use LibreHardwareMonitor as a fallback for GPU sensor fields the vendor/OS interfaces omit.</summary>
+    // Legacy JSON key retained so existing settings keep the chosen value.
+    [JsonPropertyName("SupplementalGpuSensors")]
+    public bool GpuSensorEnhancement { get; set; } = true;
+    /// <summary>Show the memory chip clock or the effective data rate on the dashboard.</summary>
+    public VramClockDisplayMode VramClockDisplay { get; set; } = VramClockDisplayMode.Frequency;
     public bool CcShieldEnabled { get; set; } = true;
     public bool ShowPowerTrend { get; set; } = true;
     public bool ShowTemperatureTrend { get; set; } = true;

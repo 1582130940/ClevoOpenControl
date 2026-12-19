@@ -1,6 +1,5 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services.Hardware;
 
@@ -53,6 +52,8 @@ public static partial class DchuProtocol
                         continue;
                     }
                     var setDataEx = GetExport<SetDataExFn>(handle, "SetDCHU_DataEx");
+                    if (setDataEx is null)
+                        AppEnvironment.Log($"InsydeDCHU has no SetDCHU_DataEx; package features disabled: {candidate}");
                     _getInteger = getInt;
                     _getBuffer = getBuf;
                     _readSettings = readApp;
@@ -69,7 +70,7 @@ public static partial class DchuProtocol
                     try { NativeLibrary.Free(handle); } catch { }
                 }
             }
-            // Allow a later retry (for example after the driver package finishes installing).
+            // Allow a later retry if the private DCHU payload appears (for example after reinstall).
             _loadRetryAfterTicks = now + 5000;
             AppEnvironment.Log("InsydeDCHU.dll not found or missing required exports");
             return false;
@@ -83,10 +84,9 @@ public static partial class DchuProtocol
     }
 
     /// <summary>
-    /// Candidate order: the app's private DCHU folder (the full InsydeDCHU.dll extracted from the
-    /// local OEM package at build/install time), then the CCDCHUService image directory from the
-    /// Windows driver store. The Control Center installation folder is never used.
-    /// Candidates providing SetDCHU_DataEx are preferred.
+    /// Only app-private copies are candidates. The InsydeDCHU.dll inside the AcpiBridge1 driver
+    /// package is an older build without SetDCHU_DataEx and belongs to the installed CCDCHUService;
+    /// the app never loads it, so the driver copy is installation-only.
     /// </summary>
     private static IEnumerable<string> EnumerateCandidates()
     {
@@ -97,68 +97,12 @@ public static partial class DchuProtocol
             if (!ordered.Contains(path, StringComparer.OrdinalIgnoreCase)) ordered.Add(path);
         }
 
-        // 1. App-private DCHU directory (does not depend on Control Center being installed).
+        // 1. App-private DCHU directory (package-capable build bundled with the app).
         Add(Path.Combine(AppContext.BaseDirectory, "DCHU", "InsydeDCHU.dll"));
-        // 2. Installed CCDCHUService service image directory (driver store package).
-        var serviceDir = ServiceDirectory();
-        if (serviceDir is not null) Add(Path.Combine(serviceDir, "InsydeDCHU.dll"));
-        // 3. Any acpibridge package under DriverStore (driver's own package directories).
-        try
-        {
-            var repository = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-                "System32", "DriverStore", "FileRepository");
-            if (Directory.Exists(repository))
-            {
-                foreach (var dir in Directory.EnumerateDirectories(repository, "acpi*.*")
-                             .OrderByDescending(File.GetLastWriteTimeUtc))
-                {
-                    var path = Path.Combine(dir, "InsydeDCHU.dll");
-                    if (File.Exists(path)) Add(path);
-                }
-            }
-        }
-        catch { }
-        // 4. Legacy app-local copies, if any.
+        // 2. Legacy app-local copies, if any.
         Add(Path.Combine(AppContext.BaseDirectory, "InsydeDCHU.dll"));
         Add(Path.Combine(AppContext.BaseDirectory, "Native", "InsydeDCHU.dll"));
-
-        var withEx = new List<string>();
-        var withoutEx = new List<string>();
-        foreach (var path in ordered)
-        {
-            if (!File.Exists(path)) continue;
-            if (HasExport(path, "SetDCHU_DataEx")) withEx.Add(path);
-            else withoutEx.Add(path);
-        }
-        return withEx.Concat(withoutEx);
-    }
-
-    private static string? ServiceDirectory()
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\CCDCHUService");
-            var image = key?.GetValue("ImagePath")?.ToString();
-            if (!string.IsNullOrWhiteSpace(image))
-            {
-                image = image.Trim().Trim('"');
-                if (image.StartsWith(@"\??\", StringComparison.Ordinal)) image = image[4..];
-                if (image.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
-                    image = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), image[@"\SystemRoot\".Length..]);
-                image = Environment.ExpandEnvironmentVariables(image);
-                var dir = Path.GetDirectoryName(image);
-                if (!string.IsNullOrEmpty(dir)) return dir;
-            }
-        }
-        catch { }
-        return null;
-    }
-
-    private static bool HasExport(string path, string export)
-    {
-        if (!NativeLibrary.TryLoad(path, out var handle)) return false;
-        try { return NativeLibrary.TryGetExport(handle, export, out _); }
-        finally { try { NativeLibrary.Free(handle); } catch { } }
+        return ordered;
     }
 
 }

@@ -106,12 +106,16 @@ public sealed partial class HardwareService
 
     public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null)
     {
+        lock (_hardwareWriteGate) { return SetPl1Pl2Core(pl1, pl2, plTime); }
+    }
+
+    private bool SetPl1Pl2Core(int pl1, int pl2, float? plTime = null)
+    {
         if (!PowerRulesNative.ValidatePlSet(pl1, pl2, plTime)) return false;
         if (plTime.HasValue) plTime = Math.Clamp(plTime.Value, 1f, 128f);
         if (AppEnvironment.IsSafeMode)
         {
-            _settings.Current.Pl1Watts = pl1;
-            _settings.Current.Pl2Watts = pl2;
+            _settings.Update(s => { s.Pl1Watts = pl1; s.Pl2Watts = pl2; });
             return true;
         }
         if (!Capabilities.HasPl1Pl2) return false;
@@ -233,6 +237,11 @@ public sealed partial class HardwareService
     }
 
     public bool SetGpuMode(GpuMode mode)
+    {
+        lock (_hardwareWriteGate) { return SetGpuModeCore(mode); }
+    }
+
+    private bool SetGpuModeCore(GpuMode mode)
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasGpuSwitch) return false;

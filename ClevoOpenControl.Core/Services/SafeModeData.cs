@@ -37,7 +37,11 @@ public static class SafeModeData
         CycleCount = 128,
         ManufactureDate = new DateTime(2024, 3, 18),
         Manufacturer = "Example",
-        Model = "Li-ion Battery",
+        Model = "BAT",
+        DeviceName = "BAT",
+        SerialNumber = "SAFE-MODE",
+        UniqueId = "SAFE-MODEBAT",
+        Chemistry = "LiON",
     };
 
     public static SystemInfoSnapshot CreateSystemInfo() => new()

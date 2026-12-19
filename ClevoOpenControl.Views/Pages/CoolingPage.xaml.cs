@@ -797,8 +797,7 @@ public partial class CoolingPage : UserControl
             FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             return;
         }
-        AppServices.Settings.Current.SetFanCurves(_powerMode, _fanCurves);
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
         ShowFanCurve(_selectedFanIndex);
         AppServices.SyncFanController(FanMode.Custom);
     }
@@ -920,8 +919,7 @@ public partial class CoolingPage : UserControl
                 else if (!_fanCurves.ContainsKey(i))
                     _fanCurves[i] = new FanCurve();
             }
-            AppServices.Settings.Current.SetFanCurves(_powerMode, _fanCurves);
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
             ShowFanCurve(Math.Clamp(_selectedFanIndex, 0, fanCount - 1));
             bool ok = true;
             if (AppServices.Hardware.GetFanMode() == FanMode.Custom)

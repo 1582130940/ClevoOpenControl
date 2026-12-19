@@ -32,10 +32,15 @@
                             <TextBlock x:Name="IntervalLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                             <ComboBox x:Name="IntervalCombo" Grid.Column="1" SelectionChanged="IntervalCombo_SelectionChanged" />
                         </Grid>
+                        <Grid Margin="0,0,0,8" MinHeight="32">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="VramClockLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="VramClockEffectiveToggle" Grid.Column="1" VerticalAlignment="Center" Click="VramClockEffectiveToggle_Click" FocusVisualStyle="{x:Null}" />
+                        </Grid>
                         <Grid MinHeight="32">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="SupplementalSensorsLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-                            <ui:ToggleSwitch x:Name="SupplementalSensorsToggle" Grid.Column="1" VerticalAlignment="Center" Click="SupplementalSensorsToggle_Click" FocusVisualStyle="{x:Null}" />
+                            <TextBlock x:Name="GpuSensorEnhancementLabel" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                            <ui:ToggleSwitch x:Name="GpuSensorEnhancementToggle" Grid.Column="1" VerticalAlignment="Center" Click="GpuSensorEnhancementToggle_Click" FocusVisualStyle="{x:Null}" />
                         </Grid>
                     </StackPanel>
                 </Border>

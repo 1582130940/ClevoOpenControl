@@ -16,7 +16,7 @@ public sealed class LhmGpuSample
 }
 
 /// <summary>
-/// Supplemental GPU sensor provider using LibreHardwareMonitorLib (MPL-2.0).
+/// Optional GPU sensor enhancement provider using LibreHardwareMonitorLib (MPL-2.0).
 /// Only the GPU group is opened; its NVAPI backend exposes the GPU memory junction
 /// temperature (VRAM) that nvidia-smi does not report on many laptop GPUs.
 /// On hybrid systems one GPU is selected by priority (NVIDIA, AMD, Intel) so the integrated

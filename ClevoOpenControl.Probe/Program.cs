@@ -56,6 +56,8 @@ internal static class Program
         Console.WriteLine($"CPU: {caps.CpuName}");
         Console.WriteLine($"GPU: {caps.GpuName}");
         Console.WriteLine($"DCHU: {caps.HasDchu} | CCDCHUService: {caps.HasCcdchuService} | PawnIO: {caps.HasPawnIo}");
+        if (!string.IsNullOrWhiteSpace(DchuProtocol.LoadedPath))
+            Console.WriteLine($"  DCHU DLL              {DchuProtocol.LoadedPath}");
         string acpiText = caps.AcpiDevices.Count == 0
             ? "none"
             : string.Join(", ", caps.AcpiDevices.Select(d => $"{d.DeviceId} v{d.DriverVersion} {d.Status}"));
@@ -135,7 +137,7 @@ internal static class Program
             Console.WriteLine("Telemetry:");
             Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuFrequencyMhz:0.#} MHz, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
             Console.WriteLine($"  CPU cores: {string.Join(", ", telemetry.CpuCoreTemperaturesC.Select(t => t.HasValue ? $"{t:0.#}" : "N/A"))}");
-            Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB, clock {telemetry.GpuClockMhz:0}/{telemetry.GpuMemoryClockMhz:0} MHz, VRAM temp {telemetry.GpuMemoryTemperatureC:0.#}, state {telemetry.GpuPowerState}");
+            Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB, clock {telemetry.GpuClockMhz:0} MHz, VRAM clock {telemetry.GpuMemoryClockMhz:0} MHz (effective {telemetry.GpuMemoryClockEffectiveMhz:0} MHz), VRAM temp {telemetry.GpuMemoryTemperatureC:0.#}, state {telemetry.GpuPowerState}");
             Console.WriteLine($"  PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}), NPU: {telemetry.NpuUsagePercent:0.#}%");
             Console.WriteLine($"  Battery: {telemetry.BatteryPercent}% {telemetry.BatteryStatus} | Memory: {telemetry.MemoryUsedGb:0.0}/{telemetry.MemoryTotalGb:0.0} GB");
             Console.WriteLine($"  DIMMs: {string.Join("; ", telemetry.MemoryModules.Select(m => $"{m.Locator}: {(m.TemperatureC.HasValue ? $"{m.TemperatureC:0.#} C" : "N/A")}"))}");

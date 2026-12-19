@@ -13,7 +13,7 @@ The following third-party components are used or bundled:
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
 - **[LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** 0.9.6 — Mozilla Public
-  License 2.0. Used unmodified as a NuGet dependency for supplemental GPU sensors. Source is available at the upstream
+  License 2.0. Used unmodified as a NuGet dependency for optional GPU sensor enhancement. Source is available at the upstream
   repository. It loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`,
   `atiadlxx.dll`, `ControlLib.dll`); those libraries are not bundled.
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — MIT License. Used to build the installer.

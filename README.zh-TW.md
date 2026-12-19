@@ -66,8 +66,9 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
    安裝程式會根據驅動程式 INF 檢查 `ACPI\CLV0001` 與 `ACPI\CLV0002`，缺少任一裝置時會提示不支援並取消安裝，
    並還原已複製的檔案。其他機型或 Clevo AMI 機型暫不支援。缺少 .NET 11 Desktop Runtime 時，安裝程式會從 Microsoft 官方
    下載並安裝；失敗時會提供官方下載連結，手動安裝後可重新執行安裝程式。
-3. 安裝輔助程式檢查必要元件，並從隨附的 `drivers\` 還原缺少項目：AcpiBridge 與 AcpiBridge1 驅動程式、裝置
-   `ACPI\CLV0001` 與 `ACPI\CLV0002`、`CCDCHUService` 以及應用程式內建的 `InsydeDCHU.dll`。在 Intel CPU 上還會安裝
+3. 安裝輔助程式檢查必要元件，並從隨附的 `drivers\` 還原缺少驅動程式：AcpiBridge 與 AcpiBridge1 驅動程式、裝置
+   `ACPI\CLV0001` 與 `ACPI\CLV0002`、`CCDCHUService`。應用程式使用自己隨附的、支援完整 DCHU 封包協定的
+   `DCHU\InsydeDCHU.dll`（含 `SetDCHU_DataEx`）；`drivers\AcpiBridge1` 中的舊版僅供 `CCDCHUService` 安裝使用。在 Intel CPU 上還會安裝
    PawnIO 與已簽署的模組 `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`；在 AMD 17h–1Ah 系列 CPU 上會
    安裝 PawnIO 與唯讀的 `AMDFamily17` 模組，用於讀取 CPU 溫度、封裝功耗與電壓；其他 CPU 略過 PawnIO 並使用
    ACPI/EC/Windows 備援。依提示重新啟動 Windows。
@@ -79,7 +80,7 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 
 - **總覽** — 顯示 CPU、GPU、主機板與電池、記憶體與硬碟遙測，以及效能模式、預設風扇規則、Windows 電源模式、顯示卡
   切換、內螢幕型號與顯示模式、Fn 與 Win 鎖、Caps/Num/Scroll 狀態和顯示與音訊控制。不支援的項目自動隱藏，系統匣選單與
-  介面共用韌體宣告的效能模式清單。偵測到 Control Center 處理程序仍在執行時顯示警告。
+  介面共用韌體宣告的效能模式清單。顯存頻率可切換顯示晶片頻率或等效頻率。偵測到 Control Center 處理程序仍在執行時顯示警告。
 - **自適應版面** — 各頁面使用統一的自適應卡片版面，卡片保持自然高度，視窗變寬或最大化時自動增加欄數並利用橫向
   空間，不會把單張卡片拉成長條。總覽頁在預設寬度下維持原版面，最大化後顯示卡切換併入上方一列。
 - **溫度** — 顯示處理器封裝溫度，Intel CPU 另提供各核心溫度與 PCH 溫度；此外顯示顯示卡核心與顯示記憶體溫度、Intel
@@ -114,7 +115,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   僅作為備援補充這些介面未提供的 GPU 欄位（如顯示記憶體溫度）。NPU 使用率透過 Windows 的神經網路
   GPU Engine 計數器讀取，支援 Intel AI Boost 與 AMD NPU；驅動未提供計數器時隱藏該列。混合顯示卡處於 D3 休眠
   或停用時不喚醒顯示卡，暫停相關輪詢並在啟動探測時略過 NVIDIA 查詢，在總覽頁標註狀態；顯示卡名稱從 PnP 保留，喚醒後補全延遲的
-  NVIDIA 能力。取樣間隔可選 1、2、3、5 秒，預設 2 秒。
+  NVIDIA 能力。NVIDIA 顯存頻率會結合最大顯存頻率與匯流排寬度，從驅動提供的半資料速率換算為與 HWiNFO 一致的晶片
+  頻率與等效頻率。取樣間隔可選 1、2、3、5 秒，預設 2 秒。
 - **燈光** — 支援單鍵 RGB、3 區、4 區與 6 區 RGB 以及舊款 DCHU 15 色鍵盤，必要時改以 `CLEVO_GET` WMI 作為備援，
   涵蓋各後端支援的效果。修改即時生效；單鍵 RGB 支援逐鍵閃爍，按鍵波紋與淡入淡出透過鍵盤鉤子驅動。預覽遵循 Windows
   顯示動畫設定。內嵌取色器包含色域、色相條、16 色預設與 R/G/B/HEX 輸入，目前效果不支援顏色時自動變灰。支援逐列
@@ -125,12 +127,13 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   靜音與飛航模式使用 Windows 原生 OSD。
 - **顯示與音訊** — 藍光濾鏡預設關閉，提供亮度、音量與靜音控制。OSD 透明度可選 0–100%，預設 50%；顯示時長可選
   1–5 秒，預設 2 秒；OSD 定位到目前顯示器工作區，並在解析度或 DPI 變化後重新定位；所有提示都帶有置中圖示徽章。
-- **電池** — 顯示電池圖示、容量詳情、最高顯示 100% 的健康度、循環次數、電池韌體提供的製造日期、充放電功率、電壓與
-  充電模式，設定後會重新讀取確認；底部為電池與充放電功率趨勢圖。
+- **電池** — 顯示電池圖示、容量詳情、最高顯示 100% 的健康度、損耗、循環次數，以及電池韌體提供的製造日期、製造商、
+  裝置名稱、序號、唯一 ID 與化學類型，另顯示充放電功率、電壓與充電模式，設定後會重新讀取確認；底部為電池與充放電
+  功率趨勢圖。
 - **記憶體與 NPU** — 顯示插槽使用情形、記憶體類型與頻率，以及偵測到可用的運算加速器並能讀取時顯示 NPU 使用率。
 - **系統資訊** — 點擊標題列型號徽章查看 BIOS、EC、序號、UUID、主機板與 ACPI 橋接資訊；Windows 版本名稱依目前
   介面語言顯示。
-- **設定** — 採用緊湊的自適應卡片網格，介面支援簡體中文、繁體中文與英文，提供佈景主題切換、取樣間隔、獨立的螢幕
+- **設定** — 採用緊湊的自適應卡片網格，介面支援簡體中文、繁體中文與英文，提供佈景主題切換、取樣間隔、顯存晶片頻率/等效頻率切換、獨立的螢幕
   顯示（OSD）卡片、啟動行為、關閉時最小化至系統匣、托盤懸停狀態提示、開機自動啟動工作、Control Center 隔離、匯入並清理舊設定、統一的
   驅動程式與相依套件狀態清單、自動檢查更新（預設開啟，每 24 小時檢查一次，可調整間隔；發現新版本時顯示非模態更新
   橫幅與系統匣提示，也可手動檢查並開啟發佈頁面）、日誌保留時間以及日誌目錄入口。次要說明改為懸停提示，不再常駐佔用
@@ -157,7 +160,7 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   恢復完整範圍。歷史資料依所選範圍儲存在本機，過期樣本自動清理，解除安裝時隨使用者資料刪除，不會上傳。應用程式重新啟動、
   最小化或睡眠恢復後若取樣中斷，只保留最新連續曲線。
 - **驅動程式與解除安裝** — 安裝要求同時具備 `ACPI\CLV0001` 與 `ACPI\CLV0002`，不支援的機型會收到提示並取消安裝。
-  首次安裝和每次更新都會執行安裝輔助程式，檢查並安裝 AcpiBridge、AcpiBridge1、`CCDCHUService`、DCHU，在 Intel CPU
+  首次安裝和每次更新都會執行安裝輔助程式，檢查程式內建的 DCHU 檔案並安裝 AcpiBridge、AcpiBridge1、`CCDCHUService`，在 Intel CPU
   和 AMD 17h–1Ah 系列 CPU 上安裝 PawnIO。程式執行期間也會偵測元件狀態，缺失時在總覽頁和設定頁提示，可隨時執行安裝
   輔助程式修復。不要與原版 Control Center 或 Fn hotkeys and OSD 同時執行。
 
@@ -249,7 +252,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 Windows PowerS
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — 混合顯示卡 D3 無喚醒偵測、取樣間隔與
   EcoQoS 思路參考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 核心解除停泊、HAGS 開關與藍光濾鏡恢復思路參考。
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 補充 GPU 感測器來源。
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 可選的 GPU 感測器增強來源。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趨勢圖互動與歷史記錄持久化策略參考。
 
 完整的上游參考清單、歸屬時間線、Control Center 3.0 參考與 Rust 遷移規劃見 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 與 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
@@ -268,7 +271,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 Windows PowerS
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查詢與備援 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安裝程式建置 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 與唯讀 AMD 17h–1Ah 遙測 |
-| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 補充 GPU 感測器 |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 可選 GPU 感測器增強 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 圖示字型 |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | 向量線條圖示 |
 | AcpiBridge、AcpiBridge1 與 DCHU 套件 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 橋接與 DCHU 元件 |
@@ -295,7 +298,7 @@ Windows 11 23H2+ x64，與 .NET 11 的支援範圍一致，以及 Windows PowerS
 - EC 與 ACPI 韌體寫入、顯示卡控制和驅動程式變更可能導致筆記型電腦不穩定。請僅在自己擁有的硬體上使用應用程式提供的
   功能；風扇曲線、風扇偏移、功耗限制、顯示卡功耗上限、顯示卡切換、充電閾值與驅動程式更新風險自負。
 - 請先解除安裝原版 Control Center 與 Fn hotkeys and OSD 再安裝 COC，不要同時執行。
-- 解除安裝原版 Control Center 可能移除 AcpiBridge 或 DCHU 驅動程式元件，安裝輔助程式會在首次安裝、每次更新和手動執行時檢查並恢復。
+- 解除安裝原版 Control Center 可能移除 AcpiBridge 或 DCHU 驅動程式元件，安裝輔助程式會在首次安裝、每次更新和手動執行時檢查內建的 DCHU 檔案並修復驅動程式。
 - 顯示卡切換、驅動程式安裝與清理可能需要重新啟動，重新啟動前都會先確認。
 - 顯示卡管理中的關閉應用程式和短暫重新啟動顯示卡裝置會導致佔用對應顯示卡的應用程式關閉，請先儲存工作。僅在沒有
   顯示器連接到獨立顯示卡的混合或動態模式下才允許重新啟動獨立顯示卡裝置。

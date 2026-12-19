@@ -36,6 +36,11 @@ public sealed partial class HardwareService
 
     public bool WriteKeyboardSettings(bool winLock, bool swapWinFn, bool fnLock)
     {
+        lock (_hardwareWriteGate) { return WriteKeyboardSettingsCore(winLock, swapWinFn, fnLock); }
+    }
+
+    private bool WriteKeyboardSettingsCore(bool winLock, bool swapWinFn, bool fnLock)
+    {
         if (AppEnvironment.IsSafeMode) { _mockWinLock = winLock; _mockFnLock = fnLock; return true; }
         if (!Capabilities.HasKeyboardSettings) return false;
         if (!TryReadLiveKeyboard(out var live)) return false;
@@ -80,6 +85,11 @@ public sealed partial class HardwareService
 
     public bool SetTouchpad(bool enabled)
     {
+        lock (_hardwareWriteGate) { return SetTouchpadCore(enabled); }
+    }
+
+    private bool SetTouchpadCore(bool enabled)
+    {
         if (AppEnvironment.IsSafeMode) { _mockTouchpad = enabled; return true; }
         if (!Capabilities.HasTouchpadControl) return false;
         if (!SendTouchpadToggle()) return false;
@@ -108,6 +118,11 @@ public sealed partial class HardwareService
     }
 
     public bool ToggleTouchpad(out bool enabled)
+    {
+        lock (_hardwareWriteGate) { return ToggleTouchpadCore(out enabled); }
+    }
+
+    private bool ToggleTouchpadCore(out bool enabled)
     {
         enabled = !ReadTouchpad();
         bool ok = SetTouchpad(enabled);
@@ -151,6 +166,11 @@ public sealed partial class HardwareService
 
     public bool SetCamera(bool enabled)
     {
+        lock (_hardwareWriteGate) { return SetCameraCore(enabled); }
+    }
+
+    private bool SetCameraCore(bool enabled)
+    {
         if (AppEnvironment.IsSafeMode) { _mockCamera = enabled; return true; }
         if (!Capabilities.HasCameraControl) return false;
         byte value = enabled ? (byte)1 : (byte)0;
@@ -162,6 +182,11 @@ public sealed partial class HardwareService
     }
 
     public bool ToggleCamera(out bool enabled)
+    {
+        lock (_hardwareWriteGate) { return ToggleCameraCore(out enabled); }
+    }
+
+    private bool ToggleCameraCore(out bool enabled)
     {
         enabled = !ReadCamera();
         bool ok = SetCamera(enabled);
@@ -177,11 +202,21 @@ public sealed partial class HardwareService
 
     public bool SetAirplaneMode(bool enabled)
     {
+        lock (_hardwareWriteGate) { return SetAirplaneModeCore(enabled); }
+    }
+
+    private bool SetAirplaneModeCore(bool enabled)
+    {
         if (AppEnvironment.IsSafeMode) { _mockAirplane = enabled; return true; }
         return RadioManagementService.SetAirplaneMode(enabled);
     }
 
     public bool ToggleAirplaneMode(out bool enabled)
+    {
+        lock (_hardwareWriteGate) { return ToggleAirplaneModeCore(out enabled); }
+    }
+
+    private bool ToggleAirplaneModeCore(out bool enabled)
     {
         enabled = !ReadAirplaneMode();
         bool ok = SetAirplaneMode(enabled);
@@ -210,6 +245,11 @@ public sealed partial class HardwareService
     /// <summary>Cycles the EC power mode in FnKey order (Quiet, Performance, Entertainment, Power Saving).</summary>
     public bool CyclePowerMode(out PowerMode mode)
     {
+        lock (_hardwareWriteGate) { return CyclePowerModeCore(out mode); }
+    }
+
+    private bool CyclePowerModeCore(out PowerMode mode)
+    {
         var current = GetPowerMode();
         mode = (PowerMode)PowerRulesNative.CyclePowerMode((int)current, Capabilities.PowerModeMask);
         return SetPowerModeWithLinkedFan(mode, out _);
@@ -228,6 +268,11 @@ public sealed partial class HardwareService
     /// <summary>Adjusts keyboard backlight brightness by a delta using the lighting backend.</summary>
     public bool TryAdjustKeyboardBrightness(int delta, out int brightness)
     {
+        lock (_hardwareWriteGate) { return TryAdjustKeyboardBrightnessCore(delta, out brightness); }
+    }
+
+    private bool TryAdjustKeyboardBrightnessCore(int delta, out int brightness)
+    {
         brightness = 0;
         if (!Capabilities.HasKeyboardLed) return false;
         if (AppEnvironment.IsSafeMode) { brightness = Math.Clamp(_mockKeyboard.Brightness + delta, 0, 4); _mockKeyboard.Brightness = brightness; return true; }
@@ -236,10 +281,12 @@ public sealed partial class HardwareService
         bool ok = SetKeyboardBrightness(brightness);
         if (ok)
         {
-            var saved = _settings.Current.Keyboard;
-            saved.Brightness = brightness;
-            saved.Enabled = brightness > 0;
-            _settings.Save();
+            int value = brightness;
+            _settings.Update(s =>
+            {
+                s.Keyboard.Brightness = value;
+                s.Keyboard.Enabled = value > 0;
+            });
         }
         return ok;
     }
@@ -286,12 +333,22 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     public ChargeModeInfo? GetChargeModeInfo()
     {
+        lock (_hardwareWriteGate) { return GetChargeModeInfoCore(); }
+    }
+
+    private ChargeModeInfo? GetChargeModeInfoCore()
+    {
         if (AppEnvironment.IsSafeMode) return _mockCharge;
         if (!DchuProtocol.TryPackage(30, null, out var o)) return null;
         return BatteryRulesNative.TryDecodeChargeMode(o, out var info) ? info : null;
     }
 
     public bool SetChargeMode(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
+    {
+        lock (_hardwareWriteGate) { return SetChargeModeCore(mode, start, stop, current); }
+    }
+
+    private bool SetChargeModeCore(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasBatteryChargeMode || !Enum.IsDefined(typeof(BatteryChargeMode), mode)) return false;

@@ -31,6 +31,7 @@ public sealed class PawnIoIntelMsr : IDisposable
     private bool _hasEnergySample;
     private double _lastEnergyJ;
     private double _lastEnergySeconds;
+    private double _lastPowerWatts;
 
     public bool TryInitialize()
     {
@@ -400,22 +401,36 @@ public sealed class PawnIoIntelMsr : IDisposable
             if (_device is null) return false;
             if (!TryReadEnergyLocked(out var energy, out var unit)) return false;
             double now = _clock.Elapsed.TotalSeconds;
-            bool ok = false;
-            if (_hasEnergySample)
+            if (!_hasEnergySample)
             {
-                double dt = now - _lastEnergySeconds;
-                double de = energy - _lastEnergyJ;
-                if (de < 0) de += Math.Pow(2, 32) * unit; // 32-bit counter wrap
-                if (dt >= 0.2 && de >= 0)
-                {
-                    double w = de / dt;
-                    if (w is >= 0 and < 500) { watts = w; ok = true; }
-                }
+                _hasEnergySample = true;
+                _lastEnergyJ = energy;
+                _lastEnergySeconds = now;
+                return false;
             }
-            _hasEnergySample = true;
+            double dt = now - _lastEnergySeconds;
+            if (dt < 0.2)
+            {
+                // Telemetry and the tray-status timer poll on independent schedules. Do not
+                // consume a partial baseline sample for a second caller: return the last valid
+                // reading instead so both callers see a stable power value.
+                if (_lastPowerWatts > 0)
+                {
+                    watts = _lastPowerWatts;
+                    return true;
+                }
+                return false;
+            }
+            double de = energy - _lastEnergyJ;
+            if (de < 0) de += Math.Pow(2, 32) * unit; // 32-bit counter wrap
             _lastEnergyJ = energy;
             _lastEnergySeconds = now;
-            return ok;
+            if (!double.IsFinite(de) || de < 0) return false;
+            double w = de / dt;
+            if (!double.IsFinite(w) || w is < 0 or >= 500) return false;
+            _lastPowerWatts = w;
+            watts = w;
+            return true;
         }
     }
 

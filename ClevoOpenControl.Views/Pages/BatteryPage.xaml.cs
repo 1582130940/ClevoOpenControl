@@ -15,6 +15,7 @@ public partial class BatteryPage : UserControl
     private bool _chargeReadFailed;
     private bool _trendRangeInitializing;
     private int _refreshBusy;
+    private int _pageGeneration;
 
     public BatteryPage()
     {
@@ -121,6 +122,7 @@ public partial class BatteryPage : UserControl
     private async Task RefreshPageAsync()
     {
         if (Interlocked.Exchange(ref _refreshBusy, 1) == 1) return;
+        int generation = Interlocked.Increment(ref _pageGeneration);
         try
         {
             var cap = AppServices.Hardware.Capabilities;
@@ -149,8 +151,10 @@ public partial class BatteryPage : UserControl
                 var b = AppServices.Hardware.Os.GetBatteryDetails();
                 return (b, c, failed);
             });
+            if (generation != Volatile.Read(ref _pageGeneration)) return;
             await Dispatcher.InvokeAsync(() =>
             {
+                if (generation != Volatile.Read(ref _pageGeneration)) return;
                 _batteryInfo = battery;
                 _chargeInfo = charge;
                 _chargeReadFailed = chargeFailed;
@@ -184,8 +188,19 @@ public partial class BatteryPage : UserControl
             BatteryHealthValue.Text = loc["Common.Dash"];
             BatteryCyclesValue.Text = loc["Common.Dash"];
             BatteryManufactureValue.Text = loc["Common.Dash"];
+            BatteryDeviceText.Text = string.Empty;
+            BatteryManufacturerValue.Text = loc["Common.Dash"];
+            BatteryDeviceNameValue.Text = loc["Common.Dash"];
+            BatterySerialValue.Text = loc["Common.Dash"];
+            BatteryUniqueIdValue.Text = loc["Common.Dash"];
+            BatteryChemistryValue.Text = loc["Common.Dash"];
+            BatteryWearValue.Text = loc["Common.Dash"];
             ChargeLimitsRow.Visibility = Visibility.Collapsed;
             BatteryHealthRow.Visibility = Visibility.Collapsed;
+            BatteryCycleRow.Visibility = Visibility.Collapsed;
+            SetPairVisible(BatteryChemistryLabel, BatteryChemistryValue, false);
+            BatteryIdentityRow.Visibility = Visibility.Collapsed;
+            BatterySerialRow.Visibility = Visibility.Collapsed;
             return;
         }
         PercentText.Text = $"{info.Percent}%";
@@ -202,7 +217,7 @@ public partial class BatteryPage : UserControl
             "OnAc" => loc["Battery.OnAc"],
             _ => loc["Battery.Unknown"],
         };
-        BatteryDeviceText.Text = string.Join(" · ", new[] { info.Manufacturer, info.Model }.Where(v => !string.IsNullOrWhiteSpace(v)));
+        BatteryDeviceText.Text = FormatBatteryName(info, loc);
         LevelValue.Text = $"{info.Percent}%";
         LevelBar.Value = info.Percent;
         CurrentCapValue.Text = FormatCapacity(info.CurrentCapacityWh, info.CurrentCapacityMah, loc);
@@ -214,6 +229,7 @@ public partial class BatteryPage : UserControl
         MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
         BatteryVoltageValue.Text = info.VoltageV.HasValue ? $"{info.VoltageV.Value:0.##} V" : loc["Common.Dash"];
         BatteryHealthRow.Visibility = Visibility.Visible;
+        BatteryCycleRow.Visibility = Visibility.Visible;
         BatteryHealthValue.Text = info.HealthPercent.HasValue ? $"{info.HealthPercent.Value:0.#}%" : loc["Common.Dash"];
         BatteryHealthValue.ToolTip = info.HealthPercent.HasValue
             ? string.Format(loc["Battery.HealthTip"], info.FullChargeCapacityWh ?? 0, info.DesignCapacityWh ?? 0)
@@ -229,6 +245,81 @@ public partial class BatteryPage : UserControl
         ChargeLimitsRow.Visibility = info.MaxChargeW.HasValue || info.MinChargeW.HasValue
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        bool hasManufacturer = !string.IsNullOrWhiteSpace(info.Manufacturer);
+        bool hasDeviceName = !string.IsNullOrWhiteSpace(info.DeviceName ?? info.Model);
+        BatteryManufacturerValue.Text = hasManufacturer ? info.Manufacturer!.Trim() : loc["Common.Dash"];
+        BatteryDeviceNameValue.Text = hasDeviceName ? (info.DeviceName ?? info.Model)!.Trim() : loc["Common.Dash"];
+        SetPairVisible(BatteryManufacturerLabel, BatteryManufacturerValue, hasManufacturer);
+        SetPairVisible(BatteryDeviceNameLabel, BatteryDeviceNameValue, hasDeviceName);
+        BatteryIdentityRow.Visibility = hasManufacturer || hasDeviceName ? Visibility.Visible : Visibility.Collapsed;
+
+        bool hasSerial = !string.IsNullOrWhiteSpace(info.SerialNumber);
+        bool hasUniqueId = !string.IsNullOrWhiteSpace(info.UniqueId);
+        BatterySerialValue.Text = hasSerial ? info.SerialNumber!.Trim() : loc["Common.Dash"];
+        BatteryUniqueIdValue.Text = hasUniqueId ? info.UniqueId!.Trim() : loc["Common.Dash"];
+        SetPairVisible(BatterySerialLabel, BatterySerialValue, hasSerial);
+        SetPairVisible(BatteryUniqueIdLabel, BatteryUniqueIdValue, hasUniqueId);
+        BatterySerialRow.Visibility = hasSerial || hasUniqueId ? Visibility.Visible : Visibility.Collapsed;
+
+        string? chemistryText = FormatBatteryChemistry(info, loc);
+        bool hasChemistry = chemistryText is not null;
+        BatteryChemistryValue.Text = chemistryText ?? loc["Common.Dash"];
+        BatteryWearValue.Text = info.HealthPercent.HasValue
+            ? $"{Math.Clamp(100.0 - info.HealthPercent.Value, 0.0, 100.0):0.#}%"
+            : loc["Common.Dash"];
+        SetPairVisible(BatteryChemistryLabel, BatteryChemistryValue, hasChemistry);
+    }
+
+    private static string FormatBatteryName(BatteryDetailedInfo info, LocalizationService loc)
+    {
+        string? manufacturer = string.IsNullOrWhiteSpace(info.Manufacturer) ? null : info.Manufacturer.Trim();
+        string? device = string.IsNullOrWhiteSpace(info.DeviceName) ? info.Model?.Trim() : info.DeviceName.Trim();
+        if (string.IsNullOrWhiteSpace(device)) device = null;
+        if (manufacturer is not null && device is not null &&
+            !device.StartsWith(manufacturer, StringComparison.OrdinalIgnoreCase))
+            return $"{manufacturer} {device}";
+        return manufacturer ?? device ?? loc["Battery.Title"];
+    }
+
+    private static string? FormatBatteryChemistry(BatteryDetailedInfo info, LocalizationService loc)
+    {
+        string? raw = string.IsNullOrWhiteSpace(info.Chemistry) ? null : info.Chemistry.Trim();
+        if (raw is not null)
+        {
+            string code = raw.ToUpperInvariant();
+            string? key = code switch
+            {
+                "LION" or "LIION" or "LI-ION" => "Battery.Chemistry.LithiumIon",
+                "LIPO" or "LIP" or "LIPOLY" => "Battery.Chemistry.LithiumPolymer",
+                "NIMH" or "NI-MH" => "Battery.Chemistry.NickelMetalHydride",
+                "NICD" or "NI-CD" => "Battery.Chemistry.NickelCadmium",
+                "PBAC" or "PB-AC" or "LEAD" => "Battery.Chemistry.LeadAcid",
+                "ZNAIR" or "ZINC" => "Battery.Chemistry.ZincAir",
+                "LIFE" or "LIFEPO4" or "LFPO" => "Battery.Chemistry.LithiumIronPhosphate",
+                _ => null,
+            };
+            if (key is not null) return loc[key];
+            return raw;
+        }
+        if (info.ChemistryCode is int numeric)
+        {
+            string key = numeric switch
+            {
+                1 => "Battery.Chemistry.Other",
+                2 => "Battery.Chemistry.Unknown",
+                3 => "Battery.Chemistry.LeadAcid",
+                4 => "Battery.Chemistry.NickelCadmium",
+                5 => "Battery.Chemistry.NickelMetalHydride",
+                6 => "Battery.Chemistry.LithiumIon",
+                7 => "Battery.Chemistry.ZincAir",
+                8 => "Battery.Chemistry.LithiumPolymer",
+                9 => "Battery.Chemistry.LithiumIronPhosphate",
+                _ => "Battery.Chemistry.Unknown",
+            };
+            return loc[key];
+        }
+        return null;
     }
 
     private static string FormatCapacity(double? wh, long? mah, LocalizationService loc)
@@ -374,11 +465,17 @@ public partial class BatteryPage : UserControl
                 return;
             }
         }
+        Interlocked.Increment(ref _pageGeneration);
         bool ok = AppServices.Hardware.SetChargeMode(mode, start, stop, _chargeInfo);
-        var settings = AppServices.Settings.Current;
-        settings.BatteryChargeMode = mode;
-        if (mode == BatteryChargeMode.Custom) { settings.BatteryCustomStart = start; settings.BatteryCustomStop = stop; }
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s =>
+        {
+            s.BatteryChargeMode = mode;
+            if (mode == BatteryChargeMode.Custom)
+            {
+                s.BatteryCustomStart = start;
+                s.BatteryCustomStop = stop;
+            }
+        });
         if (ok) _chargeInfo = AppServices.Hardware.GetChargeModeInfo();
         ShowResult(ok, ok ? loc["Battery.Saved"] : loc["Common.Failed"], string.Empty);
         RenderChargeInfo(_chargeInfo);
@@ -418,6 +515,12 @@ public partial class BatteryPage : UserControl
         BatteryHealthLabel.Text = loc["Battery.Health"];
         BatteryCyclesLabel.Text = loc["Battery.CycleCount"];
         BatteryManufactureLabel.Text = loc["Battery.ManufactureDate"];
+        BatteryManufacturerLabel.Text = loc["Battery.Manufacturer"];
+        BatteryDeviceNameLabel.Text = loc["Battery.DeviceName"];
+        BatterySerialLabel.Text = loc["Battery.SerialNumber"];
+        BatteryUniqueIdLabel.Text = loc["Battery.UniqueId"];
+        BatteryChemistryLabel.Text = loc["Battery.Chemistry"];
+        BatteryWearLabel.Text = loc["Battery.Wear"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];

@@ -147,10 +147,6 @@ public partial class LightingPage : UserControl
             if (_state.FnColor == 0) _state.FnColor = saved.FnColor;
             if (_state.DefaultColor == 0) _state.DefaultColor = saved.DefaultColor;
             if (_state.SleepTimerSeconds < 5) _state.SleepTimerSeconds = saved.SleepTimerSeconds >= 5 ? saved.SleepTimerSeconds : 30;
-            // Mirror the live keyboard sleep timer into settings for preview animation pause.
-            saved.SleepTimerEnabled = _state.SleepTimerEnabled;
-            saved.SleepTimerSeconds = _state.SleepTimerSeconds;
-            EnsureLightBarColorMemory(saved);
             bool persistedLightBar = caps.HasLightBar && AppServices.Hardware.LightBar.TryReadPersistedState(out _);
             if (!persistedLightBar)
             {
@@ -159,13 +155,23 @@ public partial class LightingPage : UserControl
                 _state.LightBarSpeed = saved.LightBarSpeed;
                 _state.LightBarColor = saved.LightBarColor;
             }
-            else if (_state.LightBarColor != 0 &&
-                     _state.LightBarEffect is LightBarEffect.Static or LightBarEffect.Scan)
+            // Mirror the live keyboard sleep timer and light-bar colors into settings under the
+            // settings lock so background saves never serialize a half-mutated dictionary.
+            AppServices.Settings.Update(s =>
             {
-                // Only the static and scan slots are actually persisted by the light-bar block;
-                // other effects keep their app-side remembered color.
-                saved.LightBarColorsByEffect[_state.LightBarEffect] = _state.LightBarColor;
-            }
+                var kb = s.Keyboard;
+                kb.SleepTimerEnabled = _state.SleepTimerEnabled;
+                kb.SleepTimerSeconds = _state.SleepTimerSeconds;
+                EnsureLightBarColorMemory(kb);
+                if (persistedLightBar && _state.LightBarColor != 0 &&
+                    _state.LightBarEffect is LightBarEffect.Static or LightBarEffect.Scan)
+                {
+                    // Only the static and scan slots are actually persisted by the light-bar block;
+                    // other effects keep their app-side remembered color.
+                    kb.LightBarColorsByEffect[_state.LightBarEffect] = _state.LightBarColor;
+                }
+            });
+            saved = AppServices.Settings.Current.Keyboard;
             _state.LightBarColorsByEffect = new Dictionary<LightBarEffect, int>(saved.LightBarColorsByEffect);
 
             // Per-key static matrix: prefer a non-empty hardware matrix, otherwise keep the saved colors.
@@ -955,18 +961,22 @@ public partial class LightingPage : UserControl
     private void RememberLightBarColor(int color)
     {
         color &= 0xFFFFFF;
-        var saved = AppServices.Settings.Current.Keyboard;
-        EnsureLightBarColorMemory(saved);
-        saved.LightBarColorsByEffect[_selectedLightBarEffect] = color;
+        var effect = _selectedLightBarEffect;
+        AppServices.Settings.Update(s =>
+        {
+            var saved = s.Keyboard;
+            EnsureLightBarColorMemory(saved);
+            saved.LightBarColorsByEffect[effect] = color;
+        });
         _state.LightBarColorsByEffect ??= KeyboardState.CreateDefaultLightBarColors();
-        _state.LightBarColorsByEffect[_selectedLightBarEffect] = color;
+        _state.LightBarColorsByEffect[effect] = color;
     }
 
     private int GetRememberedLightBarColor(LightBarEffect effect)
     {
         var saved = AppServices.Settings.Current.Keyboard;
-        EnsureLightBarColorMemory(saved);
-        return saved.LightBarColorsByEffect.TryGetValue(effect, out int color) && color != 0
+        return saved.LightBarColorsByEffect is not null &&
+               saved.LightBarColorsByEffect.TryGetValue(effect, out int color) && color != 0
             ? color & 0xFFFFFF
             : _state.LightBarColor & 0xFFFFFF;
     }
@@ -1020,11 +1030,10 @@ public partial class LightingPage : UserControl
     {
         _keyboardApplyTimer.Stop();
         var snapshot = CaptureKeyboardStateFromUi();
-        var settings = AppServices.Settings.Current;
         if (snapshot.Brightness > 0)
         {
-            settings.LastLitKeyboard = snapshot.Clone();
-            AppServices.Settings.Save();
+            var lastLit = snapshot.Clone();
+            AppServices.Settings.Update(s => s.LastLitKeyboard = lastLit);
         }
         var off = snapshot.Clone();
         off.Brightness = 0;
@@ -1102,15 +1111,14 @@ public partial class LightingPage : UserControl
         int speed = (int)Math.Round(LightBarSpeedSlider.Value);
         if (brightness > 0)
         {
-            var settings = AppServices.Settings.Current;
-            settings.LastLitLightBar = new LightBarSnapshot
+            var lastLit = new LightBarSnapshot
             {
                 Effect = _selectedLightBarEffect,
                 Brightness = brightness,
                 Speed = speed,
                 Color = _selectedLightBarColor & 0xFFFFFF,
             };
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s => s.LastLitLightBar = lastLit);
         }
         bool previous = _loading;
         _loading = true;
@@ -1177,8 +1185,7 @@ public partial class LightingPage : UserControl
         KeyboardResetButton.IsEnabled = false;
         try
         {
-            AppServices.Settings.Current.LastLitKeyboard = null;
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s => s.LastLitKeyboard = null);
             var defaults = AppServices.Hardware.ResetKeyboardDefaults();
             _perKeyColors = defaults.PerKeyColors.ToArray();
             ReloadFromHardware();
@@ -1200,8 +1207,7 @@ public partial class LightingPage : UserControl
         LightBarResetButton.IsEnabled = false;
         try
         {
-            AppServices.Settings.Current.LastLitLightBar = null;
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s => s.LastLitLightBar = null);
             AppServices.Hardware.ResetLightBarDefaults();
             ReloadFromHardware();
             AppServices.Osd.Show(AppServices.Loc["Lighting.LightBar"], AppServices.Loc["Lighting.Reset"], OsdGlyphs.Lighting);
@@ -1235,9 +1241,11 @@ public partial class LightingPage : UserControl
         bool ok = AppServices.Hardware.SetKeyboardSleepTimer(enabled, total);
         _state.SleepTimerEnabled = enabled;
         _state.SleepTimerSeconds = total;
-        AppServices.Settings.Current.Keyboard.SleepTimerEnabled = enabled;
-        AppServices.Settings.Current.Keyboard.SleepTimerSeconds = total;
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s =>
+        {
+            s.Keyboard.SleepTimerEnabled = enabled;
+            s.Keyboard.SleepTimerSeconds = total;
+        });
         if (!ok) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
     }
 
@@ -1272,20 +1280,24 @@ public partial class LightingPage : UserControl
         int brightness = (int)Math.Round(LightBarBrightnessSlider.Value);
         int speed = (int)Math.Round(LightBarSpeedSlider.Value);
         bool ok = AppServices.Hardware.ApplyLightBar(_selectedLightBarEffect, brightness, speed, _selectedLightBarColor);
-        var saved = AppServices.Settings.Current.Keyboard;
-        saved.LightBarEffect = _selectedLightBarEffect;
-        saved.LightBarBrightness = brightness;
-        saved.LightBarSpeed = speed;
-        saved.LightBarColor = _selectedLightBarColor;
-        EnsureLightBarColorMemory(saved);
-        saved.LightBarColorsByEffect[_selectedLightBarEffect] = _selectedLightBarColor & 0xFFFFFF;
-        _state.LightBarEffect = _selectedLightBarEffect;
+        var effect = _selectedLightBarEffect;
+        var color = _selectedLightBarColor & 0xFFFFFF;
+        AppServices.Settings.Update(s =>
+        {
+            var saved = s.Keyboard;
+            saved.LightBarEffect = effect;
+            saved.LightBarBrightness = brightness;
+            saved.LightBarSpeed = speed;
+            saved.LightBarColor = _selectedLightBarColor;
+            EnsureLightBarColorMemory(saved);
+            saved.LightBarColorsByEffect[effect] = color;
+        });
+        _state.LightBarEffect = effect;
         _state.LightBarBrightness = brightness;
         _state.LightBarSpeed = speed;
         _state.LightBarColor = _selectedLightBarColor;
         _state.LightBarColorsByEffect ??= KeyboardState.CreateDefaultLightBarColors();
-        _state.LightBarColorsByEffect[_selectedLightBarEffect] = _selectedLightBarColor & 0xFFFFFF;
-        AppServices.Settings.Save();
+        _state.LightBarColorsByEffect[effect] = color;
         UpdateKeyboardPreview();
         UpdateLightBarPreview();
         if (ok)
@@ -1297,30 +1309,33 @@ public partial class LightingPage : UserControl
 
     private void SaveKeyboardState()
     {
-        var s = AppServices.Settings.Current.Keyboard;
-        s.Effect = _state.Effect;
-        s.Speed = _state.Speed;
-        s.Brightness = _state.Brightness;
-        s.Enabled = _state.Enabled;
-        s.SleepTimerEnabled = _state.SleepTimerEnabled;
-        s.SleepTimerSeconds = _state.SleepTimerSeconds;
-        s.PerKeyColors = _perKeyColors.ToArray();
-        s.BreatheCustom = _state.BreatheCustom; s.BreatheColor = _state.BreatheColor;
-        s.BlinkCustom = _state.BlinkCustom; s.BlinkColor = _state.BlinkColor;
-        s.RippleCustom = _state.RippleCustom; s.RippleColor = _state.RippleColor;
-        s.FadeCustom = _state.FadeCustom; s.FadeColor = _state.FadeColor;
-        s.FnColor = _state.FnColor;
-        s.DefaultColor = _state.DefaultColor;
-        s.ZoneColors = [.. _state.ZoneColors];
-        s.LightBarEffect = _state.LightBarEffect;
-        s.LightBarBrightness = _state.LightBarBrightness;
-        s.LightBarSpeed = _state.LightBarSpeed;
-        s.LightBarColor = _state.LightBarColor;
-        EnsureLightBarColorMemory(s);
-        if (_state.LightBarColorsByEffect is not null)
-            foreach (var pair in _state.LightBarColorsByEffect)
-                s.LightBarColorsByEffect[pair.Key] = pair.Value;
-        AppServices.Settings.Save();
+        var perKeyColors = _perKeyColors.ToArray();
+        AppServices.Settings.Update(s =>
+        {
+            var target = s.Keyboard;
+            target.Effect = _state.Effect;
+            target.Speed = _state.Speed;
+            target.Brightness = _state.Brightness;
+            target.Enabled = _state.Enabled;
+            target.SleepTimerEnabled = _state.SleepTimerEnabled;
+            target.SleepTimerSeconds = _state.SleepTimerSeconds;
+            target.PerKeyColors = perKeyColors;
+            target.BreatheCustom = _state.BreatheCustom; target.BreatheColor = _state.BreatheColor;
+            target.BlinkCustom = _state.BlinkCustom; target.BlinkColor = _state.BlinkColor;
+            target.RippleCustom = _state.RippleCustom; target.RippleColor = _state.RippleColor;
+            target.FadeCustom = _state.FadeCustom; target.FadeColor = _state.FadeColor;
+            target.FnColor = _state.FnColor;
+            target.DefaultColor = _state.DefaultColor;
+            target.ZoneColors = [.. _state.ZoneColors];
+            target.LightBarEffect = _state.LightBarEffect;
+            target.LightBarBrightness = _state.LightBarBrightness;
+            target.LightBarSpeed = _state.LightBarSpeed;
+            target.LightBarColor = _state.LightBarColor;
+            EnsureLightBarColorMemory(target);
+            if (_state.LightBarColorsByEffect is not null)
+                foreach (var pair in _state.LightBarColorsByEffect)
+                    target.LightBarColorsByEffect[pair.Key] = pair.Value;
+        });
     }
 
     public void ApplyLanguage()

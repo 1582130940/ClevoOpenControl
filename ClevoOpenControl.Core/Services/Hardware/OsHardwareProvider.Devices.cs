@@ -12,11 +12,17 @@ namespace ClevoOpenControl.Services.Hardware;
 
 public sealed partial class OsHardwareProvider
 {
+    private readonly object _memoryInfoGate = new();
     private MemoryHardwareInfo? _memoryInfo;
     private bool _memoryProbeDone;
 
     /// <summary>Reads installed module count, populated slots, memory type and speed from SMBIOS/WMI.</summary>
     public MemoryHardwareInfo? GetMemoryHardwareInfo()
+    {
+        lock (_memoryInfoGate) { return GetMemoryHardwareInfoCore(); }
+    }
+
+    private MemoryHardwareInfo? GetMemoryHardwareInfoCore()
     {
         if (_memoryProbeDone) return _memoryInfo;
         _memoryProbeDone = true;
@@ -193,22 +199,28 @@ public sealed partial class OsHardwareProvider
     // ---------------------------------------------------------------------
     private int? ReadBatteryCycleCount()
     {
-        if (_batteryCycleQueried) return _batteryCycleCount;
-        _batteryCycleQueried = true;
-        try
+        // BatteryPage and the telemetry poller can call GetBatteryDetails at the same time;
+        // serialize the one-time WMI probe so both receive the same cycle count instead of
+        // one seeing a half-populated cache.
+        lock (_batteryCycleGate)
         {
-            using var cycleSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount");
-            foreach (ManagementObject obj in WmiQuery.Objects(cycleSearcher))
+            if (_batteryCycleQueried) return _batteryCycleCount;
+            _batteryCycleQueried = true;
+            try
             {
-                if (obj["CycleCount"] is not null && int.TryParse(obj["CycleCount"].ToString(), out var cycles) && cycles > 0)
+                using var cycleSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount");
+                foreach (ManagementObject obj in WmiQuery.Objects(cycleSearcher))
                 {
-                    _batteryCycleCount = cycles;
-                    break;
+                    if (obj["CycleCount"] is not null && int.TryParse(obj["CycleCount"].ToString(), out var cycles) && cycles > 0)
+                    {
+                        _batteryCycleCount = cycles;
+                        break;
+                    }
                 }
             }
+            catch { /* optional battery cycle class may be absent */ }
+            return _batteryCycleCount;
         }
-        catch { /* optional battery cycle class may be absent */ }
-        return _batteryCycleCount;
     }
 
     /// <summary>
@@ -252,6 +264,56 @@ public sealed partial class OsHardwareProvider
         return new DateTime(year, month, day);
     }
 
+    private static string? NormalizeBatteryText(object? value)
+    {
+        var text = value?.ToString()?.Trim();
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    /// <summary>
+    /// BatteryStaticData.Chemistry is a four-character ACPI chemistry code stored as a
+    /// little-endian DWORD (for example 0x4E4F694C = "LiON"). Return the printable code and
+    /// let the UI map known values to localized names.
+    /// </summary>
+    private static string? DecodeBatteryChemistry(object? value)
+    {
+        try
+        {
+            if (value is null) return null;
+            if (value is string text)
+            {
+                text = text.Trim();
+                if (text.Length == 0) return null;
+                if (uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint numeric))
+                    return DecodeBatteryChemistryCode(numeric);
+                return text;
+            }
+            if (value is byte[] bytes && bytes.Length >= 4)
+            {
+                var chars = new char[4];
+                for (int i = 0; i < 4; i++) chars[i] = (char)bytes[i];
+                string code = new string(chars).Trim('\0', ' ');
+                return code.Length == 4 && code.All(c => c is >= ' ' and <= '~') ? code : null;
+            }
+            if (value is IConvertible)
+            {
+                uint numeric = Convert.ToUInt32(value, CultureInfo.InvariantCulture);
+                return numeric == 0 ? null : DecodeBatteryChemistryCode(numeric);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static string? DecodeBatteryChemistryCode(uint code)
+    {
+        byte[] bytes = BitConverter.GetBytes(code);
+        var chars = new char[4];
+        for (int i = 0; i < 4; i++) chars[i] = (char)bytes[i];
+        string text = new string(chars).Trim('\0', ' ');
+        return text.Length == 4 && text.All(c => c is >= ' ' and <= '~') ? text : null;
+    }
+
     public BatteryDetailedInfo? GetBatteryDetails()
     {
         if (AppEnvironment.IsSafeMode) return SafeModeData.CreateBatteryDetails();
@@ -260,9 +322,14 @@ public sealed partial class OsHardwareProvider
             int percent = 0;
             int batteryStatus = 0;
             int designVoltageMv = 0;
+            int? chemistryCode = null;
             string? manufacturer = null;
             string? model = null;
-            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus, DesignVoltage, Name, DeviceID FROM Win32_Battery"))
+            string? deviceName = null;
+            string? serialNumber = null;
+            string? uniqueId = null;
+            string? chemistry = null;
+            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus, DesignVoltage, Name, DeviceID, Chemistry FROM Win32_Battery"))
             {
                 using var results = searcher.Get();
                 using var first = results.Cast<ManagementObject>().FirstOrDefault();
@@ -270,7 +337,11 @@ public sealed partial class OsHardwareProvider
                 if (first["EstimatedChargeRemaining"] is not null) int.TryParse(first["EstimatedChargeRemaining"].ToString(), out percent);
                 if (first["BatteryStatus"] is not null) int.TryParse(first["BatteryStatus"].ToString(), out batteryStatus);
                 if (first["DesignVoltage"] is not null) int.TryParse(first["DesignVoltage"].ToString(), out designVoltageMv);
-                model = first["Name"]?.ToString();
+                deviceName = NormalizeBatteryText(first["Name"]);
+                model = deviceName;
+                uniqueId = NormalizeBatteryText(first["DeviceID"]);
+                if (first["Chemistry"] is not null && int.TryParse(first["Chemistry"].ToString(), out var code) && code > 0)
+                    chemistryCode = code;
             }
 
             bool charging = false, discharging = false, online = false;
@@ -334,8 +405,12 @@ public sealed partial class OsHardwareProvider
                     using (obj)
                     {
                         if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
-                        manufacturer = obj["Manufacturer"]?.ToString();
-                        model ??= obj["DeviceName"]?.ToString();
+                        manufacturer = NormalizeBatteryText(obj["ManufactureName"]) ?? NormalizeBatteryText(obj["Manufacturer"]) ?? manufacturer;
+                        deviceName = NormalizeBatteryText(obj["DeviceName"]) ?? deviceName;
+                        model = deviceName ?? model;
+                        serialNumber = NormalizeBatteryText(obj["SerialNumber"]) ?? serialNumber;
+                        uniqueId = NormalizeBatteryText(obj["UniqueID"]) ?? NormalizeBatteryText(obj["UniqueId"]) ?? uniqueId;
+                        chemistry = DecodeBatteryChemistry(obj["Chemistry"]) ?? chemistry;
                         manufactureDate = ParseBatteryManufactureDate(obj["ManufactureDate"]);
                         break;
                     }
@@ -367,6 +442,11 @@ public sealed partial class OsHardwareProvider
                 ManufactureDate = manufactureDate,
                 Manufacturer = manufacturer,
                 Model = model,
+                DeviceName = deviceName,
+                SerialNumber = serialNumber,
+                UniqueId = uniqueId,
+                Chemistry = chemistry,
+                ChemistryCode = chemistryCode,
             };
         }
         catch (Exception ex)

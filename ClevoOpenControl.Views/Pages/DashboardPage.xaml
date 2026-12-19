@@ -25,7 +25,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/>
+                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="CpuTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CpuTempValue" Style="{StaticResource MetricValueStyle}" />
@@ -54,7 +54,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/>
+                                <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="GpuTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuTempValue" Style="{StaticResource MetricValueStyle}" />
@@ -83,7 +83,7 @@
                         </StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="PchTempLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="PchTempValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="BoardFanLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -98,7 +98,7 @@
                         </StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="BatteryStatusLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="BatteryStatusValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="BatteryLevelLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -116,7 +116,7 @@
                         </StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="MemoryUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="MemoryUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="MemoryCapacityLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -131,7 +131,7 @@
                         </StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="DiskUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DiskUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="DiskCapacityLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -222,7 +222,7 @@
                             <Grid x:Name="GpuStatusGrid">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                            <RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="26"/>
+                            <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="GpuCurrentModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />

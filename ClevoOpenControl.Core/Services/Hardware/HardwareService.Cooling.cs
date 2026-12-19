@@ -22,6 +22,11 @@ public sealed partial class HardwareService
 
     public bool SetPowerMode(PowerMode mode)
     {
+        lock (_hardwareWriteGate) { return SetPowerModeCore(mode); }
+    }
+
+    private bool SetPowerModeCore(PowerMode mode)
+    {
         if (AppEnvironment.IsSafeMode) { _mockMode = mode; return true; }
         if (!Capabilities.HasDchu || !Capabilities.HasPowerModes || !Enum.IsDefined(typeof(PowerMode), mode))
             return false;
@@ -91,10 +96,14 @@ public sealed partial class HardwareService
 
     public bool SetFanModeForPowerMode(PowerMode powerMode, FanMode fanMode)
     {
+        lock (_hardwareWriteGate) { return SetFanModeForPowerModeCore(powerMode, fanMode); }
+    }
+
+    private bool SetFanModeForPowerModeCore(PowerMode powerMode, FanMode fanMode)
+    {
         if (!IsFanModeAllowed(powerMode, fanMode)) fanMode = FanMode.Auto;
         bool ok = SetFanMode(fanMode);
-        var settings = _settings.Current;
-        if (ok) settings.FanModeByPowerMode.Set(powerMode, fanMode);
+        if (ok) _settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode));
         if (AppEnvironment.IsSafeMode) return ok;
         if (ok)
         {
@@ -110,6 +119,11 @@ public sealed partial class HardwareService
     /// </summary>
     public bool SetPowerModeWithLinkedFan(PowerMode mode, out FanMode appliedFan)
     {
+        lock (_hardwareWriteGate) { return SetPowerModeWithLinkedFanCore(mode, out appliedFan); }
+    }
+
+    private bool SetPowerModeWithLinkedFanCore(PowerMode mode, out FanMode appliedFan)
+    {
         appliedFan = FanMode.Auto;
         bool modeOk = SetPowerMode(mode);
         if (!modeOk) return false;
@@ -117,7 +131,7 @@ public sealed partial class HardwareService
         // firmware control; the mode's remembered fan rule is also reset to Auto.
         if (SetFanModeForPowerMode(mode, FanMode.Auto))
         {
-            _settings.Current.FanModeByPowerMode.Set(mode, FanMode.Auto);
+            _settings.Update(s => s.FanModeByPowerMode.Set(mode, FanMode.Auto));
         }
         else
         {
@@ -169,6 +183,11 @@ public sealed partial class HardwareService
     /// X58/XMG EC images) still get a working Max/MaxQ through a direct 100% C1 duty override.
     /// </summary>
     public bool SetFanMode(FanMode mode)
+    {
+        lock (_hardwareWriteGate) { return SetFanModeCore(mode); }
+    }
+
+    private bool SetFanModeCore(FanMode mode)
     {
         if (AppEnvironment.IsSafeMode) { _mockFanMode = mode; return true; }
         if (!Enum.IsDefined(typeof(FanMode), mode)) return false;
@@ -293,7 +312,12 @@ public sealed partial class HardwareService
     /// Applies separate per-fan duties (20..100%) using the PK04(1)/0xC1 direct protocol.
     /// The 20% floor matches the firmware table edit rule so a bad curve cannot stop a fan.
     /// </summary>
-    public bool ApplyManualFanDuties(IReadOnlyList<int> duties)
+    public bool ApplyManualFanDuties(IReadOnlyList<int> duties, bool fromCustomScheduler = false)
+    {
+        lock (_hardwareWriteGate) { return ApplyManualFanDutiesCore(duties, fromCustomScheduler); }
+    }
+
+    private bool ApplyManualFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanControl || duties is null || duties.Count == 0) return false;
@@ -305,6 +329,7 @@ public sealed partial class HardwareService
             var packet = FanRulesNative.ManualDutyPacket(slots[k], percent);
             // Mark the override before the call so a partial failure is still released on Dispose.
             _manualFanOverride = true;
+            _manualFanOverrideFromCustom = fromCustomScheduler;
             if (!DchuProtocol.TrySetData(4, packet, 256))
             {
                 ok = false;
@@ -323,6 +348,11 @@ public sealed partial class HardwareService
     /// <summary>Returns the fan channels to firmware-automatic control (SetDCHU_Data 0x69 mask).</summary>
     public bool RestoreFirmwareFanAuto()
     {
+        lock (_hardwareWriteGate) { return RestoreFirmwareFanAutoCore(); }
+    }
+
+    private bool RestoreFirmwareFanAutoCore()
+    {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanControl) return false;
         uint mask = 0;
@@ -330,8 +360,36 @@ public sealed partial class HardwareService
         if (mask == 0) return false;
         var payload = BitConverter.GetBytes(mask);
         bool ok = DchuProtocol.TrySetData(0x69, payload, payload.Length);
-        if (ok) _manualFanOverride = false;
+        if (ok)
+        {
+            _manualFanOverride = false;
+            _manualFanOverrideFromCustom = false;
+        }
         return ok;
+    }
+
+    /// <summary>
+    /// Releases a leftover custom-scheduler duty only while the EC is still in Custom mode.
+    /// A delayed scheduler deactivation must not clear a Max/MaxQ 100% fallback after the user
+    /// has already switched to another fan mode.
+    /// </summary>
+    public bool RestoreFirmwareFanAutoIfCustom()
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        lock (_hardwareWriteGate)
+        {
+            if (!Capabilities.HasFanControl) return false;
+            bool confirmedNonCustom = false;
+            if (TryReadLiveFanMode(out var live))
+                confirmedNonCustom = live != FanMode.Custom;
+            else if (DchuProtocol.TryReadApp(4, 5, 1, out var saved) &&
+                     Enum.IsDefined(typeof(FanMode), (int)saved[0]))
+                confirmedNonCustom = (FanMode)saved[0] != FanMode.Custom;
+            // A custom-scheduler duty written after the EC mode changed must still be released;
+            // a Max/MaxQ fallback duty is intentional and stays active in its own mode.
+            if (confirmedNonCustom && !_manualFanOverrideFromCustom) return true;
+            return RestoreFirmwareFanAuto();
+        }
     }
 
     public bool TryReadFanOffset(out int percent)
@@ -346,6 +404,11 @@ public sealed partial class HardwareService
 
     /// <summary>Sets the CC fan speed offset (0..100 %) and stores it in the active power-mode slot.</summary>
     public bool SetFanOffset(int percent)
+    {
+        lock (_hardwareWriteGate) { return SetFanOffsetCore(percent); }
+    }
+
+    private bool SetFanOffsetCore(int percent)
     {
         percent = Math.Clamp(percent, 0, 100);
         if (AppEnvironment.IsSafeMode) return true;
@@ -381,6 +444,11 @@ public sealed partial class HardwareService
 
     /// <summary>CC Turbo Fan switch (AppSettings 4/8 + power-mode command bit 0x40).</summary>
     public bool SetTurboFan(bool enabled)
+    {
+        lock (_hardwareWriteGate) { return SetTurboFanCore(enabled); }
+    }
+
+    private bool SetTurboFanCore(bool enabled)
     {
         if (AppEnvironment.IsSafeMode) { _mockTurbo = enabled; return true; }
         if (!Capabilities.HasTurboFanSwitch) return false;
@@ -427,6 +495,11 @@ public sealed partial class HardwareService
     /// </summary>
     public bool SetNoiselessMode(bool enabled)
     {
+        lock (_hardwareWriteGate) { return SetNoiselessModeCore(enabled); }
+    }
+
+    private bool SetNoiselessModeCore(bool enabled)
+    {
         if (AppEnvironment.IsSafeMode) { _mockNoiseless = enabled; return true; }
         if (!Capabilities.HasNoiselessMode) return false;
         if (enabled && TurboFanEnabled())
@@ -461,10 +534,13 @@ public sealed partial class HardwareService
     /// <summary>Turns off Noiseless mode and Turbo fan together before a fan mode change.</summary>
     public bool ClearFanEnhancements()
     {
-        bool ok = true;
-        if (TryReadNoiselessMode(out var noiseless) && noiseless && !SetNoiselessMode(false)) ok = false;
-        if (TryReadTurboFan(out var turbo) && turbo && !SetTurboFan(false)) ok = false;
-        return ok;
+        lock (_hardwareWriteGate)
+        {
+            bool ok = true;
+            if (TryReadNoiselessMode(out var noiseless) && noiseless && !SetNoiselessMode(false)) ok = false;
+            if (TryReadTurboFan(out var turbo) && turbo && !SetTurboFan(false)) ok = false;
+            return ok;
+        }
     }
 
     public FanStatus GetFanStatus()
@@ -672,6 +748,11 @@ public sealed partial class HardwareService
     /// <summary>Reads fan tables on explicit user request (fan curve panel).</summary>
     public Dictionary<int, FanCurve>? ReadFanCurves()
     {
+        lock (_hardwareWriteGate) { return ReadFanCurvesCore(); }
+    }
+
+    private Dictionary<int, FanCurve>? ReadFanCurvesCore()
+    {
         if (AppEnvironment.IsSafeMode)
         {
             var mock = new Dictionary<int, FanCurve>();
@@ -702,6 +783,11 @@ public sealed partial class HardwareService
 
     private RawFanTable?[]? ReadFanTablesRaw()
     {
+        lock (_hardwareWriteGate) { return ReadFanTablesRawCore(); }
+    }
+
+    private RawFanTable?[]? ReadFanTablesRawCore()
+    {
         if (!DchuProtocol.TryPackage(40, null, out var f12)) return null;
         byte[] f34 = new byte[256];
         if (Capabilities.FanCount >= 3 || (Capabilities.FanChannelMask & 0x0C) != 0)
@@ -723,6 +809,11 @@ public sealed partial class HardwareService
     /// 32..41, falling/rising RPMs (u16 BE) at 42..61 and 62..81, edit markers at 82..111.
     /// </summary>
     public bool WriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves)
+    {
+        lock (_hardwareWriteGate) { return WriteFanCurvesCore(curves); }
+    }
+
+    private bool WriteFanCurvesCore(IReadOnlyDictionary<int, FanCurve> curves)
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanControl || curves.Count == 0) return false;

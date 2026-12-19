@@ -129,10 +129,10 @@ public sealed class SettingsService
                         loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
                         loaded.SettingsSchema = 11;
                     }
-                    // Schema 12 (0.0.3.5): supplemental GPU sensor fallback is opt-out.
+                    // Schema 12 (0.0.3.5): GPU sensor enhancement is opt-out.
                     if (loaded.SettingsSchema < 12)
                     {
-                        loaded.SupplementalGpuSensors = true;
+                        loaded.GpuSensorEnhancement = true;
                         loaded.SettingsSchema = 12;
                     }
                     // Schema 13 (0.0.3.19): tray status tooltip is enabled by default.
@@ -154,6 +154,8 @@ public sealed class SettingsService
                         loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
                     if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100)
                         loaded.OsdOpacity = 50;
+                    if (!Enum.IsDefined(loaded.VramClockDisplay))
+                        loaded.VramClockDisplay = VramClockDisplayMode.Frequency;
                     loaded.LegacyCustomFanCurves = null;
                     // Explicit JSON nulls can bypass non-nullable defaults; repair the object graph
                     // so later hardware and UI code can rely on these instances.
@@ -206,22 +208,33 @@ public sealed class SettingsService
 
     public void Replace(AppSettings settings)
     {
-        _current = settings;
-        Save();
+        lock (_gate)
+        {
+            _current = settings;
+            if (!AppEnvironment.IsSafeMode) SaveLocked();
+        }
+        if (!AppEnvironment.IsSafeMode) SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
-    /// Mutates and persists settings under the save lock. Background callers such as the update
-    /// scheduler use this so a concurrent UI save cannot interleave with their changes.
+    /// Mutates settings under the save lock. UI and background callers use this for nested
+    /// state (keyboard, fan curves, update metadata) so serialization cannot observe a
+    /// half-mutated collection. Safe mode updates only the in-memory preview state.
     /// </summary>
     public void Update(Action<AppSettings> mutate)
     {
-        if (AppEnvironment.IsSafeMode) return;
+        if (mutate is null) return;
         lock (_gate)
         {
             mutate(_current);
-            SaveLocked();
+            if (!AppEnvironment.IsSafeMode) SaveLocked();
         }
-        SettingsChanged?.Invoke(this, EventArgs.Empty);
+        if (!AppEnvironment.IsSafeMode) SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Reads a consistent settings value under the save lock (for background snapshots).</summary>
+    public T Read<T>(Func<AppSettings, T> read)
+    {
+        lock (_gate) return read(_current);
     }
 }

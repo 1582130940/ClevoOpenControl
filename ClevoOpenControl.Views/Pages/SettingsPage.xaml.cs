@@ -196,7 +196,8 @@ public partial class SettingsPage : UserControl
             OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = s.CcShieldEnabled;
-            SupplementalSensorsToggle.IsChecked = s.SupplementalGpuSensors;
+            GpuSensorEnhancementToggle.IsChecked = s.GpuSensorEnhancement;
+            VramClockEffectiveToggle.IsChecked = s.VramClockDisplay == VramClockDisplayMode.Effective;
             RefreshAcpiStatus();
         }
         finally { _loading = false; }
@@ -573,13 +574,22 @@ public partial class SettingsPage : UserControl
         AppServices.Settings.Save();
     }
 
-    private void SupplementalSensorsToggle_Click(object sender, RoutedEventArgs e)
+    private void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool value = SupplementalSensorsToggle.IsChecked == true;
-        AppServices.Settings.Current.SupplementalGpuSensors = value;
+        bool value = GpuSensorEnhancementToggle.IsChecked == true;
+        AppServices.Settings.Current.GpuSensorEnhancement = value;
         AppServices.Settings.Save();
-        if (AppServices.Telemetry is not null) AppServices.Telemetry.SupplementalSensorsEnabled = value;
+        if (AppServices.Telemetry is not null) AppServices.Telemetry.GpuSensorEnhancementEnabled = value;
+    }
+
+    private void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        AppServices.Settings.Current.VramClockDisplay = VramClockEffectiveToggle.IsChecked == true
+            ? VramClockDisplayMode.Effective
+            : VramClockDisplayMode.Frequency;
+        AppServices.Settings.Save();
     }
 
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -633,14 +643,18 @@ public partial class SettingsPage : UserControl
         {
             // Read existing Control Center settings first, then apply them to our configuration.
             var snapshot = await Task.Run(() => AppServices.CcCompatibility.ReadSnapshot());
-            AppServices.CcCompatibility.ImportInto(snapshot, AppServices.Settings.Current);
-            AppServices.Settings.Current.CcConfigImported = true;
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s =>
+            {
+                AppServices.CcCompatibility.ImportInto(snapshot, s);
+                s.CcConfigImported = true;
+            });
 
             var result = await Task.Run(() => AppServices.CcCleanup.DeepClean(removeUserConfigs: true));
-            AppServices.Settings.Current.UnsupportedConfigsCleaned = true;
-            AppServices.Settings.Current.CcConfigImported = true;
-            AppServices.Settings.Save();
+            AppServices.Settings.Update(s =>
+            {
+                s.UnsupportedConfigsCleaned = true;
+                s.CcConfigImported = true;
+            });
             if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
             bool clean = result.Errors.Count == 0;
             string message = clean
@@ -741,9 +755,12 @@ public partial class SettingsPage : UserControl
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];
         IntervalLabel.Text = loc["Settings.Interval"];
-        SupplementalSensorsLabel.Text = loc["Settings.SupplementalSensors"];
-        SupplementalSensorsLabel.ToolTip = loc["Settings.SupplementalSensors.Desc"];
-        SupplementalSensorsToggle.ToolTip = loc["Settings.SupplementalSensors.Desc"];
+        VramClockLabel.Text = loc["Settings.VramClock"];
+        VramClockLabel.ToolTip = loc["Settings.VramClock.Desc"];
+        VramClockEffectiveToggle.ToolTip = loc["Settings.VramClock.Desc"];
+        GpuSensorEnhancementLabel.Text = loc["Settings.GpuSensorEnhancement"];
+        GpuSensorEnhancementLabel.ToolTip = loc["Settings.GpuSensorEnhancement.Desc"];
+        GpuSensorEnhancementToggle.ToolTip = loc["Settings.GpuSensorEnhancement.Desc"];
         UpdateTitle.Text = loc["Settings.Updates"];
         UpdateTitle.ToolTip = loc["Settings.Updates.Desc"];
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];

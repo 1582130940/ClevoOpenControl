@@ -21,7 +21,7 @@ public sealed class TelemetryService : IDisposable
     // The first GPU Engine counter query loads the Windows provider (~0.3-1 s CPU); the app
     // defers it briefly so opening the app or starting at logon stays quiet.
     private DateTime _npuPollNotBefore = DateTime.MinValue;
-    private volatile bool _supplementalSensorsEnabled = true;
+    private volatile bool _gpuSensorEnhancementEnabled = true;
     private FanStatus _cachedFans = new();
     private volatile bool _disposed;
     private volatile bool _paused;
@@ -29,14 +29,16 @@ public sealed class TelemetryService : IDisposable
 
     private TelemetrySnapshot _current = new();
     public TelemetrySnapshot Current => Volatile.Read(ref _current);
+    /// <summary>True when no poll is currently using hardware providers (safe to dispose them).</summary>
+    public bool IsIdle => _gate.CurrentCount != 0;
     public event EventHandler<TelemetrySnapshot>? Updated;
     /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
     public bool Paused { get => _paused; set => _paused = value; }
     /// <summary>Use LibreHardwareMonitor as a fallback for GPU fields missing from vendor/OS interfaces.</summary>
-    public bool SupplementalSensorsEnabled
+    public bool GpuSensorEnhancementEnabled
     {
-        get => _supplementalSensorsEnabled;
-        set => _supplementalSensorsEnabled = value;
+        get => _gpuSensorEnhancementEnabled;
+        set => _gpuSensorEnhancementEnabled = value;
     }
 
     public TelemetryService(HardwareService hardware, int intervalMs = 2000, bool deferNpuSampling = false)
@@ -130,6 +132,7 @@ public sealed class TelemetryService : IDisposable
                 snap.MemoryTemperatureC = memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
 
+            if (_disposed) return;
             Volatile.Write(ref _current, snap);
             Updated?.Invoke(this, snap);
         }
@@ -177,6 +180,7 @@ public sealed class TelemetryService : IDisposable
             snap.GpuUsagePercent = null;
             snap.GpuClockMhz = null;
             snap.GpuMemoryClockMhz = null;
+            snap.GpuMemoryClockEffectiveMhz = null;
             snap.GpuTemperatureC = null;
             snap.GpuMemoryTemperatureC = null;
             snap.GpuPowerW = null;
@@ -188,6 +192,7 @@ public sealed class TelemetryService : IDisposable
         snap.GpuUsagePercent = null;
         snap.GpuClockMhz = null;
         snap.GpuMemoryClockMhz = null;
+        snap.GpuMemoryClockEffectiveMhz = null;
         snap.GpuTemperatureC = null;
         snap.GpuMemoryTemperatureC = null;
         snap.GpuPowerW = null;
@@ -203,7 +208,10 @@ public sealed class TelemetryService : IDisposable
         {
             snap.GpuUsagePercent = gpuUsage;
             snap.GpuClockMhz = gpuClock;
-            snap.GpuMemoryClockMhz = gpuMemClock;
+            os.GetNvidiaMemoryMetadata(out var maxMemClockMhz, out var memBusWidthBits);
+            var memoryClocks = OsHardwareProvider.NormalizeNvidiaMemoryClock(gpuMemClock, maxMemClockMhz, memBusWidthBits);
+            snap.GpuMemoryClockMhz = memoryClocks.FrequencyMhz;
+            snap.GpuMemoryClockEffectiveMhz = memoryClocks.EffectiveMhz;
             snap.GpuTemperatureC = gpuTemp;
             snap.GpuMemoryTemperatureC = gpuMemTemp;
             snap.GpuPowerW = gpuPower;
@@ -229,11 +237,11 @@ public sealed class TelemetryService : IDisposable
         // temperature, clocks or power). Opening a Computer session takes ~200 ms and
         // allocates heavily, so reuse one sample for 10 s and only create the provider
         // when a field is actually missing.
-        if (!SupplementalSensorsEnabled)
+        if (!GpuSensorEnhancementEnabled)
         {
             _cachedLhmSample = null;
         }
-        bool needsLhm = SupplementalSensorsEnabled &&
+        bool needsLhm = GpuSensorEnhancementEnabled &&
                         (!snap.GpuTemperatureC.HasValue || !snap.GpuMemoryTemperatureC.HasValue ||
                          !snap.GpuClockMhz.HasValue || !snap.GpuPowerW.HasValue ||
                          !snap.GpuUsagePercent.HasValue || !snap.GpuMemoryUsedMb.HasValue ||
@@ -254,7 +262,20 @@ public sealed class TelemetryService : IDisposable
                 if (!snap.GpuTemperatureC.HasValue) snap.GpuTemperatureC = lhm.CoreTempC;
                 if (!snap.GpuMemoryTemperatureC.HasValue) snap.GpuMemoryTemperatureC = lhm.MemoryTempC;
                 if (!snap.GpuClockMhz.HasValue) snap.GpuClockMhz = lhm.CoreClockMhz;
-                if (!snap.GpuMemoryClockMhz.HasValue) snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
+                if (!snap.GpuMemoryClockMhz.HasValue && lhm.MemoryClockMhz.HasValue)
+                {
+                    if (caps.HasNvidiaGpu)
+                    {
+                        // LHM's NVIDIA backend reports the same NVML-style clock.
+                        var memoryClocks = OsHardwareProvider.NormalizeNvidiaMemoryClock(lhm.MemoryClockMhz, null, null);
+                        snap.GpuMemoryClockMhz = memoryClocks.FrequencyMhz;
+                        snap.GpuMemoryClockEffectiveMhz = memoryClocks.EffectiveMhz;
+                    }
+                    else
+                    {
+                        snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
+                    }
+                }
                 if (!snap.GpuPowerW.HasValue) snap.GpuPowerW = lhm.PowerW;
                 if (!snap.GpuUsagePercent.HasValue) snap.GpuUsagePercent = lhm.UsagePercent;
                 if (!snap.GpuMemoryUsedMb.HasValue) snap.GpuMemoryUsedMb = lhm.MemoryUsedMb;
@@ -266,6 +287,7 @@ public sealed class TelemetryService : IDisposable
             // Integrated-only systems share system memory; keep the core clock and
             // temperature when the EC or LHM provided them, but not dedicated VRAM fields.
             snap.GpuMemoryClockMhz = null;
+            snap.GpuMemoryClockEffectiveMhz = null;
             snap.GpuMemoryTemperatureC = null;
             snap.GpuPowerW = null;
             snap.GpuMemoryUsedMb = null;
@@ -330,11 +352,17 @@ public sealed class TelemetryService : IDisposable
                 snap.BatteryVoltageV = battery.VoltageV;
             }
         }
-        snap.MemoryUsagePercent = os.GetMemoryUsagePercent();
-        if (os.TryGetMemoryCapacity(out var memUsed, out var memTotal))
+        if (os.TryGetMemoryStatus(out var memUsed, out var memTotal, out var memUsagePercent))
         {
             snap.MemoryUsedGb = memUsed;
             snap.MemoryTotalGb = memTotal;
+            snap.MemoryUsagePercent = memUsagePercent;
+        }
+        else
+        {
+            snap.MemoryUsedGb = null;
+            snap.MemoryTotalGb = null;
+            snap.MemoryUsagePercent = null;
         }
         var memInfo = os.GetMemoryHardwareInfo();
         if (memInfo is not null)
@@ -371,6 +399,7 @@ public sealed class TelemetryService : IDisposable
         GpuUsagePercent = s.GpuUsagePercent,
         GpuClockMhz = s.GpuClockMhz,
         GpuMemoryClockMhz = s.GpuMemoryClockMhz,
+        GpuMemoryClockEffectiveMhz = s.GpuMemoryClockEffectiveMhz,
         GpuFanRpm = s.GpuFanRpm,
         GpuTemperatureC = s.GpuTemperatureC,
         GpuMemoryTemperatureC = s.GpuMemoryTemperatureC,
@@ -414,7 +443,8 @@ public sealed class TelemetryService : IDisposable
         snap.CpuCoreTemperaturesC = [52, 54, 53, 55, 51, 56, 58, 54];
         snap.GpuUsagePercent = 17;
         snap.GpuClockMhz = 2100;
-        snap.GpuMemoryClockMhz = 14001;
+        snap.GpuMemoryClockMhz = 1750;
+        snap.GpuMemoryClockEffectiveMhz = 28002;
         snap.GpuTemperatureC = 46;
         snap.GpuMemoryTemperatureC = 58;
         snap.GpuPowerW = 28;

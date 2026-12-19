@@ -38,6 +38,8 @@ public sealed partial class OsHardwareProvider
         public double? MemTotalMb;
         public double? MemClockMhz;
         public double? MemTempC;
+        public uint? MaxMemClockMhz;
+        public uint? MemBusWidthBits;
     }
 
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
@@ -61,7 +63,8 @@ public sealed partial class OsHardwareProvider
 
             var sample = ReadNvidiaTelemetry();
             sample.Ok = sample.Usage.HasValue || sample.ClockMhz.HasValue || sample.TempC.HasValue ||
-                        sample.PowerW.HasValue || sample.MemUsedMb.HasValue || sample.MemTotalMb.HasValue;
+                        sample.PowerW.HasValue || sample.MemUsedMb.HasValue || sample.MemTotalMb.HasValue ||
+                        sample.MemClockMhz.HasValue || sample.MemTempC.HasValue;
             _nvidiaTelemetryCache = sample;
             _nvidiaTelemetryAtUtc = DateTime.UtcNow;
             _nvidiaTelemetryValid = true;
@@ -94,6 +97,8 @@ public sealed partial class OsHardwareProvider
                 sample.PowerW = nvml.PowerW;
                 sample.MemUsedMb = nvml.MemUsedMb;
                 sample.MemTotalMb = nvml.MemTotalMb;
+                sample.MaxMemClockMhz = nvml.MaxMemClockMhz;
+                sample.MemBusWidthBits = nvml.MemBusWidthBits;
                 return sample;
             }
             var nvidiaSmi = ResolveNvidiaSmi();
@@ -111,6 +116,7 @@ public sealed partial class OsHardwareProvider
                 sample.PowerW = telemetry.PowerW;
                 sample.MemUsedMb = telemetry.MemUsedMb;
                 sample.MemTotalMb = telemetry.MemTotalMb;
+                sample.MaxMemClockMhz = TryReadNvidiaMaxMemoryClock(nvidiaSmi);
                 return sample;
             }
             // Older drivers without memory clock/temperature fields: fall back to the 6-field query.
@@ -129,6 +135,52 @@ public sealed partial class OsHardwareProvider
             return sample;
         }
         catch { return sample; }
+    }
+
+    private static uint? TryReadNvidiaMaxMemoryClock(string nvidiaSmi)
+    {
+        if (!TryRunNvidiaTelemetry(nvidiaSmi, "--query-gpu=clocks.max.memory --format=csv,noheader,nounits", out var line))
+            return null;
+        return uint.TryParse(line.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mhz) && mhz > 0
+            ? mhz
+            : null;
+    }
+
+    /// <summary>
+    /// Returns the static NVIDIA memory metadata cached by the last telemetry read. This never
+    /// opens NVML itself, so callers such as the system-info window cannot wake a sleeping dGPU.
+    /// </summary>
+    public void GetNvidiaMemoryMetadata(out double? maxMemClockMhz, out double? busWidthBits)
+    {
+        lock (_nvidiaTelemetryGate)
+        {
+            maxMemClockMhz = _nvidiaTelemetryValid ? _nvidiaTelemetryCache.MaxMemClockMhz : null;
+            busWidthBits = _nvidiaTelemetryValid ? _nvidiaTelemetryCache.MemBusWidthBits : null;
+        }
+    }
+
+    /// <summary>
+    /// NVIDIA's NVML/nvidia-smi memory clock is half the effective data rate
+    /// (for example 14001 MHz on GDDR7, while HWiNFO reports 1750 MHz chip clock and
+    /// 28002 MHz effective). The GPU-Z/HWiNFO chip-clock convention uses a different
+    /// clock multiplier by memory generation: GDDR5 = data rate / 4, GDDR5X/6 = / 8,
+    /// GDDR6X/7 = / 16; HBM reports its clock directly (bus width >= 1024).
+    /// </summary>
+    public static (double? FrequencyMhz, double? EffectiveMhz) NormalizeNvidiaMemoryClock(
+        double? rawMhz, double? maxMhz, double? busWidthBits)
+    {
+        if (!rawMhz.HasValue || !double.IsFinite(rawMhz.Value) || rawMhz.Value <= 0) return (null, null);
+        double raw = rawMhz.Value;
+        double effective = raw * 2.0;
+        double divisor;
+        if (busWidthBits.HasValue && busWidthBits.Value >= 1024)
+            divisor = 1.0;
+        else
+        {
+            double reference = maxMhz.HasValue && maxMhz.Value > 0 ? maxMhz.Value : raw;
+            divisor = reference >= 9000 ? 8.0 : reference >= 5000 ? 4.0 : 2.0;
+        }
+        return (raw / divisor, effective);
     }
 
     private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string line)

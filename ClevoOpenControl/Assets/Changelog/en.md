@@ -1,3 +1,10 @@
+## 0.0.4.3
+- Show battery manufacturer, device name, serial number, unique ID, chemistry and wear on the battery page.
+- Add a Settings toggle to display the VRAM chip frequency or effective data rate and normalize NVIDIA memory clock values.
+- Use the bundled package-capable InsydeDCHU.dll for app DCHU access and keep the older AcpiBridge1 copy for driver installation only.
+- Rename the optional LibreHardwareMonitor fallback to GPU sensor enhancement and group battery details by status, health, electrical values and identity.
+- Sample memory usage and capacity from one snapshot and unify dashboard metric row spacing.
+
 ## 0.0.4.2
 - Size maximum processor frequency limits from the CPU turbo ratio limits and show P-core and E-core rows separately on hybrid CPUs.
 - Read the EPP range from the active Windows power plan and apply EPP to all processor efficiency classes.

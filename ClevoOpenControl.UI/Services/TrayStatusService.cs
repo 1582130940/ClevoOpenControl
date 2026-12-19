@@ -108,7 +108,9 @@ public sealed class TrayStatusService : IDisposable
             _tray?.SetStatus(string.Empty);
             return;
         }
-        if (_foreground)
+        bool foreground;
+        lock (_gate) foreground = _foreground;
+        if (foreground)
         {
             StopTimer();
             if (forceRefresh)

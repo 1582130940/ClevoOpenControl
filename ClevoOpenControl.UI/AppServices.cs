@@ -38,17 +38,18 @@ public static class AppServices
     {
         var controller = FanController;
         if (controller is null) return;
-        var settings = Settings.Current;
-        if (fanMode == FanMode.Custom && settings.ActiveFanControl && Hardware.Capabilities.HasFanControl)
+        if (fanMode == FanMode.Custom && Hardware.Capabilities.HasFanControl)
         {
-            var curves = settings.GetFanCurves(Hardware.GetPowerMode());
-            controller.SetCurves(curves);
-            controller.Activate(curves);
+            var powerMode = Hardware.GetPowerMode();
+            var (activeControl, curves) = Settings.Read(s => (s.ActiveFanControl, s.GetFanCurves(powerMode)));
+            if (activeControl)
+            {
+                controller.SetCurves(curves);
+                controller.Activate(curves);
+                return;
+            }
         }
-        else
-        {
-            controller.Deactivate();
-        }
+        controller.Deactivate();
     }
 
     /// <summary>
@@ -57,7 +58,8 @@ public static class AppServices
     /// </summary>
     public static bool ApplyCustomFanCurvesForMode(PowerMode mode)
     {
-        bool ok = Hardware.WriteFanCurves(Settings.Current.GetFanCurves(mode));
+        var curves = Settings.Read(s => s.GetFanCurves(mode));
+        bool ok = Hardware.WriteFanCurves(curves);
         if (!ok) AppEnvironment.Log($"Fan curve apply failed for power mode {mode}");
         return ok;
     }

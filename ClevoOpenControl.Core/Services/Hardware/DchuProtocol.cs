@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 namespace ClevoOpenControl.Services.Hardware;
 
 /// <summary>
-/// Safe wrapper around InsydeDCHU.dll. Resolution follows Colorful Control Center's
-/// verified contract: prefer the DLL that ships beside CCDCHUService (the installed
-/// AcpiBridge driver package) and validate the required exports before use.
+/// Safe wrapper around InsydeDCHU.dll. The app loads its own bundled package-capable copy
+/// (with SetDCHU_DataEx) and validates the required exports before use; the older copy
+/// installed by the AcpiBridge1 driver package belongs to CCDCHUService and is never loaded.
 /// Package calls use the 1025-byte output container required by SetDCHU_DataEx
 /// because the DLL appends a copy of the first payload byte after the 256-byte packet.
 /// Every call is fenced: command/sub-command allow-lists, payload size and range checks,
@@ -344,14 +344,19 @@ public static partial class DchuProtocol
         try
         {
             var bytes = new byte[24];
-            for (int batch = 1; batch <= 3; batch++)
+            // Keep the three version fragments contiguous so an interleaved fan/lighting write
+            // cannot change the EC package state between batches.
+            lock (LoadGate)
             {
-                var payload = new byte[256];
-                payload[0] = 1;
-                payload[1] = (byte)batch;
-                payload[6] = 222;
-                if (!TryPackageRaw(payload, out var response)) return false;
-                for (int i = 0; i < 5; i++) bytes[(batch - 1) * 5 + i] = response[1 + i];
+                for (int batch = 1; batch <= 3; batch++)
+                {
+                    var payload = new byte[256];
+                    payload[0] = 1;
+                    payload[1] = (byte)batch;
+                    payload[6] = 222;
+                    if (!TryPackageRaw(payload, out var response)) return false;
+                    for (int i = 0; i < 5; i++) bytes[(batch - 1) * 5 + i] = response[1 + i];
+                }
             }
             string text = System.Text.Encoding.ASCII.GetString(bytes).Split('$')[0].Trim('\0', ' ');
             if (text.Length == 0 || text.Any(c => c < 0x20 || c > 0x7E)) return false;

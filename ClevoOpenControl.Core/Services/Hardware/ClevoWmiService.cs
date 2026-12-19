@@ -119,31 +119,37 @@ public static class ClevoWmiService
         lock (Gate)
         {
             if (!AllowWmiWriteLocked()) return false;
+            return TryInvoke("SetKBLED", packet, out _);
         }
-        return TryInvoke("SetKBLED", packet, out _);
     }
 
     /// <summary>Reads fan telemetry through Fan1Info/Fan2Info/GetFan12RPM (read-only).</summary>
     public static bool TryReadFanTelemetry(out byte[] buffer)
     {
         buffer = new byte[256];
-        if (!TryInvoke("Fan1Info", null, out var f1)) return false;
-        TryInvoke("Fan2Info", null, out var f2);
-        TryInvoke("GetFan12RPM", null, out var rpms);
-        // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
-        buffer[16] = (byte)(f1 & 0xFF);
-        buffer[19] = (byte)(f2 & 0xFF);
-        buffer[18] = (byte)((f1 >> 16) & 0xFF);
-        buffer[21] = (byte)((f2 >> 16) & 0xFF);
-        ushort raw1 = (ushort)(rpms & 0xFFFF);
-        ushort raw2 = (ushort)((rpms >> 16) & 0xFFFF);
-        // WMI returns a tach counter; convert to the 16-bit period layout used by package 12.
-        int counter1 = raw1 > 0 ? (int)Math.Round(2156250.0 / raw1) : 0;
-        int counter2 = raw2 > 0 ? (int)Math.Round(2156250.0 / raw2) : 0;
-        buffer[2] = (byte)((counter1 >> 8) & 0xFF);
-        buffer[3] = (byte)(counter1 & 0xFF);
-        buffer[4] = (byte)((counter2 >> 8) & 0xFF);
-        buffer[5] = (byte)(counter2 & 0xFF);
-        return true;
+        if (AppEnvironment.IsSafeMode || !IsAvailable()) return false;
+        // WMI does not expose a multi-field snapshot; holding the gate across the three calls
+        // prevents two callers (telemetry and tray status) from interleaving their fan channels.
+        lock (Gate)
+        {
+            if (!TryInvoke("Fan1Info", null, out var f1)) return false;
+            TryInvoke("Fan2Info", null, out var f2);
+            TryInvoke("GetFan12RPM", null, out var rpms);
+            // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
+            buffer[16] = (byte)(f1 & 0xFF);
+            buffer[19] = (byte)(f2 & 0xFF);
+            buffer[18] = (byte)((f1 >> 16) & 0xFF);
+            buffer[21] = (byte)((f2 >> 16) & 0xFF);
+            ushort raw1 = (ushort)(rpms & 0xFFFF);
+            ushort raw2 = (ushort)((rpms >> 16) & 0xFFFF);
+            // WMI returns a tach counter; convert to the 16-bit period layout used by package 12.
+            int counter1 = raw1 > 0 ? (int)Math.Round(2156250.0 / raw1) : 0;
+            int counter2 = raw2 > 0 ? (int)Math.Round(2156250.0 / raw2) : 0;
+            buffer[2] = (byte)((counter1 >> 8) & 0xFF);
+            buffer[3] = (byte)(counter1 & 0xFF);
+            buffer[4] = (byte)((counter2 >> 8) & 0xFF);
+            buffer[5] = (byte)(counter2 & 0xFF);
+            return true;
+        }
     }
 }

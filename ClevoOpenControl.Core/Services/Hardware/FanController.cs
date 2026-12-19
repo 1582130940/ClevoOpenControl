@@ -14,6 +14,7 @@ public sealed class FanController : IDisposable
     private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
     private readonly object _curveLock = new();
+    private readonly object _stateLock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly DgpuPowerService _dgpu = new();
 
@@ -22,9 +23,9 @@ public sealed class FanController : IDisposable
     private FanCurve _gpuCurve = new();
     private volatile bool _active;
     private volatile bool _stopRequested;
+    private bool _deactivatePending;
     private int _disposed;
     private int _inTick;
-    private int _generation;
     private int _deactivateRetryPending;
 
     private double _currentDuty = -1;
@@ -88,25 +89,28 @@ public sealed class FanController : IDisposable
         try
         {
             if (Volatile.Read(ref _disposed) != 0) return;
-            _generation++;
-            _currentDuty = -1;
-            _lastWrittenDuty = -1;
-            _missedCpuReads = 0;
-            _gpuAwake = false;
-            _cpuHysteresisTemp = null;
-            _gpuHysteresisTemp = null;
-            _cpuSmoothedTemp = null;
-            _gpuSmoothedTemp = null;
-            _cpuTempSlope = 0;
-            _gpuTempSlope = 0;
-            _lastCpuSampleUtc = DateTime.MinValue;
-            _lastGpuSampleUtc = DateTime.MinValue;
-            _consecutiveWriteFailures = 0;
-            _lastTickUtc = DateTime.UtcNow;
-            _lastModeCheckUtc = DateTime.MinValue;
-            _stopRequested = false;
-            _active = true;
-            try { _timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(SampleIntervalMs)); } catch { }
+            lock (_stateLock)
+            {
+                _currentDuty = -1;
+                _lastWrittenDuty = -1;
+                _missedCpuReads = 0;
+                _gpuAwake = false;
+                _cpuHysteresisTemp = null;
+                _gpuHysteresisTemp = null;
+                _cpuSmoothedTemp = null;
+                _gpuSmoothedTemp = null;
+                _cpuTempSlope = 0;
+                _gpuTempSlope = 0;
+                _lastCpuSampleUtc = DateTime.MinValue;
+                _lastGpuSampleUtc = DateTime.MinValue;
+                _consecutiveWriteFailures = 0;
+                _lastTickUtc = DateTime.UtcNow;
+                _lastModeCheckUtc = DateTime.MinValue;
+                _stopRequested = false;
+                _deactivatePending = false;
+                _active = true;
+                try { _timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(SampleIntervalMs)); } catch { }
+            }
         }
         finally { _gate.Release(); }
     }
@@ -118,36 +122,60 @@ public sealed class FanController : IDisposable
     /// </summary>
     public void Deactivate()
     {
-        if (!_active && !_stopRequested) return;
-        int generation = Volatile.Read(ref _generation);
-        if (TryDeactivateOnce(generation)) return;
+        lock (_stateLock)
+        {
+            if (!_active && !_stopRequested && !_deactivatePending) return;
+            _deactivatePending = true;
+            _stopRequested = true;
+            try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        }
+        if (TryDeactivateOnce()) return;
+        ScheduleDeactivateRetry();
+    }
+
+    private void ScheduleDeactivateRetry()
+    {
         if (Interlocked.Exchange(ref _deactivateRetryPending, 1) != 0) return;
         _ = Task.Run(() =>
         {
             try
             {
-                for (int i = 0; i < 20; i++)
+                for (int i = 0; i < 40; i++)
                 {
                     Thread.Sleep(250);
-                    if (Volatile.Read(ref _generation) != generation) return;
-                    if (TryDeactivateOnce(generation)) return;
+                    if (Volatile.Read(ref _disposed) != 0) return;
+                    bool pending;
+                    lock (_stateLock) pending = _deactivatePending;
+                    if (!pending) return;
+                    if (TryDeactivateOnce()) return;
                 }
             }
-            finally { Volatile.Write(ref _deactivateRetryPending, 0); }
+            finally
+            {
+                Volatile.Write(ref _deactivateRetryPending, 0);
+                bool stillPending;
+                lock (_stateLock) stillPending = _deactivatePending;
+                if (stillPending && Volatile.Read(ref _disposed) == 0)
+                    ScheduleDeactivateRetry();
+            }
         });
     }
 
-    private bool TryDeactivateOnce(int generation)
+    private bool TryDeactivateOnce()
     {
-        _stopRequested = true;
-        try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        bool pending;
+        lock (_stateLock) pending = _deactivatePending;
+        if (!pending) return true;
         bool locked = false;
         try { locked = _gate.Wait(1500); } catch { }
         if (!locked) return false;
         try
         {
-            if (Volatile.Read(ref _generation) == generation) DeactivateLocked();
-            _stopRequested = false;
+            lock (_stateLock)
+            {
+                if (!_deactivatePending) return true; // a new Activate superseded this request
+            }
+            DeactivateLocked();
             return true;
         }
         finally { _gate.Release(); }
@@ -156,31 +184,41 @@ public sealed class FanController : IDisposable
     /// <summary>Must be called while holding <see cref="_gate"/>.</summary>
     private void DeactivateLocked(bool restoreFirmwareAuto = true)
     {
-        if (!_active) return;
-        _active = false;
-        _currentDuty = -1;
-        _lastWrittenDuty = -1;
-        _currentDuties = [];
-        _targetDuties = [];
-        _lastWrittenDuties = [];
-        _consecutiveWriteFailures = 0;
-        if (!restoreFirmwareAuto) return;
+        bool shouldRestore;
+        lock (_stateLock)
+        {
+            shouldRestore = _active || _stopRequested;
+            _active = false;
+            _stopRequested = false;
+            _deactivatePending = false;
+            _currentDuty = -1;
+            _lastWrittenDuty = -1;
+            _currentDuties = [];
+            _targetDuties = [];
+            _lastWrittenDuties = [];
+            _consecutiveWriteFailures = 0;
+            try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        }
+        if (!shouldRestore || !restoreFirmwareAuto) return;
         bool restored = false;
-        try { restored = _hardware.RestoreFirmwareFanAuto(); } catch { }
+        try { restored = _hardware.RestoreFirmwareFanAutoIfCustom(); } catch { }
         if (!restored)
             AppEnvironment.Log("Active fan scheduler stopped; fan auto restore failed");
     }
 
     private void Tick()
     {
-        if (!_active || _stopRequested || AppEnvironment.IsSafeMode) return;
+        bool run;
+        lock (_stateLock) run = _active && !_stopRequested;
+        if (!run || AppEnvironment.IsSafeMode) return;
         if (Interlocked.Exchange(ref _inTick, 1) != 0) return;
         try
         {
             if (!_gate.Wait(500)) return;
             try
             {
-                if (_active && !_stopRequested) TickCore();
+                lock (_stateLock) run = _active && !_stopRequested;
+                if (run) TickCore();
             }
             finally { _gate.Release(); }
         }
@@ -350,7 +388,7 @@ public sealed class FanController : IDisposable
         if (!_active || _stopRequested) return;
         if (changed)
         {
-            if (_hardware.ApplyManualFanDuties(rounded))
+            if (_hardware.ApplyManualFanDuties(rounded, fromCustomScheduler: true))
             {
                 _consecutiveWriteFailures = 0;
                 for (int i = 0; i < count; i++) _lastWrittenDuties[i] = rounded[i];
@@ -393,12 +431,32 @@ public sealed class FanController : IDisposable
         {
             // Give the fan channels back to firmware before the process goes away; otherwise a
             // leftover C1 manual duty would keep overriding Auto/Max after COC exits.
-            try { Deactivate(); } catch { }
+            bool needed;
+            lock (_stateLock)
+            {
+                needed = _active || _stopRequested || _deactivatePending;
+                if (needed)
+                {
+                    _deactivatePending = true;
+                    _stopRequested = true;
+                    try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+                }
+            }
+            if (needed && !TryDeactivateOnce())
+            {
+                // A tick may still be holding the hardware write gate; stop it via the flag and
+                // perform one direct best-effort restore before process exit.
+                try { _hardware.RestoreFirmwareFanAuto(); } catch { }
+            }
         }
         else
         {
-            _stopRequested = true;
-            try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+            lock (_stateLock)
+            {
+                _deactivatePending = false;
+                _stopRequested = true;
+                try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+            }
             bool locked = false;
             try { locked = _gate.Wait(1500); } catch { }
             if (locked)
@@ -406,8 +464,11 @@ public sealed class FanController : IDisposable
                 try { DeactivateLocked(restoreFirmwareAuto: false); }
                 finally { _gate.Release(); }
             }
+            else
+            {
+                lock (_stateLock) { _active = false; _stopRequested = false; }
+            }
         }
-        _active = false;
         try { _timer.Dispose(); } catch { }
         try { _dgpu.Dispose(); } catch { }
         // Keep _gate alive; a timer callback may still be unwinding during application exit.

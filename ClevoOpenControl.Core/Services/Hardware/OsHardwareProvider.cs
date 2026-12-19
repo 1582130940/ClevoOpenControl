@@ -22,10 +22,12 @@ public sealed partial class OsHardwareProvider : IDisposable
     private readonly GpuPerfCounterSampler _npuPerfSampler = new();
     private readonly object _pdhQueriesGate = new();
     private readonly Dictionary<(string Category, string Counter), PdhCounterQuery> _pdhQueries = new();
+    private readonly object _cpuSampleGate = new();
     private long _prevIdle, _prevKernel, _prevUser;
     private bool _hasCpuSample;
     private int _cpuBaseMhzProbed;
     private double _cpuBaseMhz;
+    private readonly object _batteryCycleGate = new();
     private bool _batteryCycleQueried;
     private int? _batteryCycleCount;
 
@@ -447,6 +449,11 @@ public sealed partial class OsHardwareProvider : IDisposable
     // ---------------------------------------------------------------------
     public double? GetCpuUsagePercent()
     {
+        lock (_cpuSampleGate) { return GetCpuUsagePercentCore(); }
+    }
+
+    private double? GetCpuUsagePercentCore()
+    {
         try
         {
             if (!GetSystemTimes(out var idle, out var kernel, out var user)) return null;
@@ -524,30 +531,32 @@ public sealed partial class OsHardwareProvider : IDisposable
         return baseMhz;
     }
 
-    public double? GetMemoryUsagePercent()
+    /// <summary>
+    /// Reads used memory, total memory and usage percentage from one GlobalMemoryStatusEx
+    /// snapshot so the three displayed values always agree with each other.
+    /// </summary>
+    public bool TryGetMemoryStatus(out double usedGb, out double totalGb, out double usagePercent)
     {
-        try
-        {
-            var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-            if (!GlobalMemoryStatusEx(ref status)) return null;
-            return status.ullTotalPhys == 0 ? null : (1.0 - (double)status.ullAvailPhys / status.ullTotalPhys) * 100.0;
-        }
-        catch { return null; }
-    }
-
-    public bool TryGetMemoryCapacity(out double usedGb, out double totalGb)
-    {
-        usedGb = 0; totalGb = 0;
+        usedGb = 0; totalGb = 0; usagePercent = 0;
         try
         {
             var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
             if (!GlobalMemoryStatusEx(ref status) || status.ullTotalPhys == 0) return false;
-            totalGb = status.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
-            usedGb = (status.ullTotalPhys - status.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
+            double totalBytes = status.ullTotalPhys;
+            double availBytes = Math.Min(status.ullAvailPhys, status.ullTotalPhys);
+            totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0);
+            usedGb = (totalBytes - availBytes) / (1024.0 * 1024.0 * 1024.0);
+            usagePercent = (1.0 - availBytes / totalBytes) * 100.0;
             return true;
         }
         catch { return false; }
     }
+
+    public double? GetMemoryUsagePercent() =>
+        TryGetMemoryStatus(out _, out _, out var usage) ? usage : null;
+
+    public bool TryGetMemoryCapacity(out double usedGb, out double totalGb) =>
+        TryGetMemoryStatus(out usedGb, out totalGb, out _);
 
     public double? GetDiskUsagePercent(string driveRoot = "C:\\")
     {

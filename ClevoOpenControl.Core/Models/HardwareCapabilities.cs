@@ -125,6 +125,9 @@ public sealed class HardwareCapabilities
 
     public bool HasPowerControls => HasPl1Pl2 || HasPStateControl || HasEppControl || HasMaxFrequencyControl || HasGpuPowerLimit;
     public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
+
+    /// <summary>Returns a new capabilities instance sharing immutable collections for atomic publication.</summary>
+    internal HardwareCapabilities CloneForUpdate() => (HardwareCapabilities)MemberwiseClone();
 }
 
 /// <summary>Safety-relevant live telemetry, each field may be null when unavailable.</summary>
@@ -145,6 +148,7 @@ public sealed class TelemetrySnapshot
     public double? GpuUsagePercent { get; set; }
     public double? GpuClockMhz { get; set; }
     public double? GpuMemoryClockMhz { get; set; }
+    public double? GpuMemoryClockEffectiveMhz { get; set; }
     public int? GpuFanRpm { get; set; }
     public double? GpuTemperatureC { get; set; }
     public double? GpuMemoryTemperatureC { get; set; }
@@ -237,6 +241,13 @@ public sealed class BatteryDetailedInfo
     public DateTime? ManufactureDate { get; set; }
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }
+    public string? DeviceName { get; set; }
+    public string? SerialNumber { get; set; }
+    public string? UniqueId { get; set; }
+    /// <summary>ACPI/WMI battery chemistry code (for example "LION"), when exposed.</summary>
+    public string? Chemistry { get; set; }
+    /// <summary>Win32_Battery numeric chemistry fallback (1 Other .. 8 Lithium polymer).</summary>
+    public int? ChemistryCode { get; set; }
 }
 
 public sealed class ChargeModeInfo

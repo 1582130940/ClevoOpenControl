@@ -126,3 +126,10 @@ public enum FanCurvePointKind
     Temperature,
     Duty,
 }
+
+/// <summary>Dashboard presentation of the GPU memory clock.</summary>
+public enum VramClockDisplayMode
+{
+    Frequency = 0,
+    Effective = 1,
+}

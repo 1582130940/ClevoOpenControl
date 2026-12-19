@@ -52,14 +52,18 @@ public sealed partial class HardwareService : IDisposable
     public PawnIoSmbusMemoryTemperature MemoryTemp { get; } = new();
     public LightBarService LightBar { get; } = new();
     private readonly object _memoryTempGate = new();
+    private readonly object _hardwareWriteGate = new();
+    private readonly object _capabilityUpdateGate = new();
     private volatile bool _manualFanOverride;
+    private volatile bool _manualFanOverrideFromCustom;
     private readonly object _perKeyEngineGate = new();
     private PerKeyEffectEngine? _perKeyEngine;
     private DateTime _memoryTempCheckedUtc = DateTime.MinValue;
     private double? _memoryTempCached;
     private List<MemoryTemperatureReading>? _memoryTempListCached;
     private string _memoryTempSource = string.Empty;
-    public HardwareCapabilities Capabilities { get; private set; } = new();
+    private volatile HardwareCapabilities _capabilities = new();
+    public HardwareCapabilities Capabilities { get => _capabilities; private set => _capabilities = value; }
     public event EventHandler? CapabilitiesChanged;
     private int _gpuCapabilitiesDeferred;
     public bool IsInitialized { get; private set; }
@@ -119,21 +123,23 @@ public sealed partial class HardwareService : IDisposable
     {
         if (AppEnvironment.IsSafeMode || !Capabilities.HasNvidiaGpu || !telemetryOk) return;
         bool changed = false;
-        if (gpuPowerW.HasValue && !Capabilities.HasGpuPower)
+        lock (_capabilityUpdateGate)
         {
-            Capabilities.HasGpuPower = true;
-            changed = true;
-        }
-        if (gpuTempC.HasValue && !Capabilities.HasGpuTemperature)
-        {
-            Capabilities.HasGpuTemperature = true;
-            changed = true;
-        }
-        if (Interlocked.Exchange(ref _gpuCapabilitiesDeferred, 0) == 1)
-        {
-            if (Os.TryGetNvidiaPowerLimits(out _) && !Capabilities.HasGpuPowerLimit)
+            var current = Capabilities;
+            bool setPower = gpuPowerW.HasValue && !current.HasGpuPower;
+            bool setTemp = gpuTempC.HasValue && !current.HasGpuTemperature;
+            bool setLimit = false;
+            if (Interlocked.Exchange(ref _gpuCapabilitiesDeferred, 0) == 1)
+                setLimit = !current.HasGpuPowerLimit && Os.TryGetNvidiaPowerLimits(out _);
+            if (setPower || setTemp || setLimit)
             {
-                Capabilities.HasGpuPowerLimit = true;
+                // Publish a fresh immutable-ish snapshot instead of mutating fields that UI
+                // threads may be reading concurrently.
+                var updated = current.CloneForUpdate();
+                if (setPower) updated.HasGpuPower = true;
+                if (setTemp) updated.HasGpuTemperature = true;
+                if (setLimit) updated.HasGpuPowerLimit = true;
+                Capabilities = updated;
                 changed = true;
             }
         }

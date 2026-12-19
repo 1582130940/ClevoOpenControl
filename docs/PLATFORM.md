@@ -9,10 +9,10 @@ feature is capability-gated; unsupported items are hidden instead of failing.
 | Payload | License | Purpose |
 |---|---|---|
 | AcpiBridge (`ACPI\CLV0001`) | OEM Insyde/Clevo, unmodified | EC/DCHU bridge and Fn event device; used for driver repair |
-| AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` and DCHU interface; used for driver repair |
-| `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | DCHU API loaded privately by the app |
+| AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` driver package; its older `InsydeDCHU.dll` is installed for the service only and never loaded by the app |
+| `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
-| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional fallback for GPU sensors not reported by NVIDIA/Windows (unmodified NuGet dependency) |
+| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
 | .NET 11 Desktop Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
 
 The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
@@ -25,7 +25,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 
 | Feature | Dependency | When missing |
 |---|---|---|
-| Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | AcpiBridge + `CCDCHUService` + `InsydeDCHU.dll` | Feature hidden; setup helper restores bundled components |
+| Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | AcpiBridge + `CCDCHUService` + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
 | NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry, `nvidia-smi.exe` fallback and power limits, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
@@ -100,14 +100,17 @@ Core unparking applies to both AC and battery power; HAGS is a Windows graphics 
 
 - **NVIDIA (GTX 10-series through RTX 50-series)** — telemetry reads `nvml.dll` directly from the driver
   locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power limits always use
-  `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the supplemental
-  GPU sensor option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
+  `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the GPU
+  sensor enhancement option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
   primary interface leaves empty (such as memory junction temperature). Power-limit editing
   requires a writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
   display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
   paths first; a PATH fallback requires a valid Authenticode signature and NVIDIA metadata.
   NVIDIA Dynamic Boost is managed by the GPU driver/firmware and is not exposed as a separate
-  control. GPU management queries process details only for the selected adapter.
+  control. GPU management queries process details only for the selected adapter. NVML reports memory clocks at half the effective
+  data rate; COC normalizes them using the maximum memory clock and bus width to the GPU-Z/HWiNFO
+  chip-frequency convention (GDDR5 /4, GDDR5X/6 /8, GDDR6X/7 /16 of effective, HBM unchanged) and the
+  Settings toggle switches between memory frequency and effective frequency.
 - **AMD (integrated and discrete)** — Names are normalized (`Radeon(TM) RX`, `Radeon Pro`, `FirePro`
   are discrete; `Radeon Graphics` is integrated). Usage/VRAM use Windows counters filtered by adapter
   LUID; LibreHardwareMonitor/ADL adds temperature, clocks and power when exposed. AMD board power

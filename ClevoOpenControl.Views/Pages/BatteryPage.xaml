@@ -107,11 +107,26 @@
                             </Grid>
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryWearLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryWearValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="BatteryCycleRow" Style="{StaticResource MetricRowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryCyclesLabel" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock Grid.Column="1" x:Name="BatteryCyclesValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryManufactureLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufactureValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
                         </Grid>
-                        <Grid Style="{StaticResource MetricRowStyle}">
+                        <Grid x:Name="BatteryElectricalRow" Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
@@ -122,8 +137,38 @@
                             </Grid>
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="BatteryManufactureLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryManufactureValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="BatteryChemistryLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="BatteryIdentityRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryManufacturerLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufacturerValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryDeviceNameLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryDeviceNameValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="BatterySerialRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatterySerialLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatterySerialValue" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BatteryUniqueIdLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryUniqueIdValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </Grid>
                     </StackPanel>

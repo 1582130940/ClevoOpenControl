@@ -68,6 +68,7 @@ public partial class DashboardPage : UserControl
     private bool? _lastNumLockState;
     private bool? _lastScrollLockState;
     private int _statePolling;
+    private int _systemStateGeneration;
     private int _gpuActivityRefreshing;
     private bool? _dashboardWide;
     private DisplayModeSnapshot? _displaySnapshot;
@@ -1085,6 +1086,7 @@ public partial class DashboardPage : UserControl
         if (BrightnessValue is null) return;
         BrightnessValue.Text = $"{e.NewValue:0}%";
         if (_suppressSliderWrites || _loading) return;
+        Interlocked.Increment(ref _systemStateGeneration);
         _brightnessTimer.Stop(); _brightnessTimer.Start();
     }
 
@@ -1100,6 +1102,7 @@ public partial class DashboardPage : UserControl
         if (e.NewValue > 0 && MuteToggle.IsChecked == true)
             MuteToggle.IsChecked = false;
         VolumeValue.Text = MuteToggle.IsChecked == true ? AppServices.Loc["Osd.Muted"] : $"{e.NewValue:0}%";
+        Interlocked.Increment(ref _systemStateGeneration);
         _volumeTimer.Stop(); _volumeTimer.Start();
     }
 
@@ -1107,16 +1110,15 @@ public partial class DashboardPage : UserControl
     {
         double percent = Math.Round(BlueLightSlider.Value);
         if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBlueLightPercent(percent);
-        AppServices.Settings.Current.BlueLightLevel = percent;
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s => s.BlueLightLevel = percent);
     }
 
     private void ApplyBrightness()
     {
         int value = (int)Math.Round(BrightnessSlider.Value);
+        Interlocked.Increment(ref _systemStateGeneration);
         if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBrightness(value);
-        AppServices.Settings.Current.Brightness = value;
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s => s.Brightness = value);
         AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%", OsdGlyphs.Brightness);
     }
 
@@ -1124,10 +1126,9 @@ public partial class DashboardPage : UserControl
     {
         int value = (int)Math.Round(VolumeSlider.Value);
         bool muted = MuteToggle.IsChecked == true;
+        Interlocked.Increment(ref _systemStateGeneration);
         if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
-        AppServices.Settings.Current.Volume = value;
-        AppServices.Settings.Current.Muted = muted;
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s => { s.Volume = value; s.Muted = muted; });
         VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
         // Volume/mute feedback is provided by the Windows native volume OSD, not a second overlay.
     }
@@ -1137,9 +1138,9 @@ public partial class DashboardPage : UserControl
         if (_suppressSliderWrites || _loading) return;
         bool muted = MuteToggle.IsChecked == true;
         int value = (int)Math.Round(VolumeSlider.Value);
+        Interlocked.Increment(ref _systemStateGeneration);
         if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
-        AppServices.Settings.Current.Muted = muted;
-        AppServices.Settings.Save();
+        AppServices.Settings.Update(s => s.Muted = muted);
         VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
     }
 
@@ -1150,6 +1151,7 @@ public partial class DashboardPage : UserControl
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshSystemState); return; }
         if (!_initialized) return;
+        Interlocked.Increment(ref _systemStateGeneration);
         var cap = AppServices.Hardware.Capabilities;
         if (cap.HasBrightness && AppServices.Hardware.Os.TryGetBrightness(out var bright))
             ApplySystemBrightness(bright);
@@ -1161,6 +1163,7 @@ public partial class DashboardPage : UserControl
     private async Task PollSystemStateAsync()
     {
         if (Interlocked.Exchange(ref _statePolling, 1) == 1) return;
+        int generation = Volatile.Read(ref _systemStateGeneration);
         try
         {
             if (!_initialized || !IsVisible) return;
@@ -1178,7 +1181,7 @@ public partial class DashboardPage : UserControl
                 bool vo = needVolume && AppServices.Hardware.Os.TryGetVolume(out v, out mm);
                 return (bo, b, vo, v, mm);
             });
-            if (!IsVisible) return;
+            if (!IsVisible || generation != Volatile.Read(ref _systemStateGeneration)) return;
             if (result.bo) ApplySystemBrightness(result.b);
             if (result.vo) ApplySystemVolume(result.v, result.mm);
         }
@@ -1245,7 +1248,16 @@ public partial class DashboardPage : UserControl
 
         GpuUsageValue.Text = Percent(s.GpuUsagePercent);
         GpuClockValue.Text = s.GpuClockMhz.HasValue ? $"{s.GpuClockMhz.Value:0} MHz" : loc["Common.Dash"];
-        GpuMemClockValue.Text = s.GpuMemoryClockMhz.HasValue ? $"{s.GpuMemoryClockMhz.Value:0} MHz" : loc["Common.NotAvailable"];
+        bool showEffectiveClock = AppServices.Settings.Current.VramClockDisplay == VramClockDisplayMode.Effective;
+        bool usingEffective = showEffectiveClock && s.GpuMemoryClockEffectiveMhz.HasValue;
+        GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
+        double? vramClock = usingEffective ? s.GpuMemoryClockEffectiveMhz : s.GpuMemoryClockMhz;
+        GpuMemClockValue.Text = vramClock.HasValue
+            ? $"{vramClock.Value:0} MHz" + (usingEffective ? $" ({loc["Overview.EffectiveSuffix"]})" : string.Empty)
+            : loc["Common.NotAvailable"];
+        GpuMemClockValue.ToolTip = s.GpuMemoryClockMhz.HasValue && s.GpuMemoryClockEffectiveMhz.HasValue
+            ? string.Format(loc["Overview.VramClockTooltip"], s.GpuMemoryClockMhz.Value, s.GpuMemoryClockEffectiveMhz.Value)
+            : null;
         GpuFanValue.Text = s.GpuFanRpm.HasValue ? $"{s.GpuFanRpm.Value} RPM" : loc["Common.Dash"];
         GpuTempValue.Text = Temp(s.GpuTemperatureC);
         GpuPowerValue.Text = Watt(s.GpuPowerW);
@@ -1258,7 +1270,7 @@ public partial class DashboardPage : UserControl
         // integrated-only GPUs expose no clock/power/VRAM/fan values, and so on.
         SetRowVisible(GpuUsageLabel, s.GpuUsagePercent.HasValue);
         SetRowVisible(GpuClockLabel, s.GpuClockMhz.HasValue);
-        SetRowVisible(GpuMemClockLabel, s.GpuMemoryClockMhz.HasValue);
+        SetRowVisible(GpuMemClockLabel, s.GpuMemoryClockMhz.HasValue || s.GpuMemoryClockEffectiveMhz.HasValue);
         SetRowVisible(GpuFanLabel, s.GpuFanRpm.HasValue);
         SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
         SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
