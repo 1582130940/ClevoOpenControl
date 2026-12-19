@@ -43,7 +43,11 @@ public sealed class UpdateService
     private static HttpClient CreateClient(bool autoRedirect)
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = autoRedirect };
-        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        var client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+            MaxResponseContentBufferSize = 4 * 1024 * 1024,
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/atom+xml, application/xml, text/html;q=0.9, */*;q=0.5");
         return client;
@@ -51,7 +55,11 @@ public sealed class UpdateService
 
     private static HttpClient CreateApiClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+            MaxResponseContentBufferSize = 4 * 1024 * 1024,
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;

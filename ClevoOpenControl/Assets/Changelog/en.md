@@ -1,3 +1,6 @@
+## 0.0.3.24
+- Hardened external URL opening, profile cache and avatar handling, and response size limits.
+
 ## 0.0.3.23
 - Fixed resource and COM handle leaks and lifecycle races found in a memory and robustness audit.
 
