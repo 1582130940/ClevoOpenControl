@@ -10,7 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 internal static class PowerRulesNative
 {
     private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 13;
+    private const uint ExpectedAbiVersion = 14;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct PlState
@@ -73,6 +73,12 @@ internal static class PowerRulesNative
     [DllImport(Library, EntryPoint = "coc_power_validate_gpu_limit", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ValidateGpuLimitNative(double watts, double minW, double maxW);
 
+    [DllImport(Library, EntryPoint = "coc_power_available_modes", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern unsafe int AvailableModesNative(int mask, int* modes, int capacity);
+
+    [DllImport(Library, EntryPoint = "coc_power_cycle_mode", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int CycleModeNative(int current, int mask);
+
     internal static bool TryDecodeAppState(byte[] pl1, byte[] pl2, byte[] time, out PlState state)
     {
         state = default;
@@ -125,4 +131,23 @@ internal static class PowerRulesNative
 
     internal static bool ValidateGpuPowerLimit(double watts, double minW, double maxW) =>
         ValidateGpuLimitNative(watts, minW, maxW) != 0;
+
+    internal static int[] AvailablePowerModes(int mask)
+    {
+        int[] buffer = new int[4];
+        int count;
+        unsafe
+        {
+            fixed (int* ptr = buffer)
+                count = AvailableModesNative(mask, ptr, buffer.Length);
+        }
+        if (count < 0 || count > buffer.Length)
+            throw new InvalidOperationException("coc_native power mode selection failed.");
+        if (count == buffer.Length) return buffer;
+        int[] result = new int[count];
+        Array.Copy(buffer, result, count);
+        return result;
+    }
+
+    internal static int CyclePowerMode(int current, int mask) => CycleModeNative(current, mask);
 }

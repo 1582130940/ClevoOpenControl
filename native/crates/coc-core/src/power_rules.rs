@@ -4,6 +4,18 @@
 pub const POWER_LIMIT_MIN_WATTS: i32 = 1;
 pub const POWER_LIMIT_MAX_WATTS: i32 = 330;
 pub const LIVE_POWER_LIMIT_MAX_WATTS: f64 = 1000.0;
+pub const POWER_MODE_QUIET: i32 = 0;
+pub const POWER_MODE_ENTERTAINMENT: i32 = 1;
+pub const POWER_MODE_PERFORMANCE: i32 = 2;
+pub const POWER_MODE_POWER_SAVING: i32 = 3;
+
+const POWER_MODE_ORDER: [i32; 4] = [
+    POWER_MODE_QUIET,
+    POWER_MODE_PERFORMANCE,
+    POWER_MODE_ENTERTAINMENT,
+    POWER_MODE_POWER_SAVING,
+];
+
 pub const PL_TIME_MIN: f32 = 1.0;
 pub const PL_TIME_MAX: f32 = 128.0;
 pub const GPU_POWER_LIMIT_TOLERANCE_W: f64 = 0.5;
@@ -209,6 +221,47 @@ pub fn validate_gpu_power_limit(watts: f64, min_w: f64, max_w: f64) -> bool {
     watts >= min_w - GPU_POWER_LIMIT_TOLERANCE_W && watts <= max_w + GPU_POWER_LIMIT_TOLERANCE_W
 }
 
+/// Maps the UI power-mode enum to the hardware/EC mode byte (same order as Control Center).
+pub fn power_mode_to_hardware(mode: i32) -> i32 {
+    match mode {
+        POWER_MODE_QUIET => 0,
+        POWER_MODE_POWER_SAVING => 1,
+        POWER_MODE_PERFORMANCE => 2,
+        POWER_MODE_ENTERTAINMENT => 3,
+        _ => 3,
+    }
+}
+
+/// Returns the power modes exposed by the firmware capability mask in FnKey cycle order:
+/// Quiet -> Performance -> Entertainment -> Power Saving. Quiet is always offered; mask 0
+/// (unavailable capability packet) falls back to all four modes.
+pub fn available_power_modes(mask: i32) -> Vec<i32> {
+    if mask == 0 {
+        return POWER_MODE_ORDER.to_vec();
+    }
+    let mut available = Vec::with_capacity(4);
+    for candidate in POWER_MODE_ORDER {
+        let hardware = power_mode_to_hardware(candidate);
+        if candidate == POWER_MODE_QUIET || (mask & (1 << hardware)) != 0 {
+            available.push(candidate);
+        }
+    }
+    available
+}
+
+/// Returns the next power mode in the FnKey cycle for the given mask.
+pub fn cycle_power_mode(current: i32, mask: i32) -> i32 {
+    let available = available_power_modes(mask);
+    if available.is_empty() {
+        return current;
+    }
+    let index = match available.iter().position(|&m| m == current) {
+        Some(i) => i,
+        None => available.len().wrapping_sub(1),
+    };
+    available[(index + 1) % available.len()]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +329,24 @@ mod tests {
         assert_eq!(plausible_live_pl(55.0, 90.0), 1);
         assert_eq!(plausible_live_pl(0.0, 90.0), 0);
         assert_eq!(plausible_live_pl(55.0, 1001.0), 0);
+    }
+
+    #[test]
+    fn power_mode_order_and_cycle() {
+        assert_eq!(power_mode_to_hardware(POWER_MODE_QUIET), 0);
+        assert_eq!(power_mode_to_hardware(POWER_MODE_POWER_SAVING), 1);
+        assert_eq!(power_mode_to_hardware(POWER_MODE_PERFORMANCE), 2);
+        assert_eq!(power_mode_to_hardware(POWER_MODE_ENTERTAINMENT), 3);
+        assert_eq!(power_mode_to_hardware(99), 3);
+        assert_eq!(available_power_modes(0), vec![0, 2, 1, 3]);
+        assert_eq!(available_power_modes(0x0C), vec![0, 2, 1]);
+        assert_eq!(available_power_modes(0x01), vec![0]);
+        assert_eq!(available_power_modes(0x0F), vec![0, 2, 1, 3]);
+        assert_eq!(cycle_power_mode(0, 0x0C), 2);
+        assert_eq!(cycle_power_mode(2, 0x0C), 1);
+        assert_eq!(cycle_power_mode(1, 0x0C), 0);
+        assert_eq!(cycle_power_mode(3, 0x0F), 0);
+        assert_eq!(cycle_power_mode(9, 0x0C), 0);
     }
 
     #[test]

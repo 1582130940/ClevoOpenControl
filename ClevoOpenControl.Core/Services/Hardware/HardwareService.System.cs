@@ -200,26 +200,10 @@ public sealed partial class HardwareService
     public IReadOnlyList<PowerMode> GetAvailablePowerModes()
     {
         // FnKey cycles Quiet -> Performance -> Entertainment -> Power Saving and skips modes the
-        // firmware does not declare in capability page 7 offset 17 low nibble (codes 0/1/2/3).
-        PowerMode[] order = [PowerMode.Quiet, PowerMode.Performance, PowerMode.Entertainment, PowerMode.PowerSaving];
-        int bits = Capabilities.PowerModeMask;
-        var available = new List<PowerMode>();
-        if (bits != 0)
-        {
-            foreach (var candidate in order)
-            {
-                // Quiet (hardware mode 0) is the base EC mode and is always offered; the
-                // optional modes follow the firmware capability mask so unsupported profiles
-                // (such as Power Saving on this generation) stay hidden.
-                if (candidate == PowerMode.Quiet || (bits & (1 << candidate.ToHardware())) != 0)
-                    available.Add(candidate);
-            }
-        }
-        if (available.Count == 0)
-        {
-            // No explicit mask (older firmware / unavailable capability packet): fall back to all modes.
-            foreach (var candidate in order) available.Add(candidate);
-        }
+        // firmware does not declare in the capability mask; the Rust core owns the ordering.
+        int[] modes = PowerRulesNative.AvailablePowerModes(Capabilities.PowerModeMask);
+        var available = new List<PowerMode>(modes.Length);
+        foreach (int mode in modes) available.Add((PowerMode)mode);
         return available;
     }
 
@@ -227,12 +211,7 @@ public sealed partial class HardwareService
     public bool CyclePowerMode(out PowerMode mode)
     {
         var current = GetPowerMode();
-        var available = GetAvailablePowerModes();
-        if (available.Count == 0) { mode = current; return false; }
-        int index = -1;
-        for (int i = 0; i < available.Count; i++)
-            if (available[i] == current) { index = i; break; }
-        mode = available[(index + 1) % available.Count];
+        mode = (PowerMode)PowerRulesNative.CyclePowerMode((int)current, Capabilities.PowerModeMask);
         return SetPowerModeWithLinkedFan(mode, out _);
     }
 

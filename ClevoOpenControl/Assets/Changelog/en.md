@@ -1,3 +1,6 @@
+## 0.0.3.33
+- Moved power-mode availability and cycle ordering rules to the Rust native core.
+
 ## 0.0.3.32
 - Moved battery charge-mode decoding and policy validation to the Rust native core.
 
