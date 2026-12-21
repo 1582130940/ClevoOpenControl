@@ -40,8 +40,13 @@ internal static class Program
         TelemetrySnapshot? telemetry = null;
         if (!skipTelemetry)
         {
-            using var service = new TelemetryService(hardware);
+            using var service = new TelemetryService(hardware, periodic: false);
             await service.PollOnceAsync();
+            if (TelemetryService.NeedsCounterWarmup(caps, service.Current))
+            {
+                await Task.Delay(350);
+                await service.PollOnceAsync();
+            }
             telemetry = service.Current;
         }
 
@@ -149,7 +154,7 @@ internal static class Program
         if (telemetry is not null)
         {
             Console.WriteLine("Telemetry:");
-            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuFrequencyMhz:0.#} MHz, {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
+            Console.WriteLine($"  CPU: {telemetry.CpuTemperatureC:0.#} °C, {telemetry.CpuFrequencyMhz:0.#} MHz (PDH), {telemetry.CpuUsagePercent:0.#}%, {telemetry.CpuPowerW:0.#} W, {telemetry.CpuVoltageV:0.000} V, fan {telemetry.CpuFanRpm} RPM");
             Console.WriteLine($"  CPU cores: {string.Join(", ", telemetry.CpuCoreTemperaturesC.Select(t => t.HasValue ? $"{t:0.#}" : "N/A"))}");
             Console.WriteLine($"  GPU: {telemetry.GpuTemperatureC:0.#} °C, {telemetry.GpuUsagePercent:0.#}%, {telemetry.GpuPowerW:0.#} W, VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB, clock {telemetry.GpuClockMhz:0} MHz, VRAM clock {telemetry.GpuMemoryClockMhz:0} MHz (effective {telemetry.GpuMemoryClockEffectiveMhz:0} MHz), VRAM temp {telemetry.GpuMemoryTemperatureC:0.#}, state {telemetry.GpuPowerState}");
             Console.WriteLine($"  PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}), NPU: {telemetry.NpuUsagePercent:0.#}%");

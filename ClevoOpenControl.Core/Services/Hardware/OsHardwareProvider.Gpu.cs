@@ -21,86 +21,57 @@ public sealed partial class OsHardwareProvider
     // nvidia-smi spawns a process (~80 ms, ~15-90 ms CPU). Telemetry, GPU memory lookup and
     // FanController all read the same values, so share a short-lived result instead of running
     // the tool multiple times per poll.
-    private static readonly TimeSpan NvidiaTelemetryCacheLifetime = TimeSpan.FromSeconds(3);
     private readonly object _nvidiaTelemetryGate = new();
-    private bool _nvidiaTelemetryValid;
-    private DateTime _nvidiaTelemetryAtUtc;
-    private NvidiaTelemetrySample _nvidiaTelemetryCache = new();
-
-    private sealed class NvidiaTelemetrySample
-    {
-        public bool Ok;
-        public double? Usage;
-        public double? ClockMhz;
-        public double? TempC;
-        public double? PowerW;
-        public double? MemUsedMb;
-        public double? MemTotalMb;
-        public double? MemClockMhz;
-        public double? MemTempC;
-        public uint? MaxMemClockMhz;
-        public uint? MemBusWidthBits;
-    }
+    private long _nextNvidiaTelemetryMs;
+    private NvmlClient.NvmlSample _nvidiaTelemetryCache;
 
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
         out double? memUsedMb, out double? memTotalMb, out double? memClockMhz, out double? memTempC)
     {
+        var sample = GetNvidiaTelemetrySample();
+        usage = sample.Usage;
+        clockMhz = sample.ClockMhz;
+        tempC = sample.TempC;
+        powerW = sample.PowerW;
+        memUsedMb = sample.MemUsedMb;
+        memTotalMb = sample.MemTotalMb;
+        memClockMhz = sample.MemClockMhz;
+        memTempC = sample.MemTempC;
+        return sample.HasAny;
+    }
+
+    // Return a value copy including the clock metadata from the very same read.
+    internal NvmlClient.NvmlSample GetNvidiaTelemetrySample()
+    {
         lock (_nvidiaTelemetryGate)
         {
-            if (_nvidiaTelemetryValid && DateTime.UtcNow - _nvidiaTelemetryAtUtc < NvidiaTelemetryCacheLifetime)
+            if (_disposed || AppEnvironment.IsSafeMode) return default;
+            if (Environment.TickCount64 >= _nextNvidiaTelemetryMs)
             {
-                var cached = _nvidiaTelemetryCache;
-                usage = cached.Usage;
-                clockMhz = cached.ClockMhz;
-                tempC = cached.TempC;
-                powerW = cached.PowerW;
-                memUsedMb = cached.MemUsedMb;
-                memTotalMb = cached.MemTotalMb;
-                memClockMhz = cached.MemClockMhz;
-                memTempC = cached.MemTempC;
-                return cached.Ok;
+                _nvidiaTelemetryCache = ReadNvidiaTelemetry();
+                _nextNvidiaTelemetryMs = Environment.TickCount64 + 3000;
             }
-
-            var sample = ReadNvidiaTelemetry();
-            sample.Ok = sample.Usage.HasValue || sample.ClockMhz.HasValue || sample.TempC.HasValue ||
-                        sample.PowerW.HasValue || sample.MemUsedMb.HasValue || sample.MemTotalMb.HasValue ||
-                        sample.MemClockMhz.HasValue || sample.MemTempC.HasValue;
-            _nvidiaTelemetryCache = sample;
-            _nvidiaTelemetryAtUtc = DateTime.UtcNow;
-            _nvidiaTelemetryValid = true;
-            usage = sample.Usage;
-            clockMhz = sample.ClockMhz;
-            tempC = sample.TempC;
-            powerW = sample.PowerW;
-            memUsedMb = sample.MemUsedMb;
-            memTotalMb = sample.MemTotalMb;
-            memClockMhz = sample.MemClockMhz;
-            memTempC = sample.MemTempC;
-            return sample.Ok;
+            return _nvidiaTelemetryCache;
         }
     }
 
-    private NvidiaTelemetrySample ReadNvidiaTelemetry()
+    internal void InvalidateNvidiaTelemetry()
     {
-        var sample = new NvidiaTelemetrySample();
+        lock (_nvidiaTelemetryGate)
+        {
+            _nvidiaTelemetryCache = default;
+            _nextNvidiaTelemetryMs = 0;
+        }
+    }
+
+    private NvmlClient.NvmlSample ReadNvidiaTelemetry()
+    {
+        var sample = new NvmlClient.NvmlSample();
         try
         {
             // Direct NVML queries avoid spawning nvidia-smi (~80 ms, 15-90 ms CPU) on every
             // telemetry/fan poll. The CLI remains the fallback when NVML is unavailable.
-            if (_nvml.TrySample(out var nvml))
-            {
-                sample.Usage = nvml.Usage;
-                sample.ClockMhz = nvml.ClockMhz;
-                sample.MemClockMhz = nvml.MemClockMhz;
-                sample.TempC = nvml.TempC;
-                sample.MemTempC = nvml.MemTempC;
-                sample.PowerW = nvml.PowerW;
-                sample.MemUsedMb = nvml.MemUsedMb;
-                sample.MemTotalMb = nvml.MemTotalMb;
-                sample.MaxMemClockMhz = nvml.MaxMemClockMhz;
-                sample.MemBusWidthBits = nvml.MemBusWidthBits;
-                return sample;
-            }
+            if (_nvml.TrySample(out var nvml)) return nvml;
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return sample;
 
@@ -154,8 +125,8 @@ public sealed partial class OsHardwareProvider
     {
         lock (_nvidiaTelemetryGate)
         {
-            maxMemClockMhz = _nvidiaTelemetryValid ? _nvidiaTelemetryCache.MaxMemClockMhz : null;
-            busWidthBits = _nvidiaTelemetryValid ? _nvidiaTelemetryCache.MemBusWidthBits : null;
+            maxMemClockMhz = _nvidiaTelemetryCache.MaxMemClockMhz;
+            busWidthBits = _nvidiaTelemetryCache.MemBusWidthBits;
         }
     }
 
@@ -339,6 +310,7 @@ public sealed partial class OsHardwareProvider
     {
         lock (_pdhQueriesGate)
         {
+            if (_disposed || AppEnvironment.IsSafeMode) return null;
             var key = (categoryName, counterName);
             if (_pdhQueries.TryGetValue(key, out var existing)) return existing;
             var query = new PdhCounterQuery(categoryName, counterName);
@@ -378,18 +350,24 @@ public sealed partial class OsHardwareProvider
 
     private readonly object _gpuAdaptersGate = new();
     private List<GpuAdapterInfo>? _gpuAdaptersCached;
-    private DateTime _gpuAdaptersCheckedUtc = DateTime.MinValue;
+    private long _nextGpuAdapterCheckMs;
+
+    internal void RefreshGpuOnWake()
+    {
+        // A re-enabled PnP node may have a new LUID. Do not match pre-sleep engine data to it.
+        lock (_gpuAdaptersGate) _nextGpuAdapterCheckMs = 0;
+        _gpuPerfSampler.ExpireSample();
+    }
 
     /// <summary>Present, non-virtual display adapters with their perf counter LUIDs (cached briefly).</summary>
     public IReadOnlyList<GpuAdapterInfo> GetGpuAdapters()
     {
         lock (_gpuAdaptersGate)
         {
-            if (_gpuAdaptersCached is not null &&
-                DateTime.UtcNow - _gpuAdaptersCheckedUtc < TimeSpan.FromSeconds(10))
+            if (_gpuAdaptersCached is not null && Environment.TickCount64 < _nextGpuAdapterCheckMs)
                 return _gpuAdaptersCached;
             _gpuAdaptersCached = GpuAdapterEnumerator.EnumerateDisplayAdapters();
-            _gpuAdaptersCheckedUtc = DateTime.UtcNow;
+            _nextGpuAdapterCheckMs = Environment.TickCount64 + 10_000;
             return _gpuAdaptersCached;
         }
     }
@@ -399,46 +377,49 @@ public sealed partial class OsHardwareProvider
         var adapters = GetGpuAdapters();
         if (adapters.Count == 0) return null;
         if (!string.IsNullOrWhiteSpace(gpuName))
-        {
-            var match = adapters.FirstOrDefault(a => GpuNamesMatch(a.Name, gpuName));
-            if (match is not null) return match;
-        }
+            return adapters.FirstOrDefault(a => GpuNamesMatch(a.Name, gpuName));
         return adapters.FirstOrDefault(a => a.IsDiscrete) ?? adapters[0];
     }
 
-    /// <summary>Samples per-adapter GPU utilization when its LUID is known; otherwise all engines.</summary>
-    public double? SampleGpuUtilization(GpuAdapterInfo? adapter)
-    {
-        if (adapter is { Luid: not null })
-            return _gpuPerfSampler.SampleMaxUtilization(inst => adapter.MatchesPerfCounterInstance(inst));
-        return _gpuPerfSampler.SampleMaxUtilization(_ => true);
-    }
+    /// <summary>Without a LUID, a wildcard maximum could belong to a different GPU or the NPU.</summary>
+    public double? SampleGpuUtilization(GpuAdapterInfo? adapter) =>
+        adapter is { Luid: not null } ? _gpuPerfSampler.SampleMaxUtilization(adapter.MatchesPerfCounterInstance) : null;
 
-    public double? TryGetNpuUsagePercent()
+    internal double? SampleGpuMemoryUsedMb(GpuAdapterInfo? adapter) =>
+        adapter is { Luid: not null }
+            ? TryGetPerfCounterSum("GPU Adapter Memory", "Dedicated Usage", isBytes: true,
+                adapter.MatchesPerfCounterInstance) / (1024.0 * 1024.0)
+            : null;
+
+    public double? TryGetNpuUsagePercent() => TryGetNpuUsagePercent(out _);
+
+    internal double? TryGetNpuUsagePercent(out bool warmingUp)
     {
+        warmingUp = false;
+        if (_disposed || AppEnvironment.IsSafeMode) return null;
         var npu = GetNpuDevice();
-        if (npu is null || npu.Luid is null) return null;
-        // Windows exposes NPU utilization through the same GPU Engine perf counters used for
-        // GPUs (engine type Neural) keyed by the ComputeAccelerator adapter LUID. Keep its counter
-        // cache separate from the GPU sampler so each filter does not prune the other's instances.
-        return _npuPerfSampler.SampleMaxUtilization(inst =>
-            npu.MatchesPerfCounterInstance(inst) &&
+        if (npu?.Luid is null) return null;
+        // The wildcard sample includes all instances even when GPU telemetry is not running.
+        // Filtering here (never during collection) lets both consumers reuse a single PDH read.
+        return _gpuPerfSampler.SampleMaxUtilization(inst =>
             (inst.Contains("engtype_Neural", StringComparison.OrdinalIgnoreCase) ||
-             inst.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase)));
+             inst.Contains("engtype_Compute", StringComparison.OrdinalIgnoreCase)) &&
+            npu.MatchesPerfCounterInstance(inst), out warmingUp);
     }
 
     public void Dispose()
     {
-        _gpuPerfSampler.Dispose();
-        _npuPerfSampler.Dispose();
-        _nvml.Dispose();
         lock (_pdhQueriesGate)
         {
+            if (_disposed) return;
+            _disposed = true;
             foreach (var query in _pdhQueries.Values)
             {
                 try { query.Dispose(); } catch { }
             }
             _pdhQueries.Clear();
         }
+        _gpuPerfSampler.Dispose();
+        _nvml.Dispose();
     }
 }

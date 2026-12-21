@@ -5,10 +5,8 @@ using ClevoOpenControl.Services.Hardware;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Builds the multi-line tray icon tooltip: current power/fan mode, CPU/GPU temperature and
-/// power, and fan speed. While the main window is visible it follows the telemetry stream;
-/// while hidden in the tray it refreshes a small subset of fast sensors (PawnIO MSR, EC
-/// telemetry, NVML) so the tooltip stays current without starting the full polling pipeline.
+/// Builds the multi-line tray icon tooltip. Follow the published telemetry snapshot in the
+/// foreground and request just the fast sensors from the same service while hidden.
 /// </summary>
 public sealed class TrayStatusService : IDisposable
 {
@@ -19,23 +17,12 @@ public sealed class TrayStatusService : IDisposable
     private readonly object _gate = new();
     private TrayService? _tray;
     private bool _foreground;
-    private bool _disposed;
+    private volatile bool _disposed;
     private int _busy;
-    private DateTime _lastModeReadUtc = DateTime.MinValue;
+    private long _nextModeReadMs;
     private PowerMode _powerMode = PowerMode.Entertainment;
     private FanMode _fanMode = FanMode.Auto;
-    private TrayValues _values;
-
-    private struct TrayValues
-    {
-        public double? CpuTempC;
-        public double? CpuPowerW;
-        public double? GpuTempC;
-        public double? GpuPowerW;
-        public int? CpuFanRpm;
-        public int? GpuFanRpm;
-        public int? SystemFanRpm;
-    }
+    private TelemetrySnapshot? _snapshot;
 
     public TrayStatusService(HardwareService hardware, TelemetryService telemetry, SettingsService settings)
     {
@@ -51,46 +38,36 @@ public sealed class TrayStatusService : IDisposable
         _telemetry.Updated += OnTelemetryUpdated;
         _settings.SettingsChanged += OnSettingsChanged;
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
-        ApplyEnabledState(forceRefresh: true);
+        ApplyEnabledState();
     }
 
     /// <summary>Switches between live telemetry following (foreground) and lightweight tray polling.</summary>
     public void SetForeground(bool foreground)
     {
         if (_disposed) return;
-        lock (_gate) _foreground = foreground;
-        if (!_settings.Current.TrayStatusEnabled)
+        lock (_gate)
         {
-            StopTimer();
-            _tray?.SetStatus(string.Empty);
-            return;
+            // Current may predate a long pause. Wait for the first fresh poll instead of
+            // restoring GPU data from before the window was minimized.
+            if (_foreground != foreground) _snapshot = null;
+            _foreground = foreground;
         }
-        if (foreground)
-        {
-            StopTimer();
-            UpdateFromSnapshot(_telemetry.Current);
-            RefreshModes(force: true);
-            Publish();
-        }
-        else
-        {
-            StartTimer();
-        }
+        ApplyEnabledState();
     }
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
-        if (_disposed || !_foreground || !_settings.Current.TrayStatusEnabled) return;
-        UpdateFromSnapshot(snapshot);
+        if (_disposed || !_settings.Current.TrayStatusEnabled) return;
+        lock (_gate)
+        {
+            if (!_foreground) return;
+            _snapshot = snapshot;
+        }
         RefreshModes(force: false);
         Publish();
     }
 
-    private void OnSettingsChanged(object? sender, EventArgs e)
-    {
-        if (_disposed) return;
-        ApplyEnabledState(forceRefresh: false);
-    }
+    private void OnSettingsChanged(object? sender, EventArgs e) => ApplyEnabledState();
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
@@ -98,63 +75,52 @@ public sealed class TrayStatusService : IDisposable
         Publish();
     }
 
-    private void ApplyEnabledState(bool forceRefresh)
+    private void ApplyEnabledState()
     {
         if (_disposed) return;
         bool enabled = _settings.Current.TrayStatusEnabled;
-        if (!enabled)
-        {
-            StopTimer();
-            _tray?.SetStatus(string.Empty);
-            return;
-        }
         bool foreground;
-        lock (_gate) foreground = _foreground;
-        if (foreground)
+        lock (_gate)
         {
-            StopTimer();
-            if (forceRefresh)
-            {
-                UpdateFromSnapshot(_telemetry.Current);
-                RefreshModes(force: true);
-            }
-            Publish();
+            foreground = _foreground;
+            if (!enabled) _snapshot = null;
         }
-        else
+        try
         {
-            StartTimer();
+            if (enabled && !foreground) _timer.Change(1500, 5000);
+            else _timer.Change(Timeout.Infinite, Timeout.Infinite);
         }
-    }
-
-    private void StartTimer()
-    {
-        if (_disposed) return;
-        try { _timer.Change(1500, 5000); } catch { }
-    }
-
-    private void StopTimer()
-    {
-        try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        catch (ObjectDisposedException) { }
+        Publish();
     }
 
     private void OnTimer()
     {
-        if (_disposed || !_settings.Current.TrayStatusEnabled) return;
-        bool foreground;
-        lock (_gate) foreground = _foreground;
-        if (foreground || AppEnvironment.IsSafeMode) return;
+        if (_disposed || !_settings.Current.TrayStatusEnabled || AppEnvironment.IsSafeMode) return;
+        lock (_gate) { if (_foreground) return; }
         if (Interlocked.Exchange(ref _busy, 1) != 0) return;
         try
         {
-            var caps = _hardware.Capabilities;
-            var values = PollFastSensors(caps);
-            lock (_gate) _values = values;
+            var snapshot = _telemetry.ReadTraySnapshot();
+            if (snapshot is null) return;
+            lock (_gate)
+            {
+                // A full foreground poll may already have superseded this in-flight tray read.
+                if (_foreground || _disposed || !_settings.Current.TrayStatusEnabled) return;
+                _snapshot = snapshot;
+            }
             RefreshModes(force: true);
             Publish();
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Tray status refresh failed", ex);
+            lock (_gate)
+            {
+                if (_foreground || _disposed) return;
+                _snapshot = null;
+            }
+            _tray?.SetStatus(string.Empty);
         }
         finally
         {
@@ -162,80 +128,14 @@ public sealed class TrayStatusService : IDisposable
         }
     }
 
-    private TrayValues PollFastSensors(HardwareCapabilities caps)
-    {
-        FanStatus? fans = null;
-        if (caps.HasFanControl)
-        {
-            try { fans = _hardware.GetFanStatus(); } catch { }
-        }
-        double? cpuTemp = null, cpuPower = null, gpuTemp = null, gpuPower = null;
-        if (caps.HasCpuTemperature)
-        {
-            try { if (_hardware.TryReadCpuTemperature(out var value)) cpuTemp = value; } catch { }
-        }
-        if (caps.HasCpuPower)
-        {
-            try { if (_hardware.TryReadCpuPower(out var value)) cpuPower = value; } catch { }
-        }
-        if (!AppEnvironment.IsSafeMode && caps.HasNvidiaGpu)
-        {
-            bool awake = true;
-            if (caps.HasDiscreteGpu)
-            {
-                try
-                {
-                    var state = _hardware.DiscreteGpu.GetDiscretePowerState();
-                    awake = state is not (GpuPowerState.D3Sleep or GpuPowerState.Disabled);
-                }
-                catch { awake = false; }
-            }
-            if (awake && _hardware.Os.TryGetNvidiaTelemetry(out _, out _, out var temp, out var power,
-                    out _, out _, out _, out _))
-            {
-                gpuTemp = temp;
-                gpuPower = power;
-            }
-        }
-        if (!gpuTemp.HasValue && caps.HasGpuTemperature && fans?.GpuTemperatureC is { } ecGpuTemp)
-            gpuTemp = ecGpuTemp;
-        return new TrayValues
-        {
-            CpuTempC = cpuTemp,
-            CpuPowerW = cpuPower,
-            GpuTempC = gpuTemp,
-            GpuPowerW = gpuPower,
-            CpuFanRpm = caps.HasCpuFan ? fans?.Fan1Rpm : null,
-            GpuFanRpm = caps.HasGpuFan ? fans?.Fan2Rpm : null,
-            SystemFanRpm = caps.HasSystemFan ? fans?.Fan4Rpm : null,
-        };
-    }
-
-    private void UpdateFromSnapshot(TelemetrySnapshot snapshot)
-    {
-        var caps = _hardware.Capabilities;
-        var values = new TrayValues
-        {
-            CpuTempC = snapshot.CpuTemperatureC,
-            CpuPowerW = snapshot.CpuPowerW,
-            GpuTempC = snapshot.GpuTemperatureC,
-            GpuPowerW = snapshot.GpuPowerW,
-            CpuFanRpm = caps.HasCpuFan ? snapshot.CpuFanRpm : null,
-            GpuFanRpm = caps.HasGpuFan ? snapshot.GpuFanRpm : null,
-            SystemFanRpm = caps.HasSystemFan ? snapshot.SystemFanRpm : null,
-        };
-        lock (_gate) _values = values;
-    }
-
     private void RefreshModes(bool force)
     {
-        var now = DateTime.UtcNow;
         PowerMode power;
         FanMode fan;
         lock (_gate)
         {
-            if (!force && now - _lastModeReadUtc < TimeSpan.FromSeconds(3)) return;
-            _lastModeReadUtc = now;
+            if (!force && Environment.TickCount64 < _nextModeReadMs) return;
+            _nextModeReadMs = Environment.TickCount64 + 3000;
             power = _powerMode;
             fan = _fanMode;
         }
@@ -260,32 +160,33 @@ public sealed class TrayStatusService : IDisposable
         }
         PowerMode power;
         FanMode fan;
-        TrayValues values;
+        TelemetrySnapshot? snapshot;
         lock (_gate)
         {
             power = _powerMode;
             fan = _fanMode;
-            values = _values;
+            snapshot = _snapshot;
         }
-        tray.SetStatus(BuildStatus(power, fan, values));
+        tray.SetStatus(snapshot is null ? string.Empty : BuildStatus(power, fan, snapshot));
     }
 
-    private static string BuildStatus(PowerMode powerMode, FanMode fanMode, TrayValues values)
+    private static string BuildStatus(PowerMode powerMode, FanMode fanMode, TelemetrySnapshot snapshot)
     {
         var loc = LocalizationService.Instance;
         var lines = new List<string>(3);
         lines.Add(string.Format(CultureInfo.CurrentCulture, loc["Tray.Status.State"],
             loc[$"Mode.{powerMode}"], loc[$"FanMode.{fanMode}"]));
 
+        bool gpuAwake = snapshot.GpuPowerState is not (GpuPowerState.D3Sleep or GpuPowerState.Disabled);
         var environment = new List<string>(2);
-        AddEnvironmentPart(environment, "CPU", values.CpuTempC, values.CpuPowerW);
-        AddEnvironmentPart(environment, "GPU", values.GpuTempC, values.GpuPowerW);
+        AddEnvironmentPart(environment, "CPU", snapshot.CpuTemperatureC, snapshot.CpuPowerW);
+        if (gpuAwake) AddEnvironmentPart(environment, "GPU", snapshot.GpuTemperatureC, snapshot.GpuPowerW);
         if (environment.Count > 0) lines.Add(string.Join("  ", environment));
 
         var fans = new List<int>(3);
-        AddFan(fans, values.CpuFanRpm);
-        AddFan(fans, values.GpuFanRpm);
-        AddFan(fans, values.SystemFanRpm);
+        AddFan(fans, snapshot.CpuFanRpm);
+        if (gpuAwake) AddFan(fans, snapshot.GpuFanRpm);
+        AddFan(fans, snapshot.SystemFanRpm);
         if (fans.Count > 0)
         {
             string fanText = string.Join(" / ", fans.Select(static rpm => rpm.ToString("0", CultureInfo.InvariantCulture)));
@@ -305,9 +206,7 @@ public sealed class TrayStatusService : IDisposable
 
     private static void AddFan(List<int> fans, int? rpm)
     {
-        if (!rpm.HasValue) return;
-        int value = Math.Max(0, rpm.Value);
-        if (!fans.Contains(value)) fans.Add(value);
+        if (rpm is >= 0) fans.Add(rpm.Value);
     }
 
     private static string FormatValue(double value) =>

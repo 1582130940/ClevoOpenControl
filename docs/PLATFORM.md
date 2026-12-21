@@ -179,6 +179,12 @@ proves which limit the platform enforces.
 
 ## GPU and NPU notes
 
+When the discrete adapter reports D3 sleep or is disabled, foreground and tray polling skip
+vendor GPU queries and omit GPU temperatures and fan readings from the shared EC sample.
+A tray sample does not replace the last full foreground snapshot. Windows PDH rate counters
+need two samples. CPU frequency is an estimate based on processor performance and nominal
+frequency; NPU sampling is independent of GPU sleep.
+
 - **NVIDIA (GTX 10-series through RTX 50-series)** — telemetry reads `nvml.dll` directly from the driver
   locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power limits always use
   `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the GPU

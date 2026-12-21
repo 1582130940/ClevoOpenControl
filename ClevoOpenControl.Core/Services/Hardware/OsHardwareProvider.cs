@@ -19,12 +19,14 @@ public sealed partial class OsHardwareProvider : IDisposable
     public const string CpuUsageCounter = "CPU";
 
     private readonly GpuPerfCounterSampler _gpuPerfSampler = new();
-    private readonly GpuPerfCounterSampler _npuPerfSampler = new();
     private readonly object _pdhQueriesGate = new();
+    private volatile bool _disposed;
     private readonly Dictionary<(string Category, string Counter), PdhCounterQuery> _pdhQueries = new();
     private readonly object _cpuSampleGate = new();
+    private long _nextCpuTelemetryMs;
+    private (double? Usage, double? Frequency) _cpuTelemetry;
     private long _prevIdle, _prevKernel, _prevUser;
-    private bool _hasCpuSample;
+    private long? _cpuSampleAtMs;
     private int _cpuBaseMhzProbed;
     private double _cpuBaseMhz;
 
@@ -431,6 +433,19 @@ public sealed partial class OsHardwareProvider : IDisposable
     // ---------------------------------------------------------------------
     // CPU / memory / disk
     // ---------------------------------------------------------------------
+    internal (double? Usage, double? Frequency) GetCpuTelemetry()
+    {
+        lock (_cpuSampleGate)
+        {
+            // An explicit poll can follow a timer callback immediately. Reuse its pair instead
+            // of replacing it with a zero-length CPU delta and a too-early PDH collection.
+            if (Environment.TickCount64 < _nextCpuTelemetryMs) return _cpuTelemetry;
+            _cpuTelemetry = (GetCpuUsagePercentCore(), GetCpuFrequencyMhz());
+            _nextCpuTelemetryMs = Environment.TickCount64 + PdhCounterQuery.MinimumIntervalMs;
+            return _cpuTelemetry;
+        }
+    }
+
     public double? GetCpuUsagePercent()
     {
         lock (_cpuSampleGate) { return GetCpuUsagePercentCore(); }
@@ -438,29 +453,34 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     private double? GetCpuUsagePercentCore()
     {
+        var previous = _cpuSampleAtMs;
+        _cpuSampleAtMs = null;
         try
         {
-            if (!GetSystemTimes(out var idle, out var kernel, out var user)) return null;
+            if (AppEnvironment.IsSafeMode || !GetSystemTimes(out var idle, out var kernel, out var user)) return null;
             long idleTicks = ToInt64(idle), kernelTicks = ToInt64(kernel), userTicks = ToInt64(user);
-            if (!_hasCpuSample)
-            {
-                _prevIdle = idleTicks; _prevKernel = kernelTicks; _prevUser = userTicks; _hasCpuSample = true;
-                return 0;
-            }
+            long now = Environment.TickCount64;
             long idleDelta = idleTicks - _prevIdle;
             long kernelDelta = kernelTicks - _prevKernel;
             long userDelta = userTicks - _prevUser;
-            long total = kernelDelta + userDelta;
             _prevIdle = idleTicks; _prevKernel = kernelTicks; _prevUser = userTicks;
-            if (total <= 0) return 0;
-            double usage = (1.0 - (double)idleDelta / total) * 100.0;
-            return Math.Clamp(usage, 0, 100);
+            _cpuSampleAtMs = now;
+            if (!previous.HasValue || now - previous.Value > 30_000) return null;
+            return CalculateCpuUsagePercent(idleDelta, kernelDelta, userDelta);
         }
         catch { return null; }
     }
 
+    internal static double? CalculateCpuUsagePercent(long idleDelta, long kernelDelta, long userDelta)
+    {
+        // Kernel time includes idle. Missing/invalid deltas are not evidence of a 0% load.
+        if (idleDelta < 0 || kernelDelta < idleDelta || userDelta < 0) return null;
+        double total = (double)kernelDelta + userDelta;
+        return total > 0 ? (1.0 - idleDelta / total) * 100.0 : null;
+    }
+
     /// <summary>
-    /// Live CPU frequency from the Windows PDH "Processor Information" counters:
+    /// Frequency estimate derived from the Windows PDH "Processor Information" counters:
     /// % Processor Performance (ratio to nominal) times the reported nominal Processor
     /// Frequency. The registry ~MHz value is only a boot-time nominal frequency and
     /// WMI CurrentClockSpeed does not track live clock changes, so neither is used here.
@@ -483,33 +503,27 @@ public sealed partial class OsHardwareProvider : IDisposable
                 }) || !found)
                 return null;
 
-            double baseMhz = GetCpuBaseFrequencyMhz();
-            if (baseMhz <= 0) return null;
-            double mhz = performance / 100.0 * baseMhz;
-            if (!double.IsFinite(mhz) || mhz < 100 || mhz > 20000) return null;
-            return mhz;
+            return EstimateCpuFrequencyMhz(performance, GetCpuBaseFrequencyMhz());
         }
         catch { return null; }
+    }
+
+    internal static double? EstimateCpuFrequencyMhz(double performancePercent, double nominalMhz)
+    {
+        if (nominalMhz is not (>= 100 and <= 20_000)) return null;
+        double mhz = performancePercent / 100.0 * nominalMhz;
+        return mhz is >= 100 and <= 20_000 ? mhz : null;
     }
 
     private double GetCpuBaseFrequencyMhz()
     {
         if (Volatile.Read(ref _cpuBaseMhzProbed) != 0) return _cpuBaseMhz;
         double baseMhz = 0;
-        try
-        {
-            var query = GetPdhQuery("Processor Information", "Processor Frequency");
-            if (query is not null)
+        var query = GetPdhQuery("Processor Information", "Processor Frequency");
+        if (query is null || !query.Read((instance, value) =>
             {
-                query.Read((instance, value) =>
-                {
-                    if (instance.Equals("_Total", StringComparison.OrdinalIgnoreCase) && value > 0)
-                        baseMhz = value;
-                });
-            }
-        }
-        catch { }
-        if (baseMhz <= 0) return 0;
+                if (instance.Equals("_Total", StringComparison.OrdinalIgnoreCase)) baseMhz = value;
+            }) || baseMhz is not (>= 100 and <= 20_000)) return 0;
         _cpuBaseMhz = baseMhz;
         Volatile.Write(ref _cpuBaseMhzProbed, 1);
         return baseMhz;
@@ -525,13 +539,8 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-            if (!GlobalMemoryStatusEx(ref status) || status.ullTotalPhys == 0) return false;
-            double totalBytes = status.ullTotalPhys;
-            double availBytes = Math.Min(status.ullAvailPhys, status.ullTotalPhys);
-            totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0);
-            usedGb = (totalBytes - availBytes) / (1024.0 * 1024.0 * 1024.0);
-            usagePercent = (1.0 - availBytes / totalBytes) * 100.0;
-            return true;
+            if (AppEnvironment.IsSafeMode || !GlobalMemoryStatusEx(ref status)) return false;
+            return TryCalculateCapacity(status.ullTotalPhys, status.ullAvailPhys, out usedGb, out totalGb, out usagePercent);
         }
         catch { return false; }
     }
@@ -542,32 +551,41 @@ public sealed partial class OsHardwareProvider : IDisposable
     public bool TryGetMemoryCapacity(out double usedGb, out double totalGb) =>
         TryGetMemoryStatus(out usedGb, out totalGb, out _);
 
-    public double? GetDiskUsagePercent(string driveRoot = "C:\\")
-    {
-        try
-        {
-            var di = new DriveInfo(driveRoot);
-            if (!di.IsReady || di.TotalSize <= 0) return null;
-            return (1.0 - (double)di.AvailableFreeSpace / di.TotalSize) * 100.0;
-        }
-        catch { return null; }
-    }
+    public double? GetDiskUsagePercent(string driveRoot = "C:\\") =>
+        TryGetDiskStatus(driveRoot, out _, out _, out var usage) ? usage : null;
 
-    public bool TryGetDiskCapacity(string driveRoot, out double usedGb, out double totalGb)
+    public bool TryGetDiskCapacity(string driveRoot, out double usedGb, out double totalGb) =>
+        TryGetDiskStatus(driveRoot, out usedGb, out totalGb, out _);
+
+    internal static bool TryGetDiskStatus(string driveRoot, out double usedGb, out double totalGb, out double usagePercent)
     {
-        usedGb = 0; totalGb = 0;
+        usedGb = totalGb = usagePercent = 0;
+        if (AppEnvironment.IsSafeMode) return false;
         try
         {
-            var di = new DriveInfo(driveRoot);
-            if (!di.IsReady || di.TotalSize <= 0) return false;
-            totalGb = di.TotalSize / (1024.0 * 1024.0 * 1024.0);
-            usedGb = (di.TotalSize - di.AvailableFreeSpace) / (1024.0 * 1024.0 * 1024.0);
-            return true;
+            // DriveInfo.TotalSize and AvailableFreeSpace would each take a separate snapshot.
+            if (!GetDiskFreeSpaceExW(new DriveInfo(driveRoot).Name, out var available, out var total, out _)) return false;
+            return TryCalculateCapacity(total, available, out usedGb, out totalGb, out usagePercent);
         }
         catch { return false; }
     }
 
-    private DateTime _diskTempCheckedUtc = DateTime.MinValue;
+    internal static bool TryCalculateCapacity(ulong total, ulong available, out double usedGb, out double totalGb,
+        out double usagePercent)
+    {
+        usedGb = totalGb = usagePercent = 0;
+        if (total == 0 || available > total) return false;
+        const double bytesPerGb = 1024.0 * 1024.0 * 1024.0;
+        totalGb = total / bytesPerGb;
+        usedGb = (total - available) / bytesPerGb;
+        usagePercent = usedGb / totalGb * 100.0;
+        return true;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool GetDiskFreeSpaceExW(string root, out ulong available, out ulong total, out ulong free);
+
+    private long _nextDiskTempCheckMs;
     private double? _diskTempCached;
     private readonly object _diskTempGate = new();
     private List<DiskTelemetry>? _diskListCached;
@@ -580,12 +598,15 @@ public sealed partial class OsHardwareProvider : IDisposable
     }
 
     /// <summary>Returns every internal fixed disk with its temperature when readable (null otherwise).</summary>
-    public List<DiskTelemetry> GetDiskTelemetry()
+    public List<DiskTelemetry> GetDiskTelemetry() => GetDiskTelemetry(out _);
+
+    internal List<DiskTelemetry> GetDiskTelemetry(out double? highestTemperatureC)
     {
         RefreshDiskTemperaturesIfDue();
         lock (_diskTempGate)
         {
-            var source = _diskListCached ?? new List<DiskTelemetry>();
+            highestTemperatureC = _diskTempCached;
+            var source = _diskListCached ?? [];
             return source.Select(d => new DiskTelemetry
             {
                 Index = d.Index,
@@ -597,9 +618,9 @@ public sealed partial class OsHardwareProvider : IDisposable
         }
     }
 
-    private List<DiskTelemetry> GetDiskListCached()
+    private List<DiskTelemetry> GetDiskListCached(Dictionary<int, double?> temperatures)
     {
-        if (_diskListCached is not null) return _diskListCached;
+        if (_diskListCached is { Count: > 0 }) return _diskListCached;
         var list = new List<DiskTelemetry>();
         try
         {
@@ -628,8 +649,11 @@ public sealed partial class OsHardwareProvider : IDisposable
         {
             // WMI unavailable: keep NVMe drives that answer the SMART log page directly.
             for (int drive = 0; drive < 16; drive++)
-                if (TryReadNvmeTemperatureC(drive, out _))
-                    list.Add(new DiskTelemetry { Index = drive, Model = $"Disk {drive}", Interface = "NVMe" });
+            {
+                if (!TryReadNvmeTemperatureC(drive, out var temperature)) continue;
+                temperatures[drive] = temperature;
+                list.Add(new DiskTelemetry { Index = drive, Model = $"Disk {drive}", Interface = "NVMe" });
+            }
         }
         _diskListCached = list.OrderBy(d => d.Index).ToList();
         return _diskListCached;
@@ -639,14 +663,14 @@ public sealed partial class OsHardwareProvider : IDisposable
     {
         lock (_diskTempGate)
         {
-            var now = DateTime.UtcNow;
-            if ((now - _diskTempCheckedUtc).TotalSeconds < 15) return;
-            _diskTempCheckedUtc = now;
-            var disks = GetDiskListCached();
+            if (AppEnvironment.IsSafeMode || Environment.TickCount64 < _nextDiskTempCheckMs) return;
+            _nextDiskTempCheckMs = Environment.TickCount64 + 15_000;
             var temps = new Dictionary<int, double?>();
-            // 1. Native NVMe SMART/health log page per PhysicalDrive index.
+            var disks = GetDiskListCached(temps);
+            // 1. Native NVMe SMART/health log page per PhysicalDrive index, once per refresh.
             foreach (var disk in disks)
-                if (TryReadNvmeTemperatureC(disk.Index, out var nvmeTemp)) temps[disk.Index] = nvmeTemp;
+                if (!temps.ContainsKey(disk.Index) && TryReadNvmeTemperatureC(disk.Index, out var nvmeTemp))
+                    temps[disk.Index] = nvmeTemp;
 
             // 2. Modern storage reliability counter keyed by disk number.
             if (disks.Any(d => !temps.ContainsKey(d.Index)))
@@ -659,7 +683,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                     {
                         string id = (obj["DeviceId"]?.ToString() ?? string.Empty).Trim()
                             .Replace("PhysicalDrive", string.Empty, StringComparison.OrdinalIgnoreCase);
-                        if (!int.TryParse(id, out int index) || temps.ContainsKey(index)) continue;
+                        if (!int.TryParse(id, out int index) || temps.ContainsKey(index) || !disks.Any(d => d.Index == index)) continue;
                         if (obj["Temperature"] is not null && TryToDouble(obj["Temperature"], out var t) && t > 0 && t < 100)
                             temps[index] = t;
                     }
@@ -704,8 +728,8 @@ public sealed partial class OsHardwareProvider : IDisposable
             foreach (var disk in disks)
                 if (!temps.ContainsKey(disk.Index)) temps[disk.Index] = null;
             _diskTemps = temps;
-            var values = temps.Values.Where(v => v.HasValue).Select(v => v!.Value).ToList();
-            _diskTempCached = values.Count > 0 ? values.Max() : null;
+            _diskTempCached = temps.Values.Max();
+            if (!_diskTempCached.HasValue) _nextDiskTempCheckMs = Environment.TickCount64 + 60_000;
         }
     }
 
@@ -782,7 +806,7 @@ public sealed partial class OsHardwareProvider : IDisposable
     private static extern bool CloseHandle(IntPtr hObject);
 
     private readonly object _thermalZoneGate = new();
-    private DateTime _thermalZoneAtUtc = DateTime.MinValue;
+    private long _nextThermalZoneCheckMs;
     private double? _thermalZoneCached;
 
     public double? GetThermalZoneTemperatureC()
@@ -792,8 +816,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         // is unavailable; cache it briefly so the 2 s telemetry poll does not hammer WMI.
         lock (_thermalZoneGate)
         {
-            if (DateTime.UtcNow - _thermalZoneAtUtc < TimeSpan.FromSeconds(5)) return _thermalZoneCached;
-            _thermalZoneAtUtc = DateTime.UtcNow;
+            if (Environment.TickCount64 < _nextThermalZoneCheckMs) return _thermalZoneCached;
             double? result = null;
             try
             {
@@ -814,6 +837,7 @@ public sealed partial class OsHardwareProvider : IDisposable
             }
             catch { }
             _thermalZoneCached = result;
+            _nextThermalZoneCheckMs = Environment.TickCount64 + (result.HasValue ? 5000 : 30_000);
             return result;
         }
     }

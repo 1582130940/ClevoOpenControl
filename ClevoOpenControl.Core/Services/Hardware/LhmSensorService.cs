@@ -13,6 +13,38 @@ public sealed class LhmGpuSample
     public double? UsagePercent { get; init; }
     public double? MemoryUsedMb { get; init; }
     public double? MemoryTotalMb { get; init; }
+
+    // Count recognized readings, not merely the presence of a Clock/SmallData sensor.
+    internal bool HasTelemetry => CoreTempC.HasValue || MemoryTempC.HasValue || CoreClockMhz.HasValue ||
+        MemoryClockMhz.HasValue || PowerW.HasValue || UsagePercent.HasValue || MemoryUsedMb.HasValue || MemoryTotalMb.HasValue;
+}
+
+internal sealed class LhmSampleCache
+{
+    private LhmGpuSample? _sample;
+    private long _nextReadMs;
+
+    internal LhmGpuSample? GetOrRefresh(long nowMs, Func<LhmGpuSample?> read)
+    {
+        if (nowMs < _nextReadMs) return _sample;
+        // Expire first: a failed/empty read must never extend the previous sample's lifetime.
+        _sample = null;
+        _nextReadMs = nowMs + 120_000;
+        if (read() is { HasTelemetry: true } fresh)
+        {
+            _sample = fresh;
+            _nextReadMs = nowMs + 10_000;
+        }
+        return _sample;
+    }
+
+    internal void Invalidate()
+    {
+        // Sleep/disable invalidates live readings, not an ongoing failure cooldown.
+        if (_sample is null) return;
+        _sample = null;
+        _nextReadMs = 0;
+    }
 }
 
 /// <summary>
@@ -21,13 +53,11 @@ public sealed class LhmGpuSample
 /// temperature (VRAM) that nvidia-smi does not report on many laptop GPUs.
 /// On hybrid systems one GPU is selected by priority (NVIDIA, AMD, Intel) so the integrated
 /// GPU's sensors are never mixed into the discrete GPU fields.
-/// A Computer session is opened, sampled and closed on every call: LHM's NVIDIA group runs a
-/// one-second background refresh task for as long as it stays open, so keeping it open would
-/// keep polling NVAPI and defeat the wake-free D3 sleep detection.
+/// Cache the sample, not the Computer: LHM's NVIDIA group runs a one-second background
+/// refresh task for as long as it stays open, defeating wake-free D3 sleep detection.
 /// </summary>
 public sealed class LhmSensorService : IDisposable
 {
-    private static readonly TimeSpan FailureCooldown = TimeSpan.FromMinutes(2);
     private static readonly string[] PowerSensorPriority =
     [
         "GPU Package",
@@ -40,7 +70,7 @@ public sealed class LhmSensorService : IDisposable
         "Power",
     ];
     private readonly object _gate = new();
-    private DateTime _lastFailureUtc = DateTime.MinValue;
+    private readonly LhmSampleCache _cache = new();
     private bool _disposed;
 
     public LhmGpuSample? Sample()
@@ -48,127 +78,107 @@ public sealed class LhmSensorService : IDisposable
         lock (_gate)
         {
             if (_disposed || AppEnvironment.IsSafeMode) return null;
-            if (DateTime.UtcNow - _lastFailureUtc < FailureCooldown) return null;
-            Computer? computer = null;
-            try
+            return _cache.GetOrRefresh(Environment.TickCount64, ReadSample);
+        }
+    }
+
+    internal void Invalidate()
+    {
+        lock (_gate) _cache.Invalidate();
+    }
+
+    private static LhmGpuSample? ReadSample()
+    {
+        Computer? computer = null;
+        try
+        {
+            computer = new Computer
             {
-                computer = new Computer
-                {
-                    IsCpuEnabled = false,
-                    IsGpuEnabled = true,
-                    IsMotherboardEnabled = false,
-                    IsMemoryEnabled = false,
-                    IsStorageEnabled = false,
-                    IsControllerEnabled = false,
-                    IsNetworkEnabled = false,
-                    IsBatteryEnabled = false,
-                    IsPowerMonitorEnabled = false,
-                    IsPsuEnabled = false,
-                };
-                computer.Open();
-                IHardware? gpu = null;
-                foreach (var hardware in computer.Hardware)
-                {
-                    if (!IsGpu(hardware.HardwareType)) continue;
-                    if (gpu is null || PreferGpu(hardware, gpu)) gpu = hardware;
-                }
-                if (gpu is null)
-                {
-                    _lastFailureUtc = DateTime.UtcNow;
-                    return null;
-                }
-                gpu.Update();
-                double? coreTemp = null, memoryTemp = null, voltage = null, coreClock = null, memoryClock = null;
-                double? power = null, usage = null, memUsed = null, memTotal = null;
-                int powerRank = int.MaxValue;
-                bool any = false;
-                foreach (var sensor in gpu.Sensors)
-                {
-                    if (!sensor.Value.HasValue) continue;
-                    double value = sensor.Value.Value;
-                    if (!double.IsFinite(value)) continue;
-                    switch (sensor.SensorType)
-                    {
-                        case SensorType.Temperature:
-                            if (sensor.Name.Contains("Memory Junction", StringComparison.OrdinalIgnoreCase) ||
-                                sensor.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase))
-                            {
-                                memoryTemp = value;
-                                any = true;
-                            }
-                            else if (sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) ||
-                                     sensor.Name.Equals("GPU", StringComparison.OrdinalIgnoreCase))
-                            {
-                                coreTemp ??= value;
-                                any = true;
-                            }
-                            else if (memoryTemp is null && sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
-                            {
-                                memoryTemp = value;
-                                any = true;
-                            }
-                            break;
-                        case SensorType.Voltage:
-                            voltage ??= value;
-                            any = true;
-                            break;
-                        case SensorType.Clock:
-                            if (sensor.Name.Contains("GPU Memory", StringComparison.OrdinalIgnoreCase)) memoryClock ??= value;
-                            else if (sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase)) coreClock ??= value;
-                            any = true;
-                            break;
-                        case SensorType.Load:
-                            if (sensor.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
-                                sensor.Name.Equals("GPU", StringComparison.OrdinalIgnoreCase))
-                            {
-                                usage ??= value;
-                                any = true;
-                            }
-                            break;
-                        case SensorType.Power:
-                            int rank = PowerSensorRank(sensor.Name);
-                            if (rank < powerRank)
-                            {
-                                powerRank = rank;
-                                power = value;
-                                any = true;
-                            }
-                            break;
-                        case SensorType.SmallData:
-                            if (sensor.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase)) memUsed ??= value;
-                            else if (sensor.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase)) memTotal ??= value;
-                            any = true;
-                            break;
-                    }
-                }
-                foreach (var sub in gpu.SubHardware) UpdateSubHardware(sub);
-                if (!any) return null;
-                return new LhmGpuSample
-                {
-                    CoreTempC = coreTemp,
-                    MemoryTempC = memoryTemp,
-                    CoreVoltageV = voltage,
-                    CoreClockMhz = coreClock,
-                    MemoryClockMhz = memoryClock,
-                    PowerW = power,
-                    UsagePercent = usage,
-                    MemoryUsedMb = memUsed,
-                    MemoryTotalMb = memTotal,
-                };
+                IsCpuEnabled = false,
+                IsGpuEnabled = true,
+                IsMotherboardEnabled = false,
+                IsMemoryEnabled = false,
+                IsStorageEnabled = false,
+                IsControllerEnabled = false,
+                IsNetworkEnabled = false,
+                IsBatteryEnabled = false,
+                IsPowerMonitorEnabled = false,
+                IsPsuEnabled = false,
+            };
+            computer.Open();
+            IHardware? gpu = null;
+            foreach (var hardware in computer.Hardware)
+            {
+                if (!IsGpu(hardware.HardwareType)) continue;
+                if (gpu is null || PreferGpu(hardware, gpu)) gpu = hardware;
             }
-            catch (Exception ex)
+            if (gpu is null) return null;
+            gpu.Update();
+            double? coreTemp = null, memoryTemp = null, voltage = null, coreClock = null, memoryClock = null;
+            double? power = null, usage = null, memUsed = null, memTotal = null;
+            int powerRank = int.MaxValue;
+            foreach (var sensor in gpu.Sensors)
             {
-                _lastFailureUtc = DateTime.UtcNow;
-                AppEnvironment.Log("LibreHardwareMonitor GPU sample failed", ex);
-                return null;
-            }
-            finally
-            {
-                if (computer is not null)
+                if (sensor.Value is not { } value || !double.IsFinite(value) || value < 0) continue;
+                switch (sensor.SensorType)
                 {
-                    try { computer.Close(); } catch { }
+                    case SensorType.Temperature when value is > 0 and < 150:
+                        if (sensor.Name.Contains("Memory Junction", StringComparison.OrdinalIgnoreCase) ||
+                            sensor.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase))
+                            memoryTemp = value;
+                        else if (sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                                 sensor.Name.Equals("GPU", StringComparison.OrdinalIgnoreCase))
+                            coreTemp ??= value;
+                        else if (sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
+                            memoryTemp ??= value;
+                        break;
+                    case SensorType.Voltage when value > 0:
+                        voltage ??= value;
+                        break;
+                    case SensorType.Clock when value > 0:
+                        if (sensor.Name.Contains("GPU Memory", StringComparison.OrdinalIgnoreCase)) memoryClock ??= value;
+                        else if (sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase)) coreClock ??= value;
+                        break;
+                    case SensorType.Load when value <= 100:
+                        if (sensor.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase) ||
+                            sensor.Name.Equals("GPU", StringComparison.OrdinalIgnoreCase))
+                            usage ??= value;
+                        break;
+                    case SensorType.Power:
+                        int rank = PowerSensorRank(sensor.Name);
+                        if (rank < powerRank)
+                        {
+                            powerRank = rank;
+                            power = value;
+                        }
+                        break;
+                    case SensorType.SmallData:
+                        if (sensor.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase)) memUsed ??= value;
+                        else if (value > 0 && sensor.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase)) memTotal ??= value;
+                        break;
                 }
             }
+            return new LhmGpuSample
+            {
+                CoreTempC = coreTemp,
+                MemoryTempC = memoryTemp,
+                CoreVoltageV = voltage,
+                CoreClockMhz = coreClock,
+                MemoryClockMhz = memoryClock,
+                PowerW = power,
+                UsagePercent = usage,
+                MemoryUsedMb = memUsed,
+                MemoryTotalMb = memTotal,
+            };
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("LibreHardwareMonitor GPU sample failed", ex);
+            return null;
+        }
+        finally
+        {
+            try { computer?.Close(); } catch { }
         }
     }
 
@@ -201,21 +211,12 @@ public sealed class LhmSensorService : IDisposable
         return candidateDiscrete && !currentDiscrete;
     }
 
-    private static void UpdateSubHardware(IHardware hardware)
-    {
-        try
-        {
-            hardware.Update();
-            foreach (var sub in hardware.SubHardware) UpdateSubHardware(sub);
-        }
-        catch { }
-    }
-
     public void Dispose()
     {
         lock (_gate)
         {
             _disposed = true;
+            _cache.Invalidate();
         }
     }
 }

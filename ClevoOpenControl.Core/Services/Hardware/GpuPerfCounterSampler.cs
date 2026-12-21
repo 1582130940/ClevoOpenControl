@@ -7,11 +7,11 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal sealed class GpuPerfCounterSampler : IDisposable
 {
-    private static readonly TimeSpan SampleReuseWindow = TimeSpan.FromSeconds(1.5);
     private readonly object _gate = new();
     private readonly PdhCounterQuery _query = new("GPU Engine", "Utilization Percentage");
-    private (string Name, double Value)[] _sample = [];
-    private DateTime _sampleAtUtc = DateTime.MinValue;
+    // Keep all adapters in the same sample. Filters are read-only and run after collection.
+    private readonly List<(string Name, double Value)> _sample = [];
+    private long _nextSampleMs;
     private bool _disposed;
 
     /// <summary>
@@ -23,20 +23,20 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         lock (_gate)
         {
             if (_disposed) return [];
-            EnsureSampleLocked();
+            EnsureSampleLocked(out _);
             return _sample.Select(s => s.Name).ToArray();
         }
     }
 
-    private void EnsureSampleLocked()
+    private void EnsureSampleLocked(out bool warmingUp)
     {
-        if (DateTime.UtcNow - _sampleAtUtc < SampleReuseWindow) return;
-        var collected = new List<(string Name, double Value)>();
-        if (_query.Read((name, value) => collected.Add((name, value))))
-            _sample = collected.ToArray();
-        else
-            _sample = [];
-        _sampleAtUtc = DateTime.UtcNow;
+        warmingUp = false;
+        if (Environment.TickCount64 < _nextSampleMs) return;
+        _sample.Clear();
+        bool ok = _query.Read((name, value) => _sample.Add((name, value)), out warmingUp);
+        if (!ok) _sample.Clear();
+        // PDH already guards the baseline interval. Don't turn a prime into a cached failure.
+        _nextSampleMs = warmingUp ? 0 : Environment.TickCount64 + (ok ? 1500 : 500);
     }
 
     /// <summary>
@@ -47,11 +47,11 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         lock (_gate)
         {
             if (_disposed) return new Dictionary<int, double>();
-            EnsureSampleLocked();
+            EnsureSampleLocked(out _);
             var result = new Dictionary<int, double>();
             foreach (var (name, value) in _sample)
             {
-                if (value <= 0 || !instanceFilter(name)) continue;
+                if (!instanceFilter(name)) continue;
                 int pid = GpuRulesNative.ParsePerfCounterPid(name);
                 if (pid <= 4) continue;
                 result[pid] = result.TryGetValue(pid, out var sum) ? sum + value : value;
@@ -66,22 +66,34 @@ internal sealed class GpuPerfCounterSampler : IDisposable
     /// Returns the maximum utilization among matching GPU Engine instances, or null when no
     /// matching instance exists or the counters cannot be read. The value is clamped to 0..100.
     /// </summary>
-    public double? SampleMaxUtilization(Func<string, bool> instanceFilter)
+    public double? SampleMaxUtilization(Func<string, bool> instanceFilter) => SampleMaxUtilization(instanceFilter, out _);
+
+    internal double? SampleMaxUtilization(Func<string, bool> instanceFilter, out bool warmingUp)
     {
         lock (_gate)
         {
+            warmingUp = false;
             if (_disposed) return null;
-            EnsureSampleLocked();
-            double max = 0;
-            bool accessible = false;
-            foreach (var (name, value) in _sample)
-            {
-                if (!instanceFilter(name)) continue;
-                accessible = true;
-                if (value > max) max = value;
-            }
-            return accessible ? GpuRulesNative.ClampPercent(max) : null;
+            EnsureSampleLocked(out warmingUp);
+            var max = FindMaximum(_sample, instanceFilter);
+            return max.HasValue ? GpuRulesNative.ClampPercent(max.Value) : null;
         }
+    }
+
+    internal static double? FindMaximum(List<(string Name, double Value)> sample, Func<string, bool> instanceFilter)
+    {
+        double? max = null;
+        foreach (var (name, value) in sample)
+        {
+            if (instanceFilter(name) && (!max.HasValue || value > max.Value)) max = value;
+        }
+        return max;
+    }
+
+    internal void ExpireSample()
+    {
+        // Force a new collection on wake without destroying the rate baseline shared with the NPU.
+        lock (_gate) _nextSampleMs = 0;
     }
 
     public void Dispose()
@@ -90,7 +102,7 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            _sample = [];
+            _sample.Clear();
             try { _query.Dispose(); } catch { }
         }
     }
