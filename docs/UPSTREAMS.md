@@ -30,7 +30,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [fcuk-control-center](https://github.com/kuheylanstudio/fcuk-control-center) | MIT | Fn-event enable renewal after wake and DCHU buffer-overrun safety reference |
 | [HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter) | MIT (driver headers GPL-2.0+) | White-only keyboard `0x27`/`0x3D` protocol, keyboard type map and fan telemetry cross-check |
 | [klavye-isik-studyosu](https://github.com/yysalih/klavye-isik-studyosu) | MIT | Keyboard type classification (0/1/2/6/0xF3) and direct ACPI/WMI reference |
-| [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | FlexiCharger command 118 and battery calibration notes; pending validation |
+| [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | Legacy FlexiCharger command `0x76` (118) protocol reference |
 | [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe and resume state replay reference, ITE 829x keyboard notes |
 | [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects |
 | [N-Glow7](https://github.com/NOVA2528/N-Glow7) | MIT | Single-zone DCHU 103 keyboard colour/brightness/mode packets and GRB colour order |

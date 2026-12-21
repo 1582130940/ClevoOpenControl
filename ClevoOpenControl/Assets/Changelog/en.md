@@ -1,3 +1,6 @@
+## 0.0.5.8
+- Verify charge protection on the original channel. If only the switch is confirmed off again, report the original thresholds as unverified. Keep buffer-only thresholds read-only.
+
 ## 0.0.5.7
 - Keep Windows event notifications until direct Fn events are ready. Retry failed enable and readiness checks on reconnection.
 
