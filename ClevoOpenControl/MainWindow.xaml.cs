@@ -300,8 +300,11 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private void ThemeButton_Click(object sender, RoutedEventArgs e)
     {
         var next = NextTheme(AppServices.Settings.Current.Theme);
-        AppServices.Settings.Current.Theme = next;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.Theme = next))
+        {
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
         ThemeService.Apply(next, this);
         UpdateThemeVisuals();
     }

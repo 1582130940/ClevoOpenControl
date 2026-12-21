@@ -78,6 +78,7 @@ Screenshots are shared by all README languages and are refreshed only when the i
    `AMDFamily17` module for CPU temperature, package power and voltage. Other CPUs skip PawnIO and use ACPI/EC/Windows
    fallbacks. Restart Windows if prompted.
 4. On first launch a notice explains the risks of direct ACPI, EC and hardware writes. Confirm it to enter the app.
+   If COC cannot save the first-run confirmation, it shows an error and exits before hardware initialization.
    Startup checks the ACPI bridge devices and model identity and warns when the hardware has changed or an ACPI device
    has disappeared. If any component is still missing, the Dashboard shows a warning and **Settings → Drivers**
    offers the setup helper to repair it.
@@ -282,8 +283,9 @@ To preview the UI locally:
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode loads no hardware DLL, writes no hardware or system settings, and shows synthetic sample data instead of the real model, serial number, UUID, BIOS or sensor readings. Requirements: Windows 10 1809+
-(LTSC/Enterprise) or Windows 11 23H2+ (x64), matching .NET 11 support, and Windows PowerShell 5.1 or PowerShell 7.
+Safe mode uses synthetic devices and a temporary in-memory profile. It does not load the normal profile or the
+DCHU library. Preview logs go to `preview\logs`, separate from normal logs. The administrator requirement still
+applies. Use Windows 10 1809+ (LTSC/Enterprise) or Windows 11 23H2+ (x64) with Windows PowerShell 5.1 or PowerShell 7.
 
 ## Translations
 

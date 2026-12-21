@@ -83,8 +83,12 @@ public partial class BatteryPage : UserControl
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
     {
         bool show = BatteryTrendToggle.IsChecked == true;
-        AppServices.Settings.Current.ShowBatteryTrend = show;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.ShowBatteryTrend = show))
+        {
+            BatteryTrendToggle.IsChecked = AppServices.Settings.Current.ShowBatteryTrend;
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
         BatteryTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) UpdateTrend();
     }
@@ -93,8 +97,14 @@ public partial class BatteryPage : UserControl
     {
         if (_trendRangeInitializing || BatteryTrendRangeCombo.SelectedItem is null) return;
         int range = TrendUi.GetSelectedRange(BatteryTrendRangeCombo, 60);
-        AppServices.Settings.Current.TrendRangeMinutes = range;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.TrendRangeMinutes = range))
+        {
+            _trendRangeInitializing = true;
+            try { TrendUi.SelectRange(BatteryTrendRangeCombo, AppServices.Settings.Current.TrendRangeMinutes); }
+            finally { _trendRangeInitializing = false; }
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
         UpdateTrend();
     }
 

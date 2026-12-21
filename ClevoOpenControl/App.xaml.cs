@@ -179,9 +179,17 @@ public partial class App : Application
                 Shutdown(0);
                 return;
             }
-            settings.FirstRunCompleted = true;
-            settings.LastNotifiedVersion = AppEnvironment.VersionOnly;
-            AppServices.Settings.Save();
+            if (!AppServices.Settings.Update(s =>
+            {
+                s.FirstRunCompleted = true;
+                s.LastNotifiedVersion = AppEnvironment.VersionOnly;
+            }))
+            {
+                await FluentDialog.ShowAlertAsync(AppEnvironment.AppName, AppServices.Loc["Settings.SaveFailed"]);
+                Shutdown(1);
+                return;
+            }
+            settings = AppServices.Settings.Current;
         }
 
         // Import existing Control Center settings once (read-only).
@@ -384,13 +392,12 @@ public partial class App : Application
         // First launch after installation, or the first manual launch after an update, always
         // shows the main window even if the saved startup preference is "minimize to tray".
         // Autostart launches keep honoring the saved preference.
+        settings = AppServices.Settings.Current;
         string currentVersion = AppEnvironment.VersionOnly;
         bool versionChanged = !string.IsNullOrWhiteSpace(settings.LastNotifiedVersion) &&
             !settings.LastNotifiedVersion.Equals(currentVersion, StringComparison.OrdinalIgnoreCase);
         bool showAfterInstallOrUpdate = !AppEnvironment.IsAutoStartLaunch && (firstRun || versionChanged);
         bool shouldShow = _forceShow || !settings.StartMinimized || showAfterInstallOrUpdate;
-        settings.FirstRunCompleted = true;
-        AppServices.Settings.Save();
 
         if (shouldShow)
         {
@@ -407,21 +414,16 @@ public partial class App : Application
         {
             if (!AppEnvironment.IsAutoStartLaunch)
             {
-                settings.LastNotifiedVersion = currentVersion;
-                AppServices.Settings.Save();
                 try
                 {
                     ApplicationResourceLoader.EnsureLoaded();
                     var changelog = new ChangelogWindow();
                     changelog.ShowForOwner(_mainWindow is { IsVisible: true } owner ? owner : null);
+                    if (!AppServices.Settings.Update(s => s.LastNotifiedVersion = currentVersion))
+                        AppEnvironment.Log("Could not save changelog acknowledgement");
                 }
                 catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
-        }
-        else if (firstRun)
-        {
-            settings.LastNotifiedVersion = currentVersion;
-            AppServices.Settings.Save();
         }
 
         if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
@@ -748,7 +750,6 @@ public partial class App : Application
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
-        try { AppServices.Settings.Save(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
         if (keepFan) { try { FanHandoffService.ScheduleRestore(); } catch { } }
         Shutdown(0);
@@ -776,11 +777,8 @@ public partial class App : Application
         if (string.Equals(settings.LastNotifiedUpdateVersion, latest, StringComparison.OrdinalIgnoreCase))
             return;
 
-        settings.LastNotifiedUpdateVersion = latest;
-        settings.LastKnownUpdateVersion = latest;
-        settings.LastKnownUpdateTitle = result.ReleaseTitle ?? string.Empty;
-        settings.LastKnownUpdateUrl = result.ReleaseUrl ?? AppEnvironment.ReleaseUrl;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.LastNotifiedUpdateVersion = latest))
+            AppEnvironment.Log("Could not save update notification acknowledgement");
         bool windowVisible = window is { IsVisible: true, WindowState: not WindowState.Minimized };
         if (!windowVisible)
         {

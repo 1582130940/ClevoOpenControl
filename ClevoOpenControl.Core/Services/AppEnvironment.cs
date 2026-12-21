@@ -41,9 +41,10 @@ public static class AppEnvironment
     public static bool IsInstalledCopy { get; } = DetectInstalledCopy();
     public static string UserDataRoot { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppId);
-    public static string AppDataDir { get; } = IsInstalledCopy ? UserDataRoot : Path.Combine(InstallDirectory, "data");
-    public static string LogDir { get; } = IsInstalledCopy ? Path.Combine(UserDataRoot, "logs") : Path.Combine(InstallDirectory, "logs");
-    public static string SettingsFile { get; } = Path.Combine(AppDataDir, "settings.json");
+    private static string DataRoot { get; } = IsInstalledCopy ? UserDataRoot : Path.Combine(InstallDirectory, "data");
+    public static string AppDataDir => IsSafeMode ? Path.Combine(DataRoot, "preview") : DataRoot;
+    public static string LogDir => IsSafeMode ? Path.Combine(AppDataDir, "logs") : IsInstalledCopy ? Path.Combine(UserDataRoot, "logs") : Path.Combine(InstallDirectory, "logs");
+    public static string SettingsFile => Path.Combine(AppDataDir, "settings.json");
     private const long MaxLogBytes = 512 * 1024;
     private const int MaxLogBackups = 1;
     private static readonly TimeSpan LogDedupWindow = TimeSpan.FromMinutes(5);
@@ -431,6 +432,7 @@ public static class AppEnvironment
 
     public static bool RestartSystem()
     {
+        if (IsSafeMode) return false;
         try
         {
             Process.Start(new ProcessStartInfo(SystemTool("shutdown.exe"), "/r /t 0")

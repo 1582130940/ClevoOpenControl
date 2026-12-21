@@ -149,40 +149,19 @@ public partial class SettingsPage : UserControl
             var s = AppServices.Settings.Current;
             BuildOptionDisplays();
             var languageOption = _languages.FirstOrDefault(l => l.Code.Equals(s.Language, StringComparison.OrdinalIgnoreCase)) ?? _languages[0];
-            if (!languageOption.Code.Equals(s.Language, StringComparison.OrdinalIgnoreCase))
-            {
-                s.Language = languageOption.Code;
-                AppServices.Settings.Save();
-            }
             LanguageCombo.SelectedItem = languageOption;
             ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == s.Theme) ?? _themes[0];
             StartupBehaviorCombo.SelectedItem = _startupOptions.FirstOrDefault(o => o.MinimizeToTray == s.StartMinimized) ?? _startupOptions[0];
             int interval = Math.Clamp(s.TelemetryIntervalMs, 1000, 5000);
             var intervalOption = _intervalOptions.FirstOrDefault(o => o.Milliseconds == interval);
-            if (intervalOption is null)
-            {
-                intervalOption = _intervalOptions.OrderBy(o => Math.Abs(o.Milliseconds - interval)).First();
-                s.TelemetryIntervalMs = intervalOption.Milliseconds;
-                AppServices.Telemetry?.SetInterval(intervalOption.Milliseconds);
-                AppServices.Settings.Save();
-            }
+            intervalOption ??= _intervalOptions.OrderBy(o => Math.Abs(o.Milliseconds - interval)).First();
             IntervalCombo.SelectedItem = intervalOption;
             int retention = s.LogRetentionDays is 3 or 7 or 15 or 30 ? s.LogRetentionDays : 3;
-            if (retention != s.LogRetentionDays)
-            {
-                s.LogRetentionDays = retention;
-                AppServices.Settings.Save();
-            }
             LogRetentionCombo.SelectedItem = _logRetentionOptions.First(o => o.Days == retention);
             AppEnvironment.LogRetentionDays = retention;
             int updateHours = s.UpdateCheckIntervalHours is 12 or 24 or 72 or 168
                 ? s.UpdateCheckIntervalHours
                 : AppSettings.DefaultUpdateCheckIntervalHours;
-            if (updateHours != s.UpdateCheckIntervalHours)
-            {
-                s.UpdateCheckIntervalHours = updateHours;
-                AppServices.Settings.Save();
-            }
             AutoUpdateToggle.IsChecked = s.AutoUpdateCheck;
             UpdateIntervalCombo.SelectedItem = _updateIntervalOptions.First(o => o.Hours == updateHours);
             UpdateIntervalCombo.IsEnabled = s.AutoUpdateCheck;
@@ -413,19 +392,25 @@ public partial class SettingsPage : UserControl
         return text;
     }
 
+    private bool SavePreference(Action<AppSettings> edit)
+    {
+        if (AppServices.Settings.Update(edit)) return true;
+        LoadFromSettings();
+        ShowResult(false, AppServices.Loc["Common.Failed"], AppServices.Loc["Settings.SaveFailed"]);
+        return false;
+    }
+
     private void LanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || LanguageCombo.SelectedItem is not LangOption option) return;
-        AppServices.Settings.Current.Language = option.Code;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.Language = option.Code)) return;
         AppServices.Loc.ApplyPreference(option.Code);
     }
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || ThemeCombo.SelectedItem is not ThemeOption option) return;
-        AppServices.Settings.Current.Theme = option.Theme;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.Theme = option.Theme)) return;
         if (Window.GetWindow(this) is { } window) ThemeService.Apply(option.Theme, window);
     }
 
@@ -433,8 +418,7 @@ public partial class SettingsPage : UserControl
     {
         if (_loading) return;
         bool value = OsdToggle.IsChecked == true;
-        AppServices.Settings.Current.OsdEnabled = value;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.OsdEnabled = value)) return;
         AppServices.Osd.Enabled = value;
     }
 
@@ -444,8 +428,7 @@ public partial class SettingsPage : UserControl
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
         if (_loading) return;
         int value = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
-        AppServices.Settings.Current.OsdOpacity = value;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.OsdOpacity = value)) return;
         AppServices.Osd.OpacityPercent = value;
     }
 
@@ -453,8 +436,7 @@ public partial class SettingsPage : UserControl
     {
         if (_loading || OsdDurationCombo.SelectedItem is not OsdDurationOption option) return;
         int value = option.Seconds * 1000;
-        AppServices.Settings.Current.OsdDurationMs = value;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.OsdDurationMs = value)) return;
         AppServices.Osd.DurationMs = value;
     }
 
@@ -463,8 +445,7 @@ public partial class SettingsPage : UserControl
         var loc = AppServices.Loc;
         if (!AppServices.Settings.Current.OsdEnabled)
         {
-            AppServices.Settings.Current.OsdEnabled = true;
-            AppServices.Settings.Save();
+            if (!SavePreference(s => s.OsdEnabled = true)) return;
             AppServices.Osd.Enabled = true;
             _loading = true;
             OsdToggle.IsChecked = true;
@@ -476,23 +457,20 @@ public partial class SettingsPage : UserControl
     private void StartupBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || StartupBehaviorCombo.SelectedItem is not StartupOption option) return;
-        AppServices.Settings.Current.StartMinimized = option.MinimizeToTray;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.StartMinimized = option.MinimizeToTray)) return;
     }
 
     private void IntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || IntervalCombo.SelectedItem is not IntervalOption option) return;
-        AppServices.Settings.Current.TelemetryIntervalMs = option.Milliseconds;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.TelemetryIntervalMs = option.Milliseconds)) return;
         AppServices.Telemetry?.SetInterval(option.Milliseconds);
     }
 
     private void LogRetentionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || LogRetentionCombo.SelectedItem is not LogRetentionOption option) return;
-        AppServices.Settings.Current.LogRetentionDays = option.Days;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.LogRetentionDays = option.Days)) return;
         AppEnvironment.LogRetentionDays = option.Days;
         AppEnvironment.ApplyLogRetention();
     }
@@ -501,8 +479,7 @@ public partial class SettingsPage : UserControl
     {
         if (_loading) return;
         bool value = AutoUpdateToggle.IsChecked == true;
-        AppServices.Settings.Current.AutoUpdateCheck = value;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.AutoUpdateCheck = value)) return;
         UpdateIntervalCombo.IsEnabled = value;
         if (value) AppServices.UpdateScheduler.Wake();
     }
@@ -510,8 +487,7 @@ public partial class SettingsPage : UserControl
     private void UpdateIntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || UpdateIntervalCombo.SelectedItem is not UpdateIntervalOption option) return;
-        AppServices.Settings.Current.UpdateCheckIntervalHours = option.Hours;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.UpdateCheckIntervalHours = option.Hours)) return;
         if (AppServices.Settings.Current.AutoUpdateCheck) AppServices.UpdateScheduler.Wake();
     }
 
@@ -563,33 +539,29 @@ public partial class SettingsPage : UserControl
     private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        AppServices.Settings.Current.CloseToTray = CloseToTrayToggle.IsChecked == true;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.CloseToTray = CloseToTrayToggle.IsChecked == true)) return;
     }
 
     private void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        AppServices.Settings.Current.TrayStatusEnabled = TrayStatusToggle.IsChecked == true;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.TrayStatusEnabled = TrayStatusToggle.IsChecked == true)) return;
     }
 
     private void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = GpuSensorEnhancementToggle.IsChecked == true;
-        AppServices.Settings.Current.GpuSensorEnhancement = value;
-        AppServices.Settings.Save();
+        if (!SavePreference(s => s.GpuSensorEnhancement = value)) return;
         if (AppServices.Telemetry is not null) AppServices.Telemetry.GpuSensorEnhancementEnabled = value;
     }
 
     private void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        AppServices.Settings.Current.VramClockDisplay = VramClockEffectiveToggle.IsChecked == true
+        if (!SavePreference(s => s.VramClockDisplay = VramClockEffectiveToggle.IsChecked == true
             ? VramClockDisplayMode.Effective
-            : VramClockDisplayMode.Frequency;
-        AppServices.Settings.Save();
+            : VramClockDisplayMode.Frequency)) return;
     }
 
     private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -687,6 +659,7 @@ public partial class SettingsPage : UserControl
 
     private void SetupHelperButton_Click(object sender, RoutedEventArgs e)
     {
+        if (AppEnvironment.IsSafeMode) return;
         var helper = Path.Combine(AppEnvironment.BaseDirectory, "ClevoOpenControl.SetupHelper.exe");
         if (!File.Exists(helper))
         {
@@ -722,7 +695,7 @@ public partial class SettingsPage : UserControl
         AppEnvironment.OpenFolder(AppEnvironment.LogDir);
     }
 
-    private void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+    private async void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
         var dialog = new SaveFileDialog
@@ -732,17 +705,22 @@ public partial class SettingsPage : UserControl
             Title = loc["Settings.ExportDiagnostics"],
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        string target = dialog.FileName;
+        var hardware = AppServices.Hardware;
+        var telemetry = AppServices.Telemetry?.Current;
+        var settings = AppServices.Settings;
+        ExportDiagnosticsButton.IsEnabled = false;
         try
         {
-            DiagnosticsService.ExportDiagnosticPackage(dialog.FileName, AppServices.Hardware,
-                AppServices.Telemetry?.Current, AppServices.Settings);
-            ShowResult(true, loc["Settings.ExportDiagnosticsDone"], dialog.FileName);
+            await Task.Run(() => DiagnosticsService.ExportDiagnosticPackage(target, hardware, telemetry, settings));
+            if (IsLoaded) ShowResult(true, loc["Settings.ExportDiagnosticsDone"], target);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Diagnostic package export failed", ex);
-            ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], ex.Message);
+            if (IsLoaded) ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], ex.Message);
         }
+        finally { ExportDiagnosticsButton.IsEnabled = true; }
     }
 
     public void ApplyLanguage()
@@ -751,6 +729,7 @@ public partial class SettingsPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
+        SetupHelperButton.IsEnabled = !AppEnvironment.IsSafeMode;
         GeneralTitle.Text = loc["Settings.General"];
         LanguageLabel.Text = loc["Settings.Language"];
         ThemeLabel.Text = loc["Settings.Theme"];

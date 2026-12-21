@@ -97,7 +97,7 @@ public sealed class UpdateCheckScheduler : IDisposable
             if (result.Success)
             {
                 _notBeforeUtc = DateTimeOffset.MinValue;
-                _settings.Update(s =>
+                if (!_settings.Update(s =>
                 {
                     s.LastUpdateCheckUtc = now;
                     if (result.UpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
@@ -112,7 +112,7 @@ public sealed class UpdateCheckScheduler : IDisposable
                         s.LastKnownUpdateTitle = string.Empty;
                         s.LastKnownUpdateUrl = string.Empty;
                     }
-                });
+                })) _notBeforeUtc = now + FailureRetryDelay;
             }
             else
             {

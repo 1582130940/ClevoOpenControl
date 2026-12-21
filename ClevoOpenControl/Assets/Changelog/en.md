@@ -1,3 +1,7 @@
+## 0.0.5.1
+- Keep preview settings in memory and logs separate. Safe-mode diagnostic ZIPs include only a simulated report, capabilities and telemetry.
+- Keep the previous profile on save failure. Warn when a change was applied but its preference was not saved.
+
 ## 0.0.5.0
 - Use a single version for the app and installer and check it against all three changelogs.
 

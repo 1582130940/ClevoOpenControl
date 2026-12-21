@@ -75,8 +75,12 @@ public partial class TemperaturePage : UserControl
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
     {
         bool show = TemperatureTrendToggle.IsChecked == true;
-        AppServices.Settings.Current.ShowTemperatureTrend = show;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.ShowTemperatureTrend = show))
+        {
+            TemperatureTrendToggle.IsChecked = AppServices.Settings.Current.ShowTemperatureTrend;
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
         TemperatureTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) UpdateTrend();
     }
@@ -85,8 +89,14 @@ public partial class TemperaturePage : UserControl
     {
         if (_trendRangeInitializing || TemperatureTrendRangeCombo.SelectedItem is null) return;
         int range = TrendUi.GetSelectedRange(TemperatureTrendRangeCombo, 60);
-        AppServices.Settings.Current.TrendRangeMinutes = range;
-        AppServices.Settings.Save();
+        if (!AppServices.Settings.Update(s => s.TrendRangeMinutes = range))
+        {
+            _trendRangeInitializing = true;
+            try { TrendUi.SelectRange(TemperatureTrendRangeCombo, AppServices.Settings.Current.TrendRangeMinutes); }
+            finally { _trendRangeInitializing = false; }
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
         UpdateTrend();
     }
 

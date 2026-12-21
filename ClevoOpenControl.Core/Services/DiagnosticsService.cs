@@ -148,7 +148,8 @@ public static class DiagnosticsService
         AddText(archive, "report.txt", BuildReport(hardware, telemetry, settings));
         AddText(archive, "capabilities.json", BuildCapabilitiesJson(hardware, telemetry));
         AddText(archive, "telemetry.json", JsonSerializer.Serialize(telemetry, JsonOptions));
-        AddText(archive, "settings.json", JsonSerializer.Serialize(settings.Current, JsonOptions));
+        if (!AppEnvironment.IsSafeMode)
+            AddText(archive, "settings.json", settings.Read(s => JsonSerializer.Serialize(s, JsonOptions)));
         if (!AppEnvironment.IsSafeMode && Directory.Exists(AppEnvironment.LogDir))
         {
             foreach (string file in Directory.EnumerateFiles(AppEnvironment.LogDir, "*.log*").OrderBy(f => f))

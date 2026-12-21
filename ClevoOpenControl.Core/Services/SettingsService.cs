@@ -18,13 +18,13 @@ public sealed class SettingsService
 
     private const long MaxSettingsBytes = 4 * 1024 * 1024;
     private readonly object _gate = new();
-    private AppSettings _current;
+    private volatile AppSettings _current;
 
     public event EventHandler? SettingsChanged;
 
     public SettingsService()
     {
-        _current = Load();
+        _current = AppEnvironment.IsSafeMode ? new AppSettings() : Load();
     }
 
     public AppSettings Current => _current;
@@ -146,14 +146,6 @@ public sealed class SettingsService
                     {
                         loaded.SettingsSchema = 14;
                     }
-                    if (AppEnvironment.IsSafeMode)
-                    {
-                        // Safe mode keeps UI preferences but never exposes the saved real machine identity.
-                        loaded.LastHardwareModel = string.Empty;
-                        loaded.LastHardwareBoard = string.Empty;
-                        loaded.LastHardwareAcpi = string.Empty;
-                        loaded.LastHardwareCapabilitySignature = string.Empty;
-                    }
                     if (loaded.LastHardwareModel is null) loaded.LastHardwareModel = string.Empty;
                     if (loaded.LastHardwareBoard is null) loaded.LastHardwareBoard = string.Empty;
                     if (loaded.LastHardwareAcpi is null) loaded.LastHardwareAcpi = string.Empty;
@@ -196,52 +188,97 @@ public sealed class SettingsService
         return new AppSettings();
     }
 
-    public void Save()
+    public bool Save()
     {
-        // Safe mode is for UI previews/tests and must not modify the user's saved settings.
-        if (AppEnvironment.IsSafeMode) return;
-        lock (_gate) SaveLocked();
-        SettingsChanged?.Invoke(this, EventArgs.Empty);
+        if (AppEnvironment.IsSafeMode) return true;
+        lock (_gate) { if (!TryPersist(_current, WriteSettings)) return false; }
+        NotifyChanged();
+        return true;
     }
 
-    private void SaveLocked()
+    private void NotifyChanged()
+    {
+        if (SettingsChanged is not { } listeners) return;
+        foreach (EventHandler listener in listeners.GetInvocationList())
+        {
+            try { listener(this, EventArgs.Empty); }
+            catch (Exception ex) { AppEnvironment.Log("Settings observer failed after commit", ex); }
+        }
+    }
+
+    private static void WriteSettings(string json)
+    {
+        AppEnvironment.EnsureDirectories();
+        AppEnvironment.WriteAllTextAtomic(AppEnvironment.SettingsFile, json);
+    }
+
+    private static bool TryPersist(AppSettings settings, Action<string> write)
     {
         try
         {
-            AppEnvironment.EnsureDirectories();
-            var json = JsonSerializer.Serialize(_current, JsonOptions);
-            AppEnvironment.WriteAllTextAtomic(AppEnvironment.SettingsFile, json);
+            string json = JsonSerializer.Serialize(settings, JsonOptions);
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxSettingsBytes)
+                throw new InvalidDataException("Settings exceed the supported size");
+            write(json);
+            return true;
         }
         catch (Exception ex)
         {
-            AppEnvironment.Log("Failed to save settings", ex);
+            if (!AppEnvironment.IsSafeMode) AppEnvironment.Log("Failed to save settings", ex);
+            return false;
         }
     }
 
-    public void Replace(AppSettings settings)
+    // Only publish an imported profile or a migration snapshot after the atomic replace.
+    public bool TryCommit(Func<AppSettings, bool> prepare)
+    {
+        if (AppEnvironment.IsSafeMode) return false;
+        return TryCommit(prepare, WriteSettings);
+    }
+
+    internal bool TryCommit(Func<AppSettings, bool> prepare, Action<string> write)
     {
         lock (_gate)
         {
+            var candidate = JsonSerializer.Deserialize<AppSettings>(
+                JsonSerializer.SerializeToUtf8Bytes(_current, JsonOptions), JsonOptions)!;
+            if (!prepare(candidate) || !TryPersist(candidate, write)) return false;
+            _current = candidate;
+        }
+        NotifyChanged();
+        return true;
+    }
+
+    public bool Replace(AppSettings settings)
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            lock (_gate) _current = settings;
+            return true;
+        }
+        return Replace(settings, WriteSettings);
+    }
+
+    internal bool Replace(AppSettings settings, Action<string> write)
+    {
+        lock (_gate)
+        {
+            if (!TryPersist(settings, write)) return false;
             _current = settings;
-            if (!AppEnvironment.IsSafeMode) SaveLocked();
         }
-        if (!AppEnvironment.IsSafeMode) SettingsChanged?.Invoke(this, EventArgs.Empty);
+        NotifyChanged();
+        return true;
     }
 
-    /// <summary>
-    /// Mutates settings under the save lock. UI and background callers use this for nested
-    /// state (keyboard, fan curves, update metadata) so serialization cannot observe a
-    /// half-mutated collection. Safe mode updates only the in-memory preview state.
-    /// </summary>
-    public void Update(Action<AppSettings> mutate)
+    public bool Update(Action<AppSettings> mutate)
     {
-        if (mutate is null) return;
-        lock (_gate)
+        ArgumentNullException.ThrowIfNull(mutate);
+        if (AppEnvironment.IsSafeMode)
         {
-            mutate(_current);
-            if (!AppEnvironment.IsSafeMode) SaveLocked();
+            lock (_gate) mutate(_current);
+            return true;
         }
-        if (!AppEnvironment.IsSafeMode) SettingsChanged?.Invoke(this, EventArgs.Empty);
+        return TryCommit(s => { mutate(s); return true; }, WriteSettings);
     }
 
     /// <summary>Reads a consistent settings value under the save lock (for background snapshots).</summary>

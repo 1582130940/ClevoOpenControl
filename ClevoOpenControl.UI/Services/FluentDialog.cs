@@ -37,7 +37,7 @@ public static class FluentDialog
         }
     }
 
-    private static async Task ShowAlertAsync(string title, string message)
+    public static async Task ShowAlertAsync(string title, string message)
     {
         try
         {

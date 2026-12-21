@@ -1106,42 +1106,52 @@ public partial class DashboardPage : UserControl
         _volumeTimer.Stop(); _volumeTimer.Start();
     }
 
+    private bool ApplySystemSetting(Func<bool> apply, Action<AppSettings> save)
+    {
+        Interlocked.Increment(ref _systemStateGeneration);
+        if (!AppEnvironment.IsSafeMode && !apply())
+        {
+            RefreshSystemState();
+            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            return false;
+        }
+        if (!AppServices.Settings.Update(save))
+            FluentDialog.Warn(AppServices.Loc["Common.PreferenceNotSaved"]);
+        return true;
+    }
+
     private void ApplyBlueLight()
     {
         double percent = Math.Round(BlueLightSlider.Value);
-        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBlueLightPercent(percent);
-        AppServices.Settings.Update(s => s.BlueLightLevel = percent);
+        if (ApplySystemSetting(() => AppServices.Hardware.Os.TrySetBlueLightPercent(percent),
+            s => s.BlueLightLevel = percent)) return;
+        _suppressSliderWrites = true;
+        try { BlueLightSlider.Value = AppServices.Settings.Current.BlueLightLevel; }
+        finally { _suppressSliderWrites = false; }
     }
 
     private void ApplyBrightness()
     {
         int value = (int)Math.Round(BrightnessSlider.Value);
-        Interlocked.Increment(ref _systemStateGeneration);
-        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetBrightness(value);
-        AppServices.Settings.Update(s => s.Brightness = value);
-        AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%", OsdGlyphs.Brightness);
+        if (ApplySystemSetting(() => AppServices.Hardware.Os.TrySetBrightness(value), s => s.Brightness = value))
+            AppServices.Osd.Show(AppServices.Loc["Controls.Brightness"], $"{value}%", OsdGlyphs.Brightness);
     }
 
     private void ApplyVolume()
     {
         int value = (int)Math.Round(VolumeSlider.Value);
         bool muted = MuteToggle.IsChecked == true;
-        Interlocked.Increment(ref _systemStateGeneration);
-        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
-        AppServices.Settings.Update(s => { s.Volume = value; s.Muted = muted; });
-        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
-        // Volume/mute feedback is provided by the Windows native volume OSD, not a second overlay.
+        // Windows provides the volume OSD, including mute changes.
+        if (ApplySystemSetting(() => AppServices.Hardware.Os.TrySetVolume(value, muted),
+            s => { s.Volume = value; s.Muted = muted; }))
+            VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
     }
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_suppressSliderWrites || _loading) return;
-        bool muted = MuteToggle.IsChecked == true;
-        int value = (int)Math.Round(VolumeSlider.Value);
-        Interlocked.Increment(ref _systemStateGeneration);
-        if (!AppEnvironment.IsSafeMode) AppServices.Hardware.Os.TrySetVolume(value, muted);
-        AppServices.Settings.Update(s => s.Muted = muted);
-        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
+        _volumeTimer.Stop();
+        ApplyVolume();
     }
 
     // -----------------------------------------------------------------
