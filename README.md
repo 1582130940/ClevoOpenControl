@@ -66,17 +66,18 @@ Screenshots are shared by all README languages and are refreshed only when the i
    `CLEVOCO.FnhotkeysandOSD`) from Windows Settings → Apps. COC takes over both the hardware controls and the Fn
    hotkey functions. Restart Windows when prompted; BIOS and `ClevoXxx` firmware utilities can stay installed.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
-   and run it. Setup checks the bundled AcpiBridge INF files and requires both `ACPI\CLV0001` and `ACPI\CLV0002`.
-   On other models, including Clevo AMI models, setup shows a notice, cancels installation and rolls back the copied
-   files. When the .NET 11 Desktop Runtime is missing, setup downloads and installs it from Microsoft; if that fails,
+   and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`. If neither bridge is detected or device
+   enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Desktop Runtime is
+   missing, setup downloads and installs it from Microsoft; if that fails,
    it shows the official download link so the runtime can be installed manually and setup rerun.
-3. The setup helper checks the required components and restores missing drivers from the bundled `drivers\` folder:
-   AcpiBridge and AcpiBridge1 drivers, devices `ACPI\CLV0001` and `ACPI\CLV0002`, and `CCDCHUService`. The app uses
-   its own newer package-capable `DCHU\InsydeDCHU.dll` (with `SetDCHU_DataEx`); the older copy inside
-   `drivers\AcpiBridge1` is installed only for `CCDCHUService`. On Intel CPUs it also installs PawnIO with the signed `IntelMSR`, `IntelPCHThermal`,
-   `IntelOOBMSM` and `SmbusI801` modules. On AMD family 17h–1Ah CPUs it installs PawnIO with the read-only
-   `AMDFamily17` module for CPU temperature, package power and voltage. Other CPUs skip PawnIO and use ACPI/EC/Windows
-   fallbacks. Restart Windows if prompted.
+3. Setup installs a missing driver or updates an older one for each detected bridge. It skips healthy bindings
+   at the same or a higher version. Only AcpiBridge1 (`ACPI\CLV0002`) requires `CCDCHUService`.
+   The service uses the original driver package; COC and Probe use their own
+   `DCHU\InsydeDCHU.dll` with `SetDCHU_DataEx`.
+   Intel and AMD family 17h–1Ah systems use a shared PawnIO driver. Setup runs the full `PawnIO_setup.exe`
+   only for a missing or confirmed older driver. An accessible device without a reliable version record is reused.
+   COC loads its own signed modules from `PawnIO\`. Other CPUs use ACPI, EC or Windows fallbacks.
+   Restart Windows if prompted, then check the driver status again.
 4. On first launch a notice explains the risks of direct ACPI, EC and hardware writes. Confirm it to enter the app.
    If COC cannot save the first-run confirmation, it shows an error and exits before hardware initialization.
    Startup checks the ACPI bridge devices and model identity and warns when the hardware has changed or an ACPI device
@@ -179,6 +180,17 @@ Screenshots are shared by all README languages and are refreshed only when the i
 
 ## Usage notes
 
+- **Start with Windows** — each install or upgrade applies the final checkbox choice once. You can change it later
+  in Settings. COC checks ownership of the elevated logon task and reports failures.
+- **Saving settings** — if saving fails, COC keeps the previous profile. Check free space and write permissions.
+  If a change was applied but the preference was not saved, check the current device setting before retrying.
+- **Active cooling** — every controlled slot needs its own curve. If a classic table omits a detected SYS fan,
+  the table remains editable but active control is unavailable. When all discrete GPUs are asleep or disabled,
+  GPU fans use CPU temperature. If any such GPU coexists with an active GPU or one of unknown status, or if
+  temperature samples expire, COC stops active control and tries to return control to firmware.
+- **Updates and resume** — COC retains manual fan control across an update only after verifying a recovery task.
+  If startup fails, the task tries to release control unless a later takeover succeeds, including a manual one.
+  On resume COC checks the live fan mode. The cached power profile alone cannot trigger a power-mode change.
 - **Dashboard and telemetry** — only supported and readable metrics are shown; hidden rows take no space. When a
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
   app wakes it normally. GPU switching requires a restart and asks for confirmation first. The internal-display card
@@ -205,18 +217,17 @@ Screenshots are shared by all README languages and are refreshed only when the i
   converted for the current hardware (10-point ↔ 4-point fan curves and modern ↔ legacy charge thresholds) and
   settings for unavailable features are reset with a startup notice. Unsupported hardware keeps the existing
   unsupported/missing hardware notice.
-- **Drivers and uninstall** — installation requires both `ACPI\CLV0001` and `ACPI\CLV0002` and cancels with a
-  notice on unsupported hardware. The setup helper checks the app-private DCHU file and installs AcpiBridge,
-  AcpiBridge1 and `CCDCHUService`, plus PawnIO on Intel CPUs and AMD family 17h–1Ah CPUs. The app also checks component health while running,
-  reports missing items on the Dashboard and in Settings, and can rerun the setup helper to repair them. Never run
-  Control Center or Fn hotkeys and OSD alongside COC.
+- **Drivers and uninstall** — the Dashboard and Settings report missing components for detected hardware.
+  Run Setup Helper again after a required restart. It keeps the verified current driver and asks Windows to
+  remove only older matching packages that are not in use. This does not block future Windows Update downloads.
+  Never run Control Center or Fn hotkeys and OSD alongside COC.
 
 ## Compatibility
 
 Clevo Open Control requires administrator privileges: the app, setup helper and probe tool use a `requireAdministrator`
-manifest and refuse to run with a filtered token. It targets Clevo Insyde laptops and OEM models that expose both
-`ACPI\CLV0001` and `ACPI\CLV0002` ACPI bridges, including Intel and AMD platforms. The installer checks these devices and refuses other models,
-including Clevo AMI models. Capability probing gates every feature by CPU vendor, GPU vendor, firmware flags and OS
+manifest and refuse to run with a filtered token. Setup requires at least one Clevo Insyde bridge:
+`ACPI\CLV0001` or `ACPI\CLV0002`. A matching ID does not guarantee that every feature works.
+Capability probing gates each feature by CPU vendor, GPU vendor, firmware flags and OS
 policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
 of failing. Flexikey macros and overclocking are not implemented.
 

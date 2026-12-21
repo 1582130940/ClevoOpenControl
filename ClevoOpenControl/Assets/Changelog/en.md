@@ -1,3 +1,7 @@
+## 0.0.5.3
+- Install only detected ACPI bridges. Check the bound PawnIO version and retire verified, unused older packages.
+- Apply the final Start with Windows checkbox once per install or upgrade. Check task ownership and try to undo a task change if saving fails.
+
 ## 0.0.5.2
 - Verify Control Center ownership before shielding. Restore only unchanged entries parked by COC and retry pending restores at startup with the shield off.
 - Cancel cleanup if importing or saving fails. Keep startup backups and settings if no installation matches or removal cannot be confirmed.

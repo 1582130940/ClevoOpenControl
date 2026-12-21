@@ -63,15 +63,15 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
    `CLEVOCO.FnhotkeysandOSD`。COC 会接管两者的硬件控制与 Fn 热键功能。按提示重启电脑；BIOS 与 `ClevoXxx`
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
-   安装程序会根据驱动 INF 检查 `ACPI\CLV0001` 与 `ACPI\CLV0002`，缺少任一设备时会提示不支持并取消安装，
-   回滚已复制的文件。其他机型或 Clevo AMI 机型暂不支持。缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方
+   安装程序检查 `ACPI\CLV0001` 和 `ACPI\CLV0002`。检测到任一设备即可继续；两者都没有或查询失败时，取消安装并回滚已复制的文件。
+   缺少 .NET 11 Desktop Runtime 时，安装包会从微软官方
    下载并安装；失败时会给出官方下载链接，手动安装后可重新运行安装包。
-3. 安装助手检查必需组件，并从随附的 `drivers\` 恢复缺失驱动：AcpiBridge 与 AcpiBridge1 驱动、设备
-   `ACPI\CLV0001` 与 `ACPI\CLV0002`、`CCDCHUService`。应用使用自己随附的、支持完整 DCHU 包协议的
-   `DCHU\InsydeDCHU.dll`（含 `SetDCHU_DataEx`）；`drivers\AcpiBridge1` 中的旧版仅供 `CCDCHUService` 安装使用。在 Intel CPU 上还会安装
-   PawnIO 与签名模块 `IntelMSR`、`IntelPCHThermal`、`IntelOOBMSM`、`SmbusI801`；在 AMD 17h–1Ah 系列 CPU 上会
-   安装 PawnIO 与只读的 `AMDFamily17` 模块，用于读取 CPU 温度、封装功耗与电压；其他 CPU 跳过 PawnIO 并使用
-   ACPI/EC/Windows 回退。按提示重启 Windows。
+3. 安装助手只处理检测到的 ACPI 桥。缺少驱动时安装，旧版更新，已正常绑定同版或更高版本时跳过。
+   只有 `ACPI\CLV0002` 需要 `CCDCHUService`。
+   `CCDCHUService` 缺失时可能需要修复 AcpiBridge1。服务使用原厂驱动包，COC 和 Probe 使用私有的 `DCHU\InsydeDCHU.dll`（支持 `SetDCHU_DataEx`）。
+   Intel 和 AMD 17h–1Ah 系列处理器使用系统共享的 PawnIO 驱动。仅在确认缺失或版本较旧时，安装助手才运行完整的 `PawnIO_setup.exe`。
+   设备可用但版本记录不可靠时复用现有驱动。COC 从自己的 `PawnIO\` 目录加载签名模块，其他处理器使用 ACPI、EC 或 Windows 回退。
+   如提示需要重启，请重启 Windows 后再次检查驱动状态。
 4. 首次启动会显示使用须知，说明直接读写 ACPI、EC 与硬件设置的风险。确认后进入主界面；启动时会复核 ACPI 桥设备
    与机型信息，检测到硬件变化或设备缺失时给出提示。若组件仍有缺失，概览页会显示警告，可在“设置 → 驱动与依赖”
    中运行安装助手修复。
@@ -146,6 +146,13 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 
 ## 使用说明
 
+- **开机自启动** — 每次安装或升级只应用一次最终的勾选结果，之后可在设置页更改。COC 会核对高权限登录任务的归属，操作失败时提示。
+- **保存设置** — 保存失败时保留原配置，请检查磁盘空间和写入权限。如果提示更改已生效但偏好未保存，请先核对设备当前设置再重试。
+- **主动温控** — 每个受控槽位都需要独立曲线。若经典表不包含已探测到的 SYS 风扇，仍可编辑表内曲线，但不能开启主动控制。
+  独显全部休眠或停用时，GPU 风扇改用 CPU 温度。若有独显休眠或停用，其他独显仍活动或状态未知，
+  或者温度数据过期，COC 会停止主动控制并尝试将控制权交还固件。
+- **更新与唤醒** — 更新时仅在核验恢复任务后保留风扇手动控制。若新实例未能接管，恢复任务会尝试交还固件；
+  在此之前手动接管成功也会取消本次恢复。唤醒时会检查实时风扇模式，不会单凭缓存的性能配置切换性能模式。
 - **概览与遥测** — 仅显示当前机型支持且可读取的指标，隐藏项不占空间。混合显卡处于 D3 休眠时不会为了读取传感器
   而唤醒显卡，显卡卡片显示“D3 休眠”，系统或应用正常唤醒后恢复。显卡切换需要重启，操作前会先确认。内屏显示卡片显示
   内屏型号与可用模式，内屏关闭或不可用时自动置灰。关闭窗口默认最小化到托盘，可在设置中改为直接退出；从托盘恢复时保留之前的普通或最大化状态。
@@ -161,16 +168,15 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **硬件迁移** — 如果两次运行之间机型、主板或能力集合发生变化，软件会把已保存的配置迁移到当前硬件
   （10 点 ↔ 4 点风扇曲线、新版 ↔ 旧版充电阈值），重置当前硬件不支持的功能配置，并在启动时给出提示。
   不支持的硬件仍保留原有的硬件不支持/缺失提示与能力隐藏逻辑。
-- **驱动与卸载** — 安装要求同时具备 `ACPI\CLV0001` 与 `ACPI\CLV0002`，不支持的机型会收到提示并取消安装。
-  首次安装和每次更新都会运行安装助手，检查程序自带的 DCHU 文件并安装 AcpiBridge、AcpiBridge1、`CCDCHUService`，在 Intel CPU
-  和 AMD 17h–1Ah 系列 CPU 上安装 PawnIO。程序运行期间也会检测组件状态，缺失时在概览页和设置页提示，可随时运行安装
-  助手修复。不要与原版 Control Center 或 Fn hotkeys and OSD 同时运行。
+- **驱动与卸载** — 概览页和设置页会提示当前硬件缺少的组件。如需重启，请重启后再次运行安装助手。
+  安装助手保留已验证的当前驱动，仅请求 Windows 移除同源、版本更旧且未被使用的驱动包。这不能阻止 Windows Update 以后重新下发驱动。
+  不要与原版 Control Center 或 Fn hotkeys and OSD 同时运行。
 
 ## 兼容性
 
 Clevo Open Control 需要管理员权限：主程序、安装助手与探测工具均使用 `requireAdministrator` 清单，并拒绝在
-非提升令牌下运行。软件面向同时提供 `ACPI\CLV0001` 与 `ACPI\CLV0002` ACPI 桥设备的 Clevo Insyde 机型及其 OEM
-机型，涵盖 Intel 与 AMD 平台；安装程序会检查这两项并拒绝其他机型，包括 Clevo AMI 机型。所有功能都会根据 CPU 厂商、
+非提升令牌下运行。安装需要检测到 `ACPI\CLV0001` 或 `ACPI\CLV0002` 中的至少一个。仅凭设备 ID 不能保证所有功能可用。
+软件面向 Clevo Insyde 机型及其 OEM 机型，涵盖 Intel 与 AMD 平台。所有功能都会根据 CPU 厂商、
 显卡厂商、固件标志和系统策略进行能力判断，Intel 专用传感器、NVIDIA 专用功耗控制以及系统不提供的处理器设置会隐藏
 而非报错。Flexikey 宏与超频功能不实现。
 

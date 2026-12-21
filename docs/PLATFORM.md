@@ -9,7 +9,7 @@ feature is capability-gated; unsupported items are hidden instead of failing.
 | Payload | License | Purpose |
 |---|---|---|
 | AcpiBridge (`ACPI\CLV0001`) | OEM Insyde/Clevo, unmodified | EC/DCHU bridge and Fn event device; used for driver repair |
-| AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` driver package; its older `InsydeDCHU.dll` is installed for the service only and never loaded by the app |
+| AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` driver package; its bundled `InsydeDCHU.dll` is installed for the service only and never loaded by the app |
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
@@ -25,7 +25,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 
 | Feature | Dependency | When missing |
 |---|---|---|
-| Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | AcpiBridge + `CCDCHUService` + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
+| Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | Present ACPI bridge(s) + `CCDCHUService` for CLV0002 + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
 | NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry, `nvidia-smi.exe` fallback and power limits, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
@@ -86,13 +86,27 @@ falls back to WMI SMART classes; airplane mode uses the Radio Management COM ser
 | Elevation | App, SetupHelper and Probe use `requireAdministrator`; non-elevated launches are refused |
 | GPU Engine / Adapter Memory counters | Windows 10 1709+ |
 | HAGS and `pnputil /restart-device` | Windows 10 2004 (build 19041) |
-| `pnputil /add-driver`, `/delete-driver`, `/enum-drivers` | Windows 10 1607+ |
+| `pnputil /add-driver` | Windows 10 1607+ |
 | `pnputil /scan-devices` | Windows 10 2004+ (setup skips on older builds) |
 | Windows power mode overlay | Builds whose `powrprof.dll` exports `PowerSetActiveOverlayScheme` |
 | NPU usage | Windows 11 with ComputeAccelerator neural counters |
 | P-state/EPP/core-unpark policies | Exposed by the active Windows power scheme |
 
 ## PawnIO and processor policies
+
+PawnIO is a shared system driver. COC loads its own signed modules into separate device handles.
+On supported CPUs the driver bound to the `ROOT\PawnIO` hardware ID takes precedence over an
+uninstall entry. Setup compares normalized four-part versions, uses the full installer for a
+missing or older driver, and checks device access. It never uninstalls the shared device or service.
+
+Setup needs at least one present Clevo Insyde bridge. It checks only those present, and only
+CLV0002 needs `CCDCHUService`. A single bridge does not imply support for every DCHU command.
+If a previously seen bridge disappears on unchanged hardware, COC preserves the previous profile.
+
+After verifying the current bindings, setup can retire strictly older matching ACPI and PawnIO
+packages. It checks the original INF name, hardware ID, class, provider, service and catalog signer,
+then rechecks the binding before requesting non-forced removal through SetupAPI. An uncertain
+identity, pending restart or in-use package prevents removal. No Windows Update policy is changed.
 
 - **Intel** — `IntelMSR` supplies temperature, package power, voltage and live RAPL limits;
   `IntelPCHThermal`/`IntelOOBMSM` supply PCH temperature; `SmbusI801` reads DDR5 SPD temperatures.
