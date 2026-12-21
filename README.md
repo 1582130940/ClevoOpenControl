@@ -256,6 +256,7 @@ ClevoOpenControl.Views\       feature pages and dialogs
 ClevoOpenControl\             application entry and main window
 ClevoOpenControl.SetupHelper\ localized setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe (requires administrator)
+ClevoOpenControl.Tests\       offline regression executable (not installed)
 native\                       Rust workspace for portable core logic (coc_native.dll)
 drivers\                      PawnIO, AcpiBridge packages and DCHU files
 installer\                    FluentSetup project

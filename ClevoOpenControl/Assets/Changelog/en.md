@@ -1,3 +1,6 @@
+## 0.0.5.0
+- Use a single version for the app and installer and check it against all three changelogs.
+
 ## 0.0.4.5
 - Added brightness-only support for single-color white-backlit keyboards.
 - Re-enabled Fn key events and ACPI listeners after startup, reconnect, and system resume, and hardened native buffer handling.
