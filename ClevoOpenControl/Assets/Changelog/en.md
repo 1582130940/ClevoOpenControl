@@ -1,3 +1,6 @@
+## 0.0.5.9
+- Match battery readings by device. Keep missing values unknown and display health even without a percentage.
+
 ## 0.0.5.8
 - Verify charge protection on the original channel. If only the switch is confirmed off again, report the original thresholds as unverified. Keep buffer-only thresholds read-only.
 
