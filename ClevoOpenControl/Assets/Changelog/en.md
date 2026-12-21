@@ -1,3 +1,6 @@
+## 0.0.5.6
+- Share DCHU buffer 12 for less than 75 ms and invalidate it before writes and on suspend or resume. Failed commands no longer suppress recovery writes.
+
 ## 0.0.5.5
 - Keep saved curves when a table read is incomplete and preserve settings for unconfirmed features. Restore per-mode curves when switching back from a classic table.
 

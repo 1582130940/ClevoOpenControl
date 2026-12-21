@@ -53,8 +53,9 @@ Battery condition labels follow BatteryUtility thresholds read-only; diagnostic 
 features are not exposed. White-only keyboards (KB type 1) use the brightness-only DCHU
 `0x27`/`0x3D` path; colour, effect and sleep-timer controls stay hidden. BIOS Fn event
 delivery (`0x46`) and the ACPI event registration are re-armed at startup and after resume.
-Native DCHU calls use a 4096-byte scratch container to tolerate vendor DLL block writes
-beyond the caller's 256-byte packet.
+DCHU output uses one 4096-byte pinned buffer under the transport lock. Only the requested
+settings bytes or validated packet are copied. Buffer 12 can be reused for less than 75 ms;
+writes and suspend/resume invalidate it. Curve and charge verification reads are not cached.
 
 On supported hardware, a missing or older capability signature triggers a compatibility pass.
 A signature format change alone does not mean the board changed. The profile and hardware

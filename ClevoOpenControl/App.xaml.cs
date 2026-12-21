@@ -785,6 +785,7 @@ public partial class App : Application
     private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
         if (AppEnvironment.IsSafeMode) return;
+        DchuProtocol.InvalidateSamples();
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
             // Capture the firmware state under a lock and stop the active scheduler before

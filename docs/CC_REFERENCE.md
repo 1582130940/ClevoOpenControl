@@ -2,8 +2,8 @@
 
 Decompilation and resource review of `Control Center 3.0 Package v7.102` (x64) for feature
 parity and safe absorption. This is a reference inventory, not an implementation plan.
-Hardware writes in Clevo Open Control remain gated by capability probes, range checks,
-rate limits and read-back verification.
+COC distinguishes saved AppSettings bytes, accepted device commands and live readings.
+A cache match or a successful command does not establish the physical result.
 
 ## Package contents
 
@@ -105,7 +105,7 @@ generations.
 | Legacy RGB types | KB type 6/22 use full blue range; other legacy RGB types scale blue by `200/255`; some ECs take 7-bit colour values; KB type 6 is a single physical channel on several models; type 2 is 3-zone |
 | White-only keyboard | Command `0x27` writes brightness as a 32-bit value with no sub-command; `GetDCHU_Data_Integer(0x3D)` reads brightness. Maximum step is `2` (off / half / full), or `5` plus off when BIOS feature `0x7A` bit `0x4000` is set |
 | Fn events | `SetDCHU_Data(0x46)` with four zero bytes enables BIOS Fn event delivery; it is forgotten on sleep and must be re-sent at startup and after resume. The ACPI event handle also needs re-registration after resume |
-| DCHU buffer safety | `GetDCHU_Data_Buffer` / `ReadAppSettings` / `SetDCHU_DataEx` vendor DLLs append data after 256 bytes and some builds write their full internal block regardless of caller buffer size; COC allocates a 4096-byte scratch output container and only copies the validated 256-byte packet |
+| DCHU output | A shared 4096-byte output block accommodates vendor DLL writes. COC resets the sentinel before each call, checks the mirrored byte for packets and copies only the requested range for AppSettings. |
 | DCHU return values | `SetDCHU_Data` returns the command id (for example 103) instead of a status; zero or negative means failure |
 | Capability fallback | GCMD reads 122 (PSF2), 96 (PSF4), 16 (PSF5), 60 (GPU power state) and 82 (PSF1) when AppSettings pages are unavailable |
 | Clevo WMI | GUID `ABBC0F6D-8EA1-11D1-00A0-C90629100000`: `GET_FANINFO1/2` `0x63`/`0x64`, `GET_FANINFO3` `0x6E`, `SET_FANSPEED_VALUE` `0x68`, `OPT` `0x79`/`0x19`; EC registers CPU 0x07, GPU 0xCD, duty 0xCE/0xCF, RPM 0xD0–0xD3; EC command `0x99` sets duty; RPM = `2156220 / raw` |
