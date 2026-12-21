@@ -99,8 +99,12 @@ internal static class Program
             Console.WriteLine($"  {name,-22} {(value ? "yes" : "no")}");
         if (caps.HasKeyboardLed)
             Console.WriteLine($"  keyboard               {caps.KeyboardBackend}, brightness 0-{caps.KeyboardBrightnessMax}{(caps.HasKeyboardSleepTimer ? "" : ", sleep timer unsupported")}");
-        if (caps.HasLegacyFanTable)
-            Console.WriteLine($"  fan curves             legacy 4-point ({caps.FanCurveChannelCount} channels)");
+        if (caps.HasFanControl)
+        {
+            Console.WriteLine($"  manual fan slots       0x{caps.FanChannelMask:X}");
+            Console.WriteLine(caps.FanCurvePointCount == 0 ? "  fan curves             software only" :
+                $"  firmware fan curves    {caps.FanCurvePointCount} points, mask 0x{caps.FanCurveChannelMask:X}");
+        }
         if (caps.BatteryChargeModeIsLegacy)
             Console.WriteLine("  charge mode            legacy DCHU 118");
         if (caps.UsesCachedCapabilityPage)

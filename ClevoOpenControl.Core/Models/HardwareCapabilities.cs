@@ -37,6 +37,20 @@ public sealed class HardwareCapabilities
     /// Compatibility fallback: the live package 4/8 capability query was unavailable, so flags
     /// came from the cached AppSettings page 7 block read by Control Center 3.0.
     /// </summary>
+    public bool HasPackageChannel { get; set; }
+    // Missing transport data must never be interpreted as a negative firmware declaration.
+    public bool FanTableReadIncomplete { get; set; }
+    public bool PowerLimitSupportKnown { get; set; }
+    public bool FanOffsetSupportKnown { get; set; }
+    public bool FanTurboSupportKnown { get; set; }
+    public bool PowerModesKnown { get; set; }
+    public bool KeyboardTimerSupportKnown { get; set; }
+    public bool CanMigrateHardwareSettings { get; set; }
+    public bool CanMigrateChargeSettings { get; set; }
+    public bool CanMigrateKeyboardSettings { get; set; }
+    public bool CanMigrateLightBarSettings { get; set; }
+    public int[] ChargeStartCandidates { get; set; } = [];
+    public int[] ChargeStopCandidates { get; set; } = [];
     public bool UsesCachedCapabilityPage { get; set; }
     public bool HasCcdchuService { get; set; }
     public bool HasPawnIo { get; set; }
@@ -56,10 +70,10 @@ public sealed class HardwareCapabilities
     public bool HasGpuPowerLimit { get; set; }
 
     public bool HasFanControl { get; set; }
-    public int FanCount { get; set; } = 2;
-    /// <summary>Present fan channel mask from cmd13[50] (bit 0 slot 1 .. bit 3 slot 4). 0 = use slots 1..FanCount.</summary>
+    public int FanCount { get; set; }
+    /// <summary>Present fan channel mask from cmd13[50] (bit 0 slot 1 .. bit 3 slot 4). 0 = no confirmed manual slots.</summary>
     public int FanChannelMask { get; set; }
-    public bool HasCpuFan { get; set; } = true;
+    public bool HasCpuFan { get; set; }
     public bool HasGpuFan { get; set; }
     public bool HasSystemFan { get; set; }
     public bool HasFanTurbo { get; set; }
@@ -71,9 +85,10 @@ public sealed class HardwareCapabilities
     /// </summary>
     public bool HasLegacyFanTable { get; set; }
     /// <summary>Editable fan curve point count (10 = package 40-43, 4 = legacy command 13/14, 0 = unavailable).</summary>
-    public int FanCurvePointCount { get; set; } = 10;
+    public int FanCurvePointCount { get; set; }
+    public int FanCurveChannelMask { get; set; }
     /// <summary>Fan channels exposed by the selected fan curve table (legacy command 13/14 has at most 3).</summary>
-    public int FanCurveChannelCount { get; set; } = 2;
+    public int FanCurveChannelCount => System.Numerics.BitOperations.PopCount((uint)FanCurveChannelMask);
     public bool HasNoiselessMode { get; set; }
     /// <summary>Firmware declares Dynamic Tuning (DCHU 121/25 bit 7).</summary>
     public bool HasDtt { get; set; }
@@ -276,6 +291,7 @@ public sealed class BatteryDetailedInfo
 
 public sealed class ChargeModeInfo
 {
+    public bool IsReadOnly { get; set; }
     public bool Enabled { get; set; }
     public int StartPercent { get; set; }
     public int StopPercent { get; set; }
