@@ -1,3 +1,6 @@
+## 0.0.5.11
+- Recheck the DCHU profile or Windows plan before writing. Verify changes and any recovery at the same source. Report local save failures separately from a verified DCHU write.
+
 ## 0.0.5.10
 - Apply and reset keyboard and light bar settings independently. Preview the actual white backlight steps.
 - Check changed cache fields and try to restore previous bytes and commands on failure. This does not verify physical light output.
