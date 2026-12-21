@@ -18,6 +18,11 @@ const POWER_MODE_ORDER: [i32; 4] = [
 
 pub const PL_TIME_MIN: f32 = 1.0;
 pub const PL_TIME_MAX: f32 = 128.0;
+// Control Center PL1 time choices. Reads can still report other values; never
+// round such a value to a different setting on behalf of the user.
+const PL_TIME_OPTIONS: [u8; 24] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128,
+];
 pub const GPU_POWER_LIMIT_TOLERANCE_W: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -92,9 +97,9 @@ pub fn decode_app_state(pl1_bytes: &[u8], pl2_bytes: &[u8], time_bytes: &[u8]) -
 }
 
 fn scale_power_raw(raw: u32) -> f64 {
-    if raw > 1_000_000 {
+    if raw >= 1_000_000 {
         raw as f64 / 1_000_000.0
-    } else if raw > 1_000 {
+    } else if raw >= 1_000 {
         raw as f64 / 1_000.0
     } else {
         raw as f64
@@ -141,29 +146,24 @@ pub fn validate_pl_set(pl1: i32, pl2: i32, has_time: i32, time: f32) -> i32 {
     if !valid_watts(pl1) || !valid_watts(pl2) || pl1 > pl2 {
         return 0;
     }
-    if has_time != 0 && !valid_time(time) {
-        return 0;
+    match has_time {
+        0 => 1,
+        1 if PL_TIME_OPTIONS.iter().any(|&t| f32::from(t) == time) => 1,
+        _ => 0,
     }
-    1
 }
 
 /// Verifies the 13-byte page 6 read-back block written by SetPl1Pl2:
 /// [0] saved flag = 1, [1..5] i32 PL1, [5..9] i32 PL2, [9..13] f32 PL time.
 pub fn verify_pl_readback(block: &[u8], pl1: i32, pl2: i32, has_time: i32, time: f32) -> i32 {
-    if block.len() < 13 {
+    if block.len() != 13 || validate_pl_set(pl1, pl2, has_time, time) == 0 {
         return 0;
     }
     let flag_ok = block[0] == 1;
     let pl1_ok = read_i32_le(block, 1) == Some(pl1);
     let pl2_ok = read_i32_le(block, 5) == Some(pl2);
-    let time_ok = if has_time == 0 {
-        true
-    } else {
-        match read_f32_le(block, 9) {
-            Some(actual) => (actual - time).abs() <= 0.01,
-            None => false,
-        }
-    };
+    // This is a saved IEEE-754 value, not a sampled measurement.
+    let time_ok = has_time == 0 || read_f32_le(block, 9) == Some(time);
     if flag_ok && pl1_ok && pl2_ok && time_ok { 1 } else { 0 }
 }
 
@@ -217,10 +217,9 @@ pub fn validate_gpu_power_limit(watts: f64, min_w: f64, max_w: f64) -> bool {
     if !watts.is_finite() || watts <= 0.0 || !min_w.is_finite() || !max_w.is_finite() {
         return false;
     }
-    if max_w - min_w < GPU_POWER_LIMIT_TOLERANCE_W {
-        return false;
-    }
-    watts >= min_w - GPU_POWER_LIMIT_TOLERANCE_W && watts <= max_w + GPU_POWER_LIMIT_TOLERANCE_W
+    // A tolerance for detecting locked ranges must not extend the write range.
+    min_w >= 0.0 && max_w - min_w >= GPU_POWER_LIMIT_TOLERANCE_W
+        && watts >= min_w && watts <= max_w && watts <= 1000.0
 }
 
 /// Maps the UI power-mode enum to the hardware/EC mode byte (same order as Control Center).
@@ -313,6 +312,15 @@ mod tests {
         assert_eq!(state.pl1_time, 28.0);
         assert_eq!(state.pl1_time_set, 1);
 
+        pkg[8..12].copy_from_slice(&1_000_000u32.to_le_bytes());
+        pkg[12..16].copy_from_slice(&1_000u32.to_le_bytes());
+        pkg[219..221].copy_from_slice(&9u16.to_le_bytes());
+        let low = decode_package_reported(&pkg[..221]).unwrap();
+        assert_eq!((low.pl1, low.pl2, low.pl1_time), (1, 1, 9.0));
+        assert_eq!(low.pl2_time_set, 0);
+        // A reported window can be displayed even if it is not a writable option.
+        assert_eq!(validate_pl_set(1, 1, 1, low.pl1_time), 0);
+
         pkg[8..12].copy_from_slice(&0u32.to_le_bytes());
         pkg[12..16].copy_from_slice(&0u32.to_le_bytes());
         pkg[219..221].copy_from_slice(&0u16.to_le_bytes());
@@ -328,6 +336,14 @@ mod tests {
         assert_eq!(validate_pl_set(55, 90, 1, f32::NAN), 0);
         assert_eq!(validate_pl_set(55, 90, 1, 128.0), 1);
         assert_eq!(validate_pl_set(55, 90, 1, 129.0), 0);
+        assert_eq!(validate_pl_set(1, 330, 1, 1.0), 1);
+        assert_eq!(validate_pl_set(1, 331, 1, 1.0), 0);
+        assert_eq!(validate_pl_set(1, 330, 1, 9.0), 0);
+        assert_eq!(validate_pl_set(1, 330, 1, 28.5), 0);
+        assert_eq!(validate_pl_set(1, 330, 2, 28.0), 0);
+        for t in PL_TIME_OPTIONS {
+            assert_eq!(validate_pl_set(1, 330, 1, f32::from(t)), 1);
+        }
 
         let mut block = [0u8; 13];
         block[0] = 1;
@@ -336,8 +352,12 @@ mod tests {
         block[9..13].copy_from_slice(&28.0f32.to_le_bytes());
         assert_eq!(verify_pl_readback(&block, 55, 90, 0, 0.0), 1);
         assert_eq!(verify_pl_readback(&block, 55, 91, 0, 0.0), 0);
-        assert_eq!(verify_pl_readback(&block, 55, 90, 1, 28.005), 1);
-        assert_eq!(verify_pl_readback(&block, 55, 90, 1, 28.02), 0);
+        assert_eq!(verify_pl_readback(&block, 55, 90, 1, 28.0), 1);
+        assert_eq!(verify_pl_readback(&block[..12], 55, 90, 1, 28.0), 0);
+        block[9..13].copy_from_slice(&28.005f32.to_le_bytes());
+        assert_eq!(verify_pl_readback(&block, 55, 90, 1, 28.0), 0);
+        block[0] = 0;
+        assert_eq!(verify_pl_readback(&block, 55, 90, 0, 0.0), 0);
         assert_eq!(plausible_live_pl(55.0, 90.0), 1);
         assert_eq!(plausible_live_pl(0.0, 90.0), 0);
         assert_eq!(plausible_live_pl(55.0, 1001.0), 0);
@@ -383,7 +403,9 @@ mod tests {
         assert!(!gpu_mode_supported(5, 0xFF));
         assert!(validate_gpu_power_limit(150.0, 5.0, 175.0));
         assert!(!validate_gpu_power_limit(176.0, 5.0, 175.0));
-        assert!(validate_gpu_power_limit(175.4, 5.0, 175.0));
+        assert!(validate_gpu_power_limit(175.0, 5.0, 175.0));
+        assert!(!validate_gpu_power_limit(175.4, 5.0, 175.0));
+        assert!(!validate_gpu_power_limit(4.9, 5.0, 175.0));
         assert!(!validate_gpu_power_limit(150.0, 150.0, 150.2));
         assert!(!validate_gpu_power_limit(f64::NAN, 5.0, 175.0));
     }

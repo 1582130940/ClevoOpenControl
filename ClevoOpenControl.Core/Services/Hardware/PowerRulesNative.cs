@@ -85,23 +85,23 @@ internal static class PowerRulesNative
     [DllImport(Library, EntryPoint = "coc_power_mode_from_hardware", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int PowerModeFromHardwareNative(int value);
 
-    internal static bool TryDecodeAppState(byte[] pl1, byte[] pl2, byte[] time, out PlState state)
+    internal static bool TryDecodeSavedBlock(byte[] block, out PlState state)
     {
         state = default;
-        if (pl1.Length < 4 || pl2.Length < 4 || time.Length < 4) return false;
+        if (!PowerLimitTransaction.ValidSnapshot(block)) return false;
+        // Uncommitted payload must not be displayed as a saved profile.
+        if (block[0] == 0) return true;
         unsafe
         {
-            fixed (byte* a = pl1)
-            fixed (byte* b = pl2)
-            fixed (byte* t = time)
-                return DecodeAppStateNative(a, b, t, out state) != 0;
+            fixed (byte* p = block)
+                return DecodeAppStateNative(p + 1, p + 5, p + 9, out state) != 0;
         }
     }
 
     internal static bool TryDecodePackageReported(byte[] package, out PlState state)
     {
         state = default;
-        if (package.Length == 0) return false;
+        if (package.Length < 221) return false; // Last field is the u16 window at offset 219.
         unsafe
         {
             fixed (byte* p = package)
@@ -114,7 +114,7 @@ internal static class PowerRulesNative
 
     internal static bool VerifyPlReadback(byte[] block, int pl1, int pl2, float? plTime)
     {
-        if (block.Length == 0) return false;
+        if (block.Length != PowerLimitTransaction.Length) return false;
         unsafe
         {
             fixed (byte* p = block)

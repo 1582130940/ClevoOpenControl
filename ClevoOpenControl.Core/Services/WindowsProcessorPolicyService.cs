@@ -1,43 +1,43 @@
 using System.Runtime.InteropServices;
+using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services;
 
-/// <summary>
-/// Processor power policies through the active Windows power scheme, available on both
-/// Intel and AMD systems when Windows exposes the settings. No raw MSR writes are used:
-/// P-state range = PROCTHROTTLEMIN/MAX, energy performance preference = PERFEPP and
-/// maximum processor frequency = PROCFREQMAX/1/2 per processor power-efficiency class.
-/// UI labels are vendor-aware; unsupported policies are hidden by the capability probe.
-/// </summary>
+public sealed record ProcessorSwitchReading(Guid Scheme, int? MinAc, int? MinDc, int? MaxAc, int? MaxDc,
+    int? UnparkAc, int? UnparkDc)
+{
+    // Even two dynamic ranges (or two parking percentages below 100) can differ.
+    // Never collapse different plan values into an apparent common switch position.
+    public bool CanChangeDynamic => Scheme != Guid.Empty && ValidRange(MinAc, MaxAc) && ValidRange(MinDc, MaxDc);
+    public bool DynamicMixed => CanChangeDynamic && (MinAc != MinDc || MaxAc != MaxDc);
+    public bool? Dynamic => CanChangeDynamic && !DynamicMixed ? MinAc < MaxAc : null;
+
+    public bool CanChangeUnpark => Scheme != Guid.Empty && UnparkAc is >= 0 and <= 100 && UnparkDc is >= 0 and <= 100;
+    public bool UnparkMixed => CanChangeUnpark && UnparkAc != UnparkDc;
+    public bool? Unpark => CanChangeUnpark && !UnparkMixed ? UnparkAc == 100 : null;
+
+    private static bool ValidRange(int? min, int? max) => min >= 0 && max <= 100 && min <= max;
+}
+
+/// <summary>Windows processor policy indices, not hardware MSR switches or measured clocks.</summary>
 public static class WindowsProcessorPolicyService
 {
     private static readonly Guid SubProcessor = new("54533251-82be-4824-96c1-47b60b740d00");
     private static readonly Guid ProcThrottleMin = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
     private static readonly Guid ProcThrottleMax = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
-    private static readonly Guid PerfEpp = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
-    private static readonly Guid ProcMaxFreq = new("75b0ae3f-bce0-45a7-8c89-c9611c25e100");
     private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
-
-    // Processor Power Efficiency Class 1 and 2 variants. On hybrid CPUs class 0 is the
-    // efficiency class, class 1 the performance class and class 2 a higher tier if present.
     private static readonly Guid[] PerfEppByClass =
     [
-        PerfEpp,
+        new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863"),
         new("36687f9e-e3a5-4dbf-b1dc-15eb381c6864"),
         new("36687f9e-e3a5-4dbf-b1dc-15eb381c6865"),
     ];
     private static readonly Guid[] ProcMaxFreqByClass =
     [
-        ProcMaxFreq,
+        new("75b0ae3f-bce0-45a7-8c89-c9611c25e100"),
         new("75b0ae3f-bce0-45a7-8c89-c9611c25e101"),
         new("75b0ae3f-bce0-45a7-8c89-c9611c25e102"),
     ];
-
-    private static readonly object MockGate = new();
-    private static bool _mockPStates = true;
-    private static int[] _mockEpp = [50, 50, 50];
-    private static int[] _mockMaxFrequencyMhz = [0, 0, 0];
-    private static bool _mockCoreUnpark;
 
     public const int EppDefaultMin = 0;
     public const int EppDefaultMax = 100;
@@ -45,6 +45,13 @@ public static class WindowsProcessorPolicyService
     public const int ProcessorStateMax = 100;
     public const int MaxFrequencyMinMhz = 100;
     public const int MaxFrequencyCeilingMhz = 64000;
+
+    // PowerSetActiveScheme is process-external state. Serialize our readers and
+    // writers, and still check the scheme and original values inside a transaction.
+    private static readonly object PolicyGate = new();
+    private static readonly NativeStore Windows = new();
+    private static readonly PreviewStore Preview = new();
+    private static IProcessorPolicyStore Store => AppEnvironment.IsSafeMode ? Preview : Windows;
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
@@ -87,290 +94,311 @@ public static class WindowsProcessorPolicyService
     [DllImport("kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr hMem);
 
-    private static bool TryGetActiveScheme(out Guid scheme)
+    private sealed class NativeStore : IProcessorPolicyStore
     {
-        scheme = Guid.Empty;
-        if (PowerGetActiveScheme(IntPtr.Zero, out var ptr) != 0 || ptr == IntPtr.Zero) return false;
-        try
+        public Guid ActiveScheme()
         {
-            scheme = Marshal.PtrToStructure<Guid>(ptr);
-            return scheme != Guid.Empty;
+            if (PowerGetActiveScheme(IntPtr.Zero, out var ptr) != 0 || ptr == IntPtr.Zero) return Guid.Empty;
+            try { return Marshal.PtrToStructure<Guid>(ptr); }
+            finally { LocalFree(ptr); }
         }
-        catch { return false; }
-        finally { LocalFree(ptr); }
+
+        public int? Read(Guid scheme, Guid setting, bool ac)
+        {
+            var sub = SubProcessor;
+            uint value;
+            uint error = ac ? PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, out value)
+                            : PowerReadDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, out value);
+            return error == 0 && value <= int.MaxValue ? (int)value : null;
+        }
+
+        public bool Write(Guid scheme, Guid setting, bool ac, int value)
+        {
+            var sub = SubProcessor;
+            return ac ? PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, (uint)value) == 0
+                      : PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, (uint)value) == 0;
+        }
+
+        public bool Activate(Guid scheme) => PowerSetActiveScheme(IntPtr.Zero, ref scheme) == 0;
+
+        public ProcessorPolicyRange? Range(Guid setting, ProcessorPolicyKind kind, int classMaxMhz)
+        {
+            var sub = SubProcessor;
+            if (PowerReadValueMin(IntPtr.Zero, ref sub, ref setting, out var low) != 0 ||
+                PowerReadValueMax(IntPtr.Zero, ref sub, ref setting, out var high) != 0 ||
+                PowerReadValueIncrement(IntPtr.Zero, ref sub, ref setting, out var step) != 0) return null;
+            return ProcessorPolicyRange.Create(kind, low, high, step, classMaxMhz);
+        }
     }
 
-    private static bool TryReadPair(Guid setting, out uint ac, out uint dc)
+    private sealed class PreviewStore : IProcessorPolicyStore
     {
-        ac = dc = 0;
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!TryGetActiveScheme(out var scheme)) return false;
-        var sub = SubProcessor;
-        var settingCopy = setting;
-        uint r1 = PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref settingCopy, out ac);
-        uint r2 = PowerReadDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref settingCopy, out dc);
-        return r1 == 0 && r2 == 0;
+        private readonly Dictionary<(Guid Setting, bool Ac), int> _values = [];
+        private readonly Guid _scheme = Guid.NewGuid();
+        public Guid ActiveScheme() => _scheme;
+        public bool Activate(Guid scheme) => scheme == _scheme;
+        public int? Read(Guid scheme, Guid setting, bool ac)
+        {
+            if (scheme != _scheme) return null;
+            if (_values.TryGetValue((setting, ac), out int value)) return value;
+            if (setting == ProcThrottleMin) return ProcessorStateMin;
+            if (setting == ProcThrottleMax) return ProcessorStateMax;
+            if (setting == ProcMinCores) return 4;
+            return PerfEppByClass.Contains(setting) ? (ac ? 50 : 75) : 0;
+        }
+        public bool Write(Guid scheme, Guid setting, bool ac, int value)
+        {
+            if (scheme != _scheme) return false;
+            _values[(setting, ac)] = value;
+            return true;
+        }
+        public ProcessorPolicyRange? Range(Guid setting, ProcessorPolicyKind kind, int classMaxMhz) =>
+            ProcessorPolicyRange.Create(kind, 0, (uint)(kind == ProcessorPolicyKind.Epp ? EppDefaultMax : MaxFrequencyCeilingMhz),
+                1, classMaxMhz);
     }
 
-    private static bool TryWritePair(Guid setting, uint ac, uint dc)
+    private static Guid Setting(ProcessorPolicyKind kind, int id) => (kind, id) switch
     {
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!TryGetActiveScheme(out var scheme)) return false;
-        var sub = SubProcessor;
-        var settingCopy = setting;
-        uint r1 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref sub, ref settingCopy, ac);
-        uint r2 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref settingCopy, dc);
-        // Activate the scheme again so the changed values are programmed immediately.
-        uint r3 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
-        return r1 == 0 && r2 == 0 && r3 == 0;
-    }
+        (ProcessorPolicyKind.Epp, >= 0 and < 3) => PerfEppByClass[id],
+        (ProcessorPolicyKind.MaxFrequency, >= 0 and < 3) => ProcMaxFreqByClass[id],
+        _ => Guid.Empty,
+    };
 
-    private static Guid? EppSettingForClass(int efficiencyClass) =>
-        efficiencyClass is >= 0 and < 3 ? PerfEppByClass[efficiencyClass] : null;
+    private static bool HasPair(IProcessorPolicyStore store, Guid scheme, Guid setting) =>
+        scheme != Guid.Empty && setting != Guid.Empty && store.Read(scheme, setting, true).HasValue &&
+        store.Read(scheme, setting, false).HasValue;
 
-    private static Guid? MaxFrequencySettingForClass(int efficiencyClass) =>
-        efficiencyClass is >= 0 and < 3 ? ProcMaxFreqByClass[efficiencyClass] : null;
-
-    private static int SnapToRange(int value, int min, int max, int increment)
-    {
-        if (increment <= 0) increment = 1;
-        value = Math.Clamp(value, min, max);
-        int steps = (int)Math.Round((value - min) / (double)increment, MidpointRounding.AwayFromZero);
-        int snapped = min + steps * increment;
-        if (snapped > max) snapped -= increment;
-        return Math.Clamp(snapped, min, max);
-    }
-
-    /// <summary>Read-only capability probe for the hidden processor policy settings.</summary>
     public static void Probe(out bool pStates, out bool epp, out bool coreUnpark, out bool maxFrequency)
     {
-        pStates = epp = coreUnpark = maxFrequency = false;
-        if (AppEnvironment.IsSafeMode)
+        lock (PolicyGate)
         {
-            pStates = epp = coreUnpark = maxFrequency = true;
-            return;
+            var store = Store;
+            var scheme = store.ActiveScheme();
+            pStates = HasPair(store, scheme, ProcThrottleMin) && HasPair(store, scheme, ProcThrottleMax);
+            epp = PerfEppByClass.Any(setting => HasPair(store, scheme, setting));
+            coreUnpark = HasPair(store, scheme, ProcMinCores);
+            maxFrequency = ProcMaxFreqByClass.Any(setting => HasPair(store, scheme, setting));
         }
-        if (TryReadPair(ProcThrottleMin, out _, out _) && TryReadPair(ProcThrottleMax, out _, out _)) pStates = true;
-        epp = TryReadPair(PerfEpp, out _, out _);
-        coreUnpark = TryReadPair(ProcMinCores, out _, out _);
-        maxFrequency = TryReadPair(ProcMaxFreq, out _, out _);
     }
 
-    /// <summary>
-    /// Reads whether all logical processors are kept unparked on AC and battery power
-    /// (minimum unparked cores = 100%).
-    /// </summary>
+    public static ProcessorSwitchReading ReadSwitches(bool pStates, bool coreUnpark)
+    {
+        lock (PolicyGate)
+        {
+            var store = Store;
+            var scheme = store.ActiveScheme();
+            int? Read(bool supported, Guid setting, bool ac) => supported && scheme != Guid.Empty &&
+                store.Read(scheme, setting, ac) is int value && value is >= 0 and <= 100 ? value : null;
+            var state = new ProcessorSwitchReading(scheme, Read(pStates, ProcThrottleMin, true),
+                Read(pStates, ProcThrottleMin, false), Read(pStates, ProcThrottleMax, true),
+                Read(pStates, ProcThrottleMax, false), Read(coreUnpark, ProcMinCores, true), Read(coreUnpark, ProcMinCores, false));
+            return store.ActiveScheme() == scheme ? state : new(Guid.Empty, null, null, null, null, null, null);
+        }
+    }
+
+    public static bool TryReadPStates(out bool enabled)
+    {
+        var value = ReadSwitches(true, false).Dynamic;
+        enabled = value == true;
+        return value.HasValue;
+    }
+
     public static bool TryReadCoreUnpark(out bool enabled)
     {
-        enabled = false;
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate) { enabled = _mockCoreUnpark; return true; }
-        }
-        if (!TryReadPair(ProcMinCores, out var ac, out var dc)) return false;
-        enabled = ac >= 100 && dc >= 100;
-        return true;
+        var value = ReadSwitches(false, true).Unpark;
+        enabled = value == true;
+        return value.HasValue;
+    }
+
+    public static bool SetPStates(bool enabled) => ApplyPStates(enabled).Success;
+
+    public static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading? expected = null)
+    {
+        lock (PolicyGate) return ApplyPStates(enabled, expected ?? ReadSwitches(true, false), Store);
+    }
+
+    internal static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected, IProcessorPolicyStore store)
+    {
+        if (!expected.CanChangeDynamic) return new(PowerWriteStatus.NotWritten);
+        int min = enabled ? ProcessorStateMin : ProcessorStateMax;
+        // Raise the maximum before the minimum, including on a restricted plan.
+        return Commit(store, expected.Scheme,
+        [
+            new(expected.Scheme, ProcThrottleMax, "PROCTHROTTLEMAX", ProcessorStateMax, ProcessorStateMax, expected.MaxAc, expected.MaxDc),
+            new(expected.Scheme, ProcThrottleMin, "PROCTHROTTLEMIN", min, min, expected.MinAc, expected.MinDc),
+        ]);
     }
 
     private static List<Guid> EnumerateSchemes()
     {
         var schemes = new List<Guid>();
-        try
+        for (uint index = 0; index <= 64; index++)
         {
-            for (uint index = 0; index < 64; index++)
+            var buffer = new byte[16];
+            uint size = 16;
+            uint status = PowerEnumerate(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 16 /* ACCESS_SCHEME */, index, buffer, ref size);
+            if (status == 259 /* ERROR_NO_MORE_ITEMS */) return schemes;
+            if (status != 0 || size != 16) break;
+            schemes.Add(new Guid(buffer));
+        }
+        return []; // Never apply to a truncated list of schemes.
+    }
+
+    public static bool SetCoreUnpark(bool enabled) => ApplyCoreUnpark(enabled, ReadSwitches(false, true)).Success;
+
+    public static PowerWriteResult ApplyCoreUnpark(bool enabled, ProcessorSwitchReading expected)
+    {
+        lock (PolicyGate)
+        {
+            if (!expected.CanChangeUnpark) return new(PowerWriteStatus.NotWritten);
+            return ApplyCoreUnpark(enabled, expected, Store, AppEnvironment.IsSafeMode ? [expected.Scheme] : EnumerateSchemes());
+        }
+    }
+
+    internal static PowerWriteResult ApplyCoreUnpark(bool enabled, ProcessorSwitchReading expected,
+        IProcessorPolicyStore store, IReadOnlyList<Guid> schemes)
+    {
+        var active = expected.Scheme;
+        if (!expected.CanChangeUnpark || !schemes.Contains(active)) return new(PowerWriteStatus.NotWritten);
+        int value = enabled ? 100 : 4;
+        return Commit(store, active, schemes.Select(s => new PolicyWrite(s, ProcMinCores, $"CPMINCORES {s}", value, value,
+            s == active ? expected.UnparkAc : null, s == active ? expected.UnparkDc : null)).ToArray());
+    }
+
+    public static bool TryGetEppRange(out int min, out int max, out int increment) =>
+        TryGetEppRange(0, out min, out max, out increment);
+
+    public static bool TryGetEppRange(int efficiencyClass, out int min, out int max, out int increment)
+    {
+        lock (PolicyGate)
+        {
+            var setting = Setting(ProcessorPolicyKind.Epp, efficiencyClass);
+            var range = setting == Guid.Empty ? null : Store.Range(setting, ProcessorPolicyKind.Epp, 0);
+            min = range?.Min ?? EppDefaultMin;
+            max = range?.Max ?? EppDefaultMax;
+            increment = range?.Step ?? 1;
+            return range.HasValue;
+        }
+    }
+
+    public static bool HasEppSetting(int efficiencyClass) => TryReadEpp(efficiencyClass, out _, out _);
+    public static bool HasMaxFrequencySetting(int efficiencyClass) => TryReadMaxFrequency(efficiencyClass, out _, out _);
+
+    public static bool TryReadEpp(int efficiencyClass, out int ac, out int dc) =>
+        TryRead(ProcessorPolicyKind.Epp, efficiencyClass, out ac, out dc);
+
+    public static bool TryReadMaxFrequency(int efficiencyClass, out int acMhz, out int dcMhz) =>
+        TryRead(ProcessorPolicyKind.MaxFrequency, efficiencyClass, out acMhz, out dcMhz);
+
+    private static bool TryRead(ProcessorPolicyKind kind, int id, out int ac, out int dc)
+    {
+        lock (PolicyGate)
+        {
+            var store = Store;
+            var row = Read(store, store.ActiveScheme(), kind, id, MaxFrequencyCeilingMhz);
+            ac = row.Ac ?? 0;
+            dc = row.Dc ?? 0;
+            return row.Ac.HasValue && row.Dc.HasValue && store.ActiveScheme() == row.Scheme;
+        }
+    }
+
+    private static ProcessorPolicyReading Read(IProcessorPolicyStore store, Guid scheme, ProcessorPolicyKind kind, int id, int maxMhz)
+    {
+        var setting = Setting(kind, id);
+        if (scheme == Guid.Empty || setting == Guid.Empty) return new(scheme, kind, id, null, null, null);
+        int ceiling = kind == ProcessorPolicyKind.Epp ? 10_000 : MaxFrequencyCeilingMhz;
+        int? Value(bool ac)
+        {
+            try { return store.Read(scheme, setting, ac) is int v && v >= 0 && v <= ceiling ? v : null; }
+            catch (Exception ex)
             {
-                var buffer = new byte[16];
-                uint size = 16;
-                if (PowerEnumerate(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 16 /* ACCESS_SCHEME */, index, buffer, ref size) != 0)
-                    break;
-                var scheme = new Guid(buffer);
-                if (scheme != Guid.Empty) schemes.Add(scheme);
+                if (ReferenceEquals(store, Windows)) AppEnvironment.Log($"Unable to read {kind} {id}", ex);
+                return null;
             }
         }
-        catch { }
-        return schemes;
-    }
-
-    /// <summary>
-    /// Keeps all processor cores awake on AC and battery power (100% minimum unparked cores)
-    /// across every power scheme, or restores the Windows default (4%) on both.
-    /// </summary>
-    public static bool SetCoreUnpark(bool enabled)
-    {
-        if (AppEnvironment.IsSafeMode)
+        // A missing range or an unreadable half-pair disables this row only.
+        ProcessorPolicyRange? range = null;
+        try { range = store.Range(setting, kind, maxMhz); }
+        catch (Exception ex)
         {
-            lock (MockGate) { _mockCoreUnpark = enabled; return true; }
+            if (ReferenceEquals(store, Windows)) AppEnvironment.Log($"Unable to read {kind} {id} range", ex);
         }
-        var schemes = EnumerateSchemes();
-        if (schemes.Count == 0 && TryGetActiveScheme(out var activeOnly)) schemes.Add(activeOnly);
-        bool allOk = schemes.Count > 0;
-        var sub = SubProcessor;
-        var setting = ProcMinCores;
-        uint value = enabled ? 100u : 4u;
-        foreach (var scheme in schemes)
+        return new(scheme, kind, id, Value(true), Value(false), range);
+    }
+
+    internal static IReadOnlyList<ProcessorPolicyReading> ReadPolicies(HardwareCapabilities caps,
+        IProcessorPolicyStore? source = null)
+    {
+        lock (PolicyGate)
         {
-            var schemeCopy = scheme;
-            if (PowerWriteACValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0 ||
-                PowerWriteDCValueIndex(IntPtr.Zero, ref schemeCopy, ref sub, ref setting, value) != 0)
-                allOk = false;
-        }
-        if (TryGetActiveScheme(out var active))
-            PowerSetActiveScheme(IntPtr.Zero, ref active);
-        return allOk && TryReadCoreUnpark(out var actual) && actual == enabled;
-    }
-
-    public static bool TryReadPStates(out bool enabled)
-    {
-        enabled = true;
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate) { enabled = _mockPStates; return true; }
-        }
-        if (!TryReadPair(ProcThrottleMin, out var minAc, out var minDc) ||
-            !TryReadPair(ProcThrottleMax, out var maxAc, out var maxDc)) return false;
-        // Dynamic P-states are enabled when the minimum processor state is below 100%.
-        enabled = (minAc < 100 && maxAc >= minAc) || (minDc < 100 && maxDc >= minDc);
-        return true;
-    }
-
-    /// <summary>
-    /// Enables dynamic P-states (min 5%, max 100%) or pins the CPU to 100% P-state.
-    /// Uses the Windows processor power policy; no MSR write is performed.
-    /// </summary>
-    public static bool SetPStates(bool enabled)
-    {
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate) { _mockPStates = enabled; return true; }
-        }
-        uint min = (uint)(enabled ? ProcessorStateMin : ProcessorStateMax);
-        uint max = ProcessorStateMax;
-        bool a = TryWritePair(ProcThrottleMin, min, min);
-        bool b = TryWritePair(ProcThrottleMax, max, max);
-        return a && b && TryReadPStates(out var actual) && actual == enabled;
-    }
-
-    /// <summary>
-    /// Reads the EPP range reported by Windows for the active power-plan setting.
-    /// The value is a percentage; Windows maps 0..max onto the hardware HWP EPP register 0..255.
-    /// </summary>
-    public static bool TryGetEppRange(out int min, out int max, out int increment)
-    {
-        min = EppDefaultMin;
-        max = EppDefaultMax;
-        increment = 1;
-        if (AppEnvironment.IsSafeMode) return true;
-        var sub = SubProcessor;
-        var setting = PerfEpp;
-        if (PowerReadValueMin(IntPtr.Zero, ref sub, ref setting, out var low) != 0 ||
-            PowerReadValueMax(IntPtr.Zero, ref sub, ref setting, out var high) != 0 ||
-            PowerReadValueIncrement(IntPtr.Zero, ref sub, ref setting, out var step) != 0)
-            return false;
-        if (low > high || step == 0 || high > 10000) return false;
-        min = (int)low;
-        max = (int)high;
-        increment = (int)step;
-        return true;
-    }
-
-    public static bool HasEppSetting(int efficiencyClass)
-    {
-        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
-        if (AppEnvironment.IsSafeMode) return true;
-        return TryReadPair(setting, out _, out _);
-    }
-
-    public static bool HasMaxFrequencySetting(int efficiencyClass)
-    {
-        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
-        if (AppEnvironment.IsSafeMode) return true;
-        return TryReadPair(setting, out _, out _);
-    }
-
-    public static bool TryReadEpp(int efficiencyClass, out int ac, out int dc)
-    {
-        ac = dc = 0;
-        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate)
+            var store = source ?? Store;
+            var scheme = store.ActiveScheme();
+            var rows = new List<ProcessorPolicyReading>();
+            if (!caps.HasEppControl && !caps.HasMaxFrequencyControl) return rows;
+            if (caps.ProcessorClasses.Count == 0 && caps.HasEppControl)
+                rows.Add(Read(store, scheme, ProcessorPolicyKind.Epp, 0, 0));
+            foreach (var cls in caps.ProcessorClasses.DistinctBy(c => c.EfficiencyClass))
             {
-                ac = dc = _mockEpp[Math.Clamp(efficiencyClass, 0, 2)];
-                return true;
+                if (caps.HasEppControl) rows.Add(Read(store, scheme, ProcessorPolicyKind.Epp, cls.EfficiencyClass, 0));
+                if (caps.HasMaxFrequencyControl)
+                    rows.Add(Read(store, scheme, ProcessorPolicyKind.MaxFrequency, cls.EfficiencyClass, cls.MaxMhz));
             }
+            return store.ActiveScheme() == scheme ? rows : rows.Select(r => r with
+            { Scheme = Guid.Empty, Ac = null, Dc = null, Range = null }).ToArray();
         }
-        if (!TryReadPair(setting, out var acRaw, out var dcRaw)) return false;
-        if (acRaw > 10000 || dcRaw > 10000) return false;
-        ac = (int)acRaw;
-        dc = (int)dcRaw;
-        return true;
     }
 
-    public static bool SetEpp(int efficiencyClass, int value)
+    internal static PowerWriteResult ApplyPolicies(HardwareCapabilities caps, IReadOnlyList<ProcessorPolicyChange> changes,
+        IProcessorPolicyStore? source = null)
     {
-        if (EppSettingForClass(efficiencyClass) is not { } setting) return false;
-        if (!TryGetEppRange(out var min, out var max, out var increment))
+        lock (PolicyGate)
         {
-            min = EppDefaultMin;
-            max = EppDefaultMax;
-            increment = 1;
-        }
-        value = SnapToRange(value, min, max, increment);
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate)
+            var store = source ?? Store;
+            if (changes.Count == 0 || changes[0].Original is not { } first) return new(PowerWriteStatus.NotWritten);
+            var pairs = new List<PolicyWrite>(changes.Count);
+            foreach (var (row, ac, dc) in changes)
             {
-                int index = Math.Clamp(efficiencyClass, 0, 2);
-                _mockEpp[index] = value;
-                return true;
+                if (row is null || !row.Editable || row.Scheme != first.Scheme) return new(PowerWriteStatus.NotWritten);
+                var cls = caps.ProcessorClasses.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
+                bool epp = row.Kind == ProcessorPolicyKind.Epp;
+                var setting = Setting(row.Kind, row.EfficiencyClass);
+                string name = $"{(epp ? "PERFEPP" : "PROCFREQMAX")} {row.EfficiencyClass}";
+                bool supported = epp ? caps.HasEppControl && (cls != null || (caps.ProcessorClasses.Count == 0 && row.EfficiencyClass == 0))
+                    : caps.HasMaxFrequencyControl && cls is { MaxMhz: > 0 };
+                if (!supported || setting == Guid.Empty || !row.Accepts(ac, dc)) return new(PowerWriteStatus.NotWritten, name);
+                ProcessorPolicyRange? currentRange;
+                try { currentRange = store.Range(setting, row.Kind, epp ? 0 : cls!.MaxMhz); }
+                catch (Exception ex) { return new(PowerWriteStatus.NotWritten, $"{name} ({ex.GetType().Name})"); }
+                if (!currentRange.HasValue) return new(PowerWriteStatus.NotWritten, name);
+                if (currentRange != row.Range) return new(PowerWriteStatus.Stale, name);
+                pairs.Add(new(row.Scheme, setting, name, ac, dc, row.Ac, row.Dc));
             }
+            return Commit(store, first.Scheme, pairs);
         }
-        if (!TryWritePair(setting, (uint)value, (uint)value)) return false;
-        return TryReadPair(setting, out var ac, out var dc) && ac == (uint)value && dc == (uint)value;
     }
 
-    /// <summary>
-    /// Reads the configured maximum processor frequency for one efficiency class in MHz;
-    /// 0 means unlimited.
-    /// </summary>
-    public static bool TryReadMaxFrequency(int efficiencyClass, out int acMhz, out int dcMhz)
+    public static bool SetEpp(int efficiencyClass, int value) => SetEpp(efficiencyClass, value, value);
+    public static bool SetEpp(int efficiencyClass, int ac, int dc) => SetPair(ProcessorPolicyKind.Epp, efficiencyClass, ac, dc);
+    public static bool SetMaxFrequency(int efficiencyClass, int mhz) => SetMaxFrequency(efficiencyClass, mhz, mhz);
+    public static bool SetMaxFrequency(int efficiencyClass, int acMhz, int dcMhz) =>
+        SetPair(ProcessorPolicyKind.MaxFrequency, efficiencyClass, acMhz, dcMhz);
+
+    private static bool SetPair(ProcessorPolicyKind kind, int id, int ac, int dc)
     {
-        acMhz = dcMhz = 0;
-        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
-        if (AppEnvironment.IsSafeMode)
+        lock (PolicyGate)
         {
-            lock (MockGate)
-            {
-                acMhz = dcMhz = _mockMaxFrequencyMhz[Math.Clamp(efficiencyClass, 0, 2)];
-                return true;
-            }
+            var store = Store;
+            var row = Read(store, store.ActiveScheme(), kind, id, MaxFrequencyCeilingMhz);
+            return row.Accepts(ac, dc) && Commit(store, row.Scheme,
+                [new(row.Scheme, Setting(kind, id), $"{kind} {id}", ac, dc, row.Ac, row.Dc)]).Success;
         }
-        if (!TryReadPair(setting, out var ac, out var dc)) return false;
-        if (ac > MaxFrequencyCeilingMhz || dc > MaxFrequencyCeilingMhz) return false;
-        acMhz = (int)ac;
-        dcMhz = (int)dc;
-        return true;
     }
 
-    /// <summary>
-    /// Sets PROCFREQMAX/1/2 for one efficiency class on the active Windows power plan for AC
-    /// and battery. Zero means unlimited; other values are clamped to 100–64000 MHz.
-    /// The write is verified by read-back.
-    /// </summary>
-    public static bool SetMaxFrequency(int efficiencyClass, int mhz)
+    private static PowerWriteResult Commit(IProcessorPolicyStore store, Guid active, IReadOnlyList<PolicyWrite> writes)
     {
-        if (MaxFrequencySettingForClass(efficiencyClass) is not { } setting) return false;
-        if (mhz != 0) mhz = Math.Clamp(mhz, MaxFrequencyMinMhz, MaxFrequencyCeilingMhz);
-        if (AppEnvironment.IsSafeMode)
-        {
-            lock (MockGate)
-            {
-                int index = Math.Clamp(efficiencyClass, 0, 2);
-                _mockMaxFrequencyMhz[index] = mhz;
-                return true;
-            }
-        }
-        if (!TryWritePair(setting, (uint)mhz, (uint)mhz)) return false;
-        return TryReadPair(setting, out var ac, out var dc) && ac == (uint)mhz && dc == (uint)mhz;
+        var result = ProcessorPolicyTransaction.Apply(store, active, writes);
+        if (!result.Success && ReferenceEquals(store, Windows))
+            AppEnvironment.Log($"Windows processor policy write: {result.Status} at {result.Target}; plan={active}");
+        return result;
     }
 }
