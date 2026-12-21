@@ -1,3 +1,6 @@
+## 0.0.5.5
+- Keep saved curves when a table read is incomplete and preserve settings for unconfirmed features. Restore per-mode curves when switching back from a classic table.
+
 ## 0.0.5.4
 - Detect physical fans separately from writable tables. Distinguish legacy three-zone RGB from modern four- to six-zone keyboards and check each HID device separately.
 - Require a valid cached RGB timer setting as a compatibility hint, not a live timer reading.

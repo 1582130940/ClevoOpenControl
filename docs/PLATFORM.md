@@ -56,13 +56,12 @@ delivery (`0x46`) and the ACPI event registration are re-armed at startup and af
 Native DCHU calls use a 4096-byte scratch container to tolerate vendor DLL block writes
 beyond the caller's 256-byte packet.
 
-When the model, board or capability signature changes between runs on supported Clevo
-hardware, saved configuration is migrated instead of being applied blindly: modern 10-point
-fan curves and legacy 4-point fan curves are converted in both directions, charge thresholds
-are snapped to the current firmware candidates (including legacy DCHU 118), and settings for
-absent fan channels, fan offset, turbo fan mode, power limits, keyboard lighting and the light
-bar are reset. A startup notice lists the migrated and removed items. Unsupported hardware
-still keeps the existing missing/unsupported hardware notice and capability-gated hiding.
+On supported hardware, a missing or older capability signature triggers a compatibility pass.
+A signature format change alone does not mean the board changed. The profile and hardware
+identity are saved atomically. If saving fails, the previous profile stays in use and COC
+retries migration on a later launch. Unconfirmed channels retain their previous settings. Edited
+ten-point curves are archived by mode and physical slot before conversion to a global
+four-point table. An unchanged projection restores the original curves without rounding.
 
 No additional driver is installed for WMI/CIM, PDH counters, CoreAudio (NAudio), SetupAPI/CfgMgr32,
 `powrprof` policies, D3DKMT, QueryDisplayConfig, Task Scheduler, HID lighting, the registry, the Service Control Manager API or the
