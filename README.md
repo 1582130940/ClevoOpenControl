@@ -106,15 +106,16 @@ Screenshots are shared by all README languages and are refreshed only when the i
   cover NVIDIA, AMD and Intel adapters; restarting requires Windows 10 2004 or later, administrator rights, Hybrid
   or Dynamic mode and no display attached to the discrete GPU. The process list refreshes on demand or automatically
   every 8 seconds (off by default).
-- **Cooling** — fan modes saved per power mode, plus Noiseless mode, Turbo fan, fan speed offset and an optional
-  active fan scheduler with temperature smoothing. Supports 10-point PCHIP fan curves; the EC fan table is fixed at 10 levels, and curves
-  are stored per power mode and per fan. Editing is available in Custom fan mode, and **Restore default** loads the
-  built-in smooth template spanning 35–90°C and 20–100%. Curves can be imported or exported as JSON with runtime
-  hysteresis and trend prediction. Firmware without the 10-point table falls back to the classic 4-point DCHU 13/14
-  table; only the middle two points are writable (endpoints stay read-only) and those curves are global.
+- **Cooling** — in Custom mode, select a detected fan to edit its curve or import and export JSON. Ten-point curves
+  are stored per fan and power mode. Classic four-point curves are global; only the two middle points are editable.
+  Their duty range is 0–100%, but active control never requests less than 20%. If no writable table is detected,
+  software curves require active control in Custom mode. Fan offset, Turbo and Noiseless depend on firmware support.
   Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
   installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
+  If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
+  offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
+  fan table or start active control. Review the curves before applying them.
 - **Performance** — compare three sources in the power limits card. DCHU page 6 holds saved PL1, PL2 and PL1 time.
   Package 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Saving a profile does not confirm a register change. COC accepts 1–330 W with PL1 ≤ PL2 and

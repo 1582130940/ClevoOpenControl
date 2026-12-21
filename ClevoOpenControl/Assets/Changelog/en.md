@@ -1,3 +1,7 @@
+## 0.0.5.15
+- Keep incomplete saved curves out of automatic control. Recover only the affected channels in Cooling.
+- Edit curves by physical fan slot. An incomplete table blocks editing and active control instead of offering software-only curves. Report failed releases.
+
 ## 0.0.5.14
 - Run each fan on its own curve. When all discrete GPUs sleep or are disabled, use CPU temperature for GPU fans. Conflicting sleep states or stale samples stop active control and trigger a firmware release attempt.
 
