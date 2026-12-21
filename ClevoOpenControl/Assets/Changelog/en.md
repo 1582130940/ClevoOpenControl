@@ -1,3 +1,6 @@
+## 0.0.5.14
+- Run each fan on its own curve. When all discrete GPUs sleep or are disabled, use CPU temperature for GPU fans. Conflicting sleep states or stale samples stop active control and trigger a firmware release attempt.
+
 ## 0.0.5.13
 - Preserve classic fan endpoints and unchanged duty bytes. Check the live Custom mode before writing curves and stop mode changes if manual control cannot be released.
 

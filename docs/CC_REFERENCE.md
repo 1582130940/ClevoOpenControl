@@ -101,7 +101,7 @@ generations.
 | Area | Confirmed detail |
 |---|---|
 | AppSettings | `ReadAppSettings`/`WriteAppSettings` access a 4096-byte driver-side cache (`AcpiBridge.sys` registry block), not live EC state; page values are saved settings or cached capabilities |
-| Fan status (package 12) | `[2..3]` CPU fan period, `[4..5]` GPU1 and `[6..7]` GPU2 (u16 big-endian); RPM = `2156250 / period`; CPU temperature `[18]`, GPU1 `[21]`, GPU2 `[24]`; duty bytes `[16]/[19]/[22]/[38]` where present |
+| Fan status (buffer 12) | `[2..3]` CPU fan period, `[4..5]` GPU1 and `[6..7]` GPU2 (u16 big-endian); RPM = `2156250 / period`; CPU temperature `[18]`, GPU1 `[21]`, GPU2 `[24]`; duty bytes `[16]/[19]/[22]/[38]` where present |
 | Fan curves | Packages 40/42 read paired 112-byte tables at offsets 0 and 128; 41/43 write at 16 and 128. Classic command 13 holds three four-point tables at `[0x10..0x27]`. Command 14 carries T2/D2/T3/D3 at `[2..13]` and big-endian R2 slopes. COC preserves unchanged raw duties (0–255) and leaves both endpoints to firmware. |
 | Legacy charge fallback | Integer 119 returns enabled/start/stop in bytes 0/1/2. Command 118 subcommand 5 toggles protection and subcommand 6 sets the pair. Buffer 17 bytes 208/209 give stop/start only. COC accepts a valid ordered pair for display, never substitutes 100/95 for zeros and requires integer 119 to verify a legacy change. |
 | Fan mode | `121/1` value maps to the EC D7 bitmap: Auto `0x02`, Max `0x10`, Silent `0x08`, MaxQ `0x01`, Custom `0x04`; `cmd13[14]` returns that bitmap |
