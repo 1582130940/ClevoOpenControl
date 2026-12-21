@@ -10,7 +10,7 @@ Driver payloads are committed under `drivers\`:
 - `PawnIO.version` — expected PawnIO version `2.2.0.0`
 - `AcpiBridge1\` — `ACPI\CLV0002` package (unmodified OEM package)
 - `AcpiBridge\` — `ACPI\CLV0001` package (unmodified OEM package)
-- `DCHU\InsydeDCHU.dll` — newer package-capable DCHU interface copied into the app directory (unmodified OEM binary; includes `SetDCHU_DataEx`)
+- `DCHU\InsydeDCHU.dll` — package-capable DCHU interface copied into the app directory (unmodified OEM binary; includes `SetDCHU_DataEx`)
 
 The AcpiBridge and DCHU payloads are required for EC/DCHU communication and are not covered by the project's GPL
 license; OEM terms apply. PawnIO's license text ships in `PawnIO\COPYING.txt`. Vendor GPU libraries (`nvidia-smi`,
@@ -39,26 +39,27 @@ and setup rerun. The setup helper (`afterInstall`) runs on both first install an
 file and repair the AcpiBridge/CCDCHUService driver components; the private DCHU file is installed with the app and is
 never replaced from the older copy inside the AcpiBridge1 driver package.
 
-Before any driver action runs, setup calls `ClevoOpenControl.SetupHelper.exe --check-acpi`. The helper reads the
-hardware IDs from the bundled `AcpiBridge.Inf` and `AcpiBridge1.Inf`, requires both `ACPI\CLV0001` and `ACPI\CLV0002`
-in the PnP registry, and otherwise shows an unsupported-hardware notice, fails the action and makes FluentSetup roll
-back the installed files, shortcuts and registration. The check itself writes no logs or user data files.
+Before driver setup, `ClevoOpenControl.SetupHelper.exe --check-acpi` requires at least one present
+`ACPI\CLV0001` or `ACPI\CLV0002` device. An unbound device qualifies; a stale registry entry does not.
+No matching device or a failed query stops installation before driver changes. The check itself writes
+no logs or user data. Both original driver packages ship unchanged, regardless of the machine used to build COC.
 
 ## Installer actions
 
 - Installs the app, setup helper and dependencies into `%ProgramFiles%\Clevo Open Control`.
 - Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` first; missing ACPI hardware cancels and rolls back the install.
 - Runs `ClevoOpenControl.SetupHelper.exe --silent` to check the app-private `DCHU\InsydeDCHU.dll`, the
-  `ACPI\CLV0001` and `ACPI\CLV0002` devices and their drivers, `CCDCHUService` and PawnIO (Intel CPUs and
+  detected bridges and their drivers, `CCDCHUService` for CLV0002 and PawnIO (Intel CPUs and
   AMD family 17h–1Ah CPUs). The older `InsydeDCHU.dll` inside `drivers\AcpiBridge1` is installed only for
   `CCDCHUService` and is not used to replace the app-private copy.
 - Installs PawnIO when missing, updates it when older and skips it when current; other CPU platforms skip PawnIO
   because no matching telemetry module is bundled. The installer minimum is Windows 10 build 17763 (1809);
   `pnputil /add-driver` requires Windows 10 1607+ and the app's GPU restart feature requires Windows 10 2004+.
-- Handles AcpiBridge and AcpiBridge1 independently, installing newer matching drivers and removing strictly older
-  leftover packages with the same original INF name.
-- Treats exit code 3010 and "restart required" output as success and reports that Windows must restart.
-- Registers the elevated `ClevoOpenControl` Task Scheduler logon task.
+- Verifies each present binding independently. A restart request defers cleanup until a subsequent check.
+- Checks for older packages of the same driver family even when no update is needed. Only verified, unused
+  packages older than the current binding qualify. Windows can refuse removal; setup does not force it,
+  uninstall devices or disable Windows Update.
+- Applies the selected elevated logon task preference once per install or upgrade.
 - Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`; in-place updates keep settings and trend history.
 
 The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
