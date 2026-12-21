@@ -1,3 +1,6 @@
+## 0.0.5.7
+- Keep Windows event notifications until direct Fn events are ready. Retry failed enable and readiness checks on reconnection.
+
 ## 0.0.5.6
 - Share DCHU buffer 12 for less than 75 ms and invalidate it before writes and on suspend or resume. Failed commands no longer suppress recovery writes.
 

@@ -266,30 +266,39 @@ public sealed partial class HardwareService
     }
 
     /// <summary>Adjusts keyboard backlight brightness by a delta using the lighting backend.</summary>
-    public bool TryAdjustKeyboardBrightness(int delta, out int brightness)
+    public bool TryAdjustKeyboardBrightness(int delta, out int brightness) =>
+        TryAdjustKeyboardBrightness(delta, out brightness, out _);
+
+    /// <summary>When only persistence fails, brightness is the level already applied to the keyboard.</summary>
+    public bool TryAdjustKeyboardBrightness(int delta, out int brightness, out bool preferenceNotSaved)
     {
-        lock (_hardwareWriteGate) { return TryAdjustKeyboardBrightnessCore(delta, out brightness); }
+        lock (_hardwareWriteGate) { return TryAdjustKeyboardBrightnessCore(delta, out brightness, out preferenceNotSaved); }
     }
 
-    private bool TryAdjustKeyboardBrightnessCore(int delta, out int brightness)
+    private bool TryAdjustKeyboardBrightnessCore(int delta, out int brightness, out bool preferenceNotSaved)
     {
+        preferenceNotSaved = false;
         brightness = 0;
         if (!Capabilities.HasKeyboardLed) return false;
         int max = Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
         if (AppEnvironment.IsSafeMode) { brightness = Math.Clamp(_mockKeyboard.Brightness + delta, 0, max); _mockKeyboard.Brightness = brightness; return true; }
         var state = ReadKeyboardState();
         brightness = Math.Clamp(state.Brightness + delta, 0, max);
-        bool ok = SetKeyboardBrightness(brightness);
-        if (ok)
+        if (state.Brightness == brightness && state.Enabled == (brightness > 0)) return true;
+        return ApplyFnBrightness(brightness, SetKeyboardBrightnessCore, _settings.Update, out preferenceNotSaved);
+    }
+
+    internal static bool ApplyFnBrightness(int value, Func<int, bool> write, Func<Action<AppSettings>, bool> update,
+        out bool preferenceNotSaved)
+    {
+        preferenceNotSaved = false;
+        if (!write(value)) return false;
+        preferenceNotSaved = !update(s =>
         {
-            int value = brightness;
-            _settings.Update(s =>
-            {
-                s.Keyboard.Brightness = value;
-                s.Keyboard.Enabled = value > 0;
-            });
-        }
-        return ok;
+            s.Keyboard.Brightness = value;
+            s.Keyboard.Enabled = value > 0;
+        });
+        return !preferenceNotSaved;
     }
 
     // Touchpad toggle input structures (WH_KEYBOARD_LL style SendInput).

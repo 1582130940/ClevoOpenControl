@@ -38,7 +38,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Internal display mode | `QueryDisplayConfig` active internal path + `EnumDisplaySettingsEx` | Resolution/refresh controls disabled when the internal panel is off or unavailable |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
-| Fn hotkeys | Clevo ACPI bridge present; `ACPI\CLV0001` event device or `CCDCHUService` `OutLog` | Hotkey actions unavailable |
+| Fn hotkeys | ACPI bridge and DCHU. COC enumerates the event interface and checks registration before using it. | Falls back to `PowerBIOSServer_Out` notifications in `OutLog` when available |
 
 All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CLV0001`/`CLV0002`
 or PCI subsystem vendor `0x1558`) in addition to each feature's own capability bit. No

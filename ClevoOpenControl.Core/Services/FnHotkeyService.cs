@@ -21,7 +21,7 @@ public sealed class FnHotkeyEventArgs : EventArgs
 /// upper bits are data (arithmetic shift). BIOS event delivery is enabled through DCHU 0x46
 /// at startup, after reconnect and after resume. No PowerShell, WMI subscription or log writes.
 /// </summary>
-public sealed class FnHotkeyService : IDisposable
+public sealed partial class FnHotkeyService : IDisposable
 {
     private const string LogName = "OutLog";
     private const string SourceName = "PowerBIOSServer_Out";
@@ -32,6 +32,7 @@ public sealed class FnHotkeyService : IDisposable
     private CancellationTokenSource? _cts;
     private Thread? _thread;
     private bool _disposed;
+    private bool _restart;
 
     public event EventHandler<FnHotkeyEventArgs>? HotkeyReceived;
     public bool IsRunning { get; private set; }
@@ -51,216 +52,150 @@ public sealed class FnHotkeyService : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || IsRunning) return IsRunning;
-            if (AppEnvironment.IsSafeMode) { StatusText = "Safe mode"; return false; }
-            if (!ClevoHardware.DeviceExists(ClevoHardware.AcpiBridgeId) &&
-                !ClevoHardware.DeviceExists(ClevoHardware.AcpiBridge1Id))
-            {
-                StatusText = "Clevo ACPI bridge not detected";
-                return false;
-            }
-            // BIOS Fn events are only delivered after cmd 0x46 (value 0) enables them. This
-            // is a harmless idempotent write on the Clevo bridge; reissued after resume and
-            // after the direct ACPI listener reconnects because firmware forgets it on sleep.
-            try { DchuProtocol.TryEnableKeyEvents(); } catch { }
-            // OutLog is only the fallback when the direct ACPI event device is unavailable
-            // (for example while CCDCHUService holds it exclusively), so do not block the
-            // direct listener when the OutLog key is absent after removing Control Center.
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            var thread = new Thread(() => Run(cts.Token)) { IsBackground = true, Name = "ClevoFnHotkeys" };
-            _thread = thread;
-            IsRunning = true;
-            thread.Start();
+            if (_disposed || AppEnvironment.IsSafeMode) return false;
+            if (_thread is not null) return !_cts!.IsCancellationRequested;
+            var cts = _cts = new CancellationTokenSource();
+            _thread = new Thread(() => Run(cts)) { IsBackground = true, Name = "ClevoFnHotkeys" };
+            _thread.Start();
             return true;
         }
     }
 
-    /// <summary>Re-registers the ACPI event handle after sleep and re-enables BIOS Fn events.</summary>
     public void Restart()
     {
-        Stop();
-        Start();
+        lock (_gate)
+        {
+            if (_disposed) return;
+            if (_thread is null) { Start(); return; }
+            _restart = true;
+            _cts!.Cancel();
+        }
     }
 
     public void Stop()
     {
         Thread? thread;
-        CancellationTokenSource? cts;
         lock (_gate)
         {
-            if (!IsRunning && _thread is null && _cts is null) return;
-            try { _cts?.Cancel(); } catch { }
+            _restart = false;
+            _cts?.Cancel();
             thread = _thread;
-            cts = _cts;
-            _thread = null;
-            _cts = null;
-            IsRunning = false;
         }
-        bool joined = thread is null;
-        if (thread is not null)
-        {
-            try { thread.Join(1500); joined = !thread.IsAlive; } catch { joined = false; }
-        }
-        // A timed-out worker may still poll its token; keep the CTS alive until it exits.
-        if (joined) { try { cts?.Dispose(); } catch { } }
+        if (thread != Thread.CurrentThread) thread?.Join(1500);
     }
 
-    private void Run(CancellationToken token)
+    private void Run(CancellationTokenSource cts)
     {
-        // Prefer the ACPI bridge event device directly: the OEM DCHUService only mirrors
-        // notifications into OutLog while its own event worker is alive, which is not
-        // guaranteed (it opens the device exclusively and never retries on failure).
-        // When DCHUService is alive it holds the device exclusively, our open fails and
-        // the OutLog observer below takes over as before.
-        if (TryRunAcpiDevice(token)) return;
-        if (token.IsCancellationRequested) return;
-        RunOutLog(token);
-    }
-
-    private const string AcpiDevicePath = @"\\?\ACPI#CLV0001#1#{86994c74-ad43-4812-b7e7-0c420b5c5fd7}";
-    private const uint IoctlAcpiBiosWaitEvent = 3286020;
-    private const uint IoctlAcpiBiosGetNotifyValue = 3286024;
-    private const uint WaitObject0 = 0;
-    private const uint WaitTimeout = 0x102;
-
-    private bool TryRunAcpiDevice(CancellationToken token)
-    {
-        IntPtr device = IntPtr.Zero;
-        IntPtr waitHandle = IntPtr.Zero;
-        bool opened = false;
+        var token = cts.Token;
         try
         {
-            device = CreateFileW(AcpiDevicePath, FileAccess.ReadWrite, FileShare.None,
-                IntPtr.Zero, FileMode.Open, FileOptions.None, IntPtr.Zero);
-            if (device == IntPtr.Zero || device == new IntPtr(-1))
-            {
-                StatusText = "OutLog fallback";
-                return false;
-            }
-            opened = true;
-            waitHandle = CreateEvent(IntPtr.Zero, true, false, null);
-            if (waitHandle == IntPtr.Zero) return false;
-
-            // Same readiness flag the OEM DCHUService writes while its event worker is active.
-            try { DchuProtocol.WriteAppByte(1, 12, 1); } catch { }
-            // Also re-arm Fn event delivery when the listener reconnects after sleep/device loss.
-            try { DchuProtocol.TryEnableKeyEvents(); } catch { }
-
-            var wait = new AcpiHsaWaitEvent { HsaEvent = waitHandle };
-            uint returned = 0;
-            DeviceIoControlWait(device, IoctlAcpiBiosWaitEvent, ref wait,
-                Marshal.SizeOf<AcpiHsaWaitEvent>(), IntPtr.Zero, 256, out returned, IntPtr.Zero);
-
-            StatusText = "ACPI events";
+            using var connection = new FnHotkeyConnection(DchuProtocol.TryEnableKeyEvents,
+                value => DchuProtocol.WriteAppByte(1, 12, value));
+            int failures = 0;
+            long retry = 0;
             while (!token.IsCancellationRequested)
             {
-                uint waitResult = WaitForSingleObject(waitHandle, 250);
-                if (waitResult == WaitTimeout) continue;
-                if (waitResult != WaitObject0) break;
-                ResetEvent(waitHandle);
-                long value = 0;
-                uint bytes = 0;
-                if (!DeviceIoControlRead(device, IoctlAcpiBiosGetNotifyValue, IntPtr.Zero, 0,
-                        ref value, sizeof(long), out bytes, IntPtr.Zero))
+                try
+                {
+                    if (connection.Source?.IsDirect != true && Environment.TickCount64 >= retry)
+                    {
+                        foreach (string path in InterfacePaths())
+                            if (connection.TryAttach(new AcpiSource(path), token)) break;
+                        retry = Environment.TickCount64 + FnHotkeyConnection.BackoffMs(failures++);
+                    }
+                    if (connection.Source is null && IsLogAvailable())
+                        connection.TryAttach(new LogSource(), token);
+                    var source = connection.Source;
+                    IsRunning = source is not null;
+                    StatusText = source?.StatusText ?? "Fn events unavailable";
+                    if (connection.EnableFailed) StatusText += " (BIOS enable failed)";
+                    if (source is null)
+                    {
+                        token.WaitHandle.WaitOne(FnHotkeyConnection.BackoffMs(failures));
+                        continue;
+                    }
+                    int timeout = source.IsDirect ? 30000 : (int)Math.Clamp(retry - Environment.TickCount64, 1, 2000);
+                    if (source.Pump(token, timeout, raw =>
+                    {
+                        if (!token.IsCancellationRequested) Raise(raw & 0xFF, raw >> 8, raw);
+                    }))
+                    {
+                        if (source.IsDirect) failures = 0;
+                        continue;
+                    }
+                    connection.Disconnect(bridgeLost: source.IsDirect && !InterfacePaths().Any());
+                }
+                catch (Exception ex)
+                {
+                    AppEnvironment.Log("Fn event subscription failed", ex);
+                    connection.Disconnect();
+                }
+                IsRunning = false;
+                StatusText = "Fn events reconnecting";
+                token.WaitHandle.WaitOne(250);
+            }
+        }
+        catch (Exception ex) { AppEnvironment.Log("Fn listener stopped", ex); }
+        finally
+        {
+            lock (_gate)
+            {
+                IsRunning = false;
+                _thread = null;
+                _cts = null;
+                cts.Dispose();
+                if (_restart && !_disposed) { _restart = false; Start(); }
+            }
+        }
+    }
+
+    private sealed class LogSource : IFnHotkeySource
+    {
+        private readonly AutoResetEvent _changed = new(false);
+        private IntPtr _handle;
+        private uint _cursor;
+        private byte[] _buffer = new byte[65536];
+        private bool _notify;
+        public bool IsDirect => false;
+        public string StatusText => "OutLog fallback";
+
+        public bool Register()
+        {
+            _handle = OpenEventLogW(null, LogName);
+            if (_handle == IntPtr.Zero) return false;
+            _notify = NotifyChangeEventLog(_handle, _changed.SafeWaitHandle);
+            return TryExtent(_handle, out _, out _cursor);
+        }
+
+        public bool Pump(CancellationToken token, int timeout, Action<int> receive)
+        {
+            if (WaitHandle.WaitAny([token.WaitHandle, _changed], _notify ? timeout : Math.Min(timeout, 500)) == 0) return true;
+            if (!TryExtent(_handle, out uint oldest, out uint end)) return false;
+            if (_cursor < oldest || _cursor > end) _cursor = end;
+            while (_cursor < end && !token.IsCancellationRequested)
+            {
+                if (!ReadEventLogW(_handle, EventLogSeekRead | EventLogForwardsRead, _cursor, _buffer,
+                    (uint)_buffer.Length, out uint read, out uint needed))
+                {
+                    if (Marshal.GetLastWin32Error() != 122 || needed <= _buffer.Length || needed > 1048576) return false;
+                    _buffer = new byte[needed];
                     continue;
-                int raw = unchecked((int)value);
-                Raise(raw & 0xFF, raw >> 8, raw);
+                }
+                uint before = _cursor;
+                ParseRecords(_buffer, read, token, ref _cursor, receive);
+                if (_cursor <= before) return false;
             }
             return true;
         }
-        catch (Exception ex)
+
+        public void Dispose()
         {
-            AppEnvironment.Log("Fn hotkeys: ACPI event listener failed", ex);
-            return false;
-        }
-        finally
-        {
-            if (opened)
-            {
-                try { DchuProtocol.WriteAppByte(1, 12, 0); } catch { }
-            }
-            if (waitHandle != IntPtr.Zero) CloseHandle(waitHandle);
-            if (opened) CloseHandle(device);
+            if (_handle != IntPtr.Zero) CloseEventLog(_handle);
+            _changed.Dispose();
         }
     }
 
-    private void RunOutLog(CancellationToken token)
-    {
-        IntPtr handle = IntPtr.Zero;
-        try
-        {
-            handle = OpenEventLogW(null, LogName);
-            if (handle == IntPtr.Zero)
-            {
-                StatusText = "OutLog open failed";
-                AppEnvironment.Log("Fn hotkeys: OpenEventLog(OutLog) failed: " + Marshal.GetLastWin32Error());
-                return;
-            }
-            uint cursor = 0;
-            bool initialized = false;
-            var buffer = new byte[65536];
-            while (!token.IsCancellationRequested)
-            {
-                if (!TryExtent(handle, out var oldest, out var end))
-                {
-                    Thread.Sleep(500);
-                    continue;
-                }
-                if (!initialized)
-                {
-                    cursor = end; // start at the current end: never replay pre-subscription records
-                    initialized = true;
-                }
-                else if (cursor < oldest || cursor > end)
-                {
-                    // Log was cleared or wrapped; reset to current end without replaying.
-                    cursor = end;
-                }
-                if (cursor < end)
-                {
-                    uint read = 0;
-                    if (ReadEventLogW(handle, EventLogSeekRead | EventLogForwardsRead, cursor, buffer, (uint)buffer.Length, out read, out var needed))
-                    {
-                        ParseRecords(buffer, read, token, ref cursor);
-                    }
-                    else
-                    {
-                        int err = Marshal.GetLastWin32Error();
-                        if (err == 38) // ERROR_HANDLE_EOF
-                        {
-                            cursor = end;
-                        }
-                        else if (err == 122 && needed > buffer.Length && needed <= 1024 * 1024)
-                        {
-                            buffer = new byte[needed];
-                        }
-                        else
-                        {
-                            AppEnvironment.Log($"Fn hotkeys: ReadEventLog failed ({err})");
-                            initialized = false;
-                            Thread.Sleep(500);
-                        }
-                    }
-                }
-                else
-                {
-                    Thread.Sleep(80);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            AppEnvironment.Log("Fn hotkeys: worker stopped", ex);
-        }
-        finally
-        {
-            if (handle != IntPtr.Zero) CloseEventLog(handle);
-            IsRunning = false;
-        }
-    }
-
-    private void ParseRecords(byte[] buffer, uint bytesRead, CancellationToken token, ref uint cursor)
+    internal static void ParseRecords(byte[] buffer, uint bytesRead, CancellationToken token, ref uint cursor, Action<int> receive)
     {
         int offset = 0;
         int length = (int)bytesRead;
@@ -270,7 +205,8 @@ public sealed class FnHotkeyService : IDisposable
             int recordLength = BitConverter.ToInt32(buffer, offset);
             if (recordLength < 64 || recordLength > length - offset) break;
             uint recordNumber = BitConverter.ToUInt32(buffer, offset + 8);
-            if (recordNumber != cursor) { cursor = recordNumber; }
+            if (recordNumber < cursor) break;
+            cursor = recordNumber;
             int numStrings = BitConverter.ToUInt16(buffer, offset + 26);
             int stringOffset = BitConverter.ToInt32(buffer, offset + 36);
             if (stringOffset > 56 && stringOffset < recordLength)
@@ -283,10 +219,8 @@ public sealed class FnHotkeyService : IDisposable
                         int.TryParse(value.AsSpan(7), out int raw) &&
                         raw.ToString() == value[7..])
                     {
-                        int code = raw & 0xFF;
-                        int data = raw >> 8;
                         cursor++;
-                        Raise(code, data, raw);
+                        receive(raw);
                         offset += recordLength;
                         continue;
                     }
@@ -311,11 +245,13 @@ public sealed class FnHotkeyService : IDisposable
         int pos = start;
         while (pos + 1 < end)
         {
-            char c = (char)(buffer[pos] | (buffer[pos + 1] << 8));
+            if (buffer[pos] == 0 && buffer[pos + 1] == 0)
+            {
+                value = Encoding.Unicode.GetString(buffer, start, pos - start);
+                return true;
+            }
             pos += 2;
-            if (c == '\0') { return true; }
-            value += c;
-            if (value.Length > 4096) return false;
+            if (pos - start > 8192) return false;
         }
         return false;
     }
@@ -324,10 +260,7 @@ public sealed class FnHotkeyService : IDisposable
     {
         oldest = 0;
         end = 0;
-        if (!GetNumberOfEventLogRecords(handle, out uint count))
-        {
-            count = 0;
-        }
+        if (!GetNumberOfEventLogRecords(handle, out uint count)) return false;
         if (count == 0)
         {
             if (!GetOldestEventLogRecord(handle, out oldest)) oldest = 1;
@@ -349,37 +282,8 @@ public sealed class FnHotkeyService : IDisposable
         Stop();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct AcpiHsaWaitEvent
-    {
-        public IntPtr HsaEvent;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]
-    private static extern IntPtr CreateFileW(string lpFileName, FileAccess dwDesiredAccess, FileShare dwShareMode,
-        IntPtr lpSecurityAttributes, FileMode dwCreationDisposition, FileOptions dwFlagsAndAttributes, IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr CreateEvent(IntPtr lpEventAttributes, bool bManualReset, bool bInitialState, string? lpName);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool ResetEvent(IntPtr hEvent);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
-
-    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "DeviceIoControl")]
-    private static extern bool DeviceIoControlWait(IntPtr hDevice, uint dwIoControlCode,
-        ref AcpiHsaWaitEvent lpInBuffer, int nInBufferSize, IntPtr lpOutBuffer, int nOutBufferSize,
-        out uint lpBytesReturned, IntPtr lpOverlapped);
-
-    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "DeviceIoControl")]
-    private static extern bool DeviceIoControlRead(IntPtr hDevice, uint dwIoControlCode,
-        IntPtr lpInBuffer, int nInBufferSize, ref long lpOutBuffer, int nOutBufferSize,
-        out uint lpBytesReturned, IntPtr lpOverlapped);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool NotifyChangeEventLog(IntPtr log, Microsoft.Win32.SafeHandles.SafeWaitHandle changed);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr OpenEventLogW(string? lpUNCServerName, string lpSourceName);

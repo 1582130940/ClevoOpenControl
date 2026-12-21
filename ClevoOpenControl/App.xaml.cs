@@ -26,6 +26,7 @@ public partial class App : Application
     private bool _ownsMutex;
     private bool _exitRequested;
     private bool _keepFanOnExit;
+    private bool _fnSupported;
     private bool _forceShow;
     private DateTime _lastModeCycleUtc = DateTime.MinValue;
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
@@ -223,6 +224,7 @@ public partial class App : Application
             bool identityChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged;
             bool capabilityChanged = HardwareConfigMigrator.HasCapabilityChanged(settings, caps);
             bool supportedHardware = caps.IsClevoPlatform && caps.HasDchu && hardwareReport.AcpiComplete;
+            _fnSupported = supportedHardware;
             if (supportedHardware && !settings.CcConfigImported)
             {
                 try
@@ -372,7 +374,7 @@ public partial class App : Application
         // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
         // and keep the dashboard in sync; brightness/volume keys are handled by Windows itself.
         AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
-        if (!AppEnvironment.IsSafeMode)
+        if (_fnSupported)
         {
             try { AppServices.FnHotkeys.Start(); }
             catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener start failed", ex); }
@@ -657,7 +659,9 @@ public partial class App : Application
                     {
                         int delta = e.Code is 32 or 129 ? -1 : 1;
                         int level = 0;
-                        bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level));
+                        bool notSaved = false;
+                        bool ok = await Task.Run(() => AppServices.Hardware.TryAdjustKeyboardBrightness(delta, out level, out notSaved));
+                        if (notSaved) AppServices.Osd.Show(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], OsdGlyphs.Lighting);
                         if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
                         break;
                     }
@@ -828,12 +832,11 @@ public partial class App : Application
             bool hasSavedState = savedPower is not null || savedFan is not null;
             _ = Task.Run(() =>
             {
-                // Firmware forgets the Fn event enable (0x46) across sleep, and the ACPI
-                // event handle must be registered again; do both even without fan/power state.
-                try { DchuProtocol.TryEnableKeyEvents(); }
-                catch (Exception ex) { AppEnvironment.Log("Fn events resume enable failed", ex); }
-                try { AppServices.FnHotkeys.Restart(); }
-                catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                if (_fnSupported && !_exitRequested)
+                {
+                    try { AppServices.FnHotkeys.Restart(); }
+                    catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                }
                 if (!hasSavedState) return;
                 try { RestoreStateAfterResume(savedPower, savedFan, controllerWasActive); }
                 catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
