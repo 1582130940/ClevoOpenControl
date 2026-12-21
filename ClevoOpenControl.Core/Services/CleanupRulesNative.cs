@@ -9,18 +9,12 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 internal static class CleanupRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     static CleanupRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_cleanup_is_cc_process_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int IsCcProcessNameNative(byte* text, int length);

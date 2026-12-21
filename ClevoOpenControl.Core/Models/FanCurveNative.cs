@@ -8,8 +8,7 @@ namespace ClevoOpenControl.Models;
 /// </summary>
 internal static class FanCurveNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     private const int MaxPoints = 256;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -18,9 +17,6 @@ internal static class FanCurveNative
         public int Temperature;
         public int Duty;
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_fan_curve_default", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int DefaultPoints(int controlCenter, [Out] NativePoint[] points, int capacity);
@@ -42,9 +38,7 @@ internal static class FanCurveNative
 
     static FanCurveNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
 
     internal static FanCurvePoint[] GetDefaultPoints(bool controlCenter)

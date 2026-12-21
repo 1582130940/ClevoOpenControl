@@ -8,8 +8,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class FanTelemetryNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct FanTelemetry
@@ -30,13 +29,8 @@ internal static class FanTelemetryNative
 
     static FanTelemetryNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_telemetry_plausible_temp", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int PlausibleTempNative(byte value);

@@ -38,8 +38,7 @@ internal struct BatteryDerivedResult
 /// </summary>
 internal static class BatteryRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     private const int MaxCandidates = 16;
     internal const int PolicyOk = 0;
     internal const int PolicyInvalidRange = -1;
@@ -49,13 +48,8 @@ internal static class BatteryRulesNative
 
     static BatteryRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_battery_decode_charge_mode", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int DecodeChargeModeNative(byte* packet, int length,

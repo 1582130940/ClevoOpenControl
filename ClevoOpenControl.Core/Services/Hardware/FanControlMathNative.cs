@@ -8,8 +8,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class FanControlMathNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeFilterState
@@ -26,14 +25,9 @@ internal static class FanControlMathNative
         public double Anchor;
     }
 
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
-
     static FanControlMathNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
 
     [DllImport(Library, EntryPoint = "coc_fan_filter_update", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

@@ -8,18 +8,12 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class FanRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     static FanRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_fan_rule_mode_allowed", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ModeAllowedNative(int powerMode, int fanMode);

@@ -8,17 +8,11 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class DchuProtocolRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
+    private const string Library = NativeRuntime.Library;
 
     static DchuProtocolRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
 
     [DllImport(Library, EntryPoint = "coc_dchu_validate_app_range", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

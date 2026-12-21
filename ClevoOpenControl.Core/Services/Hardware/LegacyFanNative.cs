@@ -10,8 +10,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class LegacyFanNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     internal const int ChannelCount = 3;
     internal const int PointCount = 4;
     internal const int ReadMinLength = 0x28;
@@ -19,13 +18,8 @@ internal static class LegacyFanNative
 
     static LegacyFanNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_legacy_fan_decode", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int DecodeNative(byte* payload, int length, byte* outTemps, byte* outDutyRaw, byte* outPresent);

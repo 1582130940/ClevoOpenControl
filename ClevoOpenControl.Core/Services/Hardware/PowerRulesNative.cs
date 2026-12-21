@@ -9,8 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class PowerRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct PlState
@@ -38,13 +37,8 @@ internal static class PowerRulesNative
 
     static PowerRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_power_decode_app_state", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int DecodeAppStateNative(byte* pl1, byte* pl2, byte* time, out PlState state);

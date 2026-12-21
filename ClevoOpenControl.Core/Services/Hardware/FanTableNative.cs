@@ -8,21 +8,15 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class FanTableNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     internal const int TableSize = 112;
     internal const int PointCount = 10;
     internal const int InvalidTemperatures = -2;
 
     static FanTableNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_fan_table_is_valid", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int IsValidTableNative(byte* data, int length);

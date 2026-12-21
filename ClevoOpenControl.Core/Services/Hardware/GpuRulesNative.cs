@@ -9,8 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class GpuRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     private const int StackBufferLimit = 1024;
 
     private enum Rule
@@ -24,13 +23,8 @@ internal static class GpuRulesNative
 
     static GpuRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_gpu_is_virtual_name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int IsVirtualNameNative(byte* text, int length);

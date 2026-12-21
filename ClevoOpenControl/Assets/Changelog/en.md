@@ -1,3 +1,6 @@
+## 0.0.5.19
+- Check native library compatibility once before using the shared hardware rules.
+
 ## 0.0.5.18
 - Extend offline previews to cover white backlight levels, RGB zones, missing devices, per-class sliders and mixed AC/battery settings.
 

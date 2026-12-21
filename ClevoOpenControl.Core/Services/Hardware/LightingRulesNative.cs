@@ -9,20 +9,14 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class LightingRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
     internal const int PerKeyMatrixSize = 384;
     internal const int MultiZonePayloadSize = 37;
 
     static LightingRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_lighting_per_key_matrix_offset", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int PerKeyMatrixOffsetNative(int ledIndex);

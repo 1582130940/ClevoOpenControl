@@ -9,8 +9,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class HardwareRulesNative
 {
-    private const string Library = "coc_native";
-    private const uint ExpectedAbiVersion = 21;
+    private const string Library = NativeRuntime.Library;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct EnvironmentResult
@@ -27,13 +26,8 @@ internal static class HardwareRulesNative
 
     static HardwareRulesNative()
     {
-        uint version = AbiVersion();
-        if (version != ExpectedAbiVersion)
-            throw new InvalidOperationException($"coc_native ABI mismatch: expected {ExpectedAbiVersion}, got {version}.");
+        NativeRuntime.EnsureCompatible();
     }
-
-    [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern uint AbiVersion();
 
     [DllImport(Library, EntryPoint = "coc_hw_core_id_index", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int CoreIdIndexNative(byte* text, int length);
