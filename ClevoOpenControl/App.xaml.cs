@@ -214,16 +214,14 @@ public partial class App : Application
         }
 
         await AppServices.Hardware.InitializeAsync();
+        bool replayProfile = false;
         if (!AppEnvironment.IsSafeMode)
         {
             var caps = AppServices.Hardware.Capabilities;
             var hardwareReport = HardwareEnvironment.Evaluate(caps,
                 settings.LastHardwareModel, settings.LastHardwareBoard, settings.LastHardwareAcpi);
-            string capabilitySignature = HardwareConfigMigrator.BuildCapabilitySignature(caps);
-            bool hadCapabilitySnapshot = !string.IsNullOrWhiteSpace(settings.LastHardwareCapabilitySignature);
-            bool capabilityChanged = hadCapabilitySnapshot &&
-                !string.Equals(settings.LastHardwareCapabilitySignature, capabilitySignature, StringComparison.Ordinal);
-            bool hardwareChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged || capabilityChanged;
+            bool identityChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged;
+            bool capabilityChanged = HardwareConfigMigrator.HasCapabilityChanged(settings, caps);
             bool supportedHardware = caps.IsClevoPlatform && caps.HasDchu && hardwareReport.AcpiComplete;
             if (supportedHardware && !settings.CcConfigImported)
             {
@@ -253,36 +251,37 @@ public partial class App : Application
                     AppEnvironment.Log("CC shield restore pending: " + string.Join("; ", restored.Errors));
             }
             HardwareConfigMigrationResult? migration = null;
-            if (hardwareChanged && supportedHardware)
+            var previous = settings;
+            replayProfile = supportedHardware && caps.CanMigrateHardwareSettings;
+            bool bridgeChanged = !hardwareReport.CurrentAcpiIds.SequenceEqual(hardwareReport.PreviousAcpiIds,
+                StringComparer.OrdinalIgnoreCase);
+            if (replayProfile && HardwareConfigMigrator.ShouldMigrate(settings, caps, identityChanged || bridgeChanged))
             {
+                replayProfile = false;
                 try
                 {
-                    var chargeInfo = caps.HasBatteryChargeMode ? AppServices.Hardware.GetChargeModeInfo() : null;
-                    migration = HardwareConfigMigrator.Migrate(settings, caps, chargeInfo,
-                        settings.LastLegacyFanTable, hadCapabilitySnapshot);
-                    if (migration.Changed)
-                        AppEnvironment.Log("Hardware configuration migrated: " +
-                            string.Join(", ", migration.Changes.Select(c => c.Key)));
+                    HardwareConfigMigrationResult? prepared = null;
+                    replayProfile = await Task.Run(() => AppServices.Settings.TryCommit(candidate =>
+                    {
+                        prepared = HardwareConfigMigrator.PrepareSnapshot(candidate, caps, hardwareReport);
+                        return prepared is not null;
+                    }));
+                    if (replayProfile)
+                    {
+                        settings = AppServices.Settings.Current;
+                        if (!firstRun || hardwareReport.HadPreviousSnapshot) migration = prepared;
+                    }
+                    else AppEnvironment.Log("Hardware profile not saved; retrying on next launch");
                 }
                 catch (Exception ex) { AppEnvironment.Log("Hardware configuration migration failed", ex); }
             }
-            ShowHardwareNoticeIfNeeded(hardwareReport, settings, migration, capabilityChanged);
-            settings.LastHardwareModel = caps.Model ?? string.Empty;
-            settings.LastHardwareBoard = caps.BoardName ?? string.Empty;
-            settings.LastHardwareAcpi = ClevoHardware.BuildSignature(hardwareReport.CurrentAcpiIds);
-            if (supportedHardware)
-            {
-                settings.LastHardwareCapabilitySignature = capabilitySignature;
-                settings.LastLegacyFanTable = caps.HasLegacyFanTable;
-                settings.LastLegacyChargeMode = caps.BatteryChargeModeIsLegacy;
-            }
-            AppServices.Settings.Save();
+            ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
         { Paused = true, GpuSensorEnhancementEnabled = settings.GpuSensorEnhancement };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
-        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
+        if (replayProfile && AppServices.Hardware.Capabilities.HasFanControl)
         {
             try
             {
@@ -313,8 +312,8 @@ public partial class App : Application
             }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
-        if (!AppEnvironment.IsSafeMode) FanHandoffService.CancelRestore();
-        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasKeyboardLed)
+        if (replayProfile) FanHandoffService.CancelRestore();
+        if (replayProfile && AppServices.Hardware.Capabilities.HasKeyboardLed)
         {
             // FnKey/CC re-arm the keyboard idle-off timer at startup; this also wakes the
             // keyboard lighting MCU from its sleep state so HID lighting commands take effect.

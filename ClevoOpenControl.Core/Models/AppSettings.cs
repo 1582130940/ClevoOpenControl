@@ -55,6 +55,10 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<int, FanCurve> LegacyFanCurves { get; set; } = CreateDefaultLegacyFanCurves();
 
+    /// <summary>Inactive per-mode edits that cannot be represented by the current fan table.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FanCurveArchive? FanCurveArchive { get; set; }
+
     /// <summary>Single-curve settings used before 0.0.1.9; migrated into every power mode on load.</summary>
     [JsonPropertyName("CustomFanCurves")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -86,8 +90,6 @@ public sealed class AppSettings
     public string LastHardwareCapabilitySignature { get; set; } = string.Empty;
     /// <summary>Previous fan table format (false = 10-point, true = classic 4-point) for migration direction.</summary>
     public bool LastLegacyFanTable { get; set; }
-    /// <summary>Previous battery charge interface (true = legacy DCHU 118) for migration diagnostics.</summary>
-    public bool LastLegacyChargeMode { get; set; }
     public string LastNotifiedVersion { get; set; } = string.Empty;
     public bool CcConfigImported { get; set; }
     public bool UnsupportedConfigsCleaned { get; set; }
@@ -116,6 +118,10 @@ public sealed class AppSettings
         return result;
     }
 
+    // JSON nulls bypass property initializers, including inside an archived point list.
+    internal static bool HasPoints(FanCurve? curve, int count) =>
+        curve?.Points is { } points && points.Count == count && points.All(p => p is not null);
+
     /// <summary>Returns all fan curves for a power mode, filling missing fans with the built-in template.</summary>
     public Dictionary<int, FanCurve> GetFanCurves(PowerMode mode)
     {
@@ -127,7 +133,7 @@ public sealed class AppSettings
         }
         for (int i = 0; i < 4; i++)
         {
-            if (!curves.TryGetValue(i, out var curve) || curve is null || curve.Points.Count != FanCurve.PointCount)
+            if (!curves.TryGetValue(i, out var curve) || !HasPoints(curve, FanCurve.PointCount))
             {
                 curve = new FanCurve();
                 curves[i] = curve;
@@ -139,7 +145,7 @@ public sealed class AppSettings
     public FanCurve GetFanCurve(PowerMode mode, int fanIndex)
     {
         var curves = GetFanCurves(mode);
-        if (!curves.TryGetValue(fanIndex, out var curve) || curve is null || curve.Points.Count != FanCurve.PointCount)
+        if (!curves.TryGetValue(fanIndex, out var curve) || !HasPoints(curve, FanCurve.PointCount))
         {
             curve = new FanCurve();
             curves[fanIndex] = curve;
@@ -154,7 +160,7 @@ public sealed class AppSettings
         var target = new Dictionary<int, FanCurve>();
         for (int i = 0; i < 4; i++)
         {
-            if (curves.TryGetValue(i, out var curve) && curve is not null && curve.Points.Count == FanCurve.PointCount)
+            if (curves.TryGetValue(i, out var curve) && HasPoints(curve, FanCurve.PointCount))
                 target[i] = curve.Clone();
             else if (existing.TryGetValue(i, out var old) && old is not null)
                 target[i] = old.Clone();
@@ -168,7 +174,7 @@ public sealed class AppSettings
         LegacyFanCurves ??= CreateDefaultLegacyFanCurves();
         for (int i = 0; i < 3; i++)
         {
-            if (!LegacyFanCurves.TryGetValue(i, out var curve) || curve is null || curve.Points.Count != FanCurve.LegacyPointCount)
+            if (!LegacyFanCurves.TryGetValue(i, out var curve) || !HasPoints(curve, FanCurve.LegacyPointCount))
                 LegacyFanCurves[i] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
         }
         return LegacyFanCurves;
@@ -181,12 +187,22 @@ public sealed class AppSettings
         var target = new Dictionary<int, FanCurve>();
         for (int i = 0; i < 3; i++)
         {
-            if (curves.TryGetValue(i, out var curve) && curve is not null && curve.Points.Count == FanCurve.LegacyPointCount)
+            if (curves.TryGetValue(i, out var curve) && HasPoints(curve, FanCurve.LegacyPointCount))
                 target[i] = curve.Clone();
             else if (existing.TryGetValue(i, out var old) && old is not null)
                 target[i] = old.Clone();
         }
         LegacyFanCurves = target;
     }
+}
 
+/// <summary>
+/// Sparse, bounded backup indexed by power mode and physical fan slot. The projected global
+/// table distinguishes a legacy edit from the lossy 10-to-4 conversion on a return trip.
+/// </summary>
+public sealed class FanCurveArchive
+{
+    public Dictionary<PowerMode, Dictionary<int, FanCurve>> CurvesByMode { get; set; } = [];
+    public PowerMode SourceMode { get; set; } = PowerMode.Entertainment;
+    public Dictionary<int, FanCurve> LegacyProjection { get; set; } = [];
 }

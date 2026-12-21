@@ -213,10 +213,10 @@ Screenshots are shared by all README languages and are refreshed only when the i
   **Reset zoom** or double-click to return to the full range. History is stored locally for the selected range,
   expired samples are removed automatically, and uninstall deletes it with user data; nothing is uploaded. After a
   restart, minimize or resume from sleep, a sampling gap leaves only the latest continuous curve.
-- **Hardware migration** — if the model, board or capability set changes between runs, saved settings are
-  converted for the current hardware (10-point ↔ 4-point fan curves and modern ↔ legacy charge thresholds) and
-  settings for unavailable features are reset with a startup notice. Unsupported hardware keeps the existing
-  unsupported/missing hardware notice.
+- **Hardware changes** — COC adapts settings only for confirmed capabilities. On a classic four-point controller it
+  keeps a copy of edited ten-point curves for each power mode. Returning to a ten-point controller restores those
+  curves. Edits to the four-point projection update the mode it came from. A missing reading does not erase the
+  previous thresholds or table. The adapted settings and hardware identity are saved together.
 - **Drivers and uninstall** — the Dashboard and Settings report missing components for detected hardware.
   Run Setup Helper again after a required restart. It keeps the verified current driver and asks Windows to
   remove only older matching packages that are not in use. This does not block future Windows Update downloads.

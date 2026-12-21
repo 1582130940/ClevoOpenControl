@@ -30,6 +30,7 @@ public static class HardwareConfigMigrator
 {
     public const string FanCurveModernToLegacy = "FanCurveModernToLegacy";
     public const string FanCurveLegacyToModern = "FanCurveLegacyToModern";
+    public const string FanCurveArchiveRestored = "FanCurveArchiveRestored";
     public const string FanCurveUnsupportedRemoved = "FanCurveUnsupportedRemoved";
     public const string FanCurveChannelsTrimmed = "FanCurveChannelsTrimmed";
     public const string FanSettingsRemoved = "FanSettingsRemoved";
@@ -44,20 +45,129 @@ public static class HardwareConfigMigrator
     public const string KeyboardLightingAdjusted = "KeyboardLightingAdjusted";
     public const string PerKeyColorsRemoved = "PerKeyColorsRemoved";
     public const string LightBarRemoved = "LightBarRemoved";
+    public const string LightBarAdjusted = "LightBarAdjusted";
 
-    private static readonly int[] LegacyChargeStarts = [40, 50, 60, 70, 80, 90, 95];
-    private static readonly int[] LegacyChargeStops = [50, 60, 70, 80, 90, 100];
+    private const string SignatureVersion = "v=2";
+    private static readonly PowerMode[] Modes = Enum.GetValues<PowerMode>();
     private static readonly int[] LegacyTemperatures = [40, 60, 80, 100];
     private static readonly int[] ModernTemperatures = [35, 40, 45, 50, 55, 60, 65, 70, 80, 90];
 
     /// <summary>
-    /// Builds a compact fingerprint of hardware capabilities that affect saved settings.
-    /// Model/board identity is tracked separately so same-model firmware changes also migrate.
+    /// Compare against the same probe used by Migrate. Missing and pre-versioned snapshots
+    /// need one compatibility pass, even when the machine and board have not changed.
+    /// </summary>
+    public static bool ShouldMigrate(AppSettings settings, HardwareCapabilities caps, bool identityChanged = false)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(caps);
+        return !caps.IsSafeMode && caps.IsClevoPlatform && caps.HasDchu && caps.CanMigrateHardwareSettings &&
+            (identityChanged || !string.Equals(settings.LastHardwareCapabilitySignature,
+                SnapshotSignature(settings, caps), StringComparison.Ordinal));
+    }
+
+    /// <summary>Do not report a new fingerprint format alone as a hardware change.</summary>
+    public static bool HasCapabilityChanged(AppSettings settings, HardwareCapabilities caps)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(caps);
+        string previous = settings.LastHardwareCapabilitySignature;
+        if (string.IsNullOrWhiteSpace(previous) || caps.IsSafeMode || !caps.CanMigrateHardwareSettings)
+            return false;
+        bool legacy = previous.StartsWith("clevo=", StringComparison.Ordinal);
+        string current = SnapshotSignature(settings, caps, legacy);
+        return !string.Equals(previous, current, StringComparison.Ordinal);
+    }
+
+    private static int[] Candidates(IEnumerable<int>? values, int min, int max) =>
+        (values ?? []).Where(n => n >= min && n <= max).Distinct().Order().ToArray();
+
+    // Retain the last confirmed fields for unavailable channels. An unknown field without
+    // a predecessor must also differ from a future confirmed negative result.
+    private static string SnapshotSignature(AppSettings settings, HardwareCapabilities caps, bool legacy = false)
+    {
+        var layout = new FanLayout(caps);
+        string signature = legacy ? BuildLegacySignature(caps) : BuildCapabilitySignature(caps);
+        string[] previous = (settings.LastHardwareCapabilitySignature ?? "").Split(';');
+        return string.Join(";", signature.Split(';').Select(field =>
+        {
+            string key = field[..field.IndexOf('=')];
+            bool known = key switch
+            {
+                "fan4" or "fanPoints" or "fanCurveCh" or "fanCurveMask" =>
+                    !caps.HasFanControl || (!layout.IsIncomplete && layout.FirmwareMask != 0),
+                "pl" => caps.PowerLimitSupportKnown || caps.HasPl1Pl2,
+                "powerModes" or "powerSaving" => caps.PowerModesKnown,
+                "fanOffset" => caps.FanOffsetSupportKnown || caps.HasFanOffsetControl,
+                "fanTurbo" => caps.FanTurboSupportKnown || caps.HasFanTurbo,
+                "kbSleep" => caps.CanMigrateKeyboardSettings && (caps.KeyboardTimerSupportKnown || caps.HasKeyboardSleepTimer),
+                "charge" or "chargeStarts" or "chargeStops" => caps.CanMigrateChargeSettings,
+                "keyboard" or "keyboardLed" or "legacyRgb" or "kbMax" or "kbZones" or "kbLegacyZones"
+                    or "kbPerKey" => caps.CanMigrateKeyboardSettings,
+                "lightBar" => caps.CanMigrateLightBarSettings,
+                _ => true,
+            };
+            return known ? field : previous.FirstOrDefault(old => old.StartsWith(key + "=", StringComparison.Ordinal)) ?? key + "=?";
+        }));
+    }
+
+    internal static HardwareConfigMigrationResult? PrepareSnapshot(AppSettings candidate, HardwareCapabilities caps,
+        HardwareEnvironmentReport report)
+    {
+        if (!report.AcpiComplete || !caps.IsClevoPlatform || !caps.HasDchu || caps.IsSafeMode ||
+            !caps.CanMigrateHardwareSettings) return null;
+        string signature = SnapshotSignature(candidate, caps);
+        bool hadSnapshot = !string.IsNullOrWhiteSpace(candidate.LastHardwareCapabilitySignature);
+        var result = Migrate(candidate, caps, candidate.LastLegacyFanTable, hadSnapshot);
+        if (!string.IsNullOrWhiteSpace(caps.Model)) candidate.LastHardwareModel = caps.Model;
+        if (!string.IsNullOrWhiteSpace(caps.BoardName)) candidate.LastHardwareBoard = caps.BoardName;
+        candidate.LastHardwareAcpi = ClevoHardware.BuildSignature(report.CurrentAcpiIds);
+        candidate.LastHardwareCapabilitySignature = signature;
+        if (!new FanLayout(caps).IsIncomplete && caps.FanCurveChannelMask != 0)
+            candidate.LastLegacyFanTable = caps.HasLegacyFanTable;
+        return result;
+    }
+
+    private static string Bool(bool value) => value ? "1" : "0";
+    private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Stable policy and hardware limits only. Model/board identity is tracked separately;
+    /// telemetry, current settings, probe order and localized labels are not capabilities.
     /// </summary>
     public static string BuildCapabilitySignature(HardwareCapabilities caps)
     {
         ArgumentNullException.ThrowIfNull(caps);
-        static string Bool(bool value) => value ? "1" : "0";
+        var classes = (caps.ProcessorClasses ?? []).Where(c => c is not null)
+            .Select(c => FormattableString.Invariant($"{c.EfficiencyClass}:{c.CoreCount}:{c.MaxMhz}:{Bool(c.IsPerformanceClass)}:{Bool(c.IsEfficiencyClass)}"))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        return string.Join(";", SignatureVersion, BuildLegacySignature(caps),
+            "package=" + Bool(caps.HasPackageChannel),
+            "fanPoints=" + Number(caps.FanCurvePointCount),
+            "fanCurveMask=" + caps.FanCurveChannelMask.ToString("X", CultureInfo.InvariantCulture),
+            "turboSwitch=" + Bool(caps.HasTurboFanSwitch),
+            "noiseless=" + Bool(caps.HasNoiselessMode),
+            "chargeStarts=" + string.Join(",", Candidates(caps.ChargeStartCandidates, 1, 99).Select(Number)),
+            "chargeStops=" + string.Join(",", Candidates(caps.ChargeStopCandidates, 2, 100).Select(Number)),
+            "kbMax=" + Number(caps.KeyboardBrightnessMax),
+            "kbZones=" + Number(caps.MultiZoneCount),
+            "kbLegacyZones=" + Number(caps.LegacyRgbZoneCount),
+            "kbPerKey=" + Bool(caps.HasPerKeyCustomColors),
+            "powerSaving=" + Bool(caps.HasPowerSavingMode),
+            "dtt=" + Bool(caps.HasDtt),
+            "cpuVendor=" + Number((int)caps.CpuVendor),
+            "pState=" + Bool(caps.HasPStateControl),
+            "epp=" + Bool(caps.HasEppControl),
+            "eppMin=" + Number(caps.EppMin),
+            "eppMax=" + Number(caps.EppMax),
+            "eppStep=" + Number(caps.EppIncrement),
+            "maxFreq=" + Bool(caps.HasMaxFrequencyControl),
+            "unpark=" + Bool(caps.HasCoreUnparkControl),
+            "classes=" + string.Join(",", classes));
+    }
+
+    // Preserve the exact unversioned 0.0.4.4 projection for the first comparison after upgrade.
+    private static string BuildLegacySignature(HardwareCapabilities caps)
+    {
         var parts = new[]
         {
             "clevo=" + Bool(caps.IsClevoPlatform),
@@ -86,31 +196,26 @@ public static class HardwareConfigMigrator
     }
 
     /// <summary>
-    /// Migrates saved settings toward the current capability set. Must only be called when a
-    /// supported Clevo platform is present and a previous snapshot (or changed model/board)
-    /// indicates hardware may have changed.
+    /// Migrates a supported platform's saved settings using a single capability snapshot.
+    /// The caller owns platform/ACPI checks and commits the new signature only on success.
     /// </summary>
     public static HardwareConfigMigrationResult Migrate(
         AppSettings settings,
         HardwareCapabilities caps,
-        ChargeModeInfo? chargeInfo,
         bool previousLegacyFanTable,
         bool hadPreviousCapabilitySnapshot)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(caps);
         var result = new HardwareConfigMigrationResult();
-        if (settings.CustomFanCurvesByMode is null)
-            settings.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
-        if (settings.LegacyFanCurves is null)
-            settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
-        if (settings.FanModeByPowerMode is null)
-            settings.FanModeByPowerMode = new FanSelectionByMode();
-        if (settings.Keyboard is null)
-            settings.Keyboard = new KeyboardState();
+        if (caps.IsSafeMode || !caps.CanMigrateHardwareSettings) return result;
 
-        MigrateFanCurves(settings, caps, previousLegacyFanTable, hadPreviousCapabilitySnapshot, result);
-        MigrateChargeSettings(settings, caps, chargeInfo, result);
+        settings.FanModeByPowerMode ??= new FanSelectionByMode();
+        settings.Keyboard ??= new KeyboardState();
+
+        if (!new FanLayout(caps).IsIncomplete)
+            MigrateFanCurves(settings, caps, previousLegacyFanTable, hadPreviousCapabilitySnapshot, result);
+        if (caps.CanMigrateChargeSettings) MigrateChargeSettings(settings, caps, result);
         MigratePowerAndFanSelections(settings, caps, result);
         MigratePowerLimits(settings, caps, result);
         MigrateLightingSettings(settings, caps, result);
@@ -126,150 +231,149 @@ public static class HardwareConfigMigrator
     {
         if (!caps.HasFanControl)
         {
-            bool changed = false;
-            if (HasCustomModernFanCurves(settings))
-            {
-                settings.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
-                changed = true;
-            }
-            if (HasCustomLegacyFanCurves(settings))
-            {
-                settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
-                changed = true;
-            }
-            if (changed) result.Add(FanSettingsRemoved);
+            bool archived = ArchiveModernChannels(settings, 0x0F);
+            bool legacyEdits = settings.GetLegacyFanCurves().Values.Any(c => !IsDefaultLegacyCurve(c));
+            if (legacyEdits) settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
+            if (archived || legacyEdits) result.Add(FanSettingsRemoved);
             return;
         }
 
+        // RPM presence and fan count do not establish which physical slots have writable
+        // curves. An unconfirmed table, including an empty projection, is not evidence of loss.
+        int expectedPoints = caps.HasLegacyFanTable ? FanCurve.LegacyPointCount : FanCurve.PointCount;
+        int mask = caps.FanCurveChannelMask & (caps.HasLegacyFanTable ? 0x07 : 0x0F);
+        if (caps.FanCurvePointCount != expectedPoints || mask == 0) return;
+
+        var legacy = settings.GetLegacyFanCurves();
+        bool legacyCustom = legacy.Values.Any(c => !IsDefaultLegacyCurve(c));
         if (caps.HasLegacyFanTable)
         {
-            bool modernCustom = HasCustomModernFanCurves(settings);
-            bool legacyCustom = HasCustomLegacyFanCurves(settings);
-            // Direction: with a previous snapshot, trust the previous table format. For
-            // installs upgrading from a build without a snapshot, migrate when only the
-            // modern curves hold user edits; otherwise keep the curves already in the
-            // legacy slot.
-            bool convert = modernCustom && (hadPreviousCapabilitySnapshot
-                ? !previousLegacyFanTable
-                : !legacyCustom);
-            bool extraModernChannel = HasCustomModernChannel(settings, 3);
-            if (convert)
+            // With no snapshot prefer edits already in the target format. Otherwise project
+            // one whole power mode, preferring the last mode with edits on a usable channel.
+            var source = FindModernSourceMode(settings, mask);
+            bool convert = source.HasValue && (hadPreviousCapabilitySnapshot ? !previousLegacyFanTable : !legacyCustom);
+            for (int fan = 0; fan < 3; fan++)
             {
-                var sourceMode = FindModernSourceMode(settings);
-                if (sourceMode.HasValue)
+                if ((mask & (1 << fan)) == 0)
                 {
-                    var converted = new Dictionary<int, FanCurve>();
-                    for (int fan = 0; fan < 3; fan++)
-                        converted[fan] = ConvertModernToLegacy(settings.GetFanCurve(sourceMode.Value, fan));
-                    settings.SetLegacyFanCurves(converted);
-                    result.Add(FanCurveModernToLegacy);
+                    settings.FanCurveArchive?.LegacyProjection?.Remove(fan);
+                    if (IsDefaultLegacyCurve(legacy[fan])) continue;
+                    legacy[fan] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                    result.Add(FanCurveChannelsTrimmed);
+                }
+                else if (convert)
+                {
+                    legacy[fan] = ConvertModernToLegacy(settings.GetFanCurve(source!.Value, fan));
                 }
             }
-            if (modernCustom)
-            {
-                // 10-point per-mode curves are not used by legacy firmware.
-                settings.CustomFanCurvesByMode = AppSettings.CreateDefaultFanCurvesByMode();
-                if (!convert) result.Add(FanCurveUnsupportedRemoved);
-            }
-            if (extraModernChannel) result.Add(FanCurveChannelsTrimmed);
 
-            int maxChannels = Math.Clamp(caps.FanCurveChannelCount, 1, 3);
-            var legacy = settings.GetLegacyFanCurves();
-            bool trimmed = false;
-            for (int fan = maxChannels; fan < 3; fan++)
+            if (ArchiveModernChannels(settings, 0x0F))
             {
-                if (IsDefaultLegacyCurve(legacy[fan])) continue;
-                legacy[fan] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
-                trimmed = true;
+                var archive = settings.FanCurveArchive!;
+                archive.SourceMode = source ?? PowerMode.Entertainment;
+                archive.LegacyProjection = legacy.Where(p => p.Key is >= 0 and < 3 && (mask & (1 << p.Key)) != 0)
+                    .ToDictionary(p => p.Key, p => p.Value.Clone());
+                result.Add(convert ? FanCurveModernToLegacy : FanCurveUnsupportedRemoved);
+                if (archive.CurvesByMode.Values.Any(curves => curves.Keys.Any(fan => (mask & (1 << fan)) == 0)))
+                    result.Add(FanCurveChannelsTrimmed);
             }
-            if (trimmed) result.Add(FanCurveChannelsTrimmed);
             return;
         }
 
-        bool legacyEdits = HasCustomLegacyFanCurves(settings);
-        bool modernEdits = HasCustomModernFanCurves(settings);
-        bool convertLegacy = legacyEdits && (hadPreviousCapabilitySnapshot
-            ? previousLegacyFanTable
-            : !modernEdits);
-        if (convertLegacy)
+        bool useLegacy = hadPreviousCapabilitySnapshot ? previousLegacyFanTable : FindModernSourceMode(settings, mask) is null;
+        var saved = settings.FanCurveArchive;
+        for (int fan = 0; fan < 4; fan++)
         {
-            var legacy = settings.GetLegacyFanCurves();
-            var converted = new FanCurve[3];
-            for (int fan = 0; fan < 3; fan++)
-                converted[fan] = ConvertLegacyToModern(legacy[fan]);
-            foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+            if ((mask & (1 << fan)) == 0) continue;
+            bool restored = RestoreModernChannel(settings, fan);
+            if (restored) result.Add(FanCurveArchiveRestored);
+            if (!useLegacy || fan >= 3) continue;
+
+            if (saved?.LegacyProjection?.TryGetValue(fan, out var projected) == true &&
+                AppSettings.HasPoints(projected, FanCurve.LegacyPointCount))
             {
-                var curves = settings.GetFanCurves(mode);
-                for (int fan = 0; fan < 3; fan++)
-                    curves[fan] = converted[fan].Clone();
-                settings.SetFanCurves(mode, curves);
+                // Only the two middle points are user-writable. Do not round-trip the lossy
+                // projection; a genuine edit on legacy updates only the mode that supplied it.
+                if (SameEditablePoints(projected, legacy[fan])) continue;
+                var mode = Enum.IsDefined(saved.SourceMode) ? saved.SourceMode : PowerMode.Entertainment;
+                settings.GetFanCurves(mode)[fan] = ConvertLegacyToModern(legacy[fan]);
             }
-            settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
+            else
+            {
+                if (restored || IsDefaultLegacyCurve(legacy[fan])) continue;
+                var converted = ConvertLegacyToModern(legacy[fan]);
+                foreach (PowerMode mode in Modes) settings.GetFanCurves(mode)[fan] = converted.Clone();
+            }
             result.Add(FanCurveLegacyToModern);
         }
-        else if (legacyEdits)
+        if (saved is not null)
         {
-            // Modern curves already hold the active configuration; legacy data is stale.
+            saved.LegacyProjection = [];
+            if (saved.CurvesByMode is not { Count: > 0 }) settings.FanCurveArchive = null;
+        }
+        if (legacyCustom)
+        {
             settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
-            result.Add(FanCurveUnsupportedRemoved);
+            if (!useLegacy) result.Add(FanCurveUnsupportedRemoved);
+            else if (Enumerable.Range(0, 3).Any(i => (mask & (1 << i)) == 0 && !IsDefaultLegacyCurve(legacy[i])))
+                result.Add(FanCurveChannelsTrimmed);
         }
+        if (ArchiveModernChannels(settings, ~mask)) result.Add(FanCurveChannelsTrimmed);
+    }
 
-        int maxModernChannels = Math.Clamp(caps.FanCount, 1, 4);
-        bool modernTrimmed = false;
-        foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+    private static PowerMode? FindModernSourceMode(AppSettings settings, int mask)
+    {
+        foreach (var mode in Modes.OrderByDescending(m => m == settings.LastPowerMode))
         {
             var curves = settings.GetFanCurves(mode);
-            bool modeChanged = false;
-            for (int fan = maxModernChannels; fan < 4; fan++)
-            {
-                if (IsDefaultModernCurve(curves[fan])) continue;
-                curves[fan] = new FanCurve();
-                modeChanged = true;
-            }
-            if (!modeChanged) continue;
-            settings.SetFanCurves(mode, curves);
-            modernTrimmed = true;
+            for (int fan = 0; fan < 4; fan++)
+                if ((mask & (1 << fan)) != 0 && !IsDefaultModernCurve(curves[fan])) return mode;
         }
-        if (modernTrimmed) result.Add(FanCurveChannelsTrimmed);
-    }
-
-    private static bool HasCustomModernFanCurves(AppSettings settings)
-    {
-        if (HasCustomModernChannel(settings, 0) || HasCustomModernChannel(settings, 1) ||
-            HasCustomModernChannel(settings, 2) || HasCustomModernChannel(settings, 3))
-            return true;
-        return false;
-    }
-
-    private static bool HasCustomModernChannel(AppSettings settings, int fan)
-    {
-        foreach (PowerMode mode in Enum.GetValues<PowerMode>())
-        {
-            var curves = settings.GetFanCurves(mode);
-            if (curves.TryGetValue(fan, out var curve) && !IsDefaultModernCurve(curve)) return true;
-        }
-        return false;
-    }
-
-    private static bool HasCustomLegacyFanCurves(AppSettings settings)
-    {
-        var legacy = settings.GetLegacyFanCurves();
-        return legacy.Values.Any(c => !IsDefaultLegacyCurve(c));
-    }
-
-    private static PowerMode? FindModernSourceMode(AppSettings settings)
-    {
-        if (IsModernModeCustom(settings, settings.LastPowerMode)) return settings.LastPowerMode;
-        foreach (PowerMode mode in Enum.GetValues<PowerMode>())
-            if (IsModernModeCustom(settings, mode)) return mode;
         return null;
     }
 
-    private static bool IsModernModeCustom(AppSettings settings, PowerMode mode)
+    // Archive only edited slots and merge with any still-inaccessible channels from a
+    // previous transition. The active table retains the standard four-slot layout.
+    private static bool ArchiveModernChannels(AppSettings settings, int mask)
     {
-        var curves = settings.GetFanCurves(mode);
-        return curves.Values.Any(c => !IsDefaultModernCurve(c));
+        bool archived = false;
+        foreach (var mode in Modes)
+        {
+            var curves = settings.GetFanCurves(mode);
+            for (int fan = 0; fan < 4; fan++)
+            {
+                if ((mask & (1 << fan)) == 0 || IsDefaultModernCurve(curves[fan])) continue;
+                var archive = settings.FanCurveArchive ??= new FanCurveArchive();
+                archive.CurvesByMode ??= [];
+                if (!archive.CurvesByMode.TryGetValue(mode, out var saved) || saved is null)
+                    archive.CurvesByMode[mode] = saved = [];
+                saved[fan] = curves[fan].Clone();
+                curves[fan] = new FanCurve();
+                archived = true;
+            }
+        }
+        return archived;
     }
+
+    private static bool RestoreModernChannel(AppSettings settings, int fan)
+    {
+        if (settings.FanCurveArchive?.CurvesByMode is not { } archive) return false;
+        bool restored = false;
+        foreach (var mode in Modes)
+        {
+            if (!archive.TryGetValue(mode, out var curves) || curves is null || !curves.Remove(fan, out var curve))
+                continue;
+            if (curves.Count == 0) archive.Remove(mode);
+            if (IsDefaultModernCurve(curve) || !IsDefaultModernCurve(settings.GetFanCurve(mode, fan))) continue;
+            settings.GetFanCurves(mode)[fan] = curve.Clone();
+            restored = true;
+        }
+        return restored;
+    }
+
+    private static bool SameEditablePoints(FanCurve a, FanCurve b) =>
+        a.Points[1].Temperature == b.Points[1].Temperature && a.Points[1].Duty == b.Points[1].Duty &&
+        a.Points[2].Temperature == b.Points[2].Temperature && a.Points[2].Duty == b.Points[2].Duty;
 
     private static bool IsDefaultModernCurve(FanCurve? curve)
     {
@@ -328,7 +432,7 @@ public static class HardwareConfigMigrator
     // Battery charge thresholds: modern package 30/31 <-> legacy DCHU 118
     // ---------------------------------------------------------------------
     private static void MigrateChargeSettings(AppSettings settings, HardwareCapabilities caps,
-        ChargeModeInfo? chargeInfo, HardwareConfigMigrationResult result)
+        HardwareConfigMigrationResult result)
     {
         if (!caps.HasBatteryChargeMode)
         {
@@ -349,24 +453,13 @@ public static class HardwareConfigMigrator
             return;
         }
 
-        int[]? starts = null;
-        int[]? stops = null;
-        if (caps.BatteryChargeModeIsLegacy || chargeInfo?.IsLegacy == true)
-        {
-            starts = LegacyChargeStarts;
-            stops = LegacyChargeStops;
-        }
-        else if (chargeInfo is not null &&
-                 chargeInfo.AllowedStarts.Count > 0 && chargeInfo.AllowedStops.Count > 0)
-        {
-            starts = chargeInfo.AllowedStarts.Distinct().OrderBy(v => v).ToArray();
-            stops = chargeInfo.AllowedStops.Distinct().OrderBy(v => v).ToArray();
-        }
+        var starts = Candidates(caps.ChargeStartCandidates, 1, 99);
+        var stops = Candidates(caps.ChargeStopCandidates, 2, 100);
+        if (starts.Length == 0 || stops.Length == 0 || starts[0] >= stops[^1]) return;
 
         if (settings.BatteryChargeMode == BatteryChargeMode.Recommended)
         {
-            bool supported = (starts is null || starts.Contains(70)) &&
-                             (stops is null || stops.Contains(80));
+            bool supported = starts.Contains(70) && stops.Contains(80);
             if (supported) return;
             if (TrySnapCustom(70, 80, starts, stops, out int customStart, out int customStop))
             {
@@ -400,53 +493,17 @@ public static class HardwareConfigMigrator
         }
     }
 
-    private static bool TrySnapCustom(int start, int stop, int[]? starts, int[]? stops,
+    private static bool TrySnapCustom(int start, int stop, int[] starts, int[] stops,
         out int newStart, out int newStop)
     {
-        int[]? allowedStarts = starts is { Length: > 0 }
-            ? starts.Where(v => v is >= 1 and <= 99).Distinct().OrderBy(v => v).ToArray()
-            : null;
-        int[]? allowedStops = stops is { Length: > 0 }
-            ? stops.Where(v => v is >= 2 and <= 100).Distinct().OrderBy(v => v).ToArray()
-            : null;
-        if (allowedStarts is { Length: 0 }) allowedStarts = null;
-        if (allowedStops is { Length: 0 }) allowedStops = null;
-
-        newStart = allowedStarts is not null
-            ? Nearest(allowedStarts, start)
-            : Math.Clamp(start, 1, 99);
-        newStop = allowedStops is not null
-            ? Nearest(allowedStops, stop)
-            : Math.Clamp(stop, 2, 100);
-        if (newStart < newStop) return true;
-
-        int chosenStart = newStart;
-        int chosenStop = newStop;
-        if (allowedStops is not null)
-        {
-            int higher = allowedStops.FirstOrDefault(v => v > chosenStart);
-            if (higher != 0)
-            {
-                newStop = higher;
-                return true;
-            }
-        }
-        if (allowedStarts is not null)
-        {
-            int lower = allowedStarts.LastOrDefault(v => v < chosenStop);
-            if (lower != 0)
-            {
-                newStart = lower;
-                return true;
-            }
-        }
-        if (allowedStarts is not null || allowedStops is not null) return false;
-        newStart = Math.Clamp(newStop - 1, 1, 99);
+        var best = (from a in starts
+                    from b in stops
+                    where a < b
+                    orderby Math.Abs((long)a - start) + Math.Abs((long)b - stop), a, b
+                    select (a, b)).FirstOrDefault();
+        (newStart, newStop) = best;
         return newStart < newStop;
     }
-
-    private static int Nearest(IReadOnlyList<int> allowed, int target) =>
-        allowed.OrderBy(v => Math.Abs(v - target)).ThenBy(v => v).First();
 
     // ---------------------------------------------------------------------
     // Power modes, fan modes and fan offset
@@ -460,7 +517,7 @@ public static class HardwareConfigMigrator
                 .Select(m => (PowerMode)m)
                 .ToArray()
             : [];
-        if (available.Length > 0)
+        if (caps.PowerModesKnown && available.Length > 0)
         {
             if (!available.Contains(settings.LastPowerMode))
             {
@@ -468,7 +525,7 @@ public static class HardwareConfigMigrator
                 result.Add(PowerModeAdjusted);
             }
         }
-        else if (settings.LastPowerMode != PowerMode.Entertainment)
+        else if (caps.PowerModesKnown && settings.LastPowerMode != PowerMode.Entertainment)
         {
             settings.LastPowerMode = PowerMode.Entertainment;
             result.Add(PowerModeAdjusted);
@@ -478,9 +535,9 @@ public static class HardwareConfigMigrator
         foreach (PowerMode mode in Enum.GetValues<PowerMode>())
         {
             var current = settings.FanModeByPowerMode.Get(mode);
-            bool valid = caps.HasFanControl && available.Contains(mode) &&
+            bool valid = caps.HasFanControl && (!caps.PowerModesKnown || available.Contains(mode)) &&
                          FanRulesNative.IsModeAllowed((int)mode, (int)current);
-            if (valid && current == FanMode.MaxQ && !caps.HasFanTurbo) valid = false;
+            if (valid && current == FanMode.MaxQ && caps.FanTurboSupportKnown && !caps.HasFanTurbo) valid = false;
             if (valid) continue;
             var replacement = current == FanMode.MaxQ && caps.HasFanControl &&
                               available.Contains(mode) &&
@@ -493,7 +550,7 @@ public static class HardwareConfigMigrator
         }
         if (fanModeAdjusted) result.Add(FanModeAdjusted);
 
-        if (!caps.HasFanOffsetControl && (settings.FanOffsetEnabled || settings.FanOffsetPercent != 0))
+        if (caps.FanOffsetSupportKnown && !caps.HasFanOffsetControl && (settings.FanOffsetEnabled || settings.FanOffsetPercent != 0))
         {
             settings.FanOffsetEnabled = false;
             settings.FanOffsetPercent = 0;
@@ -504,7 +561,7 @@ public static class HardwareConfigMigrator
     private static void MigratePowerLimits(AppSettings settings, HardwareCapabilities caps,
         HardwareConfigMigrationResult result)
     {
-        if (!caps.HasPl1Pl2 && (settings.Pl1Watts != 0 || settings.Pl2Watts != 0))
+        if (caps.PowerLimitSupportKnown && !caps.HasPl1Pl2 && (settings.Pl1Watts != 0 || settings.Pl2Watts != 0))
         {
             settings.Pl1Watts = 0;
             settings.Pl2Watts = 0;
@@ -518,64 +575,81 @@ public static class HardwareConfigMigrator
     private static void MigrateLightingSettings(AppSettings settings, HardwareCapabilities caps,
         HardwareConfigMigrationResult result)
     {
-        if (!caps.HasKeyboardLed)
+        if (caps.CanMigrateKeyboardSettings)
         {
-            bool changed = !IsDefaultKeyboardPart(settings.Keyboard) || settings.LastLitKeyboard is not null;
-            if (changed)
+            if (caps.HasKeyboardLed)
+            {
+                NormalizeKeyboard(settings.Keyboard, caps, result);
+                if (settings.LastLitKeyboard is { } last) NormalizeKeyboard(last, caps, result);
+            }
+            else if (!IsDefaultKeyboardPart(settings.Keyboard) || settings.LastLitKeyboard is not null)
             {
                 ResetKeyboardPart(settings.Keyboard);
                 settings.LastLitKeyboard = null;
                 result.Add(KeyboardLightingRemoved);
             }
         }
-        else
-        {
-            bool adjusted = false;
-            if (caps.KeyboardBackend != KeyboardBackend.PerKey &&
-                !IsDefaultPerKeyColors(settings.Keyboard.PerKeyColors))
-            {
-                settings.Keyboard.PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
-                result.Add(PerKeyColorsRemoved);
-            }
-            if (!Enum.IsDefined(typeof(KeyboardEffect), settings.Keyboard.Effect) ||
-                !IsEffectSupported(caps, settings.Keyboard.Effect))
-            {
-                settings.Keyboard.Effect = caps.KeyboardBackend is KeyboardBackend.LegacySingleZone
-                    or KeyboardBackend.LegacyMultiZone or KeyboardBackend.WhiteOnly
-                    ? KeyboardEffect.Custom
-                    : KeyboardEffect.Wave;
-                adjusted = true;
-            }
-            if (caps.KeyboardBackend == KeyboardBackend.WhiteOnly &&
-                settings.Keyboard.Speed != 1)
-            {
-                settings.Keyboard.Speed = 1;
-                adjusted = true;
-            }
-            int maxBrightness = Math.Clamp(caps.KeyboardBrightnessMax, 1, 5);
-            if (settings.Keyboard.Brightness > maxBrightness)
-            {
-                settings.Keyboard.Brightness = maxBrightness;
-                adjusted = true;
-            }
-            if (!caps.HasKeyboardSleepTimer && settings.Keyboard.SleepTimerEnabled)
-            {
-                settings.Keyboard.SleepTimerEnabled = false;
-                adjusted = true;
-            }
-            if (adjusted) result.Add(KeyboardLightingAdjusted);
-        }
-
+        if (!caps.CanMigrateLightBarSettings) return;
+        var state = settings.Keyboard;
         if (!caps.HasLightBar)
         {
-            bool changed = !IsDefaultLightBar(settings.Keyboard) || settings.LastLitLightBar is not null;
-            if (changed)
+            if (!IsDefaultLightBar(state) || settings.LastLitLightBar is not null)
             {
-                ResetLightBarPart(settings.Keyboard);
+                ResetLightBarPart(state);
                 settings.LastLitLightBar = null;
                 result.Add(LightBarRemoved);
             }
+            return;
         }
+        if (!Enum.IsDefined(state.LightBarEffect) || state.LightBarBrightness is < 0 or > 4 ||
+            state.LightBarSpeed is < 1 or > 3 || state.LightBarColor is < 0 or > 0xFFFFFF)
+        {
+            if (!Enum.IsDefined(state.LightBarEffect)) state.LightBarEffect = LightBarEffect.Static;
+            state.LightBarBrightness = Math.Clamp(state.LightBarBrightness, 0, 4);
+            state.LightBarSpeed = Math.Clamp(state.LightBarSpeed, 1, 3);
+            state.LightBarColor &= 0xFFFFFF;
+            result.Add(LightBarAdjusted);
+        }
+        if (settings.LastLitLightBar is { } bar && (!Enum.IsDefined(bar.Effect) ||
+            bar.Brightness is < 1 or > 4 || bar.Speed is < 1 or > 3 || bar.Color is < 0 or > 0xFFFFFF))
+        {
+            if (!Enum.IsDefined(bar.Effect)) bar.Effect = LightBarEffect.Static;
+            bar.Brightness = Math.Clamp(bar.Brightness, 1, 4);
+            bar.Speed = Math.Clamp(bar.Speed, 1, 3);
+            bar.Color &= 0xFFFFFF;
+            result.Add(LightBarAdjusted);
+        }
+    }
+
+    private static void NormalizeKeyboard(KeyboardState state, HardwareCapabilities caps, HardwareConfigMigrationResult result)
+    {
+        if ((!caps.HasPerKeyCustomColors && !IsDefaultPerKeyColors(state.PerKeyColors)) ||
+            state.PerKeyColors is not { Length: 120 })
+        {
+            state.PerKeyColors = new KeyboardState().PerKeyColors;
+            result.Add(PerKeyColorsRemoved);
+        }
+        bool white = caps.KeyboardBackend == KeyboardBackend.WhiteOnly;
+        var effect = Enum.IsDefined(state.Effect) && IsEffectSupported(caps, state.Effect) ? state.Effect
+            : white || caps.LegacyRgbKeyboard ? KeyboardEffect.Custom : KeyboardEffect.Wave;
+        int speed = white ? 1 : Math.Clamp(state.Speed, 1, 3);
+        int level = Math.Clamp(state.Brightness, 0, Math.Clamp(caps.KeyboardBrightnessMax, 1, 5));
+        int seconds = Math.Clamp(state.SleepTimerSeconds, 5, 43200);
+        bool timer = !white && (caps.HasKeyboardSleepTimer || !caps.KeyboardTimerSupportKnown) && state.SleepTimerEnabled;
+        int count = Math.Clamp(Math.Max(caps.MultiZoneCount, caps.LegacyRgbZoneCount), 0, 6);
+        var zones = new KeyboardState().ZoneColors;
+        for (int i = 0; i < count && i < (state.ZoneColors?.Count ?? 0); i++)
+            zones[i] = state.ZoneColors![i] & 0xFFFFFF;
+        if (effect == state.Effect && speed == state.Speed && level == state.Brightness &&
+            seconds == state.SleepTimerSeconds && timer == state.SleepTimerEnabled &&
+            state.ZoneColors is not null && zones.SequenceEqual(state.ZoneColors)) return;
+        state.Effect = effect;
+        state.Speed = speed;
+        state.Brightness = level;
+        state.SleepTimerSeconds = seconds;
+        state.SleepTimerEnabled = timer;
+        state.ZoneColors = zones;
+        result.Add(KeyboardLightingAdjusted);
     }
 
     private static bool IsEffectSupported(HardwareCapabilities caps, KeyboardEffect effect)
