@@ -571,23 +571,17 @@ public partial class App : Application
                     {
                         if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
                         _lastModeCycleUtc = DateTime.UtcNow;
-                        bool ok = false;
-                        PowerMode before = AppServices.Hardware.GetPowerMode();
-                        PowerMode mode = PowerMode.Entertainment;
-                        PowerMode actual = before;
-                        AppServices.FanController?.Deactivate();
-                        await Task.Run(() =>
+                        PowerMode mode = default;
+                        bool ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
+                            AppServices.Hardware.CyclePowerMode(out mode) &&
+                            AppServices.Hardware.TryGetPowerMode(out var actual) && actual == mode);
+                        if (!ok)
                         {
-                            ok = AppServices.Hardware.CyclePowerMode(out mode);
-                            actual = AppServices.Hardware.GetPowerMode();
-                        });
-                        if (!ok || actual != mode)
-                            AppEnvironment.Log($"Fn F3: power mode cycle {before} -> {mode} incomplete (actual={actual}, ok={ok})");
-                        if (!ok && actual == before) return;
-                        if (!ok) mode = actual;
-                        AppServices.Settings.Update(s => s.LastPowerMode = mode);
-                        AppServices.SyncFanController(FanMode.Auto);
-                        AppServices.Osd.Show(loc["Controls.PowerMode"], loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
+                            AppEnvironment.Log("Fn F3: power mode change was not confirmed");
+                            return;
+                        }
+                        bool saved = AppServices.Settings.Update(s => s.LastPowerMode = mode);
+                        AppServices.Osd.Show(loc["Controls.PowerMode"], loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], OsdGlyphs.PowerMode);
                         AppServices.Shell?.OnPowerModeChangedExternally(mode);
                         break;
                     }
@@ -700,16 +694,11 @@ public partial class App : Application
     private async Task ApplyModeFromTrayAsync(PowerMode mode)
     {
         bool ok = false;
-        FanMode appliedFan = FanMode.Auto;
         try
         {
-            AppServices.FanController?.Deactivate();
-            ok = await Task.Run(() =>
-            {
-                bool result = AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var fan);
-                appliedFan = fan;
-                return result;
-            });
+            ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
+                AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var fan) &&
+                AppServices.TrySyncFanController(fan));
         }
         catch (Exception ex) { AppEnvironment.Log("Tray power mode change failed", ex); }
         if (!ok)
@@ -717,9 +706,9 @@ public partial class App : Application
             AppEnvironment.Log($"Tray power mode change failed: {mode}");
             return;
         }
-        AppServices.Settings.Update(s => s.LastPowerMode = mode);
-        AppServices.SyncFanController(appliedFan);
-        AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
+        bool saved = AppServices.Settings.Update(s => s.LastPowerMode = mode);
+        AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"],
+            AppServices.Loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], OsdGlyphs.PowerMode);
         _ = Dispatcher.BeginInvoke(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
     }
 

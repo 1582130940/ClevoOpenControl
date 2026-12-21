@@ -35,9 +35,7 @@ public sealed class CcCompatibilityService
     public sealed class ImportedFanProfile
     {
         public int PowerModeId { get; set; }
-        public int FanId { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public Dictionary<int, byte[]> DutyTemp { get; set; } = [];
+        public Dictionary<int, FanCurve> Curves { get; } = [];
     }
 
     public bool IsControlCenterInstalled()
@@ -131,33 +129,33 @@ public sealed class CcCompatibilityService
             XmlResolver = null,
             MaxCharactersInDocument = 2 * 1024 * 1024,
         });
-        var doc = XDocument.Load(reader);
-        var root = doc.Root;
-        if (root is null) return;
-        foreach (var node in root.Elements())
+        ParseFanXml(XDocument.Load(reader), s);
+    }
+
+    internal static void ParseFanXml(XDocument doc, Snapshot s)
+    {
+        if (doc.Root is null) throw new InvalidDataException("Missing profile_Fan.xml root");
+        foreach (var node in doc.Root.Elements())
         {
-            if (s.FanProfiles.Count >= 256) break;
-            var profile = new ImportedFanProfile
-            {
-                PowerModeId = int.TryParse(node.Attribute("PowerModeID")?.Value, out var pm) ? pm : 0,
-                FanId = int.TryParse(node.Attribute("FanID")?.Value, out var fid) ? fid : 0,
-                Name = node.Attribute("Name")?.Value ?? string.Empty,
-            };
+            if (!node.Elements("CustomFan").Any()) continue;
+            if (s.FanProfiles.Count >= 256 || !int.TryParse(node.Attribute("PowerModeID")?.Value, out var mode) ||
+                mode is < 0 or > 3)
+                throw new InvalidDataException("Invalid fan profile or power mode");
+            var profile = new ImportedFanProfile { PowerModeId = mode };
             foreach (var child in node.Elements("CustomFan"))
             {
-                int module = int.TryParse(child.Attribute("FanModule")?.Value, out var m) ? m : 0;
-                int index = int.TryParse(child.Attribute("index")?.Value, out var idx) ? idx : -1;
-                int duty = int.TryParse(child.Attribute("duty")?.Value, out var d) ? d : 0;
-                int temp = int.TryParse(child.Attribute("temp")?.Value, out var t) ? t : 0;
-                if (index < 0 || index >= FanCurve.PointCount) continue;
-                if (!profile.DutyTemp.TryGetValue(module, out var arr))
-                {
-                    arr = new byte[20];
-                    profile.DutyTemp[module] = arr;
-                }
-                arr[index * 2] = (byte)Math.Clamp(duty, 0, 100);
-                arr[index * 2 + 1] = (byte)Math.Clamp(temp, 0, 120);
+                if (!int.TryParse(child.Attribute("FanModule")?.Value, out var slot) || slot is < 0 or > 3 ||
+                    !int.TryParse(child.Attribute("index")?.Value, out var index) || index is < 0 or >= FanCurve.PointCount ||
+                    !int.TryParse(child.Attribute("duty")?.Value, out var duty) || duty is < 0 or > 100 ||
+                    !int.TryParse(child.Attribute("temp")?.Value, out var temp) || temp is < 0 or > FanCurve.MaxTemperatureC)
+                    throw new InvalidDataException("Invalid fan curve point");
+                if (!profile.Curves.TryGetValue(slot, out var curve))
+                    profile.Curves[slot] = curve = new FanCurve(new FanCurvePoint[FanCurve.PointCount].ToList());
+                if (curve.Points[index] is not null) throw new InvalidDataException("Duplicate fan curve point");
+                curve.Points[index] = new FanCurvePoint { Duty = duty, Temperature = temp };
             }
+            if (profile.Curves.Values.Any(curve => !AppSettings.UsableCurve(curve, false)))
+                throw new InvalidDataException("Incomplete fan curve");
             s.FanProfiles.Add(profile);
         }
     }
@@ -165,6 +163,7 @@ public sealed class CcCompatibilityService
     /// <summary>Merges readable CC values into our settings. Returns true if anything changed.</summary>
     public bool ImportInto(Snapshot s, AppSettings settings)
     {
+        if (s.Warnings.Count != 0) return false;
         bool changed = false;
         if (!string.IsNullOrWhiteSpace(s.Language))
         {
@@ -218,25 +217,13 @@ public sealed class CcCompatibilityService
         if (s.FadeColor is { } fd) { settings.Keyboard.FadeColor = Rgb(fd); changed = true; }
         if (s.StaticColor is { } sc) { settings.Keyboard.DefaultColor = Rgb(sc); changed = true; }
 
-        if (s.FanProfiles.Count > 0)
+        foreach (var profile in s.FanProfiles)
         {
-            foreach (var profile in s.FanProfiles)
+            PowerMode mode = PowerModeExtensions.FromHardware((byte)profile.PowerModeId);
+            foreach (var (slot, curve) in profile.Curves)
             {
-                PowerMode mode = PowerModeExtensions.FromHardware((byte)Math.Clamp(profile.PowerModeId, 0, 3));
-                int fan = profile.FanId is >= 0 and <= 3 ? profile.FanId : 0;
-                foreach (var (module, arr) in profile.DutyTemp)
-                {
-                    if (module is < 0 or > 3) continue;
-                    // FanModule names the physical fan (0..3) inside the power-mode profile.
-                    int fanIndex = module >= 0 ? module : fan;
-                    var curve = settings.GetFanCurve(mode, fanIndex);
-                    for (int i = 0; i < FanCurve.PointCount; i++)
-                    {
-                        curve.Points[i].Duty = arr[i * 2];
-                        curve.Points[i].Temperature = arr[i * 2 + 1];
-                    }
-                    changed = true;
-                }
+                settings.GetFanCurves(mode)[slot] = curve.Normalized();
+                changed = true;
             }
         }
         return changed;

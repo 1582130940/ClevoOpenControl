@@ -544,39 +544,33 @@ public partial class DashboardPage : UserControl
         finally { _loading = previous; }
     }
 
-    private void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PowerModeCombo.SelectedItem is not PowerModeOption option) return;
-        PowerModeCombo.IsEnabled = false;
-        bool ok;
+        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
+        var mode = option.Mode;
+        bool ok = false;
         try
         {
-            _powerMode = option.Mode;
-            AppServices.FanController?.Deactivate();
-            ok = AppServices.Hardware.SetPowerModeWithLinkedFan(_powerMode, out var linkedFan);
+            ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
+                AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var linkedFan) &&
+                AppServices.TrySyncFanController(linkedFan));
             if (ok)
             {
-                AppServices.Settings.Current.LastPowerMode = _powerMode;
-                AppServices.Settings.Save();
-                AppServices.SyncFanController(linkedFan);
+                if (!AppServices.Settings.Update(s => s.LastPowerMode = mode))
+                    FluentDialog.Warn(AppServices.Loc["Common.PreferenceNotSaved"]);
+                AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
             }
         }
-        finally
-        {
-            PowerModeCombo.IsEnabled = true;
-        }
-        if (ok)
-        {
-            AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{_powerMode}"], OsdGlyphs.PowerMode);
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            RefreshPowerModeFromHardware(AppServices.Hardware.GetPowerMode());
-            return;
-        }
-        if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
+        catch (Exception ex) { AppEnvironment.Log("Dashboard power mode change failed", ex); }
+        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
+        if (!ok) WarnFanChange();
+        if (AppServices.Hardware.TryGetPowerMode(out var actual)) RefreshPowerModeFromHardware(actual);
+        else { _loading = true; PowerModeCombo.SelectedItem = null; _loading = false; }
     }
+
+    private static void WarnFanChange() => FluentDialog.Warn(AppServices.Loc[
+        AppServices.Hardware.FanAutoRestorePending ? "Fan.RestoreFailed" : "Common.Failed"]);
 
     public void RefreshPowerModeFromHardware(PowerMode mode)
     {
@@ -597,8 +591,9 @@ public partial class DashboardPage : UserControl
     {
         var loc = AppServices.Loc;
         var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
-        var current = AppServices.Hardware.GetFanMode();
-        if (options.All(o => o.Mode != current))
+        if (!AppServices.CanUseFanProfile(_powerMode)) options.RemoveAll(o => o.Mode == FanMode.Custom);
+        bool known = AppServices.Hardware.TryGetFanMode(out var current);
+        if (known && options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
         bool hasOverlay = (AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo) ||
                           (AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless);
@@ -607,49 +602,26 @@ public partial class DashboardPage : UserControl
         try
         {
             FanModeCombo.ItemsSource = options;
-            FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
+            FanModeCombo.SelectedItem = known ? options.FirstOrDefault(o => o.Mode == current) : null;
             FanRuleNotice.Text = hasOverlay ? loc["Fan.Mode.AutoClearsExtras"] : string.Empty;
             FanRuleNotice.Visibility = hasOverlay ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = previous; }
     }
 
-    private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
-        FanModeCombo.IsEnabled = false;
-        bool ok;
-        try
-        {
-            ok = AppServices.Hardware.ClearFanEnhancements();
-            if (ok)
-            {
-                // Leave the manual C1 scheduler before changing EC mode so a late duty write cannot
-                // override Auto/Max/Silent after the fan mode command is sent.
-                if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
-                ok = AppServices.Hardware.SetFanModeForPowerMode(_powerMode, option.Mode);
-                if (ok)
-                {
-                    if (option.Mode == FanMode.Custom) AppServices.ApplyCustomFanCurvesForMode(_powerMode);
-                    AppServices.Settings.Save();
-                    AppServices.SyncFanController(option.Mode);
-                }
-            }
-        }
-        finally
-        {
-            FanModeCombo.IsEnabled = true;
-        }
+        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
+        var power = _powerMode;
+        bool ok = false;
+        try { ok = await Task.Run(() => AppServices.TryChangeFanMode(power, option.Mode)); }
+        catch (Exception ex) { AppEnvironment.Log("Dashboard fan mode change failed", ex); }
+        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (ok)
-        {
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
-            ReloadFanRuleOptions();
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            ReloadFanRuleOptions();
-        }
+        else WarnFanChange();
+        ReloadFanRuleOptions();
     }
 
     // -----------------------------------------------------------------

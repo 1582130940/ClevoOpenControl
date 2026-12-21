@@ -63,7 +63,7 @@ internal sealed class FanSchedulerRules
             {
                 // A physical slot must have its own supplied curve. Never synthesize one
                 // for a failed package read or substitute the neighboring GPU's profile.
-                if (!AppSettings.HasPoints(saved, FanCurve.PointCount)) return null;
+                if (!AppSettings.UsableCurve(saved, false)) return null;
                 curve = saved.Normalized();
             }
             channels.Add(new Channel(slot, curve));

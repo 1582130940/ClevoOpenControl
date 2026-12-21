@@ -93,6 +93,7 @@ public static class HardwareConfigMigrator
             string key = field[..field.IndexOf('=')];
             bool known = key switch
             {
+                "fanMask" or "fanCount" => !layout.IsIncomplete,
                 "fan4" or "fanPoints" or "fanCurveCh" or "fanCurveMask" =>
                     !caps.HasFanControl || (!layout.IsIncomplete && layout.FirmwareMask != 0),
                 "pl" => caps.PowerLimitSupportKnown || caps.HasPl1Pl2,
@@ -213,8 +214,12 @@ public static class HardwareConfigMigrator
         settings.FanModeByPowerMode ??= new FanSelectionByMode();
         settings.Keyboard ??= new KeyboardState();
 
-        if (!new FanLayout(caps).IsIncomplete)
+        var layout = new FanLayout(caps);
+        if (!layout.IsIncomplete)
+        {
+            if (hadPreviousCapabilitySnapshot) DiscardUnusedTemplates(settings, layout);
             MigrateFanCurves(settings, caps, previousLegacyFanTable, hadPreviousCapabilitySnapshot, result);
+        }
         if (caps.CanMigrateChargeSettings) MigrateChargeSettings(settings, caps, result);
         MigratePowerAndFanSelections(settings, caps, result);
         MigratePowerLimits(settings, caps, result);
@@ -225,6 +230,27 @@ public static class HardwareConfigMigrator
     // ---------------------------------------------------------------------
     // Fan curves: modern 10-point package 40-43 <-> classic 4-point DCHU 13/14
     // ---------------------------------------------------------------------
+    // Older releases serialized four slots even on a single-fan machine. A template in
+    // a previously absent slot is not a saved curve for newly detected hardware.
+    private static void DiscardUnusedTemplates(AppSettings settings, FanLayout layout)
+    {
+        var entry = settings.LastHardwareCapabilitySignature?.Split(';')
+            .FirstOrDefault(field => field.StartsWith("fanMask=", StringComparison.Ordinal));
+        if (entry is null || !int.TryParse(entry.AsSpan(8), NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture, out int previous) || previous is < 0 or > 15) return;
+        foreach (int slot in FanLayout.Slots(layout.CurveMask & ~previous))
+        {
+            foreach (var mode in Modes)
+            {
+                var curves = settings.GetFanCurves(mode);
+                if (curves.GetValueOrDefault(slot) is { } curve && (curve.IsBuiltInTemplate() || curve.IsControlCenterDefault()))
+                    curves.Remove(slot);
+            }
+            if (slot < 3 && IsDefaultLegacyCurve(settings.GetLegacyFanCurves().GetValueOrDefault(slot)))
+                settings.GetLegacyFanCurves().Remove(slot);
+        }
+    }
+
     private static void MigrateFanCurves(AppSettings settings, HardwareCapabilities caps,
         bool previousLegacyFanTable, bool hadPreviousCapabilitySnapshot,
         HardwareConfigMigrationResult result)
@@ -233,7 +259,7 @@ public static class HardwareConfigMigrator
         {
             bool archived = ArchiveModernChannels(settings, 0x0F);
             bool legacyEdits = settings.GetLegacyFanCurves().Values.Any(c => !IsDefaultLegacyCurve(c));
-            if (legacyEdits) settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
+            if (legacyEdits) settings.LegacyFanCurves = [];
             if (archived || legacyEdits) result.Add(FanSettingsRemoved);
             return;
         }
@@ -242,6 +268,12 @@ public static class HardwareConfigMigrator
         // curves. An unconfirmed table, including an empty projection, is not evidence of loss.
         int expectedPoints = caps.HasLegacyFanTable ? FanCurve.LegacyPointCount : FanCurve.PointCount;
         int mask = caps.FanCurveChannelMask & (caps.HasLegacyFanTable ? 0x07 : 0x0F);
+        if (new FanLayout(caps).IsSoftwareOnly)
+        {
+            foreach (int slot in FanLayout.Slots(caps.FanChannelMask))
+                if (RestoreModernChannel(settings, slot)) result.Add(FanCurveArchiveRestored);
+            return;
+        }
         if (caps.FanCurvePointCount != expectedPoints || mask == 0) return;
 
         var legacy = settings.GetLegacyFanCurves();
@@ -252,18 +284,27 @@ public static class HardwareConfigMigrator
             // one whole power mode, preferring the last mode with edits on a usable channel.
             var source = FindModernSourceMode(settings, mask);
             bool convert = source.HasValue && (hadPreviousCapabilitySnapshot ? !previousLegacyFanTable : !legacyCustom);
+            // A sparse modern profile must not inherit preinitialised classic templates
+            // just because none of its remaining channels differ from the factory curve.
+            bool fromModern = hadPreviousCapabilitySnapshot && !previousLegacyFanTable;
+            var selected = source ?? settings.LastPowerMode;
             for (int fan = 0; fan < 3; fan++)
             {
                 if ((mask & (1 << fan)) == 0)
                 {
                     settings.FanCurveArchive?.LegacyProjection?.Remove(fan);
-                    if (IsDefaultLegacyCurve(legacy[fan])) continue;
-                    legacy[fan] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
+                    if (IsDefaultLegacyCurve(legacy.GetValueOrDefault(fan))) continue;
+                    legacy.Remove(fan);
                     result.Add(FanCurveChannelsTrimmed);
                 }
-                else if (convert)
+                else if (convert || fromModern)
                 {
-                    legacy[fan] = ConvertModernToLegacy(settings.GetFanCurve(source!.Value, fan));
+                    var input = settings.GetFanCurves(selected).GetValueOrDefault(fan);
+                    if (!AppSettings.UsableCurve(input, false))
+                    {
+                        if (IsDefaultLegacyCurve(legacy.GetValueOrDefault(fan))) legacy.Remove(fan);
+                    }
+                    else if (convert) legacy[fan] = ConvertModernToLegacy(input!);
                 }
             }
 
@@ -271,10 +312,11 @@ public static class HardwareConfigMigrator
             {
                 var archive = settings.FanCurveArchive!;
                 archive.SourceMode = source ?? PowerMode.Entertainment;
-                archive.LegacyProjection = legacy.Where(p => p.Key is >= 0 and < 3 && (mask & (1 << p.Key)) != 0)
+                archive.LegacyProjection = legacy.Where(p => p.Key is >= 0 and < 3 && (mask & (1 << p.Key)) != 0 &&
+                        AppSettings.UsableCurve(p.Value, true))
                     .ToDictionary(p => p.Key, p => p.Value.Clone());
                 result.Add(convert ? FanCurveModernToLegacy : FanCurveUnsupportedRemoved);
-                if (archive.CurvesByMode.Values.Any(curves => curves.Keys.Any(fan => (mask & (1 << fan)) == 0)))
+                if (archive.CurvesByMode.Values.Any(curves => curves?.Keys.Any(fan => (mask & (1 << fan)) == 0) == true))
                     result.Add(FanCurveChannelsTrimmed);
             }
             return;
@@ -287,10 +329,10 @@ public static class HardwareConfigMigrator
             if ((mask & (1 << fan)) == 0) continue;
             bool restored = RestoreModernChannel(settings, fan);
             if (restored) result.Add(FanCurveArchiveRestored);
-            if (!useLegacy || fan >= 3) continue;
+            if (!useLegacy || fan >= 3 || !AppSettings.UsableCurve(legacy.GetValueOrDefault(fan), true)) continue;
 
             if (saved?.LegacyProjection?.TryGetValue(fan, out var projected) == true &&
-                AppSettings.HasPoints(projected, FanCurve.LegacyPointCount))
+                AppSettings.UsableCurve(projected, true))
             {
                 // Only the two middle points are user-writable. Do not round-trip the lossy
                 // projection; a genuine edit on legacy updates only the mode that supplied it.
@@ -313,9 +355,9 @@ public static class HardwareConfigMigrator
         }
         if (legacyCustom)
         {
-            settings.LegacyFanCurves = AppSettings.CreateDefaultLegacyFanCurves();
+            settings.LegacyFanCurves = [];
             if (!useLegacy) result.Add(FanCurveUnsupportedRemoved);
-            else if (Enumerable.Range(0, 3).Any(i => (mask & (1 << i)) == 0 && !IsDefaultLegacyCurve(legacy[i])))
+            else if (Enumerable.Range(0, 3).Any(i => (mask & (1 << i)) == 0 && !IsDefaultLegacyCurve(legacy.GetValueOrDefault(i))))
                 result.Add(FanCurveChannelsTrimmed);
         }
         if (ArchiveModernChannels(settings, ~mask)) result.Add(FanCurveChannelsTrimmed);
@@ -327,13 +369,13 @@ public static class HardwareConfigMigrator
         {
             var curves = settings.GetFanCurves(mode);
             for (int fan = 0; fan < 4; fan++)
-                if ((mask & (1 << fan)) != 0 && !IsDefaultModernCurve(curves[fan])) return mode;
+                if ((mask & (1 << fan)) != 0 && !IsDefaultModernCurve(curves.GetValueOrDefault(fan))) return mode;
         }
         return null;
     }
 
     // Archive only edited slots and merge with any still-inaccessible channels from a
-    // previous transition. The active table retains the standard four-slot layout.
+    // previous transition. Never replace an archived channel with an executable template.
     private static bool ArchiveModernChannels(AppSettings settings, int mask)
     {
         bool archived = false;
@@ -342,13 +384,13 @@ public static class HardwareConfigMigrator
             var curves = settings.GetFanCurves(mode);
             for (int fan = 0; fan < 4; fan++)
             {
-                if ((mask & (1 << fan)) == 0 || IsDefaultModernCurve(curves[fan])) continue;
+                if ((mask & (1 << fan)) == 0 || IsDefaultModernCurve(curves.GetValueOrDefault(fan))) continue;
                 var archive = settings.FanCurveArchive ??= new FanCurveArchive();
                 archive.CurvesByMode ??= [];
                 if (!archive.CurvesByMode.TryGetValue(mode, out var saved) || saved is null)
                     archive.CurvesByMode[mode] = saved = [];
                 saved[fan] = curves[fan].Clone();
-                curves[fan] = new FanCurve();
+                curves.Remove(fan);
                 archived = true;
             }
         }
@@ -361,11 +403,13 @@ public static class HardwareConfigMigrator
         bool restored = false;
         foreach (var mode in Modes)
         {
-            if (!archive.TryGetValue(mode, out var curves) || curves is null || !curves.Remove(fan, out var curve))
-                continue;
+            if (!archive.TryGetValue(mode, out var curves) || curves is null || !curves.TryGetValue(fan, out var curve) ||
+                !AppSettings.UsableCurve(curve, false)) continue;
+            var target = settings.GetFanCurves(mode);
+            if (!IsDefaultModernCurve(target.GetValueOrDefault(fan))) continue;
+            target[fan] = curve.Clone();
+            curves.Remove(fan);
             if (curves.Count == 0) archive.Remove(mode);
-            if (IsDefaultModernCurve(curve) || !IsDefaultModernCurve(settings.GetFanCurve(mode, fan))) continue;
-            settings.GetFanCurves(mode)[fan] = curve.Clone();
             restored = true;
         }
         return restored;
@@ -377,15 +421,13 @@ public static class HardwareConfigMigrator
 
     private static bool IsDefaultModernCurve(FanCurve? curve)
     {
-        if (curve?.Points is null || curve.Points.Count != FanCurve.PointCount || curve.Points.Any(p => p is null))
-            return true;
+        if (curve is null || !AppSettings.UsableCurve(curve, false)) return true;
         return curve.IsBuiltInTemplate() || curve.IsControlCenterDefault();
     }
 
     private static bool IsDefaultLegacyCurve(FanCurve? curve)
     {
-        if (curve?.Points is null || curve.Points.Count != FanCurve.LegacyPointCount || curve.Points.Any(p => p is null))
-            return true;
+        if (curve is null || !AppSettings.UsableCurve(curve, true)) return true;
         var defaults = FanCurve.CreateLegacyDefaultPoints();
         for (int i = 0; i < FanCurve.LegacyPointCount; i++)
         {

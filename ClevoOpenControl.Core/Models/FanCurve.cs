@@ -1,10 +1,15 @@
+using System.Text.Json.Serialization;
+
 namespace ClevoOpenControl.Models;
 
 /// <summary>One thermal point of a Clevo fan table. The EC table has exactly 10 levels per fan.</summary>
-public sealed class FanCurvePoint
+public sealed class FanCurvePoint : IJsonOnDeserializing
 {
     public int Temperature { get; set; }
     public int Duty { get; set; } // percent, 0..100
+
+    // Distinguish an omitted value from a genuine zero in a classic table.
+    void IJsonOnDeserializing.OnDeserializing() => Temperature = Duty = -1;
 }
 
 /// <summary>
@@ -32,7 +37,8 @@ public sealed class FanCurve
     public FanCurve() : this(CreateDefaultPoints()) { }
 
     // Do not allocate a ten-point native template just to replace it with legacy/live points.
-    public FanCurve(List<FanCurvePoint> points) => Points = points;
+    [JsonConstructor]
+    public FanCurve(List<FanCurvePoint>? points) => Points = points ?? [];
 
     /// <summary>
     /// Built-in smooth template: 20% minimum keeps both fans spinning quietly and avoids the

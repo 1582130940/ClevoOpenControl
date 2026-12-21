@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace ClevoOpenControl.Models;
 
 /// <summary>Persistent user configuration stored in %LOCALAPPDATA%\ClevoOpenControl\settings.json.</summary>
-public sealed class AppSettings
+public sealed class AppSettings : IJsonOnDeserializing
 {
     public string Language { get; set; } = "auto"; // auto | a code declared in Assets/Lang/languages.json
     public ThemePreference Theme { get; set; } = ThemePreference.System;
@@ -95,6 +95,14 @@ public sealed class AppSettings
     public bool UnsupportedConfigsCleaned { get; set; }
     public string UpdateChannelName => UpdateChannel.ToString();
 
+    // Only a new installation gets a full set of templates. A missing JSON property
+    // in an existing profile (including a failed migration) is not a factory reset.
+    void IJsonOnDeserializing.OnDeserializing()
+    {
+        CustomFanCurvesByMode = [];
+        LegacyFanCurves = [];
+    }
+
     public static Dictionary<int, FanCurve> CreateDefaultFanCurves()
     {
         var result = new Dictionary<int, FanCurve>();
@@ -122,77 +130,77 @@ public sealed class AppSettings
     internal static bool HasPoints(FanCurve? curve, int count) =>
         curve?.Points is { } points && points.Count == count && points.All(p => p is not null);
 
-    /// <summary>Returns all fan curves for a power mode, filling missing fans with the built-in template.</summary>
+    // New profiles have defaults. Existing profiles stay sparse: a missing channel is
+    // not permission to replay a freshly generated template on the next startup.
     public Dictionary<int, FanCurve> GetFanCurves(PowerMode mode)
     {
-        CustomFanCurvesByMode ??= CreateDefaultFanCurvesByMode();
+        CustomFanCurvesByMode ??= [];
         if (!CustomFanCurvesByMode.TryGetValue(mode, out var curves) || curves is null)
-        {
-            curves = CreateDefaultFanCurves();
-            CustomFanCurvesByMode[mode] = curves;
-        }
-        for (int i = 0; i < 4; i++)
-        {
-            if (!curves.TryGetValue(i, out var curve) || !HasPoints(curve, FanCurve.PointCount))
-            {
-                curve = new FanCurve();
-                curves[i] = curve;
-            }
-        }
+            CustomFanCurvesByMode[mode] = curves = [];
         return curves;
     }
 
-    public FanCurve GetFanCurve(PowerMode mode, int fanIndex)
-    {
-        var curves = GetFanCurves(mode);
-        if (!curves.TryGetValue(fanIndex, out var curve) || !HasPoints(curve, FanCurve.PointCount))
-        {
-            curve = new FanCurve();
-            curves[fanIndex] = curve;
-        }
-        return curve;
-    }
+    public FanCurve GetFanCurve(PowerMode mode, int fanIndex) => GetFanCurves(mode)[fanIndex];
 
-    /// <summary>Stores edited curves for one power mode; untouched fans keep their previous curve.</summary>
+    public Dictionary<int, FanCurve> GetLegacyFanCurves() => LegacyFanCurves ??= [];
+
     public void SetFanCurves(PowerMode mode, IReadOnlyDictionary<int, FanCurve> curves)
     {
         var existing = GetFanCurves(mode);
-        var target = new Dictionary<int, FanCurve>();
-        for (int i = 0; i < 4; i++)
-        {
-            if (curves.TryGetValue(i, out var curve) && HasPoints(curve, FanCurve.PointCount))
-                target[i] = curve.Clone();
-            else if (existing.TryGetValue(i, out var old) && old is not null)
-                target[i] = old.Clone();
-        }
-        CustomFanCurvesByMode[mode] = target;
+        foreach (var (slot, curve) in curves)
+            if (slot is >= 0 and < 4 && HasPoints(curve, FanCurve.PointCount)) existing[slot] = curve.Clone();
     }
 
-    /// <summary>Returns the compatibility 4-point fan curves, repairing missing channels.</summary>
-    public Dictionary<int, FanCurve> GetLegacyFanCurves()
-    {
-        LegacyFanCurves ??= CreateDefaultLegacyFanCurves();
-        for (int i = 0; i < 3; i++)
-        {
-            if (!LegacyFanCurves.TryGetValue(i, out var curve) || !HasPoints(curve, FanCurve.LegacyPointCount))
-                LegacyFanCurves[i] = new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
-        }
-        return LegacyFanCurves;
-    }
-
-    /// <summary>Stores compatibility 4-point curves; untouched fans keep their previous curve.</summary>
     public void SetLegacyFanCurves(IReadOnlyDictionary<int, FanCurve> curves)
     {
         var existing = GetLegacyFanCurves();
-        var target = new Dictionary<int, FanCurve>();
-        for (int i = 0; i < 3; i++)
+        foreach (var (slot, curve) in curves)
+            if (slot is >= 0 and < 3 && HasPoints(curve, FanCurve.LegacyPointCount)) existing[slot] = curve.Clone();
+    }
+
+    internal static bool UsableCurve(FanCurve? curve, bool legacy)
+    {
+        if (!HasPoints(curve, legacy ? FanCurve.LegacyPointCount : FanCurve.PointCount)) return false;
+        var points = curve!.Points;
+        if (points.Any(p => p.Duty is < 0 or > 100 || p.Temperature is < 0 or > FanCurve.MaxTemperatureC)) return false;
+        if (legacy) return curve.NormalizeLegacy() is not null;
+        for (int i = 1; i < points.Count; ++i)
+            if (points[i].Temperature <= points[i - 1].Temperature) return false;
+        return true;
+    }
+
+    public int MissingFanCurves(PowerMode mode, FanLayout layout)
+    {
+        var curves = layout.IsLegacy ? LegacyFanCurves : CustomFanCurvesByMode?.GetValueOrDefault(mode);
+        int missing = 0;
+        foreach (int slot in FanLayout.Slots(layout.CurveMask))
+            if (!UsableCurve(curves?.GetValueOrDefault(slot), layout.IsLegacy)) missing |= 1 << slot;
+        return missing;
+    }
+
+    public Dictionary<int, FanCurve> SnapshotFanCurves(PowerMode mode, FanLayout layout)
+    {
+        if (layout.CurveMask == 0 || MissingFanCurves(mode, layout) != 0) return [];
+        var curves = layout.IsLegacy ? LegacyFanCurves : CustomFanCurvesByMode[mode];
+        return FanLayout.Slots(layout.CurveMask).ToDictionary(slot => slot, slot => curves[slot].Clone());
+    }
+
+    // Explicit user recovery only. No I/O or partial updates if a source channel is unavailable.
+    public bool RepairFanCurves(PowerMode mode, FanLayout layout, int expectedMissing,
+        IReadOnlyDictionary<int, FanCurve>? firmware)
+    {
+        if (expectedMissing == 0 || layout.IsIncomplete || MissingFanCurves(mode, layout) != expectedMissing) return false;
+        var repaired = new Dictionary<int, FanCurve>();
+        foreach (int slot in FanLayout.Slots(expectedMissing))
         {
-            if (curves.TryGetValue(i, out var curve) && HasPoints(curve, FanCurve.LegacyPointCount))
-                target[i] = curve.Clone();
-            else if (existing.TryGetValue(i, out var old) && old is not null)
-                target[i] = old.Clone();
+            if (layout.IsSoftwareOnly) repaired[slot] = new FanCurve();
+            else if (firmware is not null && firmware.TryGetValue(slot, out var live) && UsableCurve(live, layout.IsLegacy))
+                repaired[slot] = layout.IsLegacy ? live.Clone() : live.Normalized();
+            else return false;
         }
-        LegacyFanCurves = target;
+        if (layout.IsLegacy) SetLegacyFanCurves(repaired);
+        else SetFanCurves(mode, repaired);
+        return true;
     }
 }
 

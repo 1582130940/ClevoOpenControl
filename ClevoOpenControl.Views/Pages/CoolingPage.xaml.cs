@@ -17,13 +17,19 @@ public partial class CoolingPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
-    private PowerMode _powerMode = PowerMode.Entertainment;
-    private PowerMode? _curvesMode;
-    private readonly Dictionary<int, FanCurve> _fanCurves = new();
-    private int _selectedFanIndex;
+    private int _revision;
+    private readonly SemaphoreSlim _operations = new(1, 1);
+    private sealed record CoolingSnapshot(PowerMode? Power, FanMode? Fan, FanLayout Layout,
+        Dictionary<int, FanCurve> Curves, bool? Noiseless, bool? Turbo, int? Offset);
+
+    private PowerMode? _powerMode;
+    private FanMode? _fanMode;
+    private FanLayout _layout;
+    private Dictionary<int, FanCurve> _fanCurves = new();
+    private int _selectedSlot;
+    private int _missingCurves;
     private readonly ObservableCollection<FanPointRow> _fanRows = new();
     private bool _drawingPreview;
-    private bool _fanOffsetUpdating;
     private bool _curveSmoothed;
     private bool _curveDirty;
     private bool _smoothHintShown;
@@ -31,18 +37,8 @@ public partial class CoolingPage : UserControl
     private int _appliedFanOffset;
     private const string FanCurveFileSchema = "coc.fan-curves.v1";
     private static readonly JsonSerializerOptions CurveJsonOptions = new() { WriteIndented = true };
-    private static bool IsLegacyFan => AppServices.Hardware.Capabilities.HasLegacyFanTable;
-    private static int CurvePointCount => IsLegacyFan ? FanCurve.LegacyPointCount : FanCurve.PointCount;
-    private static int CurveChannelCount
-    {
-        get
-        {
-            var cap = AppServices.Hardware.Capabilities;
-            return IsLegacyFan
-                ? Math.Clamp(cap.FanCurveChannelCount, 1, 3)
-                : Math.Max(1, cap.FanCount);
-        }
-    }
+    private bool IsLegacyFan => _layout.IsLegacy;
+    private int CurvePointCount => IsLegacyFan ? FanCurve.LegacyPointCount : FanCurve.PointCount;
 
     public CoolingPage()
     {
@@ -52,9 +48,33 @@ public partial class CoolingPage : UserControl
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
-            if (!_initialized) { _initialized = true; ReloadAll(); }
+            AppServices.Hardware.FanAutoRestoreStateChanged += OnFanRestoreStateChanged;
+            UpdateRestoreWarning();
+            _initialized = true;
+            ReloadAll();
         };
-        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+        Unloaded += (_, _) =>
+        {
+            ++_revision;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            AppServices.Hardware.FanAutoRestoreStateChanged -= OnFanRestoreStateChanged;
+        };
+    }
+
+    // The scheduler can raise this event on a worker thread while holding the hardware gate.
+    private void OnFanRestoreStateChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateRestoreWarning);
+
+    private void UpdateRestoreWarning()
+    {
+        bool pending = AppServices.Hardware.FanAutoRestorePending;
+        FanRestoreBar.Title = AppServices.Loc[pending ? "Fan.RestoreFailed" : "Fan.Curve.Incomplete"];
+        FanRestoreBar.IsOpen = pending || AppServices.Hardware.FanLayout.IsIncomplete;
+    }
+
+    private void WarnFanFailure()
+    {
+        UpdateRestoreWarning();
+        FluentDialog.Warn(AppServices.Loc[AppServices.Hardware.FanAutoRestorePending ? "Fan.RestoreFailed" : "Common.Failed"]);
     }
 
     private void OnThemeApplied(object? sender, EventArgs e) => UpdateFanCurvePreview();
@@ -66,68 +86,124 @@ public partial class CoolingPage : UserControl
         PageScroll.ScrollToTop();
     }
 
-    private void ReloadAll()
+    private static CoolingSnapshot ReadCooling()
     {
-        var cap = AppServices.Hardware.Capabilities;
+        var hw = AppServices.Hardware;
+        var caps = hw.Capabilities;
+        PowerMode? power = hw.TryGetPowerMode(out var profile) ? profile : null;
+        FanMode? mode = hw.TryGetFanMode(out var fan) ? fan : null;
+        var layout = hw.FanLayout;
+        Dictionary<int, FanCurve> curves = [];
+        if (power.HasValue && layout.CurveMask != 0 && !AppServices.TryGetFanCurvesForMode(profile, out curves))
+            curves.Clear();
+        return new(power, mode, layout, curves,
+            caps.HasNoiselessMode && hw.TryReadNoiselessMode(out var quiet) ? quiet : null,
+            caps.HasTurboFanSwitch && hw.TryReadTurboFan(out var turbo) ? turbo : null,
+            caps.HasFanOffsetControl && hw.TryReadFanOffset(out var offset) ? offset : null);
+    }
+
+    private async void ReloadAll()
+    {
+        if (!IsLoaded) return;
+        int revision = ++_revision;
         _loading = true;
+        CoolingPanel.IsEnabled = false;
+        await _operations.WaitAsync();
         try
         {
+            if (revision != _revision) return;
+            var cap = AppServices.Hardware.Capabilities;
             bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode;
             CoolingPanel.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
-
-            if (cap.HasFanControl)
-            {
-                _powerMode = AppServices.Hardware.GetPowerMode();
-                ReloadFanOptions();
-                ReloadFanExtras();
-            }
+            UpdateRestoreWarning();
+            if (!hasCooling) return;
+            var snapshot = await Task.Run(ReadCooling);
+            if (revision != _revision || !IsLoaded) return;
+            ReloadFanOptions(snapshot);
+            ReloadFanExtras(snapshot);
         }
-        finally { _loading = false; }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Cooling refresh failed", ex);
+            if (revision == _revision) WarnFanFailure();
+        }
+        finally
+        {
+            _operations.Release();
+            if (revision == _revision) { _loading = false; CoolingPanel.IsEnabled = true; }
+        }
     }
 
-    private void ReloadFanOptions()
+    private async Task<bool> ChangeAsync(Func<bool> change, bool refresh = true)
+    {
+        if (_loading || !IsLoaded || !_operations.Wait(0)) return false;
+        int revision = _revision;
+        CoolingPanel.IsEnabled = false;
+        _loading = true;
+        bool ok = false;
+        try { ok = await Task.Run(change); }
+        catch (Exception ex) { AppEnvironment.Log("Cooling change failed", ex); }
+        finally
+        {
+            _operations.Release();
+            if (revision == _revision) { CoolingPanel.IsEnabled = true; _loading = false; }
+        }
+        if (revision != _revision || !IsLoaded) return false;
+        if (!ok) WarnFanFailure();
+        if (refresh || !ok) ReloadAll();
+        return ok;
+    }
+
+    private void ReloadFanOptions(CoolingSnapshot snapshot)
     {
         var loc = AppServices.Loc;
-        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
-        var current = AppServices.Hardware.GetFanMode();
-        if (options.All(o => o.Mode != current))
+        var cap = AppServices.Hardware.Capabilities;
+        _layout = snapshot.Layout;
+        _powerMode = snapshot.Power;
+        _fanMode = snapshot.Fan;
+        var power = _powerMode.GetValueOrDefault();
+        var current = _fanMode.GetValueOrDefault();
+        var options = _powerMode.HasValue ? FanOptionBuilder.Build(power, loc, cap.HasFanTurbo) : new List<FanOption>();
+        _missingCurves = _powerMode.HasValue ? AppServices.Settings.Read(s => s.MissingFanCurves(power, _layout)) : 0;
+        UpdateRepairCard();
+        if (_layout.CurveMask == 0 || _missingCurves != 0) options.RemoveAll(o => o.Mode == FanMode.Custom);
+        if (_fanMode.HasValue && options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
+        bool previous = _loading;
         _loading = true;
         try
         {
+            FanModeCard.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
             FanModeCombo.ItemsSource = options;
-            FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == current) ?? options[0];
+            FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == _fanMode);
+            FanModeCombo.IsEnabled = _powerMode.HasValue && _fanMode.HasValue;
+            ActiveFanCard.Visibility = _layout.CanSchedule && _missingCurves == 0 ? Visibility.Visible : Visibility.Collapsed;
             ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
-            bool hasNoiseless = AppServices.Hardware.Capabilities.HasNoiselessMode;
-            NoiselessCard.Visibility = hasNoiseless ? Visibility.Visible : Visibility.Collapsed;
-            if (hasNoiseless)
-            {
-                NoiselessToggle.IsChecked = AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless;
-            }
+            NoiselessCard.Visibility = cap.HasNoiselessMode ? Visibility.Visible : Visibility.Collapsed;
+            if (cap.HasNoiselessMode)
+                NoiselessToggle.IsChecked = snapshot.Noiseless;
+            LoadCurvesForPowerMode(snapshot.Curves);
         }
-        finally { _loading = false; }
-        UpdateFanControlInterlocks(current);
+        finally { _loading = previous; }
+        UpdateFanControlInterlocks(_fanMode);
+        UpdateFanCurveEditingState();
+    }
 
-        if (_fanCurves.Count == 0 || (!IsLegacyFan && _curvesMode != _powerMode))
-        {
-            LoadCurvesForPowerMode();
-        }
-        else if (IsLegacyFan)
-        {
-            _curvesMode = _powerMode;
-            UpdateFanCurveNote();
-        }
-        UpdateFanCurveEditingState(current);
-        AppServices.FanController?.SetCurves(_fanCurves);
-        if (current == FanMode.Custom) AppServices.SyncFanController(FanMode.Custom);
-        else AppServices.FanController?.Deactivate();
+    // A hotkey, tray command or capability re-probe may have changed the target since display.
+    private bool TryGetDisplayedModes(out PowerMode power, out FanMode fan)
+    {
+        var hw = AppServices.Hardware;
+        fan = default;
+        return hw.TryGetPowerMode(out power) && power == _powerMode &&
+               hw.TryGetFanMode(out fan) && fan == _fanMode && hw.FanLayout == _layout;
     }
 
     /// <summary>Fan table editing is only meaningful and allowed in Custom fan mode.</summary>
-    private void UpdateFanCurveEditingState(FanMode mode)
+    private void UpdateFanCurveEditingState()
     {
-        bool editable = mode == FanMode.Custom;
+        bool editable = _fanMode == FanMode.Custom && _fanCurves.ContainsKey(_selectedSlot);
+        FanImportButton.IsEnabled = editable;
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
         if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable && _curveDirty;
         if (FanResetButton is not null) FanResetButton.IsEnabled = editable;
@@ -144,7 +220,7 @@ public partial class CoolingPage : UserControl
         }
     }
 
-    private void ReloadFanExtras()
+    private void ReloadFanExtras(CoolingSnapshot snapshot)
     {
         var cap = AppServices.Hardware.Capabilities;
         bool previous = _loading;
@@ -154,7 +230,7 @@ public partial class CoolingPage : UserControl
             FanOffsetCard.Visibility = cap.HasFanOffsetControl ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasFanOffsetControl)
             {
-                int offset = Math.Clamp(AppServices.Hardware.TryReadFanOffset(out var v) ? v : 0, 0, 100);
+                int offset = Math.Clamp(snapshot.Offset ?? AppServices.Settings.Current.FanOffsetPercent, 0, 100);
                 // Hardware offset wins when non-zero (e.g. set by Control Center); otherwise the toggle is opt-in.
                 bool enabled = offset > 0 || AppServices.Settings.Current.FanOffsetEnabled;
                 _appliedFanOffset = offset;
@@ -165,11 +241,11 @@ public partial class CoolingPage : UserControl
             }
             TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasTurboFanSwitch)
-                TurboFanToggle.IsChecked = AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo;
+                TurboFanToggle.IsChecked = snapshot.Turbo;
         }
         finally { _loading = previous; }
         RefreshFanOffsetPreview();
-        UpdateFanControlInterlocks(AppServices.Hardware.GetFanMode());
+        UpdateFanControlInterlocks(_fanMode);
     }
 
     private void UpdateFanOffsetEditorState(bool enabled)
@@ -198,7 +274,7 @@ public partial class CoolingPage : UserControl
 
     private void FanOffsetBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_loading || _fanOffsetUpdating) return;
+        if (_loading) return;
         UpdateFanOffsetApplyState();
     }
 
@@ -224,51 +300,18 @@ public partial class CoolingPage : UserControl
         UpdateFanCurvePreview();
     }
 
-    private void FanOffsetToggle_Changed(object sender, RoutedEventArgs e)
+    private async void FanOffsetToggle_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loading || _fanOffsetUpdating) return;
-        bool enabling = FanOffsetToggle.IsChecked == true;
-        _fanOffsetUpdating = true;
-        FanOffsetToggle.IsEnabled = false;
-        try
-        {
-            if (enabling)
+        if (_loading) return;
+        bool enabled = FanOffsetToggle.IsChecked == true;
+        if (await ChangeAsync(() => (enabled || AppServices.Hardware.SetFanOffset(0)) &&
+            AppServices.Settings.Update(s =>
             {
-                AppServices.Settings.Current.FanOffsetEnabled = true;
-                AppServices.Settings.Save();
-                UpdateFanOffsetEditorState(true);
-                AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc["Osd.On"], "\uE9E9");
-            }
-            else
-            {
-                bool ok;
-                try { ok = AppServices.Hardware.SetFanOffset(0); }
-                catch (Exception ex) { AppEnvironment.Log("Disable fan offset failed", ex); ok = false; }
-                if (ok)
-                {
-                    _appliedFanOffset = 0;
-                    FanOffsetSlider.Value = 0;
-                    FanOffsetBox.Text = "0";
-                    AppServices.Settings.Current.FanOffsetEnabled = false;
-                    AppServices.Settings.Current.FanOffsetPercent = 0;
-                    AppServices.Settings.Save();
-                    UpdateFanOffsetEditorState(false);
-                    AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc["Osd.Off"], "\uE9E9", disabled: true);
-                }
-                else
-                {
-                    FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-                    FanOffsetToggle.IsChecked = true;
-                }
-            }
-        }
-        finally
-        {
-            _fanOffsetUpdating = false;
-            FanOffsetToggle.IsEnabled = true;
-        }
-        RefreshFanOffsetPreview();
-        UpdateFanOffsetApplyState();
+                s.FanOffsetEnabled = enabled;
+                if (!enabled) s.FanOffsetPercent = 0;
+            })))
+            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
+                "", disabled: !enabled);
     }
 
     private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -312,111 +355,78 @@ public partial class CoolingPage : UserControl
         UpdateFanOffsetApplyState();
     }
 
-    private void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
+    private async void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_loading || FanOffsetToggle?.IsChecked != true) return;
         CommitFanOffsetBox();
         int percent = (int)Math.Round(FanOffsetSlider.Value);
-        FanOffsetApplyButton.IsEnabled = false;
-        bool ok;
-        try { ok = AppServices.Hardware.SetFanOffset(percent); }
-        catch (Exception ex)
-        {
-            AppEnvironment.Log("Fan offset apply failed", ex);
-            ok = false;
-        }
-        if (ok)
-        {
-            _appliedFanOffset = percent;
-            AppServices.Settings.Current.FanOffsetEnabled = true;
-            AppServices.Settings.Current.FanOffsetPercent = percent;
-            AppServices.Settings.Save();
-            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "\uE9E9");
-            UpdateFanOffsetApplyState();
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            ReloadFanExtras();
-        }
+        if (await ChangeAsync(() => AppServices.Hardware.SetFanOffset(percent) &&
+            AppServices.Settings.Update(s => { s.FanOffsetEnabled = true; s.FanOffsetPercent = percent; })))
+            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "");
     }
 
-    private void TurboFanToggle_Click(object sender, RoutedEventArgs e)
+    private async void TurboFanToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        var hw = AppServices.Hardware;
         bool enabled = TurboFanToggle.IsChecked == true;
-        TurboFanToggle.IsEnabled = false;
-        bool ok = true;
-        try
+        var hw = AppServices.Hardware;
+        if (await ChangeAsync(() =>
         {
-            if (enabled)
-            {
-                if (hw.TryReadNoiselessMode(out var noiselessOn) && noiselessOn)
-                {
-                    ok = hw.SetNoiselessMode(false);
-                    if (hw.TryReadNoiselessMode(out var noiselessAfter)) NoiselessToggle.IsChecked = noiselessAfter;
-                }
-                if (ok && !EnsureAutomaticFanMode()) ok = false;
-            }
-            if (ok) ok = hw.SetTurboFan(enabled);
-        }
-        finally { TurboFanToggle.IsEnabled = true; }
-        if (ok)
-        {
-            AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.FanMode, disabled: !enabled);
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            if (hw.TryReadTurboFan(out var actual)) TurboFanToggle.IsChecked = actual;
-            if (hw.TryReadNoiselessMode(out var noiselessActual)) NoiselessToggle.IsChecked = noiselessActual;
-        }
-        ReloadFanOptions();
+            if (enabled && hw.TryReadNoiselessMode(out var quiet) && quiet && !hw.SetNoiselessMode(false)) return false;
+            return (!enabled || EnsureAutomaticFanMode()) && hw.SetTurboFan(enabled);
+        })) AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
+            OsdGlyphs.FanMode, disabled: !enabled);
     }
 
-    private void InitializeFanSelector(int count)
+    private void UpdateRepairCard()
     {
+        FanRepairCard.Visibility = _missingCurves != 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_missingCurves == 0) return;
         var loc = AppServices.Loc;
-        var items = new List<string>();
-        for (int i = 0; i < count; i++) items.Add(i switch
-        {
-            0 => loc["Controls.Fan.Fan1"],
-            1 => loc["Controls.Fan.Fan2"],
-            2 => loc["Controls.Fan.Fan3"],
-            _ => loc["Controls.Fan.Fan4"],
-        });
-        FanSelectorCombo.ItemsSource = items;
-        FanSelectorCombo.SelectedIndex = Math.Clamp(_selectedFanIndex, 0, items.Count - 1);
-        ShowFanCurve(FanSelectorCombo.SelectedIndex);
+        string slots = string.Join(loc["Common.ListSeparator"], FanLayout.Slots(_missingCurves)
+            .Select(slot => loc[$"Controls.Fan.Fan{slot + 1}"]));
+        FanRepairText.Text = string.Format(loc["Fan.Curve.Missing"], slots);
+        FanRepairButton.Content = loc[_layout.IsSoftwareOnly ? "Fan.Curve.UseTemplate" : "Fan.Curve.ReadFirmware"];
     }
 
-    /// <summary>
-    /// Loads saved curves for the active power mode (same layout as CC profile_Fan.xml).
-    /// Compatibility fallback: the classic 4-point table stores one global curve set.
-    /// </summary>
-    private void LoadCurvesForPowerMode()
+    private async void FanRepairButton_Click(object sender, RoutedEventArgs e)
     {
-        int count = CurveChannelCount;
-        _fanCurves.Clear();
-        if (IsLegacyFan)
+        if (_loading || _missingCurves == 0 || _powerMode is not { } power) return;
+        var layout = _layout;
+        int revision = _revision, missing = _missingCurves;
+        var loc = AppServices.Loc;
+        if (!await FluentDialog.ConfirmAsync((string)FanRepairButton.Content, FanRepairText.Text) ||
+            revision != _revision || !IsLoaded) return;
+        if (await ChangeAsync(() =>
         {
-            var legacy = AppServices.Settings.Current.GetLegacyFanCurves();
-            for (int i = 0; i < count; i++)
-            {
-                var curve = legacy.TryGetValue(i, out var saved) && saved is not null
-                    ? saved
-                    : new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
-                _fanCurves[i] = curve.Clone();
-            }
-        }
-        else
+            var hw = AppServices.Hardware;
+            if (hw.FanLayout != layout || !hw.TryGetPowerMode(out var actual) || actual != power) return false;
+            var source = layout.IsSoftwareOnly ? null : hw.ReadFanCurves();
+            if (hw.FanLayout != layout || !hw.TryGetPowerMode(out actual) || actual != power) return false;
+            bool Repair(AppSettings s) => s.RepairFanCurves(power, layout, missing, source);
+            return AppEnvironment.IsSafeMode ? Repair(AppServices.Settings.Current) : AppServices.Settings.TryCommit(Repair);
+        })) FluentDialog.Info(loc["Fan.Curve.Repaired"]);
+    }
+
+    private void LoadCurvesForPowerMode(Dictionary<int, FanCurve> curves)
+    {
+        _fanCurves = curves;
+        if (_powerMode is null || _layout.CurveMask == 0 || curves.Count == 0)
         {
-            for (int i = 0; i < count; i++)
-                _fanCurves[i] = AppServices.Settings.Current.GetFanCurve(_powerMode, i).Clone();
+            _fanCurves.Clear();
+            _fanRows.Clear();
+            FanSelectorCombo.ItemsSource = null;
+            FanCard.Visibility = Visibility.Collapsed;
+            ActiveFanToggle.IsEnabled = ActiveFanToggle.IsChecked == true;
+            return;
         }
-        _curvesMode = _powerMode;
-        InitializeFanSelector(count);
+
+        FanCard.Visibility = Visibility.Visible;
+        ActiveFanToggle.IsEnabled = _fanMode.HasValue || ActiveFanToggle.IsChecked == true;
+        var slots = FanLayout.Slots(_layout.CurveMask).ToArray();
+        if (!_fanCurves.ContainsKey(_selectedSlot)) _selectedSlot = slots[0];
+        FanSelectorCombo.ItemsSource = slots.ToDictionary(slot => slot, slot => AppServices.Loc[$"Controls.Fan.Fan{slot + 1}"]);
+        FanSelectorCombo.SelectedValue = _selectedSlot;
+        ShowFanCurve(_selectedSlot);
         UpdateFanCurveNote();
     }
 
@@ -424,18 +434,18 @@ public partial class CoolingPage : UserControl
     {
         if (FanCurveNote is null) return;
         var loc = AppServices.Loc;
-        FanCurveNote.Text = loc[IsLegacyFan ? "Fan.Curve.LegacyNote" : "Fan.Curve.CCNote"];
+        FanApplyButton.Content = loc[_layout.IsSoftwareOnly ? "Fan.Curve.SaveSoftware" : "Controls.Fan.Apply"];
+        FanCurveNote.Text = _layout.IsSoftwareOnly ? loc["Fan.Curve.SoftwareOnly"]
+            : IsLegacyFan ? loc["Fan.Curve.LegacyNote"] + " " + loc["Fan.Curve.LegacyActiveFloor"]
+            : loc["Fan.Curve.CCNote"];
         if (FanResetButton is not null)
             FanResetButton.ToolTip = loc[IsLegacyFan ? "Fan.Curve.LegacyResetTip" : "Controls.Fan.ResetTip"];
     }
 
-    private void ShowFanCurve(int index)
+    private void ShowFanCurve(int slot)
     {
-        _selectedFanIndex = Math.Max(0, index);
-        var defaultCurve = IsLegacyFan
-            ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
-            : new FanCurve();
-        var curve = _fanCurves.TryGetValue(_selectedFanIndex, out var c) && c is not null ? c : defaultCurve;
+        if (!_fanCurves.TryGetValue(slot, out var curve)) return;
+        _selectedSlot = slot;
         _fanRows.Clear();
         // The built-in template is already smooth; the Smooth button stays disabled until an edit.
         _curveSmoothed = !IsLegacyFan && curve.IsBuiltInTemplate();
@@ -462,40 +472,25 @@ public partial class CoolingPage : UserControl
                     _curveSmoothed = false;
                     _curveDirty = true;
                     _smoothHintShown = false;
-                    UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
+                    UpdateFanCurveEditingState();
                 }
                 UpdateFanCurvePreview();
             };
             _fanRows.Add(row);
         }
         FanCurveSmoothHint.Visibility = Visibility.Collapsed;
-        UpdateFanCurveEditingState(AppServices.Hardware.GetFanMode());
+        UpdateFanCurveEditingState();
         RefreshFanOffsetPreview();
     }
 
     private FanCurve BuildCurveFromRows()
     {
-        int pointCount = CurvePointCount;
-        var curve = new FanCurve { Points = new List<FanCurvePoint>(pointCount) };
-        for (int i = 0; i < pointCount; i++)
+        var curve = new FanCurve(_fanRows.Select(row => new FanCurvePoint
         {
-            var row = i < _fanRows.Count ? _fanRows[i] : null;
-            int temperature = row is null ? 50 : row.Temperature;
-            int duty = row is null ? 50 : row.Duty;
-            if (IsLegacyFan)
-            {
-                temperature = Math.Clamp(temperature, 0, FanCurve.MaxTemperatureC);
-                duty = Math.Clamp(duty, 0, 100);
-            }
-            curve.Points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
-        }
+            Temperature = Math.Clamp(row.Temperature, 0, FanCurve.MaxTemperatureC),
+            Duty = Math.Clamp(row.Duty, 0, 100),
+        }).ToList());
         return IsLegacyFan ? curve : curve.Normalized();
-    }
-
-    private FanCurve? BuildCurveForApply()
-    {
-        var curve = BuildCurveFromRows();
-        return IsLegacyFan ? curve.NormalizeLegacy() : curve.Normalized();
     }
 
     private void FanCurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFanCurvePreview();
@@ -510,10 +505,11 @@ public partial class CoolingPage : UserControl
         try
         {
             FanCurveCanvas.Children.Clear();
+            if (_fanRows.Count != CurvePointCount) return;
             var curve = BuildCurveFromRows();
             bool legacy = IsLegacyFan;
-            var points = (legacy ? curve.Points : curve.Normalized().Points)
-                .Where(p => p is not null)
+            var points = curve.Points
+                .Where(p => !legacy || p.Temperature > 0)
                 .OrderBy(p => p.Temperature)
                 .ToList();
             if (points.Count == 0) return;
@@ -710,64 +706,20 @@ public partial class CoolingPage : UserControl
         FanCurveCanvas.Children.Add(block);
     }
 
-    private void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
-        var hw = AppServices.Hardware;
-        FanModeCombo.IsEnabled = false;
-        bool ok;
-        try
-        {
-            bool cleared = hw.ClearFanEnhancements();
-            if (hw.TryReadNoiselessMode(out var noiselessNow)) NoiselessToggle.IsChecked = noiselessNow;
-            if (hw.TryReadTurboFan(out var turboNow)) TurboFanToggle.IsChecked = turboNow;
-            if (!cleared)
-            {
-                ok = false;
-            }
-            else
-            {
-                if (option.Mode != FanMode.Custom) AppServices.FanController?.Deactivate();
-                ok = hw.SetFanModeForPowerMode(_powerMode, option.Mode);
-                if (ok) AppServices.Settings.Save();
-                if (ok && option.Mode == FanMode.Custom)
-                {
-                    LoadCurvesForPowerMode();
-                    // Apply this power mode's saved curve so the firmware table matches the editor
-                    // (Control Center does the same when switching into the Custom mode).
-                    AppServices.ApplyCustomFanCurvesForMode(_powerMode);
-                    AppServices.SyncFanController(FanMode.Custom);
-                }
-                else
-                {
-                    AppServices.FanController?.Deactivate();
-                }
-            }
-        }
-        finally
-        {
-            FanModeCombo.IsEnabled = true;
-        }
-        if (ok)
-        {
-            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
-            UpdateFanControlInterlocks(option.Mode);
-            UpdateFanCurveEditingState(option.Mode);
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            ReloadFanOptions();
-        }
+        if (_loading || FanModeCombo.SelectedItem is not FanOption option || _fanMode is not { } previous) return;
+        if (_powerMode is not { } power) { ReloadAll(); return; }
+        var selected = option.Mode;
+        if (await ChangeAsync(() => AppServices.TryChangeFanMode(power, selected, previous)))
+            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{selected}"], OsdGlyphs.FanMode);
     }
-
-    private void UpdateNoiselessEnabled(FanMode mode) => UpdateFanControlInterlocks(mode);
 
     /// <summary>
     /// Keeps the reason hints visible without blocking the controls. Enabling Noiseless or
     /// Turbo fan or changing the fan mode automatically turns off conflicting overlays first.
     /// </summary>
-    private void UpdateFanControlInterlocks(FanMode mode)
+    private void UpdateFanControlInterlocks(FanMode? mode)
     {
         if (NoiselessToggle is null || TurboFanToggle is null || NoiselessWarning is null || TurboFanWarning is null) return;
         var loc = AppServices.Loc;
@@ -793,116 +745,107 @@ public partial class CoolingPage : UserControl
         TurboFanWarning.ToolTip = turboTip;
         TurboFanHeader.Notice = turboTip;
 
-        FanModeHeader.Notice = turboOn || noiselessOn ? loc["Fan.Mode.AutoClearsExtras"] : null;
-    }
-
-    private void SelectFanModeOption(FanMode mode)
-    {
-        bool previous = _loading;
-        _loading = true;
-        try
-        {
-            FanModeCombo.SelectedItem = (FanModeCombo.ItemsSource as IEnumerable<FanOption>)
-                ?.FirstOrDefault(o => o.Mode == mode) ?? FanModeCombo.SelectedItem;
-        }
-        finally { _loading = previous; }
-        UpdateFanCurveEditingState(mode);
+        FanModeHeader.Notice = !mode.HasValue || !_powerMode.HasValue ? loc["Common.Unknown"]
+            : turboOn || noiselessOn ? loc["Fan.Mode.AutoClearsExtras"] : null;
     }
 
     private bool EnsureAutomaticFanMode()
     {
-        if (AppServices.Hardware.GetFanMode() == FanMode.Auto) return true;
-        AppServices.FanController?.Deactivate();
-        if (!AppServices.Hardware.SetFanModeForPowerMode(_powerMode, FanMode.Auto)) return false;
-        AppServices.Settings.Save();
-        SelectFanModeOption(FanMode.Auto);
-        UpdateFanControlInterlocks(FanMode.Auto);
-        return true;
+        if (!TryGetDisplayedModes(out var power, out var mode)) return false;
+        if (mode == FanMode.Auto && !AppServices.Hardware.FanAutoRestorePending) return true;
+        if (AppServices.FanController is { IsActive: true } controller && !controller.TryDeactivate()) return false;
+        return AppServices.Hardware.SetFanModeForPowerMode(power, FanMode.Auto);
     }
 
-    private void NoiselessToggle_Click(object sender, RoutedEventArgs e)
+    private async void NoiselessToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        var hw = AppServices.Hardware;
         bool enabled = NoiselessToggle.IsChecked == true;
-        NoiselessToggle.IsEnabled = false;
-        bool ok = true;
-        try
+        var hw = AppServices.Hardware;
+        if (await ChangeAsync(() =>
         {
-            if (enabled)
-            {
-                if (hw.TryReadTurboFan(out var turboOn) && turboOn)
-                {
-                    ok = hw.SetTurboFan(false);
-                    if (hw.TryReadTurboFan(out var turboAfter)) TurboFanToggle.IsChecked = turboAfter;
-                }
-                if (ok && !EnsureAutomaticFanMode()) ok = false;
-            }
-            if (ok) ok = hw.SetNoiselessMode(enabled);
-        }
-        finally
-        {
-            NoiselessToggle.IsEnabled = true;
-        }
-        if (ok)
-        {
-            AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], enabled ? AppServices.Loc["Osd.On"] : AppServices.Loc["Osd.Off"], OsdGlyphs.FanMode, disabled: !enabled);
-        }
-        else
-        {
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            NoiselessToggle.IsChecked = hw.TryReadNoiselessMode(out var actual) && actual;
-            if (hw.TryReadTurboFan(out var turboActual)) TurboFanToggle.IsChecked = turboActual;
-        }
-        UpdateFanControlInterlocks(hw.GetFanMode());
+            if (enabled && hw.TryReadTurboFan(out var turbo) && turbo && !hw.SetTurboFan(false)) return false;
+            return (!enabled || EnsureAutomaticFanMode()) && hw.SetNoiselessMode(enabled);
+        })) AppServices.Osd.Show(AppServices.Loc["Fan.Noiseless"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
+            OsdGlyphs.FanMode, disabled: !enabled);
     }
 
     private void FanSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
-        ShowFanCurve(FanSelectorCombo.SelectedIndex);
+        if (!_loading && FanSelectorCombo.SelectedItem is KeyValuePair<int, string> selected) ShowFanCurve(selected.Key);
     }
 
-    private void FanApplyButton_Click(object sender, RoutedEventArgs e)
+    private async void FanApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
-        var curve = BuildCurveForApply();
-        if (curve is null)
+        if (_loading || _fanRows.Count != CurvePointCount) return;
+        var edits = new Dictionary<int, FanCurve> { [_selectedSlot] = BuildCurveFromRows() };
+        await ChangeAsync(() => TryApplyCurveEdits(edits));
+    }
+
+    // Apply and import share one commit point. Never publish a draft, a missing physical
+    // channel, or the endpoints taken from a file instead of the live EC response.
+    private bool TryApplyCurveEdits(IReadOnlyDictionary<int, FanCurve> edits)
+    {
+        var hw = AppServices.Hardware;
+        if (!TryGetDisplayedModes(out var power, out var mode) || mode != FanMode.Custom ||
+            !AppServices.TryGetFanCurvesForMode(power, out var current))
         {
-            FluentDialog.Warn(AppServices.Loc["Fan.Curve.LegacyInvalid"]);
-            return;
+            return false;
         }
-        var previous = _fanCurves.TryGetValue(_selectedFanIndex, out var old) ? old : null;
-        _fanCurves[_selectedFanIndex] = curve;
-        bool ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
-        if (!ok)
+
+        var requested = new Dictionary<int, FanCurve>();
+        foreach (int slot in FanLayout.Slots(_layout.CurveMask))
         {
-            // Keep the cached curve aligned with the firmware when the write is rejected.
-            if (previous is not null) _fanCurves[_selectedFanIndex] = previous;
-            else _fanCurves.Remove(_selectedFanIndex);
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
-            return;
+            if (!edits.TryGetValue(slot, out var draft)) continue;
+            var curve = IsLegacyFan ? draft.WithLegacyEndpoints(current[slot]) : draft.Normalized();
+            if (curve is null)
+            {
+                return false;
+            }
+            requested.Add(slot, curve);
         }
-        SaveCurvesToSettings();
-        ShowFanCurve(_selectedFanIndex);
-        AppServices.SyncFanController(FanMode.Custom);
+        if (requested.Count == 0)
+        {
+            return false;
+        }
+
+        var applied = requested;
+        if (!_layout.IsSoftwareOnly && (!hw.TryWriteFanCurves(requested, out applied, power) ||
+            applied.Count != requested.Count))
+        {
+            return false;
+        }
+        foreach (var (slot, curve) in applied) current[slot] = curve;
+        bool active = !AppEnvironment.IsSafeMode && _layout.CanSchedule && AppServices.Settings.Current.ActiveFanControl;
+        if (active && AppServices.FanController?.TryActivate(current) != true)
+        {
+            return false;
+        }
+        if (!AppServices.Settings.Update(s =>
+        {
+            if (IsLegacyFan) s.SetLegacyFanCurves(applied);
+            else s.SetFanCurves(power, applied);
+        }))
+        {
+            if (active && AppServices.FanController?.TryDeactivate() == false)
+                AppEnvironment.Log("Fan control release failed after curve save failed");
+            return false;
+        }
+        return true;
     }
 
-    private void SaveCurvesToSettings()
+    /// <summary>Load only the editable template values; the legacy endpoints come from the EC.</summary>
+    private async void FanResetButton_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLegacyFan)
-            AppServices.Settings.Update(s => s.SetLegacyFanCurves(_fanCurves));
-        else
-            AppServices.Settings.Update(s => s.SetFanCurves(_powerMode, _fanCurves));
-    }
-
-    /// <summary>Loads the built-in template into the editor (10-point or legacy 4-point).</summary>
-    private void FanResetButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (AppServices.Hardware.GetFanMode() != FanMode.Custom) return;
-        var defaults = IsLegacyFan
-            ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
-            : new FanCurve();
+        FanCurve? defaults = null;
+        int slot = _selectedSlot;
+        if (!await ChangeAsync(() =>
+        {
+            if (!TryGetDisplayedModes(out _, out var mode) || mode != FanMode.Custom) return false;
+            if (!IsLegacyFan) defaults = new FanCurve();
+            else if (AppServices.Hardware.ReadFanCurves()?.TryGetValue(slot, out var live) == true)
+                defaults = new FanCurve(FanCurve.CreateLegacyDefaultPoints()).WithLegacyEndpoints(live);
+            return defaults is not null;
+        }, refresh: false) || defaults is null) return;
         _applyingCurveChange = true;
         try
         {
@@ -917,13 +860,13 @@ public partial class CoolingPage : UserControl
         _curveSmoothed = !IsLegacyFan;
         _curveDirty = true;
         _smoothHintShown = false;
-        UpdateFanCurveEditingState(FanMode.Custom);
+        UpdateFanCurveEditingState();
         UpdateFanCurvePreview();
     }
 
     private void FanSmoothButton_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLegacyFan || AppServices.Hardware.GetFanMode() != FanMode.Custom || _curveSmoothed) return;
+        if (IsLegacyFan || _fanMode != FanMode.Custom || _curveSmoothed) return;
         var curve = BuildCurveFromRows();
         curve.SmoothDuties();
         _applyingCurveChange = true;
@@ -936,11 +879,11 @@ public partial class CoolingPage : UserControl
         _curveSmoothed = true;
         _curveDirty = true;
         _smoothHintShown = true;
-        UpdateFanCurveEditingState(FanMode.Custom);
+        UpdateFanCurveEditingState();
         UpdateFanCurvePreview();
     }
 
-    private void FanExportButton_Click(object sender, RoutedEventArgs e)
+    private async void FanExportButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -953,47 +896,45 @@ public partial class CoolingPage : UserControl
                 AddExtension = true,
                 OverwritePrompt = true,
             };
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-            int fanCount = CurveChannelCount;
-            var fans = new Dictionary<string, object?>();
-            for (int i = 0; i < fanCount; i++)
-            {
-                FanCurve curve;
-                if (IsLegacyFan)
-                {
-                    curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
-                        ? existing.NormalizeLegacy() ?? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
-                        : new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() };
-                }
-                else
-                {
-                    curve = _fanCurves.TryGetValue(i, out var existing) && existing is not null
-                        ? existing.Normalized()
-                        : new FanCurve().Normalized();
-                }
-                fans[i.ToString(CultureInfo.InvariantCulture)] = curve.Points
-                    .Select(p => new { temperature = p.Temperature, duty = p.Duty })
-                    .ToList();
-            }
-            var payload = new
-            {
-                schema = FanCurveFileSchema,
-                powerMode = IsLegacyFan ? "Global" : _powerMode.ToString(),
-                pointCount = CurvePointCount,
-                fans,
-            };
-            string json = JsonSerializer.Serialize(payload, CurveJsonOptions);
-            System.IO.File.WriteAllText(dialog.FileName, json, new UTF8Encoding(false));
-            FluentDialog.Info(AppServices.Loc["Fan.Curve.Exported"]);
+            int revision = _revision;
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true || revision != _revision || !IsLoaded) return;
+            if (_powerMode is not { } power) { WarnFanFailure(); return; }
+            string path = dialog.FileName;
+            var layout = _layout;
+            if (await ChangeAsync(() => ExportCurves(path, layout, power), refresh: false))
+                FluentDialog.Info(AppServices.Loc["Fan.Curve.Exported"]);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Fan curve export failed", ex);
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (IsLoaded) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
         }
     }
 
-    private void FanImportButton_Click(object sender, RoutedEventArgs e)
+    private static bool ExportCurves(string path, FanLayout layout, PowerMode power)
+    {
+        var hardware = AppServices.Hardware;
+        if (layout != hardware.FanLayout || !hardware.TryGetPowerMode(out var actual) || actual != power ||
+            !AppServices.TryGetFanCurvesForMode(power, out var snapshot)) return false;
+        var fans = new Dictionary<string, object?>();
+        foreach (int slot in FanLayout.Slots(layout.CurveMask))
+        {
+            var curve = layout.IsLegacy ? snapshot[slot] : snapshot[slot].Normalized();
+            fans[slot.ToString(CultureInfo.InvariantCulture)] = curve.Points
+                .Select(p => new { temperature = p.Temperature, duty = p.Duty }).ToList();
+        }
+        var payload = new
+        {
+            schema = FanCurveFileSchema,
+            powerMode = layout.IsLegacy ? "Global" : power.ToString(),
+            pointCount = layout.IsLegacy ? FanCurve.LegacyPointCount : FanCurve.PointCount,
+            fans,
+        };
+        AppEnvironment.WriteAllTextAtomic(path, JsonSerializer.Serialize(payload, CurveJsonOptions));
+        return true;
+    }
+
+    private async void FanImportButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -1004,58 +945,32 @@ public partial class CoolingPage : UserControl
                 CheckFileExists = true,
                 Multiselect = false,
             };
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-            var importInfo = new System.IO.FileInfo(dialog.FileName);
-            if (!importInfo.Exists || importInfo.Length > 1024 * 1024)
+            int revision = _revision;
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true || revision != _revision || !IsLoaded) return;
+            string path = dialog.FileName;
+            int count = CurvePointCount;
+            bool legacy = IsLegacyFan;
+            FanImportButton.IsEnabled = false;
+            var imported = await Task.Run(() =>
             {
-                AppEnvironment.Log("Fan curve import rejected: file missing or larger than 1 MB");
-                FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
-                return;
-            }
-            if (!TryParseFanCurvesFile(System.IO.File.ReadAllText(dialog.FileName), CurvePointCount, IsLegacyFan,
-                    out var imported, out var error))
-            {
+                using var stream = System.IO.File.OpenRead(path);
+                if (stream.Length > 1024 * 1024) return null;
+                using var reader = new System.IO.StreamReader(stream, Encoding.UTF8);
+                if (TryParseFanCurvesFile(reader.ReadToEnd(), count, legacy, out var curves, out var error))
+                    return curves;
                 AppEnvironment.Log("Fan curve import rejected: " + error);
-                FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
-                return;
-            }
-            int fanCount = CurveChannelCount;
-            for (int i = 0; i < fanCount; i++)
-            {
-                if (imported.TryGetValue(i, out var curve))
-                {
-                    var normalized = IsLegacyFan ? curve.NormalizeLegacy() : curve.Normalized();
-                    if (normalized is null)
-                    {
-                        AppEnvironment.Log("Fan curve import rejected: legacy curve validation failed");
-                        FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]);
-                        return;
-                    }
-                    _fanCurves[i] = normalized;
-                }
-                else if (!_fanCurves.ContainsKey(i))
-                {
-                    _fanCurves[i] = IsLegacyFan
-                        ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
-                        : new FanCurve();
-                }
-            }
-            SaveCurvesToSettings();
-            ShowFanCurve(Math.Clamp(_selectedFanIndex, 0, fanCount - 1));
-            bool ok = true;
-            if (AppServices.Hardware.GetFanMode() == FanMode.Custom)
-            {
-                ok = AppServices.Hardware.WriteFanCurves(_fanCurves);
-                if (ok) AppServices.SyncFanController(FanMode.Custom);
-            }
-            if (ok) FluentDialog.Info(AppServices.Loc["Fan.Curve.Imported"]);
-            else FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+                return null;
+            });
+            if (revision != _revision || !IsLoaded) return;
+            if (imported is null) { FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]); return; }
+            if (await ChangeAsync(() => TryApplyCurveEdits(imported))) FluentDialog.Info(AppServices.Loc["Fan.Curve.Imported"]);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Fan curve import failed", ex);
-            FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+            if (IsLoaded) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
         }
+        finally { if (IsLoaded) UpdateFanCurveEditingState(); }
     }
 
     private static bool TryParseFanCurvesFile(string json, int expectedPointCount, bool legacy,
@@ -1119,11 +1034,8 @@ public partial class CoolingPage : UserControl
                 }
                 if (legacy)
                 {
-                    // Compatibility fallback: endpoints may be zero on partially populated channels.
-                    if (points[1].Temperature <= 0 ||
-                        points[2].Temperature <= points[1].Temperature ||
-                        (points[0].Temperature > 0 && points[1].Temperature <= points[0].Temperature) ||
-                        (points[3].Temperature > 0 && points[2].Temperature >= points[3].Temperature))
+                    // File endpoints may belong to another machine. Only the live EC bounds matter.
+                    if (points[1].Temperature <= 0 || points[2].Temperature <= points[1].Temperature)
                     {
                         error = "legacy temperatures must rise across the middle points";
                         return false;
@@ -1149,7 +1061,7 @@ public partial class CoolingPage : UserControl
                             return false;
                         }
                 }
-                curves[index] = new FanCurve { Points = points };
+                curves[index] = new FanCurve(points);
             }
             if (curves.Count == 0) { error = "no fan curves found"; return false; }
             return true;
@@ -1170,30 +1082,32 @@ public partial class CoolingPage : UserControl
         return false;
     }
 
-    private void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
+    private async void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool enabled = ActiveFanToggle.IsChecked == true;
-        AppServices.Settings.Current.ActiveFanControl = enabled;
-        AppServices.Settings.Save();
-        if (enabled && FanModeCombo.SelectedItem is FanOption { Mode: FanMode.Custom })
+        await ChangeAsync(() =>
         {
-            if (_fanCurves.Count > 0) AppServices.FanController?.SetCurves(_fanCurves);
-            AppServices.SyncFanController(FanMode.Custom);
-        }
-        else
-        {
-            AppServices.FanController?.Deactivate();
-        }
+            if (!AppEnvironment.IsSafeMode)
+            {
+                var controller = AppServices.FanController;
+                if (!enabled && !controller.TryDeactivate()) return false;
+                if (enabled)
+                {
+                    if (!_layout.CanSchedule || !TryGetDisplayedModes(out var power, out var mode)) return false;
+                    if (mode == FanMode.Custom)
+                        return AppServices.TryGetFanCurvesForMode(power, out var curves) && controller.TryEnable(curves);
+                }
+            }
+            return AppServices.Settings.Update(s => s.ActiveFanControl = enabled);
+        });
     }
 
     /// <summary>Refreshes the page when the power mode changed from F3, tray or the dashboard.</summary>
     public void OnPowerModeChangedExternally()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(OnPowerModeChangedExternally); return; }
-        if (!_initialized || _loading) return;
-        var mode = AppServices.Hardware.GetPowerMode();
-        if (mode == _powerMode && _curvesMode == mode) return;
+        if (!_initialized) return;
         ReloadAll();
     }
 
@@ -1216,7 +1130,7 @@ public partial class CoolingPage : UserControl
         ActiveFanHeader.Title = loc["Controls.Fan.Active"];
         ActiveFanHeader.Subtitle = loc["Controls.Fan.ActiveNote"];
         FanCurveTitle.Text = loc["Controls.Fan.Curve"];
-        UpdateFanCurveNote();
+        UpdateRepairCard();
         FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
         FanCurveSmoothHint.Text = loc["Fan.Curve.Smoothed"];
         FanSelectLabel.Text = loc["Controls.Fan.Fan"];
@@ -1225,7 +1139,6 @@ public partial class CoolingPage : UserControl
         FanActualHeader.Text = loc["Controls.Fan.Actual"];
         FanBaseLegendText.Text = loc["Controls.Fan.BaseCurve"];
         FanOffsetLegendText.Text = string.Format(loc["Controls.Fan.OffsetCurve"], Math.Max(0, CurrentFanOffsetPreview));
-        FanApplyButton.Content = loc["Controls.Fan.Apply"];
         FanResetButton.Content = loc["Controls.Fan.Reset"];
         UpdateFanCurveNote();
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];

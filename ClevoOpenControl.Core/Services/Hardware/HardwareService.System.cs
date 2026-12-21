@@ -250,7 +250,8 @@ public sealed partial class HardwareService
 
     private bool CyclePowerModeCore(out PowerMode mode)
     {
-        var current = GetPowerMode();
+        mode = default;
+        if (!TryGetPowerMode(out var current)) return false;
         mode = (PowerMode)PowerRulesNative.CyclePowerMode((int)current, Capabilities.PowerModeMask);
         return SetPowerModeWithLinkedFan(mode, out _);
     }

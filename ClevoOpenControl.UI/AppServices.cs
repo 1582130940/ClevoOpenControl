@@ -33,44 +33,85 @@ public static class AppServices
     public static TrayStatusService? TrayStatus { get; set; }
     public static IShellWindow? Shell { get; set; }
 
-    /// <summary>
-    /// Returns the saved fan curves for a power mode. Firmware with the classic 4-point
-    /// command 13/14 table keeps one global curve set instead of the per-mode 10-point table.
-    /// </summary>
+    /// <summary>Detached settings snapshot keyed by physical EC slot. No I/O under Settings.Read.</summary>
     public static Dictionary<int, FanCurve> GetFanCurvesForMode(AppSettings settings, PowerMode powerMode) =>
-        Hardware.Capabilities.HasLegacyFanTable
-            ? settings.GetLegacyFanCurves()
-            : settings.GetFanCurves(powerMode);
+        settings.SnapshotFanCurves(powerMode, Hardware.FanLayout);
 
-    /// <summary>Starts or stops the active custom fan scheduler to match the selected fan mode.</summary>
-    public static void SyncFanController(FanMode fanMode)
+    public static bool CanUseFanProfile(PowerMode mode)
     {
-        var controller = FanController;
-        if (controller is null) return;
-        if (fanMode == FanMode.Custom && Hardware.Capabilities.HasFanControl)
-        {
-            var powerMode = Hardware.GetPowerMode();
-            var (activeControl, curves) = Settings.Read(s =>
-                (s.ActiveFanControl, GetFanCurvesForMode(s, powerMode)));
-            if (activeControl)
-            {
-                controller.SetCurves(curves);
-                controller.Activate(curves);
-                return;
-            }
-        }
-        controller.Deactivate();
+        var layout = Hardware.FanLayout;
+        return layout.CurveMask != 0 && Settings.Read(s => s.MissingFanCurves(mode, layout) == 0);
     }
 
-    /// <summary>
-    /// Applies the saved custom fan table for a power mode to the EC. Called when the user
-    /// selects the Custom fan mode so the firmware table matches that mode's saved curve.
-    /// </summary>
+    /// <summary>Legacy T1/D1 and T4/D4 always belong to this EC, never to a saved profile.</summary>
+    public static bool TryGetFanCurvesForMode(PowerMode mode, out Dictionary<int, FanCurve> curves)
+    {
+        var layout = Hardware.FanLayout;
+        curves = Settings.Read(s => GetFanCurvesForMode(s, mode));
+        if (curves.Count == 0) return false;
+        if (!layout.IsLegacy) return true;
+
+        var live = Hardware.ReadFanCurves();
+        foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
+        {
+            if (live is null || !live.TryGetValue(slot, out var current) || !curves.TryGetValue(slot, out var saved))
+            {
+                curves.Clear();
+                return false;
+            }
+            // A template from another EC may not fit the current temperature bounds.
+            curves[slot] = saved.WithLegacyEndpoints(current) ?? current;
+        }
+        return true;
+    }
+
+    public static bool TryChangeFanMode(PowerMode expectedPower, FanMode requested, FanMode? expectedFan = null)
+    {
+        var hw = Hardware;
+        if (!hw.TryGetPowerMode(out var power) || power != expectedPower ||
+            !hw.TryGetFanMode(out var previous) || (expectedFan.HasValue && previous != expectedFan) ||
+            !HardwareService.IsFanModeAllowed(power, requested)) return false;
+        if (requested == FanMode.Custom && !CanUseFanProfile(power)) return false;
+        if (FanController is { IsActive: true } controller && !controller.TryDeactivate()) return false;
+        if (!hw.ClearFanEnhancements() || !hw.SetFanModeForPowerMode(power, requested)) return false;
+        if (requested != FanMode.Custom) return true;
+        if (ApplyCustomFanCurvesForMode(power) && TrySyncFanController(requested)) return true;
+        if (hw.TryGetPowerMode(out var current) && current == power && hw.TryReadLiveFanMode(out var live) &&
+            live == FanMode.Custom && !hw.SetFanModeForPowerMode(power, previous))
+            AppEnvironment.Log("Fan mode rollback failed after Custom mode setup failed");
+        return false;
+    }
+
+    public static void SyncFanController(FanMode fanMode)
+    {
+        if (!TrySyncFanController(fanMode)) AppEnvironment.Log($"Fan controller sync failed for {fanMode}");
+    }
+
+    public static bool TrySyncFanController(FanMode fanMode)
+    {
+        if (AppEnvironment.IsSafeMode) return true;
+        var controller = FanController;
+        if (fanMode != FanMode.Custom || !Hardware.FanLayout.CanSchedule || !Settings.Current.ActiveFanControl)
+            return controller?.TryDeactivate() != false;
+        if (controller is null) return false;
+        if (Hardware.TryGetPowerMode(out var power) && Hardware.TryReadLiveFanMode(out var liveMode) &&
+            liveMode == FanMode.Custom && TryGetFanCurvesForMode(power, out var curves))
+            return controller.TryActivate(curves);
+
+        if (!controller.TryDeactivate()) AppEnvironment.Log("Failed to release fan control after an unreadable mode or curve");
+        return false;
+    }
+
+    /// <summary>Restore the selected profile. Software-only curves have no EC table to restore.</summary>
     public static bool ApplyCustomFanCurvesForMode(PowerMode mode)
     {
-        var curves = Settings.Read(s => GetFanCurvesForMode(s, mode));
-        bool ok = Hardware.WriteFanCurves(curves);
-        if (!ok) AppEnvironment.Log($"Fan curve apply failed for power mode {mode}");
-        return ok;
+        if (!Hardware.TryGetPowerMode(out var power) || power != mode ||
+            !Hardware.TryReadLiveFanMode(out var fanMode) || fanMode != FanMode.Custom) return false;
+        if (!CanUseFanProfile(mode)) return false;
+        if (Hardware.FanLayout.IsSoftwareOnly) return true;
+        if (TryGetFanCurvesForMode(mode, out var curves) && Hardware.TryWriteFanCurves(curves, out _, mode))
+            return true;
+        AppEnvironment.Log($"Fan curve apply failed for power mode {mode}");
+        return false;
     }
 }

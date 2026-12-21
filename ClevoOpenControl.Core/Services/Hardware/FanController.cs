@@ -44,11 +44,6 @@ public sealed class FanController : IDisposable
         if (!TryActivate(curves)) AppEnvironment.Log("Fan scheduler activation failed");
     }
 
-    public void SetCurves(IReadOnlyDictionary<int, FanCurve> curves)
-    {
-        if (_active) Activate(curves);
-    }
-
     // Activation succeeds only after the complete first duty write and timer start.
     public bool TryActivate(IReadOnlyDictionary<int, FanCurve> curves) =>
         _hardware.TakeControl(() => TryActivateCore(curves, false));

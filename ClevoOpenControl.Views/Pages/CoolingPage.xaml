@@ -8,6 +8,7 @@
         <StackPanel Style="{StaticResource PageContentStyle}">
 
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <ui:InfoBar x:Name="FanRestoreBar" IsOpen="False" IsClosable="False" Severity="Error" Margin="0,0,0,12" />
 
             <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
@@ -85,7 +86,7 @@
                     </Grid>
                 </Border>
 
-                <Border x:Name="ActiveFanCard" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="ActiveFanCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" Padding="14,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -96,8 +97,17 @@
                     </Grid>
                 </Border>
 
+                <Border x:Name="FanRepairCard" Visibility="Collapsed" Style="{StaticResource CardStyle}"
+                        controls:AdaptiveCardPanel.Span="2" Padding="14,12">
+                    <StackPanel>
+                        <TextBlock x:Name="FanRepairText" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}" />
+                        <ui:Button x:Name="FanRepairButton" Click="FanRepairButton_Click" Style="{StaticResource AppButtonStyle}"
+                                   HorizontalAlignment="Left" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Custom fan curve -->
-                <Border x:Name="FanCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
+                <Border x:Name="FanCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
                     <StackPanel>
                         <Grid Margin="0,0,0,2">
                             <Grid.ColumnDefinitions>
@@ -110,7 +120,8 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="FanSelectLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                <ComboBox x:Name="FanSelectorCombo" Width="150" SelectionChanged="FanSelectorCombo_SelectionChanged" />
+                                <ComboBox x:Name="FanSelectorCombo" Width="150" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                          SelectionChanged="FanSelectorCombo_SelectionChanged" />
                             </StackPanel>
                         </Grid>
                         <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
