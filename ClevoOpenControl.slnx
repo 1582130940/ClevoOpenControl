@@ -5,4 +5,5 @@
   <Project Path="ClevoOpenControl.SetupHelper/ClevoOpenControl.SetupHelper.csproj" />
   <Project Path="ClevoOpenControl.Probe/ClevoOpenControl.Probe.csproj" />
   <Project Path="ClevoOpenControl/ClevoOpenControl.csproj" />
+  <Project Path="ClevoOpenControl.Tests/ClevoOpenControl.Tests.csproj" />
 </Solution>
