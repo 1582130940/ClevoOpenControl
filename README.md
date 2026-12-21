@@ -26,7 +26,7 @@ controls are hidden, disabled or read-only.
 
 ## Screenshots
 
-Screenshots are shared by all README languages and are refreshed only when the interface has a clearly visible change.
+These previews use simulated devices and readings. Available controls vary by model.
 
 | Dashboard | Cooling |
 | :---: | :---: |
@@ -35,6 +35,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
 | <img src="docs/screenshots/power.png" width="100%" alt="Performance" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="Lighting" /> |
 | **Temperature** | **Misc** |
 | <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/misc.png" width="100%" alt="Misc" /> |
+| **Battery** | **Settings** |
+| <img src="docs/screenshots/battery.png" width="100%" alt="Battery" /> | <img src="docs/screenshots/settings.png" width="100%" alt="Settings" /> |
 | **Light theme** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -287,15 +289,23 @@ app and generates the installer. With the toolchain already available, rebuild t
 .\scripts\build.ps1 -Installer
 ```
 
-To preview the UI locally:
+Run the offline checks, including off-screen WPF controls, without starting the app:
+
+```powershell
+.\.tools\dotnet\dotnet.exe build ClevoOpenControl.slnx -c Release
+.\.tools\dotnet\dotnet.exe .\ClevoOpenControl.Tests\bin\Release\net11.0-windows\ClevoOpenControl.Tests.dll
+```
+
+To preview the UI locally, use the `publish\app` output from `scripts\build.ps1` (a solution build alone does not publish it):
 
 ```powershell
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-Safe mode uses synthetic devices and a temporary in-memory profile. It does not load the normal profile or the
-DCHU library. Preview logs go to `preview\logs`, separate from normal logs. The administrator requirement still
-applies. Use Windows 10 1809+ (LTSC/Enterprise) or Windows 11 23H2+ (x64) with Windows PowerShell 5.1 or PowerShell 7.
+Safe mode uses simulated devices and a temporary in-memory profile. It does not load the normal profile or DCHU.
+For the command above, logs go to `publish\app\data\preview\logs`; installed copies use
+`%LOCALAPPDATA%\ClevoOpenControl\preview\logs`. Safe mode still requires administrator privileges.
+Use Windows 10 1809+ (LTSC/Enterprise) or Windows 11 23H2+ (x64) with Windows PowerShell 5.1 or PowerShell 7.
 
 ## Translations
 

@@ -118,8 +118,16 @@ public sealed class TelemetryService : IDisposable
             var snap = BeginSnapshot(caps);
             if (caps.IsSafeMode)
             {
+                // A preview can switch profiles between polls. Limit even cached fan data
+                // to the simulated physical slots without changing published capabilities.
+                caps = caps.CloneForUpdate();
+                caps.HasFanControl &= caps.HasDchu;
+                caps.HasCpuFan &= (caps.FanChannelMask & 1) != 0;
+                caps.HasGpuFan &= (caps.FanChannelMask & 6) != 0;
+                caps.HasSystemFan &= (caps.FanChannelMask & 8) != 0;
+                caps.HasGpuTemperature &= caps.HasDiscreteGpu || caps.HasIntegratedGpu;
                 PollFanStatus(caps);
-                ApplyMockTelemetry(snap);
+                ApplyMockTelemetry(snap, caps);
             }
             else
             {
@@ -351,32 +359,48 @@ public sealed class TelemetryService : IDisposable
         snap.BatteryVoltageV = battery?.VoltageV;
     }
 
-    private static void ApplyMockTelemetry(TelemetrySnapshot snap)
+    private static void ApplyMockTelemetry(TelemetrySnapshot snap, HardwareCapabilities caps)
     {
-        snap.GpuPowerState = GpuPowerState.Active;
+        bool intelSensors = caps.CpuVendor == CpuVendor.Intel && caps.HasPawnIo;
+        snap.CpuName = SafeModeData.CpuName;
         snap.CpuUsagePercent = 23.5;
         snap.CpuFrequencyMhz = 4680;
-        snap.CpuTemperatureC = 54;
-        snap.CpuPowerW = 42;
-        snap.CpuVoltageV = 1.235;
-        snap.CpuCoreTemperaturesC = [52, 54, 53, 55, 51, 56, 58, 54];
-        snap.GpuUsagePercent = 17;
-        snap.GpuClockMhz = 2100;
-        snap.GpuMemoryClockMhz = 1750;
-        snap.GpuMemoryClockEffectiveMhz = 28002;
-        snap.GpuTemperatureC = 46;
-        snap.GpuMemoryTemperatureC = 58;
-        snap.GpuPowerW = 28;
-        snap.GpuMemoryUsedMb = 1536;
-        snap.GpuMemoryTotalMb = 24576;
-        snap.NpuUsagePercent = snap.NpuName is null ? null : 4.5;
-        snap.PchTemperatureC = 45;
-        snap.SystemFanRpm = null;
-        snap.BatteryPercent = 69;
-        snap.BatteryStatus = "OnAc";
-        snap.BatteryChargeW = 0;
-        snap.BatteryDischargeW = 12.5;
-        snap.BatteryVoltageV = 15.18;
+        if (caps.HasCpuTemperature)
+        {
+            snap.CpuTemperatureC = 54;
+            if (intelSensors) snap.CpuCoreTemperaturesC = [52, 54, 53, 55, 51, 56, 58, 54];
+        }
+        if (caps.HasCpuPower && caps.HasPawnIo && caps.CpuVendor is CpuVendor.Intel or CpuVendor.Amd)
+        {
+            snap.CpuPowerW = 42;
+            snap.CpuVoltageV = 1.235;
+        }
+        if (intelSensors && caps.HasPchTemperature)
+        {
+            snap.PchTemperatureC = 45;
+            snap.PchTemperatureSource = "Safe mode";
+        }
+
+        snap.GpuName = caps.HasDiscreteGpu ? SafeModeData.GpuName :
+            caps.HasIntegratedGpu ? SafeModeData.IntegratedGpuName : "—";
+        if (caps.HasDiscreteGpu || caps.HasIntegratedGpu) snap.GpuUsagePercent = 17;
+        if (caps.HasGpuTemperature) snap.GpuTemperatureC = 46;
+        if (caps.HasDiscreteGpu)
+        {
+            snap.GpuPowerState = GpuPowerState.Active;
+            snap.GpuClockMhz = 2100;
+            snap.GpuMemoryClockMhz = 1750;
+            if (caps.HasNvidiaGpu) snap.GpuMemoryClockEffectiveMhz = 28002;
+            if (caps.HasGpuTemperature) snap.GpuMemoryTemperatureC = 58;
+            if (caps.HasGpuPower) snap.GpuPowerW = 28;
+            snap.GpuMemoryUsedMb = 1536;
+            snap.GpuMemoryTotalMb = 24576;
+        }
+        snap.NpuName = caps.HasNpu ? SafeModeData.NpuName : null;
+        if (caps.HasNpu && caps.HasNpuUsage) snap.NpuUsagePercent = 4.5;
+        if (caps.HasBattery) ApplyBattery(snap, SafeModeData.CreateBatteryDetails());
+
+        bool dimmSensors = intelSensors && caps.HasMemoryTemperature;
         snap.MemoryUsagePercent = 38.4;
         snap.MemoryUsedGb = 12.3;
         snap.MemoryTotalGb = 32;
@@ -384,21 +408,21 @@ public sealed class TelemetryService : IDisposable
         snap.MemorySlotCount = 4;
         snap.MemoryType = "DDR5";
         snap.MemorySpeedMts = 4800;
-        snap.MemoryTemperatureC = 43;
         snap.MemoryModules =
         [
-            new MemoryModuleTelemetry { Locator = "Controller0-ChannelA-DIMM1", BankLabel = "BANK 0", CapacityGb = 24, SpeedMts = 5600, TemperatureC = 43 },
-            new MemoryModuleTelemetry { Locator = "Controller0-ChannelB-DIMM1", BankLabel = "BANK 1", CapacityGb = 24, SpeedMts = 5600, TemperatureC = 41 },
+            new MemoryModuleTelemetry { Locator = "Controller0-ChannelA-DIMM1", BankLabel = "BANK 0", CapacityGb = 16, SpeedMts = 4800, TemperatureC = dimmSensors ? 43 : null },
+            new MemoryModuleTelemetry { Locator = "Controller0-ChannelB-DIMM1", BankLabel = "BANK 1", CapacityGb = 16, SpeedMts = 4800, TemperatureC = dimmSensors ? 41 : null },
         ];
+        snap.MemoryTemperatureC = snap.MemoryModules.Max(m => m.TemperatureC);
         snap.DiskUsagePercent = 61.2;
         snap.DiskUsedGb = 610.4;
         snap.DiskTotalGb = 1000;
-        snap.DiskTemperatureC = 39;
         snap.Disks =
         [
-            new DiskTelemetry { Index = 1, Model = "NVMe SSD 1 (safe mode)", Interface = "NVMe", SizeGb = 1024, TemperatureC = 39 },
-            new DiskTelemetry { Index = 2, Model = "NVMe SSD 2 (safe mode)", Interface = "NVMe", SizeGb = 2048, TemperatureC = 36 },
+            new DiskTelemetry { Index = 1, Model = "NVMe SSD 1 (safe mode)", Interface = "NVMe", SizeGb = 1024, TemperatureC = caps.HasDiskTemperature ? 39 : null },
+            new DiskTelemetry { Index = 2, Model = "NVMe SSD 2 (safe mode)", Interface = "NVMe", SizeGb = 2048, TemperatureC = caps.HasDiskTemperature ? 36 : null },
         ];
+        snap.DiskTemperatureC = snap.Disks.Max(d => d.TemperatureC);
     }
 
     private async Task TimerPollAsync()

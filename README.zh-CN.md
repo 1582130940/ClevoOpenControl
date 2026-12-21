@@ -24,7 +24,7 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 
 ## 截图
 
-截图由各语言 README 共用，仅在界面发生明显可见变化时更新。
+以下预览使用模拟设备和读数，实际可用的控件取决于机型。
 
 | 概览 | 散热 |
 | :---: | :---: |
@@ -33,6 +33,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 | <img src="docs/screenshots/power.png" width="100%" alt="性能" /> | <img src="docs/screenshots/lighting.png" width="100%" alt="灯光" /> |
 | **温度** | **其他** |
 | <img src="docs/screenshots/temperature.png" width="100%" alt="温度" /> | <img src="docs/screenshots/misc.png" width="100%" alt="其他" /> |
+| **电池** | **设置** |
+| <img src="docs/screenshots/battery.png" width="100%" alt="电池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="设置" /> |
 | **浅色主题** | **OSD** |
 | <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
 
@@ -233,13 +235,21 @@ scripts\                      环境与构建脚本
 .\scripts\build.ps1 -Installer
 ```
 
-本地预览界面：
+运行离线回归测试（含离屏 WPF 控件），无需启动主程序：
+
+```powershell
+.\.tools\dotnet\dotnet.exe build ClevoOpenControl.slnx -c Release
+.\.tools\dotnet\dotnet.exe .\ClevoOpenControl.Tests\bin\Release\net11.0-windows\ClevoOpenControl.Tests.dll
+```
+
+本地预览使用 `scripts\build.ps1` 生成的 `publish\app` 目录；仅编译解决方案不会生成该发布目录：
 
 ```powershell
 .\publish\app\ClevoOpenControl.exe --safe-mode --show
 ```
 
-安全模式使用模拟设备和内存中的临时配置，不读取日常配置，也不加载 DCHU。预览日志单独放在 `preview\logs`。
+安全模式使用模拟设备和内存中的临时配置，不读取日常配置，也不加载 DCHU。以上命令的预览日志位于
+`publish\app\data\preview\logs`；安装版的预览日志位于 `%LOCALAPPDATA%\ClevoOpenControl\preview\logs`。
 安全模式仍需管理员权限。使用 Windows 10 1809+（LTSC/Enterprise）或 Windows 11 23H2+ x64，以及 Windows PowerShell 5.1 或 PowerShell 7。
 
 ## 翻译

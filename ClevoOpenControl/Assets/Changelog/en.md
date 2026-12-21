@@ -1,3 +1,6 @@
+## 0.0.5.18
+- Extend offline previews to cover white backlight levels, RGB zones, missing devices, per-class sliders and mixed AC/battery settings.
+
 ## 0.0.5.17
 - Keep tray samples separate from foreground readings. Skip sleeping GPUs without interrupting NPU sampling, and distinguish idle counters from missing data.
 
