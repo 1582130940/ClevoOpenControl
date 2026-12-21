@@ -1,8 +1,8 @@
 # Platform and dependencies
 
 Clevo Open Control (COC) uses native Windows APIs wherever possible. Some controls require the
-laptop's ACPI/EC firmware, an OEM driver or a vendor driver already installed by Windows. Every
-feature is capability-gated; unsupported items are hidden instead of failing.
+laptop's ACPI/EC firmware, an OEM driver or a vendor driver already installed by Windows.
+Features depend on detected capabilities; unavailable controls are hidden, disabled or read-only.
 
 ## Bundled payloads
 
@@ -34,7 +34,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
 | Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
-| Keyboard backlight / light bar | Clevo platform gate, detected KB type (per-key, multi-zone, legacy RGB or white-only type 1) or exact HID collection (`048D:8910` per-key, `048D:8911` light bar) | Feature hidden; unknown HID collections are never opened |
+| Keyboard backlight / light bar | Clevo keyboard type and matching transport. Per-key RGB requires `048D:8910`; the light bar independently requires `048D:8911`. | Unknown keyboard types and missing HID collections expose no corresponding controls |
 | Internal display mode | `QueryDisplayConfig` active internal path + `EnumDisplaySettingsEx` | Resolution/refresh controls disabled when the internal panel is off or unavailable |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |

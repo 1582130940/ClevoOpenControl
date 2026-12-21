@@ -21,8 +21,8 @@
 > payloads belong to their respective owners. Use at your own risk.
 
 Clevo Open Control is an open-source control panel for Clevo laptops, built with .NET 11 and WPF UI. It drives the same
-EC, ACPI and DCHU interfaces as the original Control Center, and probes the current machine's capabilities before
-showing any hardware feature.
+EC, ACPI and DCHU interfaces as the original Control Center. Depending on the capabilities detected, unavailable
+controls are hidden, disabled or read-only.
 
 ## Screenshots
 

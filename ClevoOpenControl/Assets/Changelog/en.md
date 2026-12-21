@@ -1,3 +1,7 @@
+## 0.0.5.4
+- Detect physical fans separately from writable tables. Distinguish legacy three-zone RGB from modern four- to six-zone keyboards and check each HID device separately.
+- Require a valid cached RGB timer setting as a compatibility hint, not a live timer reading.
+
 ## 0.0.5.3
 - Install only detected ACPI bridges. Check the bound PawnIO version and retire verified, unused older packages.
 - Apply the final Start with Windows checkbox once per install or upgrade. Check task ownership and try to undo a task change if saving fails.
