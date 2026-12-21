@@ -1,3 +1,7 @@
+## 0.0.5.16
+- Ordinary fan control no longer queries Task Scheduler. An update still needs a verified recovery task before retaining a manual override. Successful takeover prevents a delayed release.
+- Check the live fan mode on resume. A cached power profile alone cannot trigger a mode change. Keep active cooling at normal priority in the tray.
+
 ## 0.0.5.15
 - Keep incomplete saved curves out of automatic control. Recover only the affected channels in Cooling.
 - Edit curves by physical fan slot. An incomplete table blocks editing and active control instead of offering software-only curves. Report failed releases.
