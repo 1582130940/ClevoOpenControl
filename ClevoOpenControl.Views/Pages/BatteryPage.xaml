@@ -81,21 +81,6 @@
                                 <TextBlock Grid.Column="1" x:Name="DischargeRateValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </Grid>
-                        <Grid x:Name="ChargeLimitsRow" Style="{StaticResource MetricRowStyle}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid Grid.Column="0">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="MaxChargeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="MaxChargeValue" Style="{StaticResource MetricValueStyle}" />
-                            </Grid>
-                            <Grid Grid.Column="2">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="MinChargeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="MinChargeValue" Style="{StaticResource MetricValueStyle}" />
-                            </Grid>
-                        </Grid>
                         <Grid x:Name="BatteryHealthRow" Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />

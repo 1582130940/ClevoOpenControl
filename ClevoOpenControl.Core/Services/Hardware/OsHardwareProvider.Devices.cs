@@ -197,30 +197,41 @@ public sealed partial class OsHardwareProvider
     // ---------------------------------------------------------------------
     // Battery
     // ---------------------------------------------------------------------
-    private int? ReadBatteryCycleCount()
+    // Detach values before WmiQuery disposes each object. Optional properties vary by
+    // firmware; a missing/unreadable field must not discard the rest of the row.
+    internal sealed class BatteryRow : Dictionary<string, object?>
     {
-        // BatteryPage and the telemetry poller can call GetBatteryDetails at the same time;
-        // serialize the one-time WMI probe so both receive the same cycle count instead of
-        // one seeing a half-populated cache.
-        lock (_batteryCycleGate)
+        internal BatteryRow() : base(StringComparer.OrdinalIgnoreCase) { }
+
+        internal string? Text(string field) => NormalizeBatteryText(this.GetValueOrDefault(field));
+        internal string? Instance => Text("InstanceName");
+        internal int? Number(string field, int min = 0, int max = int.MaxValue) =>
+            int.TryParse(Text(field), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) &&
+            n >= min && n <= max ? n : null;
+    }
+
+    private static List<BatteryRow> ReadBatteryRows(string className, string scope = @"root\wmi")
+    {
+        var rows = new List<BatteryRow>();
+        try
         {
-            if (_batteryCycleQueried) return _batteryCycleCount;
-            _batteryCycleQueried = true;
-            try
+            using var searcher = new ManagementObjectSearcher(scope, $"SELECT * FROM {className}");
+            foreach (var obj in WmiQuery.Objects(searcher))
             {
-                using var cycleSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CycleCount FROM BatteryCycleCount");
-                foreach (ManagementObject obj in WmiQuery.Objects(cycleSearcher))
+                var row = new BatteryRow();
+                foreach (PropertyData property in obj.Properties)
                 {
-                    if (obj["CycleCount"] is not null && int.TryParse(obj["CycleCount"].ToString(), out var cycles) && cycles > 0)
+                    try
                     {
-                        _batteryCycleCount = cycles;
-                        break;
+                        if (property.Value is { } value) row[property.Name] = value;
                     }
+                    catch { /* Keep the other properties even if this provider cannot marshal one. */ }
                 }
+                if (row.Count > 0 && row.GetValueOrDefault("Active") is not false) rows.Add(row);
             }
-            catch { /* optional battery cycle class may be absent */ }
-            return _batteryCycleCount;
         }
+        catch { /* Each battery class is optional. */ }
+        return rows;
     }
 
     /// <summary>
@@ -253,7 +264,7 @@ public sealed partial class OsHardwareProvider
                 parsed = DecodeBatteryDateNumber(number);
             }
         }
-        if (parsed.Year < 1990 || parsed.Year > DateTime.Now.Year + 1) return null;
+        if (parsed.Year < 1990 || parsed.Date > DateTime.Today) return null;
         return parsed.Date;
     }
 
@@ -319,147 +330,119 @@ public sealed partial class OsHardwareProvider
         if (AppEnvironment.IsSafeMode) return SafeModeData.CreateBatteryDetails();
         try
         {
-            int percent = 0;
-            int batteryStatus = 0;
-            int designVoltageMv = 0;
-            int? chemistryCode = null;
-            string? manufacturer = null;
-            string? model = null;
-            string? deviceName = null;
-            string? serialNumber = null;
-            string? uniqueId = null;
-            string? chemistry = null;
-            using (var searcher = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining, BatteryStatus, DesignVoltage, Name, DeviceID, Chemistry FROM Win32_Battery"))
-            {
-                using var results = searcher.Get();
-                using var first = results.Cast<ManagementObject>().FirstOrDefault();
-                if (first is null) return null;
-                if (first["EstimatedChargeRemaining"] is not null) int.TryParse(first["EstimatedChargeRemaining"].ToString(), out percent);
-                if (first["BatteryStatus"] is not null) int.TryParse(first["BatteryStatus"].ToString(), out batteryStatus);
-                if (first["DesignVoltage"] is not null) int.TryParse(first["DesignVoltage"].ToString(), out designVoltageMv);
-                deviceName = NormalizeBatteryText(first["Name"]);
-                model = deviceName;
-                uniqueId = NormalizeBatteryText(first["DeviceID"]);
-                if (first["Chemistry"] is not null && int.TryParse(first["Chemistry"].ToString(), out var code) && code > 0)
-                    chemistryCode = code;
-            }
-
-            bool charging = false, discharging = false, online = false;
-            double? remainingMWh = null, fullMWh = null, designMWh = null;
-            double? chargeRateW = null, dischargeRateW = null, voltageV = null;
-            DateTime? manufactureDate = null;
-
-            try
-            {
-                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStatus");
-                using var results = searcher.Get();
-                foreach (ManagementObject obj in results)
-                {
-                    using (obj)
-                    {
-                        if (obj["PowerOnline"] is bool po) online = po;
-                        if (obj["Charging"] is bool ch) charging = ch;
-                        if (obj["Discharging"] is bool dis) discharging = dis;
-                        if (obj["RemainingCapacity"] is not null && TryToDouble(obj["RemainingCapacity"], out var rem)) remainingMWh = rem;
-                        if (obj["Voltage"] is not null && TryToDouble(obj["Voltage"], out var volt) && volt > 0) voltageV = volt / 1000.0;
-                        if (obj["ChargeRate"] is not null && TryToDouble(obj["ChargeRate"], out var cr) && cr > 0) chargeRateW = cr / 1000.0;
-                        if (obj["DischargeRate"] is not null && TryToDouble(obj["DischargeRate"], out var dr) && dr > 0) dischargeRateW = dr / 1000.0;
-                        break;
-                    }
-                }
-            }
-            catch { }
-
-            if (!charging && !discharging)
-            {
-                // Fall back to Win32_Battery status codes.
-                charging = batteryStatus is 6 or 7 or 8 or 9;
-                discharging = batteryStatus is 1 or 4 or 5;
-                online = batteryStatus is 2 or 3 or 6 or 7 or 8 or 9;
-            }
-
-            try
-            {
-                using var fullSearcher = new ManagementObjectSearcher(@"root\wmi", "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
-                using var fullResults = fullSearcher.Get();
-                foreach (ManagementObject obj in fullResults)
-                {
-                    using (obj)
-                    {
-                        if (obj["FullChargedCapacity"] is not null && TryToDouble(obj["FullChargedCapacity"], out var fc) && fc > 0)
-                        {
-                            fullMWh = fc;
-                            break;
-                        }
-                    }
-                }
-            }
-            catch { /* optional WMI battery class may be absent */ }
-
-            try
-            {
-                using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT * FROM BatteryStaticData");
-                using var results = searcher.Get();
-                foreach (ManagementObject obj in results)
-                {
-                    using (obj)
-                    {
-                        if (obj["DesignedCapacity"] is not null && TryToDouble(obj["DesignedCapacity"], out var dc) && dc > 0) designMWh = dc;
-                        manufacturer = NormalizeBatteryText(obj["ManufactureName"]) ?? NormalizeBatteryText(obj["Manufacturer"]) ?? manufacturer;
-                        deviceName = NormalizeBatteryText(obj["DeviceName"]) ?? deviceName;
-                        model = deviceName ?? model;
-                        serialNumber = NormalizeBatteryText(obj["SerialNumber"]) ?? serialNumber;
-                        uniqueId = NormalizeBatteryText(obj["UniqueID"]) ?? NormalizeBatteryText(obj["UniqueId"]) ?? uniqueId;
-                        chemistry = DecodeBatteryChemistry(obj["Chemistry"]) ?? chemistry;
-                        manufactureDate = ParseBatteryManufactureDate(obj["ManufactureDate"]);
-                        break;
-                    }
-                }
-            }
-            catch { /* optional WMI battery class may be absent */ }
-
-            int? cycleCount = ReadBatteryCycleCount();
-
-            var derived = BatteryRulesNative.DeriveBattery(designMWh, fullMWh, remainingMWh, voltageV,
-                designVoltageMv, percent, charging, discharging, online, batteryStatus);
-            double? ageYears = manufactureDate.HasValue
-                ? BatteryAgeYears(manufactureDate.Value, DateTime.Now)
-                : null;
-            var healthState = BatteryRulesNative.ClassifyBatteryHealth(
-                derived.HasHealth != 0, derived.HealthPercent, cycleCount, ageYears);
-            return new BatteryDetailedInfo
-            {
-                Percent = percent,
-                StatusText = BatteryRulesNative.StatusText(derived.StatusCode),
-                IsCharging = charging,
-                IsOnAc = online,
-                CurrentCapacityMah = derived.HasCurrentMah != 0 ? derived.CurrentMah : null,
-                FullChargeCapacityMah = derived.HasFullMah != 0 ? derived.FullMah : null,
-                DesignCapacityMah = derived.HasDesignMah != 0 ? derived.DesignMah : null,
-                CurrentCapacityWh = derived.HasCurrentWh != 0 ? derived.CurrentWh : null,
-                FullChargeCapacityWh = derived.HasFullWh != 0 ? derived.FullWh : null,
-                DesignCapacityWh = derived.HasDesignWh != 0 ? derived.DesignWh : null,
-                ChargeRateW = chargeRateW,
-                DischargeRateW = dischargeRateW,
-                VoltageV = derived.HasVoltage != 0 ? derived.VoltageV : null,
-                HealthPercent = derived.HasHealth != 0 ? derived.HealthPercent : null,
-                HealthState = healthState,
-                CycleCount = cycleCount,
-                ManufactureDate = manufactureDate,
-                Manufacturer = manufacturer,
-                Model = model,
-                DeviceName = deviceName,
-                SerialNumber = serialNumber,
-                UniqueId = uniqueId,
-                Chemistry = chemistry,
-                ChemistryCode = chemistryCode,
-            };
+            return BuildBatteryDetails(
+                ReadBatteryRows("Win32_Battery", @"root\cimv2"),
+                ReadBatteryRows("BatteryStatus"), ReadBatteryRows("BatteryStaticData"),
+                ReadBatteryRows("BatteryFullChargedCapacity"), ReadBatteryRows("BatteryCycleCount"));
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Battery details read failed", ex);
             return null;
         }
+    }
+
+    internal static BatteryDetailedInfo? BuildBatteryDetails(
+        IReadOnlyList<BatteryRow> batteries, IReadOnlyList<BatteryRow> statuses,
+        IReadOnlyList<BatteryRow> staticData, IReadOnlyList<BatteryRow> fullCharges,
+        IReadOnlyList<BatteryRow> cycles)
+    {
+        var battery = batteries.FirstOrDefault();
+        string? deviceId = battery?.Text("DeviceID");
+        string? pnp = battery?.Text("PNPDeviceID") ?? battery?.Instance;
+        var instances = statuses.Concat(staticData).Concat(fullCharges).Concat(cycles)
+            .Select(row => row.Instance).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        // Win32_Battery can expose a PnP path (without the WMI _0 suffix) or the
+        // pack's UniqueID. Never join root\wmi classes by enumeration order or model.
+        static bool Same(string? a, string? b) => a != null && a.Equals(b, StringComparison.OrdinalIgnoreCase);
+        static BatteryRow? Only(IEnumerable<BatteryRow> matches)
+        {
+            var rows = matches.Take(2).ToArray();
+            return rows.Length == 1 ? rows[0] : null;
+        }
+        string? ResolvePath(string? path) => path == null ? null :
+            instances.FirstOrDefault(id => Same(path, id)) ?? instances.FirstOrDefault(id => Same(path + "_0", id));
+
+        var pack = Only(staticData.Where(row => Same(deviceId, row.Text("UniqueID"))));
+        string? instance;
+        if (battery == null)
+        {
+            instance = instances.FirstOrDefault();
+            if (instance == null) return null;
+        }
+        else if (pnp != null)
+        {
+            instance = ResolvePath(pnp);
+            if (pack?.Instance != null && !Same(instance, pack.Instance)) instance = null;
+        }
+        else
+        {
+            // Even one row per class is not a match if neither identity is available.
+            instance = pack?.Instance ?? ResolvePath(deviceId);
+        }
+
+        BatteryRow? Match(IReadOnlyList<BatteryRow> rows) =>
+            instance == null ? null : Only(rows.Where(row => Same(instance, row.Instance)));
+        var data = Match(staticData) ?? (pack?.Instance == null ? pack : null);
+        var status = Match(statuses);
+        var full = Match(fullCharges);
+        var cycle = Match(cycles);
+
+        // A hot swap can reuse the same instance path between class queries.
+        int? tag = data?.Number("Tag", 1) ?? status?.Number("Tag", 1) ?? full?.Number("Tag", 1);
+        bool ChangedPack(BatteryRow? row) => tag.HasValue && row?.Number("Tag", 1) is int other && other != tag;
+        if (ChangedPack(status)) status = null;
+        if (ChangedPack(full)) full = null;
+        int? cycleCount = ChangedPack(cycle) ? null : cycle?.Number("CycleCount");
+
+        int? percent = battery?.Number("EstimatedChargeRemaining", 0, 100);
+        int batteryStatus = battery?.Number("BatteryStatus", 1, 11) ?? 0;
+        bool? chargingFlag = status?.GetValueOrDefault("Charging") as bool?;
+        bool? dischargingFlag = status?.GetValueOrDefault("Discharging") as bool?;
+        bool charging = chargingFlag ?? (dischargingFlag != true && batteryStatus is 6 or 7 or 8 or 9);
+        bool discharging = dischargingFlag ?? (chargingFlag != true && batteryStatus is 1 or 4 or 5);
+        bool online = status?.GetValueOrDefault("PowerOnline") as bool? ?? (batteryStatus is 2 or 3 or 6 or 7 or 8 or 9);
+        int? designMWh = data?.Number("DesignedCapacity", 1) ?? battery?.Number("DesignCapacity", 1);
+        int? fullMWh = full?.Number("FullChargedCapacity", 1) ?? battery?.Number("FullChargeCapacity", 1);
+        int? remainingMWh = status?.Number("RemainingCapacity");
+        int? designVoltageMv = battery?.Number("DesignVoltage", 1) ?? data?.Number("DesignedVoltage", 1)
+            ?? data?.Number("DesignVoltage", 1);
+        int? liveVoltageMv = status?.Number("Voltage", 1);
+
+        var derived = BatteryRulesNative.DeriveBattery(designMWh, fullMWh, remainingMWh, liveVoltageMv / 1000.0,
+            designVoltageMv ?? 0, percent ?? -1, charging, discharging, online, batteryStatus);
+        var manufactureDate = ParseBatteryManufactureDate(data?.GetValueOrDefault("ManufactureDate"));
+        double? ageYears = manufactureDate.HasValue ? BatteryAgeYears(manufactureDate.Value, DateTime.Now) : null;
+        var deviceName = data?.Text("DeviceName") ?? battery?.Text("Name");
+        return new BatteryDetailedInfo
+        {
+            Percent = percent,
+            StatusText = BatteryRulesNative.StatusText(derived.StatusCode),
+            IsCharging = charging,
+            IsOnAc = online,
+            CurrentCapacityMah = derived.HasCurrentMah != 0 ? derived.CurrentMah : null,
+            FullChargeCapacityMah = derived.HasFullMah != 0 ? derived.FullMah : null,
+            DesignCapacityMah = derived.HasDesignMah != 0 ? derived.DesignMah : null,
+            CurrentCapacityWh = derived.HasCurrentWh != 0 ? derived.CurrentWh : null,
+            FullChargeCapacityWh = derived.HasFullWh != 0 ? derived.FullWh : null,
+            DesignCapacityWh = derived.HasDesignWh != 0 ? derived.DesignWh : null,
+            ChargeRateW = status?.Number("ChargeRate") / 1000.0,
+            DischargeRateW = status?.Number("DischargeRate") / 1000.0,
+            VoltageV = liveVoltageMv / 1000.0,
+            HealthPercent = derived.HasHealth != 0 ? derived.HealthPercent : null,
+            HealthState = BatteryRulesNative.ClassifyBatteryHealth(
+                derived.HasHealth != 0, derived.HealthPercent, cycleCount, ageYears),
+            CycleCount = cycleCount,
+            ManufactureDate = manufactureDate,
+            Manufacturer = data?.Text("ManufactureName") ?? data?.Text("Manufacturer"),
+            Model = deviceName,
+            DeviceName = deviceName,
+            SerialNumber = data?.Text("SerialNumber"),
+            UniqueId = data?.Text("UniqueID") ?? deviceId,
+            Chemistry = DecodeBatteryChemistry(data?.GetValueOrDefault("Chemistry")),
+            ChemistryCode = battery?.Number("Chemistry", 1, 8),
+        };
     }
 
     /// <summary>

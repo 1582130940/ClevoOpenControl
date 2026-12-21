@@ -128,7 +128,6 @@ public sealed class HardwareCapabilities
     /// bytes 208/209 as a secondary read and DCHU 118 sub-commands 5/6 for writes.
     /// </summary>
     public bool BatteryChargeModeIsLegacy { get; set; }
-    public bool HasBatteryChargePower { get; set; }
 
     public bool HasBrightness { get; set; }
     public bool HasBlueLightFilter { get; set; }
@@ -260,7 +259,7 @@ public sealed class FanStatus
 
 public sealed class BatteryDetailedInfo
 {
-    public int Percent { get; set; }
+    public int? Percent { get; set; }
     public string StatusText { get; set; } = string.Empty;
     public bool IsCharging { get; set; }
     public bool IsOnAc { get; set; }
@@ -270,8 +269,6 @@ public sealed class BatteryDetailedInfo
     public double? DesignCapacityWh { get; set; }
     public double? FullChargeCapacityWh { get; set; }
     public double? CurrentCapacityWh { get; set; }
-    public double? MaxChargeW { get; set; }
-    public double? MinChargeW { get; set; }
     public double? ChargeRateW { get; set; }
     public double? DischargeRateW { get; set; }
     public double? VoltageV { get; set; }
@@ -398,14 +395,6 @@ public sealed class LightBarSnapshot
     public int Speed { get; set; } = 2;
     public int Color { get; set; } = 0x0000FF;
 }
-
-public sealed class ChargePowerReadings
-{
-    public double? CurrentChargeW { get; set; }
-    public double? MaxChargeW { get; set; }
-    public double? MinChargeW { get; set; }
-}
-
 
 /// <summary>Read-only firmware/identity information shown in the system information dialog.</summary>
 public sealed class SystemInfoSnapshot

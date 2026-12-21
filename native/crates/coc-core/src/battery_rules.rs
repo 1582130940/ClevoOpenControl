@@ -252,6 +252,9 @@ pub fn derive_battery(
     battery_status: i32,
 ) -> BatteryDerived {
     let mut derived = BatteryDerived::default();
+    let has_design_mwh = has_design_mwh && design_mwh.is_finite() && design_mwh > 0.0;
+    let has_full_mwh = has_full_mwh && full_mwh.is_finite() && full_mwh > 0.0;
+    let has_remaining_mwh = has_remaining_mwh && remaining_mwh.is_finite() && remaining_mwh >= 0.0;
     if has_design_mwh {
         derived.design_wh = design_mwh / 1000.0;
         derived.has_design_wh = true;
@@ -264,34 +267,28 @@ pub fn derive_battery(
         derived.current_wh = remaining_mwh / 1000.0;
         derived.has_current_wh = true;
     }
-    let usable_voltage = has_voltage_v && voltage_v > 0.0;
-    if usable_voltage {
+    let usable_voltage = has_voltage_v && voltage_v.is_finite() && voltage_v > 0.0;
+    if design_voltage_mv > 0 {
+        let nominal_v = f64::from(design_voltage_mv) / 1000.0;
         if has_design_mwh {
-            derived.design_mah = (design_mwh / voltage_v).round_ties_even() as i64;
+            derived.design_mah = (design_mwh / nominal_v).round_ties_even() as i64;
             derived.has_design_mah = true;
         }
         if has_full_mwh {
-            derived.full_mah = (full_mwh / voltage_v).round_ties_even() as i64;
+            derived.full_mah = (full_mwh / nominal_v).round_ties_even() as i64;
             derived.has_full_mah = true;
         }
-        if has_remaining_mwh {
-            derived.current_mah = (remaining_mwh / voltage_v).round_ties_even() as i64;
-            derived.has_current_mah = true;
-        }
     }
-    if !has_design_mwh && has_full_mwh && design_voltage_mv > 0 {
-        derived.design_wh = derived.full_wh;
-        derived.has_design_wh = derived.has_full_wh;
+    if usable_voltage && has_remaining_mwh {
+        derived.current_mah = (remaining_mwh / voltage_v).round_ties_even() as i64;
+        derived.has_current_mah = true;
     }
     if has_design_mwh && design_mwh > 0.0 && has_full_mwh && full_mwh > 0.0 {
         derived.health_percent = (full_mwh / design_mwh * 100.0).clamp(0.0, 100.0);
         derived.has_health = true;
     }
-    if has_voltage_v {
+    if usable_voltage {
         derived.voltage_v = voltage_v;
-        derived.has_voltage = true;
-    } else if design_voltage_mv > 0 {
-        derived.voltage_v = design_voltage_mv as f64 / 1000.0;
         derived.has_voltage = true;
     }
     derived.status_code = if charging {
@@ -542,13 +539,11 @@ mod tests {
             false, false, true,
             2,
         );
-        assert!(fallback.has_design_wh);
-        assert_eq!(fallback.design_wh, 60.0);
+        assert!(!fallback.has_design_wh);
         assert!(!fallback.has_design_mah);
-        assert!(!fallback.has_full_mah);
+        assert!(fallback.has_full_mah);
         assert!(!fallback.has_health);
-        assert!(fallback.has_voltage);
-        assert_eq!(fallback.voltage_v, 15.2);
+        assert!(!fallback.has_voltage);
         assert_eq!(fallback.status_code, BATTERY_STATUS_FULLY_CHARGED);
 
         let capped = derive_battery(

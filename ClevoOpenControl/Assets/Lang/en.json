@@ -120,8 +120,6 @@
   "Battery.ChargeRate": "Current charge power",
   "Battery.DischargeRate": "Discharge power",
   "Battery.Voltage": "Battery voltage",
-  "Battery.MaxChargePower": "Maximum charge power",
-  "Battery.MinChargePower": "Minimum charge power",
   "Battery.Mode": "Charging mode",
   "Battery.Mode.Maximum": "Maximum battery charge",
   "Battery.Mode.Recommended": "Recommended battery charge",

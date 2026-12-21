@@ -120,8 +120,6 @@
   "Battery.ChargeRate": "充電功耗",
   "Battery.DischargeRate": "放電功耗",
   "Battery.Voltage": "電池電壓",
-  "Battery.MaxChargePower": "最大充電功耗",
-  "Battery.MinChargePower": "最小充電功耗",
   "Battery.Mode": "充電模式",
   "Battery.Mode.Maximum": "最大電池電量",
   "Battery.Mode.Recommended": "建議電池充電",

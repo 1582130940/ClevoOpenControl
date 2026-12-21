@@ -209,7 +209,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
   last lit state for Restore. The blue-light filter
   uses display gamma ramps and is reapplied after display changes, resolution or refresh-rate changes, and system
-  resume. Battery charge thresholds appear only when supported by firmware.
+  resume. Missing battery readings are shown as unavailable, not zero. Design capacity is independent of the full
+  charge reading. A cycle count or battery age can establish a replacement warning even without a health percentage.
 - **Trends** — hovering shows time, series names and values. Drag on the chart to zoom to a selected range; use
   **Reset zoom** or double-click to return to the full range. History is stored locally for the selected range,
   expired samples are removed automatically, and uninstall deletes it with user data; nothing is uploaded. After a

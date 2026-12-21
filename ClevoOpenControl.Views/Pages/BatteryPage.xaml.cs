@@ -211,6 +211,7 @@ public partial class BatteryPage : UserControl
             StatusText.Text = loc["Battery.Unknown"];
             LevelValue.Text = loc["Common.Dash"];
             LevelBar.Value = 0;
+            BatteryGauge.Visibility = LevelBar.Visibility = Visibility.Hidden;
             BatteryGauge.Level = 0;
             BatteryGauge.Charging = false;
             CurrentCapValue.Text = loc["Common.Dash"];
@@ -218,8 +219,6 @@ public partial class BatteryPage : UserControl
             DesignCapValue.Text = loc["Common.Dash"];
             ChargeRateValue.Text = loc["Common.Dash"];
             DischargeRateValue.Text = loc["Common.Dash"];
-            MaxChargeValue.Text = loc["Common.Dash"];
-            MinChargeValue.Text = loc["Common.Dash"];
             BatteryVoltageValue.Text = loc["Common.Dash"];
             BatteryHealthValue.Text = loc["Common.Dash"];
             BatteryHealthValue.ToolTip = null;
@@ -232,7 +231,6 @@ public partial class BatteryPage : UserControl
             BatteryUniqueIdValue.Text = loc["Common.Dash"];
             BatteryChemistryValue.Text = loc["Common.Dash"];
             BatteryWearValue.Text = loc["Common.Dash"];
-            ChargeLimitsRow.Visibility = Visibility.Collapsed;
             BatteryHealthRow.Visibility = Visibility.Collapsed;
             BatteryCycleRow.Visibility = Visibility.Collapsed;
             SetPairVisible(BatteryChemistryLabel, BatteryChemistryValue, false);
@@ -240,9 +238,10 @@ public partial class BatteryPage : UserControl
             BatterySerialRow.Visibility = Visibility.Collapsed;
             return;
         }
-        PercentText.Text = $"{info.Percent}%";
+        PercentText.Text = info.Percent.HasValue ? $"{info.Percent}%" : loc["Common.Dash"];
+        BatteryGauge.Visibility = LevelBar.Visibility = info.Percent.HasValue ? Visibility.Visible : Visibility.Hidden;
         bool charging = info.StatusText == "Charging";
-        BatteryGauge.Level = info.Percent;
+        BatteryGauge.Level = info.Percent ?? 0;
         BatteryGauge.Charging = charging;
         string brushKey = charging ? "SystemFillColorSuccessBrush" : info.Percent <= 15 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush";
         LevelBar.SetResourceReference(System.Windows.Controls.ProgressBar.ForegroundProperty, brushKey);
@@ -255,15 +254,13 @@ public partial class BatteryPage : UserControl
             _ => loc["Battery.Unknown"],
         };
         BatteryDeviceText.Text = FormatBatteryName(info, loc);
-        LevelValue.Text = $"{info.Percent}%";
-        LevelBar.Value = info.Percent;
+        LevelValue.Text = PercentText.Text;
+        LevelBar.Value = info.Percent ?? 0;
         CurrentCapValue.Text = FormatCapacity(info.CurrentCapacityWh, info.CurrentCapacityMah, loc);
         FullCapValue.Text = FormatCapacity(info.FullChargeCapacityWh, info.FullChargeCapacityMah, loc);
         DesignCapValue.Text = FormatCapacity(info.DesignCapacityWh, info.DesignCapacityMah, loc);
         ChargeRateValue.Text = info.ChargeRateW.HasValue ? $"{info.ChargeRateW.Value:0.##} W" : loc["Common.Dash"];
         DischargeRateValue.Text = info.DischargeRateW.HasValue ? $"{info.DischargeRateW.Value:0.##} W" : loc["Common.Dash"];
-        MaxChargeValue.Text = info.MaxChargeW.HasValue ? $"{info.MaxChargeW.Value:0.##} W" : loc["Common.Dash"];
-        MinChargeValue.Text = info.MinChargeW.HasValue ? $"{info.MinChargeW.Value:0.##} W" : loc["Common.Dash"];
         BatteryVoltageValue.Text = info.VoltageV.HasValue ? $"{info.VoltageV.Value:0.##} V" : loc["Common.Dash"];
         BatteryHealthRow.Visibility = Visibility.Visible;
         BatteryCycleRow.Visibility = Visibility.Visible;
@@ -274,7 +271,7 @@ public partial class BatteryPage : UserControl
             ? (healthStateText is null
                 ? $"{info.HealthPercent.Value:0.#}%"
                 : $"{info.HealthPercent.Value:0.#}% · {healthStateText}")
-            : loc["Common.Dash"];
+            : healthStateText ?? loc["Common.Dash"];
         string healthTip = info.HealthPercent.HasValue
             ? string.Format(loc["Battery.HealthTip"], info.FullChargeCapacityWh ?? 0, info.DesignCapacityWh ?? 0)
             : loc["Battery.HealthUnavailable"];
@@ -287,12 +284,6 @@ public partial class BatteryPage : UserControl
             ? info.ManufactureDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             : loc["Common.Dash"];
         BatteryManufactureValue.ToolTip = info.ManufactureDate.HasValue ? null : loc["Battery.ManufactureUnavailable"];
-        SetPairVisible(MaxChargeLabel, MaxChargeValue, info.MaxChargeW.HasValue);
-        SetPairVisible(MinChargeLabel, MinChargeValue, info.MinChargeW.HasValue);
-        ChargeLimitsRow.Visibility = info.MaxChargeW.HasValue || info.MinChargeW.HasValue
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
         bool hasManufacturer = !string.IsNullOrWhiteSpace(info.Manufacturer);
         bool hasDeviceName = !string.IsNullOrWhiteSpace(info.DeviceName ?? info.Model);
         BatteryManufacturerValue.Text = hasManufacturer ? info.Manufacturer!.Trim() : loc["Common.Dash"];
@@ -593,8 +584,6 @@ public partial class BatteryPage : UserControl
         DesignCapLabel.Text = loc["Battery.DesignCapacity"];
         ChargeRateLabel.Text = loc["Battery.ChargeRate"];
         DischargeRateLabel.Text = loc["Battery.DischargeRate"];
-        MaxChargeLabel.Text = loc["Battery.MaxChargePower"];
-        MinChargeLabel.Text = loc["Battery.MinChargePower"];
         BatteryVoltageLabel.Text = loc["Battery.Voltage"];
         BatteryHealthLabel.Text = loc["Battery.Health"];
         BatteryCyclesLabel.Text = loc["Battery.CycleCount"];

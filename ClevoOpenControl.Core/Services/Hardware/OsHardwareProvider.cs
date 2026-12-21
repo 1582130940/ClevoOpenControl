@@ -27,9 +27,6 @@ public sealed partial class OsHardwareProvider : IDisposable
     private bool _hasCpuSample;
     private int _cpuBaseMhzProbed;
     private double _cpuBaseMhz;
-    private readonly object _batteryCycleGate = new();
-    private bool _batteryCycleQueried;
-    private int? _batteryCycleCount;
 
     // ---------------------------------------------------------------------
     // System identity
