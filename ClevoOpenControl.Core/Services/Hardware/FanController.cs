@@ -39,11 +39,6 @@ public sealed class FanController : IDisposable
         _timer = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    public void Activate(IReadOnlyDictionary<int, FanCurve> curves)
-    {
-        if (!TryActivate(curves)) AppEnvironment.Log("Fan scheduler activation failed");
-    }
-
     // Activation succeeds only after the complete first duty write and timer start.
     public bool TryActivate(IReadOnlyDictionary<int, FanCurve> curves) =>
         _hardware.TakeControl(() => TryActivateCore(curves, false));

@@ -785,7 +785,6 @@ public sealed partial class HardwareService
         }
     }
 
-    public bool WriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves) => TryWriteFanCurves(curves, out _);
 
     /// <summary>Returns the curves actually accepted, including EC-owned legacy endpoints.</summary>
     public bool TryWriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves,

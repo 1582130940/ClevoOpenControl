@@ -75,6 +75,29 @@ DCHU output uses one 4096-byte pinned buffer under the transport lock. Only the 
 settings bytes or validated packet are copied. Buffer 12 can be reused for less than 75 ms;
 writes and suspend/resume invalidate it. Curve and charge verification reads are not cached.
 
+COC checks fan slots separately from curve tables. Modern tables use package pairs 40/42
+(read) and 41/43 (write). Classic tables use commands 13/14; only the two middle points and
+the R2 slope are written. An incomplete table preserves saved curves and blocks edits and
+active control. It is not a software-only layout. With manual slots but no table protocol,
+software curves run only under active control in Custom mode. Writing tables and starting
+active control require a live Custom indication from buffer 13 byte 14, not page 4's saved mode.
+
+Active cooling requires a curve per controlled slot, fresh temperatures and a successful
+first set of duty commands. A complete classic table can still omit a detected SYS fan: its
+listed curves remain editable, but active control is unavailable. When all discrete adapters
+are asleep or disabled, both GPU fan slots use CPU temperature. If any such adapter coexists
+with an active or unknown one, or samples expire, COC stops the scheduler and attempts to
+release manual control. A successful duty command is not RPM feedback. During an update
+COC retains an override only with a verified recovery task. A successful later takeover,
+including a manual one, publishes a live confirmation without opening Task Scheduler. The
+recovery task verifies its own ticket before checking confirmation. The next verified
+handoff clears the previous signal under the same mutex.
+
+New settings start with templates. A missing or malformed saved channel is not a template:
+automatic replay requires every slot in the current layout. Explicit recovery reads the
+firmware table or, on a software-only layout, uses the built-in template for missing slots.
+Recovery commits only local settings, leaving healthy slots and other modes intact.
+
 On supported hardware, a missing or older capability signature triggers a compatibility pass.
 A signature format change alone does not mean the board changed. The profile and hardware
 identity are saved atomically. If saving fails, the previous profile stays in use and COC

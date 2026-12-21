@@ -337,29 +337,6 @@ public static class AppEnvironment
         return temporary;
     }
 
-    /// <summary>
-    /// Releases unused managed heap and trims the process working set (pages can be paged out
-    /// and faulted back on demand). Called after startup settles, when hiding to the tray and
-    /// when minimizing; this keeps the tray footprint close to the true live set.
-    /// </summary>
-    public static void TrimWorkingSet()
-    {
-        try
-        {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
-            GC.WaitForPendingFinalizers();
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-            SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
-        }
-        catch { }
-    }
-
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GetCurrentProcess();
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
-
     /// <summary>Accepts only absolute http/https URLs for shell launching.</summary>
     public static bool TryGetWebUri(string? url, out Uri uri)
     {

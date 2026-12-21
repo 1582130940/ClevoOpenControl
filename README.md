@@ -108,18 +108,18 @@ Screenshots are shared by all README languages and are refreshed only when the i
   every 8 seconds (off by default).
 - **Cooling** — in Custom mode, select a detected fan to edit its curve or import and export JSON. Ten-point curves
   are stored per fan and power mode. Classic four-point curves are global; only the two middle points are editable.
-  Their duty range is 0–100%, but active control never requests less than 20%. If no writable table is detected,
-  software curves require active control in Custom mode. Fan offset, Turbo and Noiseless depend on firmware support.
-  Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
-  channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
-  installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
+  Their duty range is 0–100%, but active control never requests less than 20%. On machines with manual control but
+  no writable table, software curves run only with active control in Custom mode. An incomplete table is different:
+  COC keeps saved curves and blocks editing and active control until it can read the table. Fan offset, Turbo and
+  Noiseless depend on firmware support. If Max or MAX-Q cannot be confirmed, COC can request full duty via `0xC1`.
+  A successful command is not a measured RPM. If release fails, check the fans and retry Auto in Cooling.
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
   fan table or start active control. Review the curves before applying them.
-- **Performance** — compare three sources in the power limits card. DCHU page 6 holds saved PL1, PL2 and PL1 time.
-  Package 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
-  register limits. Saving a profile does not confirm a register change. COC accepts 1–330 W with PL1 ≤ PL2 and
-  discrete PL1 time options from 1 to 128 seconds. PL2 time and PL4 are read-only.
+- **Performance** — compare three sources in the power limits card. DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
+  Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
+  register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
+  1–330 W with PL1 ≤ PL2. Keep the saved PL1 time or select a preset from 1 to 128 seconds. PL2 time and PL4 are read-only.
   NVIDIA power limits use the range reported by the driver. Requested and enforced limits can differ.
   Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
 - **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
@@ -173,9 +173,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
-- **Low footprint** — no resident service and no telemetry upload. Polling pauses while hidden or minimized, the main window, pages, OSD and WPF theme resources are created or loaded on
-  first use, the tray status tooltip refreshes only a small sensor subset, Windows EcoQoS and below-normal process priority are applied in the tray and the working set is trimmed. Update checks and the About page only fetch public
-  GitHub metadata and cache the avatar locally for 24 hours; logs rotate automatically.
+- **Background operation** — hiding the window pauses full telemetry. The tray tooltip uses a smaller sensor set.
+  While active cooling or a pending firmware release needs normal scheduling, COC does not request below-normal
+  priority or EcoQoS. No telemetry is uploaded. Update checks and the About page use public GitHub metadata.
 
 ## Usage notes
 

@@ -24,7 +24,10 @@ public partial class App : Application
     private RegisteredWaitHandle? _exitWait;
     private RegisteredWaitHandle? _showWait;
     private bool _ownsMutex;
-    private bool _exitRequested;
+    private volatile bool _exitRequested;
+    private int _powerGeneration;
+    private bool _suspended;
+    private PowerMode? _acceptedBeforeSuspend;
     private bool _keepFanOnExit;
     private bool _fnSupported;
     private bool _forceShow;
@@ -85,8 +88,7 @@ public partial class App : Application
         }
         if (e.Args.Any(a => a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase)))
         {
-            await FanHandoffService.RestoreIfNotRunningAsync();
-            Shutdown(0);
+            Shutdown(await FanHandoffService.RecoverAsync(e.Args) ? 0 : 1);
             return;
         }
         if (e.Args.Contains("--setup-logon", StringComparer.OrdinalIgnoreCase))
@@ -118,9 +120,9 @@ public partial class App : Application
                 await hw.InitializeAsync().ConfigureAwait(true);
                 if (hw.Capabilities.HasFanControl)
                 {
-                    if (hw.RestoreFirmwareFanAuto()) FanHandoffService.CancelRestore();
-                    else removed = false;
+                    removed &= await Task.Run(() => FanHandoffService.Complete(hw.RestoreFirmwareFanAuto));
                 }
+                else if (!hw.Capabilities.CanMigrateHardwareSettings) removed = false;
             }
             catch (Exception ex) { removed = false; AppEnvironment.Log("Uninstall fan restore failed", ex); }
             Shutdown(removed ? 0 : 1);
@@ -283,38 +285,18 @@ public partial class App : Application
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
         { Paused = true, GpuSensorEnhancementEnabled = settings.GpuSensorEnhancement };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
-        if (replayProfile && AppServices.Hardware.Capabilities.HasFanControl)
+        AppServices.FanController.ActiveChanged += OnFanActivityChanged;
+        AppServices.Hardware.FanAutoRestoreStateChanged += OnFanActivityChanged;
+        if (!AppEnvironment.IsSafeMode && AppServices.Hardware.Capabilities.HasFanControl)
         {
-            try
+            AppServices.Hardware.ConfirmTakeover = ConfirmCooling;
+            if (replayProfile)
             {
-                var startupFanMode = AppServices.Hardware.GetFanMode();
-                var startupPowerMode = AppServices.Hardware.GetPowerMode();
-                if (startupFanMode == FanMode.Custom)
-                {
-                    // The EC custom table resets on reboot; restore the saved per-mode curve
-                    // before handing control to the active scheduler or back to firmware.
-                    var startupCurves = AppServices.GetFanCurvesForMode(settings, startupPowerMode);
-                    try
-                    {
-                        if (!AppServices.Hardware.WriteFanCurves(startupCurves))
-                            AppEnvironment.Log("Fan curve startup restore failed");
-                    }
-                    catch (Exception ex) { AppEnvironment.Log("Fan curve startup restore failed", ex); }
-                    if (settings.ActiveFanControl)
-                        AppServices.FanController.Activate(startupCurves);
-                    else
-                        AppServices.Hardware.RestoreFirmwareFanAuto();
-                }
-                else
-                {
-                    // Re-apply the saved mode: releases any stale C1 duty and, for Max/MaxQ,
-                    // engages the 100% fallback only when the EC ignores the D7 mode command.
-                    AppServices.Hardware.SetFanMode(startupFanMode);
-                }
+                bool confirmed = await Task.Run(TryStartCooling);
+                if (!confirmed) AppEnvironment.Log("Fan takeover not confirmed; retaining any scheduled recovery");
+                if (_exitRequested) return;
             }
-            catch (Exception ex) { AppEnvironment.Log("Fan scheduler startup failed", ex); }
         }
-        if (replayProfile) FanHandoffService.CancelRestore();
         if (replayProfile && AppServices.Hardware.Capabilities.HasKeyboardLed)
         {
             // FnKey/CC re-arm the keyboard idle-off timer at startup; this also wakes the
@@ -342,14 +324,6 @@ public partial class App : Application
 
         UpdateTelemetryActivity();
         // One trim after startup has settled (fonts/theme/tray initialized).
-        var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        trimTimer.Tick += (_, _) =>
-        {
-            trimTimer.Stop();
-            _ = Task.Run(AppEnvironment.TrimWorkingSet);
-        };
-        trimTimer.Start();
-
         AppServices.Tray = new TrayService();
         AppServices.TrayStatus = new TrayStatusService(AppServices.Hardware, AppServices.Telemetry, AppServices.Settings);
         AppServices.TrayStatus.Attach(AppServices.Tray);
@@ -440,31 +414,24 @@ public partial class App : Application
         return window;
     }
 
+    private void OnFanActivityChanged(object? sender, EventArgs e)
+    {
+        if (!_exitRequested) Dispatcher.BeginInvoke(new Action(UpdateTelemetryActivity));
+    }
+
     private void UpdateTelemetryActivity()
     {
-        if (AppServices.Telemetry is null) return;
+        if (AppServices.Telemetry is null || _exitRequested) return;
         bool active = _mainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
-        // StateChanged fires for maximize/restore too; only react when the active state flips.
+        // The fan scheduler shares this process. Do not throttle it when hiding the UI.
+        if (!AppEnvironment.IsSafeMode)
+            ProcessPowerService.SetBackgroundMode(ProcessPowerService.ShouldThrottle(active,
+                AppServices.FanController?.IsActive == true, AppServices.Hardware.FanAutoRestorePending));
         if (_lastActivityActive == active) return;
         _lastActivityActive = active;
         AppServices.Telemetry.Paused = !active;
         AppServices.TrayStatus?.SetForeground(active);
-        ProcessPowerService.SetBackgroundMode(!active);
-        if (active)
-        {
-            // Never run hardware polling inline on the UI thread: doing so inside StateChanged
-            // froze the window during maximize/restore animations.
-            _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
-        }
-        else
-        {
-            // Let the minimize animation finish before the blocking compacting GC/trim.
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(600).ConfigureAwait(false);
-                AppEnvironment.TrimWorkingSet();
-            });
-        }
+        if (active) _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
     }
 
     private static string JoinHardwareIds(IEnumerable<string> ids) =>
@@ -723,9 +690,19 @@ public partial class App : Application
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
-        bool keepFan = keepFanControl && !AppEnvironment.IsSafeMode && AppServices.Hardware.HasManualFanOverride;
-        _keepFanOnExit = keepFan;
-        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !keepFan); } catch { }
+        bool keepFan;
+        lock (_suspendStateGate)
+        {
+            _powerGeneration++;
+            var hw = AppServices.Hardware;
+            hw.FanAutoRestoreStateChanged -= OnFanActivityChanged;
+            if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanActivityChanged;
+            keepFan = FanHandoffService.MayRetain(keepFanControl && !AppEnvironment.IsSafeMode,
+                hw.HasManualFanOverride, hw.FanAutoRestorePending, FanHandoffService.ScheduleRestore);
+            _keepFanOnExit = keepFan;
+            try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !keepFan); }
+            catch (Exception ex) { AppEnvironment.Log("Fan scheduler disposal failed", ex); }
+        }
         bool telemetryStopped = DisposeTelemetryAndCheckIdle();
         try { AppServices.Osd?.Dispose(); } catch { }
         try { AppServices.TrayStatus?.Dispose(); } catch { }
@@ -733,7 +710,6 @@ public partial class App : Application
         try { AppServices.Trends.Save(); } catch { }
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
         try { AppServices.Shell?.PrepareExit(); } catch { }
-        if (keepFan) { try { FanHandoffService.ScheduleRestore(); } catch { } }
         Shutdown(0);
     }
 
@@ -769,123 +745,138 @@ public partial class App : Application
         }
     }
 
-    private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    private bool ConfirmCooling(Func<bool> start)
     {
-        if (AppEnvironment.IsSafeMode) return;
-        DchuProtocol.InvalidateSamples();
-        if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+        lock (_suspendStateGate)
         {
-            // Capture the firmware state under a lock and stop the active scheduler before
-            // releasing manual C1 duties, otherwise a tick racing with suspend can restore them.
-            PowerMode? savedPower = null;
-            FanMode? savedFan = null;
-            bool controllerActive = AppServices.FanController?.IsActive == true;
-            try
+            if (_exitRequested || _suspended) return false;
+            bool started = false;
+            bool ok = FanHandoffService.Complete(() => started = start());
+            if (started && !ok && AppServices.Hardware.HasManualFanOverride)
             {
-                if (AppServices.Hardware.Capabilities.HasPowerModes)
-                    savedPower = AppServices.Hardware.GetPowerMode();
-                if (AppServices.Hardware.Capabilities.HasFanControl)
-                    savedFan = AppServices.Hardware.GetFanMode();
+                AppServices.FanController.TryDeactivate();
+                if (AppServices.Hardware.HasManualFanOverride) AppServices.Hardware.RestoreFirmwareFanAuto();
             }
-            catch (Exception ex) { AppEnvironment.Log("Suspend state capture failed", ex); }
-            lock (_suspendStateGate)
-            {
-                _powerModeBeforeSuspend = savedPower;
-                _fanModeBeforeSuspend = savedFan;
-                _fanControllerWasActiveBeforeSuspend = controllerActive;
-            }
-            try { AppServices.FanController?.Deactivate(); } catch { }
-            // Manual C1 duties would otherwise stay active while the system sleeps.
-            try { AppServices.Hardware.RestoreFirmwareFanAuto(); } catch { }
-        }
-        else if (e.Mode == Microsoft.Win32.PowerModes.Resume)
-        {
-            PowerMode? savedPower;
-            FanMode? savedFan;
-            bool controllerWasActive;
-            lock (_suspendStateGate)
-            {
-                savedPower = _powerModeBeforeSuspend;
-                savedFan = _fanModeBeforeSuspend;
-                controllerWasActive = _fanControllerWasActiveBeforeSuspend;
-                _powerModeBeforeSuspend = null;
-                _fanModeBeforeSuspend = null;
-                _fanControllerWasActiveBeforeSuspend = false;
-            }
-            bool hasSavedState = savedPower is not null || savedFan is not null;
-            _ = Task.Run(() =>
-            {
-                if (_fnSupported && !_exitRequested)
-                {
-                    try { AppServices.FnHotkeys.Restart(); }
-                    catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
-                }
-                if (!hasSavedState) return;
-                try { RestoreStateAfterResume(savedPower, savedFan, controllerWasActive); }
-                catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
-            });
-            try { Dispatcher.BeginInvoke(new Action(ApplySavedBlueLight)); } catch { }
+            return ok;
         }
     }
 
-    /// <summary>
-    /// Re-applies the power and fan state captured before suspend when the firmware has reset
-    /// it (some Clevo EC builds fall back to their default mode after standby). The active
-    /// custom-fan scheduler was stopped on suspend and is re-armed here.
-    /// </summary>
-    private void RestoreStateAfterResume(PowerMode? savedPower, FanMode? savedFan, bool fanControllerWasActive)
+    private bool TryStartCooling()
     {
-        var hw = AppServices.Hardware;
-        var caps = hw.Capabilities;
-
-        if (caps.HasPowerModes && savedPower is PowerMode power &&
-            hw.GetPowerMode() != power && hw.GetAvailablePowerModes().Contains(power))
+        lock (_suspendStateGate)
         {
-            if (hw.SetPowerMode(power))
-            {
-                AppServices.Settings.Update(s => s.LastPowerMode = power);
-                Dispatcher.BeginInvoke(new Action(() => AppServices.Shell?.OnPowerModeChangedExternally(power)));
-            }
-            else
-            {
-                AppEnvironment.Log($"Resume power mode restore failed: {power}");
-            }
+            var hw = AppServices.Hardware;
+            if (_exitRequested || _suspended || !hw.TryReadLiveFanMode(out var mode)) return false;
+            if (mode != FanMode.Custom) return ConfirmCooling(() => hw.SetFanMode(mode) && !hw.FanAutoRestorePending);
+            if (hw.FanLayout.IsIncomplete || !hw.TryGetPowerMode(out var power) ||
+                !AppServices.ApplyCustomFanCurvesForMode(power)) return false;
+            if (!hw.FanLayout.CanSchedule || !AppServices.Settings.Current.ActiveFanControl)
+                return ConfirmCooling(hw.RestoreFirmwareFanAuto);
+            return AppServices.TrySyncFanController(mode) && hw.HasManualFanOverride && !hw.FanAutoRestorePending;
         }
+    }
 
-        if (!caps.HasFanControl || savedFan is not FanMode fan) return;
-        if (fan == FanMode.Custom)
+    private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (AppEnvironment.IsSafeMode || _exitRequested ||
+            e.Mode is not (Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)) return;
+        lock (_suspendStateGate)
         {
-            bool modeReset = hw.GetFanMode() != FanMode.Custom;
-            if (modeReset && !hw.SetFanMode(FanMode.Custom))
+            if (_exitRequested) return;
+            DchuProtocol.InvalidateSamples();
+            var hw = AppServices.Hardware;
+            if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
             {
-                AppEnvironment.Log("Resume fan mode restore failed: Custom");
+                if (_suspended) return;
+                _suspended = true;
+                _powerGeneration++;
+                _acceptedBeforeSuspend = hw.AcceptedPowerMode;
+                _powerModeBeforeSuspend = null;
+                _fanModeBeforeSuspend = null;
+                _fanControllerWasActiveBeforeSuspend = AppServices.FanController?.IsActive == true;
+                try
+                {
+                    if (hw.Capabilities.HasPowerModes && hw.TryGetPowerMode(out var power)) _powerModeBeforeSuspend = power;
+                    if (hw.Capabilities.HasFanControl && hw.TryReadLiveFanMode(out var fan)) _fanModeBeforeSuspend = fan;
+                }
+                catch (Exception ex) { AppEnvironment.Log("Suspend state capture failed", ex); }
+                try
+                {
+                    AppServices.FanController?.TryDeactivate();
+                    if ((hw.HasManualFanOverride || hw.FanAutoRestorePending) && !hw.RestoreFirmwareFanAuto())
+                        AppEnvironment.Log("Suspend: fan release still pending");
+                }
+                catch (Exception ex) { AppEnvironment.Log("Suspend fan release failed", ex); }
                 return;
             }
-            var powerMode = hw.GetPowerMode();
-            var (activeControl, curves) = AppServices.Settings.Read(s =>
-                (s.ActiveFanControl, AppServices.GetFanCurvesForMode(s, powerMode)));
-            if (activeControl)
+            _suspended = false;
+            var accepted = _acceptedBeforeSuspend;
+            _acceptedBeforeSuspend = null;
+            var generation = _powerGeneration;
+            var savedPower = _powerModeBeforeSuspend;
+            var savedFan = _fanModeBeforeSuspend;
+            bool controllerWasActive = _fanControllerWasActiveBeforeSuspend;
+            _powerModeBeforeSuspend = null;
+            _fanModeBeforeSuspend = null;
+            _fanControllerWasActiveBeforeSuspend = false;
+            _ = Task.Run(() =>
             {
-                if (modeReset && !hw.WriteFanCurves(curves))
+                lock (_suspendStateGate)
                 {
-                    AppEnvironment.Log("Fan curve resume restore failed");
-                    hw.RestoreFirmwareFanAuto();
+                    if (_exitRequested || generation != _powerGeneration) return;
+                    if (_fnSupported)
+                    {
+                        try { AppServices.FnHotkeys.Restart(); }
+                        catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                    }
+                    try { RestoreStateAfterResume(savedPower, accepted, savedFan, controllerWasActive); }
+                    catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
+                }
+            });
+        }
+        Dispatcher.BeginInvoke(new Action(() => { if (!_exitRequested) ApplySavedBlueLight(); }));
+    }
+
+    private void RestoreStateAfterResume(PowerMode? savedPower, PowerMode? accepted, FanMode? savedFan, bool wasActive)
+    {
+        var hw = AppServices.Hardware;
+        if (hw.FanAutoRestorePending && !hw.RestoreFirmwareFanAuto()) return;
+        if (savedPower is PowerMode power && hw.Capabilities.HasPowerModes)
+        {
+            if (!hw.TryGetPowerMode(out var current) || !hw.GetAvailablePowerModes().Contains(power)) return;
+            if (current != power)
+            {
+                // A page-1 read selects the profile. Only a command accepted in this
+                // process can authorize changing power mode after resume.
+                if (accepted != power || hw.AcceptedPowerMode != accepted) return;
+                if (!hw.SetPowerMode(power) || !hw.TryGetPowerMode(out current) || current != power)
+                {
+                    AppEnvironment.Log($"Resume power mode restore failed: {power}");
                     return;
                 }
-                if (modeReset || fanControllerWasActive)
-                    AppServices.FanController?.Activate(curves);
+                if (!AppServices.Settings.Update(s => s.LastPowerMode = power))
+                    AppEnvironment.Log("Could not save the restored power mode");
+                Dispatcher.BeginInvoke(new Action(() => AppServices.Shell?.OnPowerModeChangedExternally(power)));
             }
-            else if (modeReset)
+        }
+        if (_exitRequested || !hw.Capabilities.HasFanControl || savedFan is not FanMode fan ||
+            !hw.TryReadLiveFanMode(out var currentFan)) return;
+        if (fan == FanMode.Custom)
+        {
+            if (savedPower is not PowerMode profile || !AppServices.CanUseFanProfile(profile) ||
+                !hw.TryGetPowerMode(out var actual) || actual != profile) return;
+            bool reset = currentFan != FanMode.Custom;
+            if (reset && !hw.SetFanMode(FanMode.Custom)) return;
+            if ((reset && !AppServices.ApplyCustomFanCurvesForMode(profile)) ||
+                ((reset || wasActive) && !AppServices.TrySyncFanController(fan)))
             {
-                hw.RestoreFirmwareFanAuto();
+                AppEnvironment.Log("Custom cooling restore failed after resume");
+                hw.RestoreFirmwareFanAutoIfCustom();
             }
             return;
         }
-        if (fan is FanMode.Max or FanMode.MaxQ || hw.GetFanMode() != fan)
-        {
-            if (!hw.SetFanMode(fan))
-                AppEnvironment.Log($"Resume fan mode restore failed: {fan}");
-        }
+        if ((fan is FanMode.Max or FanMode.MaxQ || currentFan != fan) && !ConfirmCooling(() => hw.SetFanMode(fan)))
+            AppEnvironment.Log($"Resume fan mode restore failed: {fan}");
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -979,7 +970,7 @@ public partial class App : Application
 
     private static void DisposeHardwareAfterTelemetry(bool restoreFanAuto, bool telemetryStopped)
     {
-        if (!telemetryStopped)
+        if (!telemetryStopped || AppServices.FanController is { IsIdle: false })
         {
             // Disposing PawnIO/PDH/NVML handles while a telemetry task is still using them can
             // crash the process; when a slow poll outlives the exit wait, let the OS reclaim
@@ -988,7 +979,7 @@ public partial class App : Application
             {
                 try { AppServices.Hardware.RestoreFirmwareFanAuto(); } catch { }
             }
-            AppEnvironment.Log("Hardware dispose skipped: telemetry poll still active");
+            AppEnvironment.Log("Hardware dispose skipped: sensor work still active");
             return;
         }
         try { AppServices.Hardware.Dispose(restoreFanAuto: restoreFanAuto); } catch { }
@@ -996,6 +987,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _exitRequested = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { _exitWait?.Unregister(null); } catch { }

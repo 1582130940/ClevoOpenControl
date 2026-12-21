@@ -8,6 +8,9 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 public static class ProcessPowerService
 {
+    internal static bool ShouldThrottle(bool foreground, bool scheduling, bool restoring) =>
+        !foreground && !scheduling && !restoring;
+
     private const int ProcessPowerThrottling = 4;
     private const uint ProcessPowerThrottlingExecutionSpeed = 0x1;
 

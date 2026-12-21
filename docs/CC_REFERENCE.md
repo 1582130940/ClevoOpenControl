@@ -104,9 +104,10 @@ generations.
 | Fan status (buffer 12) | `[2..3]` CPU fan period, `[4..5]` GPU1 and `[6..7]` GPU2 (u16 big-endian); RPM = `2156250 / period`; CPU temperature `[18]`, GPU1 `[21]`, GPU2 `[24]`; duty bytes `[16]/[19]/[22]/[38]` where present |
 | Fan curves | Packages 40/42 read paired 112-byte tables at offsets 0 and 128; 41/43 write at 16 and 128. Classic command 13 holds three four-point tables at `[0x10..0x27]`. Command 14 carries T2/D2/T3/D3 at `[2..13]` and big-endian R2 slopes. COC preserves unchanged raw duties (0–255) and leaves both endpoints to firmware. |
 | Legacy charge fallback | Integer 119 returns enabled/start/stop in bytes 0/1/2. Command 118 subcommand 5 toggles protection and subcommand 6 sets the pair. Buffer 17 bytes 208/209 give stop/start only. COC accepts a valid ordered pair for display, never substitutes 100/95 for zeros and requires integer 119 to verify a legacy change. |
-| Fan mode | `121/1` value maps to the EC D7 bitmap: Auto `0x02`, Max `0x10`, Silent `0x08`, MaxQ `0x01`, Custom `0x04`; `cmd13[14]` returns that bitmap |
-| Power mode | `121/25` low 6 bits = mode `0..3`; bit 6 = Turbo Fan / EC Mode 4 Boost on V25xRNx (requires a 230 W adapter); bit 7 = Intel DTT manual flag; bare `4` is rejected |
-| FlexiCharger | Package 30 reports the enable flag and thresholds, with allowed starts at `[16..31]` and stops at `[32..47]`. Package 31 writes `[31, enabled, start, stop]`. COC checks the original channel before a change and verifies both changes and recovery on that channel. |
+| Fan mode | `121/1` requests a mode. The D7 bitmap in `cmd13[14]` uses Auto `0x02`, Max `0x10`, Silent `0x08`, MaxQ `0x01`, Custom `0x04`. Page 4 offset 5 is cached. Curve writes and active control require live Custom mode; an incomplete table blocks both without replacing saved curves. |
+| Manual duty | `0xC1` output has a 20% floor. `0x69` requests release of the physical slot mask. A successful first group of duty writes is not an RPM measurement. Updates retain manual control only with a verified recovery task; a later successful manual takeover also acknowledges that handoff. |
+| Power mode | Page 1 offsets 1 and 16 store the profile. `121/25` requests mode `0..3` in the low six bits with optional Turbo Fan (bit 6) and Intel DTT (bit 7); bare `4` is rejected. Resume requires a matching command accepted in this session before reapplying a changed mode. |
+| FlexiCharger | Package 30 reports the enable flag and thresholds, with allowed starts at `[16..31]` and stops at `[32..47]`. Package 31 writes `[31, enabled, start, stop]`. COC verifies changes and recovery on the original channel. If it confirms only that protection is off again, it reports the original thresholds as unverified. |
 | Legacy keyboard (103) | Zone colour in the low 24 bits `(B << 16) \| (R << 8) \| G` with sub-commands `0xF0`/`0xF1`/`0xF2` (wire bytes `[G, R, B, sub]`); `0xF3` power; `0xF4` brightness `47/95/143/191` (type 38 `47/102/155/212`); `0xE0` master power masks (`0xE007B007`, `0xE007B001`, `0xE0071007`; off `0xE0000007`); effect words `0x1002A000`, `0x33010000`, `0x70000000`, `0x80000000`, `0x90000000`, `0xA0000000`; `121/24` sleep timer `(seconds << 8) \| 0xFF`, `0` off |
 | Keyboard types | KB type `0` = none, `1` = brightness-only white, `2` = legacy 3-zone RGB, `6/22/38` = legacy single-zone RGB, `7/23` = 4–6 zones with package support, `3/19/35/51/243` = per-key with matching HID. Read type by priming `GetDCHU_Data_Integer(70)` then reading `GetDCHU_Data_Buffer(13)` byte 15. |
 | Legacy RGB types | KB type 6/22 use full blue range; other legacy RGB types scale blue by `200/255`; some ECs take 7-bit colour values; KB type 6 is a single physical channel on several models; type 2 is 3-zone |
@@ -146,5 +147,5 @@ Not implemented from CC 7.102:
    intentionally excluded.
 4. Clevo-only DCHU/ACPI/WMI paths require a Clevo ACPI bridge or PCI subsystem signature; no
    non-Clevo ODM (Tongfang/Uniwill/TUXEDO) device identifiers are used.
-5. EC Mode 4 (`121/25` bit 6, value `0x42`) is not exposed: it bypasses the EC 180 W throttle and
-   requires a 230 W adapter plus BIOS power-limit changes. Only firmware-declared modes 0–3 are used.
+5. The power-mode selector accepts only modes 0–3. On supported firmware, `121/25` may also
+   carry the saved Turbo Fan and DTT flags. Neither flag is a separate power mode.

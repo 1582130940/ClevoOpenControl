@@ -1,0 +1,169 @@
+using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
+
+namespace ClevoOpenControl.Tests;
+
+internal static class FanHandoffTests
+{
+    private const string Confirmed = @"Global\ClevoOpenControl.FanHandoff.Confirmed";
+    private static bool Unexpected() => throw new Exception("Unexpected handoff operation");
+
+    internal static void Run()
+    {
+        var ticket = Guid.NewGuid();
+        if (!FanHandoffService.TryTicket($"--fan-handoff-check {ticket:N}", out var parsed) || parsed != ticket ||
+            !FanHandoffService.TryTicket("--fan-handoff-check", out var legacy) || legacy != Guid.Empty ||
+            FanHandoffService.TryTicket($"--fan-handoff-check {Guid.Empty:N}", out _) ||
+            FanHandoffService.TryTicket($"--fan-handoff-check  {ticket:N}", out _) ||
+            FanHandoffService.TryTicket($"--fan-handoff-check {ticket:N} --exit", out _))
+            throw new Exception("Recovery generation was not matched exactly");
+        if (FanHandoffService.MayRetain(false, true, false, Unexpected) ||
+            FanHandoffService.MayRetain(true, false, false, Unexpected) ||
+            FanHandoffService.MayRetain(true, true, true, Unexpected) ||
+            FanHandoffService.MayRetain(true, true, false, () => false))
+            throw new Exception("Retained an override without verified recovery");
+
+        TakeoverAndRecovery();
+        TaskFailures();
+        LegacyAndSupersededTickets(ticket, legacy);
+        if (ProcessPowerService.ShouldThrottle(false, true, false) || ProcessPowerService.ShouldThrottle(false, false, true) ||
+            ProcessPowerService.ShouldThrottle(true, false, false) || !ProcessPowerService.ShouldThrottle(false, false, false))
+            throw new Exception("Active cooling or recovery must not be throttled in the tray");
+    }
+
+    private static void TakeoverAndRecovery()
+    {
+        var tasks = new FakeTasks { Offline = true };
+        var signals = new HashSet<string>();
+        bool canConfirm = true;
+        var handoff = new FanHandoffService.Protocol(tasks.Open,
+            name => { if (!canConfirm) return false; signals.Add(name); return true; },
+            name => { signals.Remove(name); return true; }, signals.Contains);
+        using var hardware = new HardwareService(new SettingsService());
+        hardware.ConfirmTakeover = handoff.Complete;
+        int starts = 0;
+        if (!hardware.TakeControl(() => ++starts == 1) ||
+            !hardware.TakeControl(() => FanController.EnableAndSave(() => ++starts == 2, () => true, Unexpected)) ||
+            tasks.Opens != 0 || !signals.Contains(Confirmed))
+            throw new Exception("Ordinary Max and active control must work without opening Task Scheduler");
+
+        tasks.Offline = false;
+        if (!FanHandoffService.MayRetain(true, true, false, handoff.ScheduleRestore) ||
+            tasks.Ticket is not Guid first || first == Guid.Empty || signals.Count != 0)
+            throw new Exception("The outgoing owner must withdraw its confirmation for a verified handoff");
+
+        int stops = 0;
+        if (hardware.TakeControl(() => FanController.EnableAndSave(() => false, Unexpected, Unexpected)) ||
+            hardware.TakeControl(() => FanController.EnableAndSave(() => true, () => false, () => ++stops == 1)) ||
+            stops != 1 || signals.Count != 0 || handoff.Recover(first, () => false) || tasks.Ticket != first)
+            throw new Exception("Failed activation, save or release must leave recovery pending");
+
+        canConfirm = false;
+        if (hardware.TakeControl(() => true) || signals.Count != 0 || tasks.Ticket != first)
+            throw new Exception("A takeover without a working confirmation was accepted");
+        canConfirm = true;
+        tasks.Offline = true;
+        if (!hardware.TakeControl(() => true) || !signals.Contains(Confirmed) || tasks.Ticket != first)
+            throw new Exception("A later manual takeover did not protect the pending ticket while offline");
+        // A separate recovery process shares only the registration and named signals.
+        var recovery = new FanHandoffService.Protocol(tasks.Open, _ => Unexpected(), _ => Unexpected(), signals.Contains);
+        tasks.Offline = false;
+        tasks.KeepOnDelete = true;
+        if (recovery.Recover(first, Unexpected) || tasks.Ticket != first)
+            throw new Exception("Failed retirement must be retried without releasing a confirmed owner");
+        tasks.KeepOnDelete = false;
+        if (!recovery.Recover(first, Unexpected) || tasks.Ticket != null)
+            throw new Exception("A delayed task released a confirmed owner or failed to retire");
+
+        if (!handoff.ScheduleRestore() || tasks.Ticket is not Guid next || next == first || signals.Count != 0 ||
+            !recovery.Recover(first, Unexpected) || tasks.Ticket != next)
+            throw new Exception("The prior confirmation or task leaked into the next handoff");
+        signals.Add($"{Confirmed}.{first:N}");
+        int releases = 0;
+        bool Attempt() => recovery.Recover(next, () => ++releases == 3);
+        if (Attempt() || Attempt() || tasks.Ticket != next || !Attempt() || tasks.Ticket != null || releases != 3)
+            throw new Exception("Only a successful release should retire the unconfirmed next generation");
+
+        tasks.Ticket = Guid.Empty;
+        if (!hardware.TakeControl(() => true) || !signals.Remove(Confirmed) ||
+            !recovery.Recover(Guid.Empty, () => ++releases == 4) || releases != 4 || tasks.Ticket != null)
+            throw new Exception("An exited owner must not block legacy recovery after its signal disappears");
+    }
+
+    private static void TaskFailures()
+    {
+        var ticket = Guid.NewGuid();
+        var tasks = new FakeTasks { Ticket = ticket, Offline = true };
+        var handoff = new FanHandoffService.Protocol(tasks.Open, _ => Unexpected(), _ => false, _ => Unexpected());
+        // The production mutex boundary converts these failures to false, not an absent task.
+        static void ExpectDenied(Func<bool> operation)
+        {
+            try { operation(); }
+            catch (UnauthorizedAccessException) { return; }
+            throw new Exception("A scheduler failure was ignored");
+        }
+        ExpectDenied(handoff.ScheduleRestore);
+        tasks.Offline = false;
+        tasks.DenyRead = true;
+        ExpectDenied(handoff.ScheduleRestore);
+        ExpectDenied(() => handoff.Recover(ticket, Unexpected));
+        tasks.DenyRead = false;
+        tasks.RejectRegistration = true;
+        if (handoff.ScheduleRestore() || tasks.Ticket != ticket)
+            throw new Exception("Failed registration replaced a pending recovery");
+        tasks.RejectRegistration = false;
+        tasks.WrongVerification = true;
+        var verify = new FanHandoffService.Protocol(tasks.Open, _ => Unexpected(), _ => Unexpected(), _ => Unexpected());
+        if (verify.ScheduleRestore()) throw new Exception("Accepted a different ticket on enabled-task readback");
+        tasks.WrongVerification = false;
+        if (FanHandoffService.MayRetain(true, true, false, handoff.ScheduleRestore))
+            throw new Exception("Retained control without withdrawing the previous confirmation");
+    }
+
+    private static void LegacyAndSupersededTickets(Guid ticket, Guid legacy)
+    {
+        var tasks = new FakeTasks();
+        int reads = 0;
+        string previous = $"{Confirmed}.{legacy:N}";
+        var handoff = new FanHandoffService.Protocol(tasks.Open, _ => Unexpected(), _ => Unexpected(),
+            name => { reads++; return name == previous; });
+        if (!handoff.Recover(legacy, Unexpected)) throw new Exception("An absent task acted");
+        tasks.Ticket = ticket;
+        if (!handoff.Recover(legacy, Unexpected) || reads != 0 || tasks.Ticket != ticket)
+            throw new Exception("A stale check consulted confirmation before verifying its own ticket");
+        if (!handoff.Recover(ticket, () => { tasks.Ticket = legacy; return true; }) || tasks.Ticket != legacy)
+            throw new Exception("A superseded recovery deleted the next generation");
+        if (!handoff.Recover(legacy, Unexpected) || tasks.Ticket != null)
+            throw new Exception("A matching bare legacy confirmation was lost");
+        previous = $"{Confirmed}.{ticket:N}";
+        tasks.Ticket = ticket;
+        if (!handoff.Recover(ticket, Unexpected) || tasks.Ticket != null)
+            throw new Exception("A matching per-ticket confirmation was lost");
+    }
+
+    private sealed class FakeTasks : FanHandoffService.IRecoveryTasks
+    {
+        internal Guid? Ticket;
+        internal int Opens;
+        internal bool Offline, DenyRead, RejectRegistration, WrongVerification, KeepOnDelete;
+        internal FanHandoffService.IRecoveryTasks Open()
+        {
+            Opens++;
+            if (Offline) throw new UnauthorizedAccessException();
+            return this;
+        }
+        public Guid? Current(bool requireEnabled)
+        {
+            if (DenyRead) throw new UnauthorizedAccessException();
+            return requireEnabled && WrongVerification ? Guid.Empty : Ticket;
+        }
+        public bool Register(Guid ticket)
+        {
+            if (RejectRegistration) return false;
+            Ticket = ticket;
+            return true;
+        }
+        public void Delete() { if (!KeepOnDelete) Ticket = null; }
+        public void Dispose() { }
+    }
+}
