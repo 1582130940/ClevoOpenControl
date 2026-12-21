@@ -52,7 +52,9 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         public int[] Leds { get; init; }
     }
 
-    public KeyboardEffect PreviewEffect { get; set; } = KeyboardEffect.Wave;
+    private bool _whiteOnly;
+    private int _brightnessMax = 4;
+    public KeyboardEffect PreviewEffect { get; set; } = KeyboardEffect.Custom;
     public int ColorRgb { get; set; } = 0x0000FF;
     public int Brightness { get; set; } = 2;
     public int Speed { get; set; } = 2;
@@ -150,7 +152,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 
     /// <summary>Only dynamic effects redraw each composited frame; static/custom/off states stay idle.</summary>
     private bool IsAnimated =>
-        SystemParameters.ClientAreaAnimation && IsVisible &&
+        !_whiteOnly && SystemParameters.ClientAreaAnimation && IsVisible &&
         _window is { IsActive: true, WindowState: not WindowState.Minimized } &&
         (!EditingPerKey || PreviewEffect == KeyboardEffect.Blink) && Brightness > 0 &&
         PreviewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn);
@@ -188,11 +190,26 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         }
     }
 
+    public void UpdateWhitePreview(int brightness, int maximum)
+    {
+        _whiteOnly = true;
+        _brightnessMax = Math.Clamp(maximum, 1, 5);
+        Brightness = Math.Clamp(brightness, 0, _brightnessMax);
+        PreviewEffect = KeyboardEffect.Custom;
+        ColorRgb = 0xFFFFFF;
+        Speed = ZoneCount = 1;
+        ZoneColors = null;
+        IsPerKey = RandomVariant = false;
+        SetPerKeyEditing(null, ColorRgb, false);
+    }
+
     public void UpdatePreview(KeyboardEffect effect, int colorRgb, int brightness, int speed, bool perKey, bool randomVariant)
     {
+        _whiteOnly = false;
+        _brightnessMax = 4;
         PreviewEffect = effect;
         ColorRgb = colorRgb;
-        Brightness = Math.Clamp(brightness, 0, 4);
+        Brightness = Math.Clamp(brightness, 0, _brightnessMax);
         Speed = Math.Clamp(speed, 1, 3);
         IsPerKey = perKey;
         RandomVariant = randomVariant;
@@ -298,7 +315,7 @@ public sealed class KeyboardLightingPreview : FrameworkElement
 
         double time = _phase * (0.65 + 0.35 * Speed);
         bool lit = Brightness > 0;
-        double brightnessScale = Brightness / 4.0;
+        double brightnessScale = Brightness / (double)_brightnessMax;
         Color baseColor = ColorFromRgb(ColorRgb);
         if (!_themeResolved)
         {
@@ -335,7 +352,12 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             var leds = shape.Leds;
             Color litColor;
             double intensity;
-            if (hwBlink && hwBlinkFrame is not null)
+            if (_whiteOnly)
+            {
+                litColor = Colors.White;
+                intensity = brightnessScale;
+            }
+            else if (hwBlink && hwBlinkFrame is not null)
             {
                 litColor = AverageKeyColor(hwBlinkFrame, leds);
                 bool black = litColor.R == 0 && litColor.G == 0 && litColor.B == 0;
@@ -368,8 +390,9 @@ public sealed class KeyboardLightingPreview : FrameworkElement
             }
             dc.DrawRoundedRectangle(UiRenderCache.Brush(bevelColor), null, shape.BevelRect, shape.Radius, shape.Radius);
 
-            Color faceBase = intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
-            if (lit) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
+            Color faceBase = _whiteOnly ? Blend(deckDim, Colors.White, brightnessScale) :
+                intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
+            if (lit && !_whiteOnly) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
             dc.DrawRoundedRectangle(UiRenderCache.Brush(faceBase), null, shape.FaceRect, shape.Radius, shape.Radius);
             // Glossy top highlight replaces a per-key LinearGradientBrush allocation each frame.
             dc.DrawRoundedRectangle(UiRenderCache.Brush(Color.FromArgb((byte)Math.Clamp(22 + 26 * intensity, 0, 255), 255, 255, 255)),
