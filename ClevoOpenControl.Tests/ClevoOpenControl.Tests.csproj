@@ -8,6 +8,10 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\ClevoOpenControl.SetupHelper\DriverPolicy.cs" Link="DriverPolicy.cs" />
+    <Compile Include="..\ClevoOpenControl.SetupHelper\DriverRetention.cs" Link="DriverRetention.cs" />
+    <EmbeddedResource Include="..\drivers\AcpiBridge\AcpiBridge.Inf" LogicalName="AcpiBridge.inf" />
+    <EmbeddedResource Include="..\drivers\AcpiBridge1\AcpiBridge1.Inf" LogicalName="AcpiBridge1.inf" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
   </ItemGroup>
 </Project>

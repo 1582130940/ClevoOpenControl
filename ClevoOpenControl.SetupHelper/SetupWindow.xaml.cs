@@ -97,7 +97,8 @@ public partial class SetupWindow : FluentWindow
             else
             {
                 SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
-                    SetupText.T("FinishedWarn"), SetupText.T("FinishedWarnMsg"));
+                    SetupText.T("FinishedWarn"), SetupText.T(_exitCode == SetupEngine.CleanupIncomplete
+                        ? "DriverCleanupPartial" : "FinishedWarnMsg"));
             }
         }
     }

@@ -266,9 +266,9 @@ public sealed partial class HardwareService : IDisposable
             string cpuValue = Os.GetCpuName();
             var gpus = Os.GetGpuNames();
             string? npuValue = Os.FindNpuName();
-            var bridges = Os.GetAcpiBridgeDevices();
+            var bridges = Os.GetAcpiBridgeDevices(out bool acpiQueryFailed);
             int modelId = Os.GetClevoModelId();
-            return (modelValue, board.Item1, board.Item2, cpuValue, gpus, npuValue, bridges, modelId);
+            return (modelValue, board.Item1, board.Item2, cpuValue, gpus, npuValue, bridges, modelId, acpiQueryFailed);
         });
         var deviceTask = Task.Run(() =>
         {
@@ -722,6 +722,7 @@ public sealed partial class HardwareService : IDisposable
             HasDiskTemperature = diskTemp.HasValue,
             HasPchTemperature = pchTempAvailable,
             NpuName = npuName,
+            AcpiQueryFailed = identity.acpiQueryFailed,
             AcpiDevices = acpiDevices,
             Model = model,
             BoardName = boardName,

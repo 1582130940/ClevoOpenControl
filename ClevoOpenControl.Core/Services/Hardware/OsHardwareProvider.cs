@@ -127,54 +127,41 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     public static bool IsDiscreteGpuName(string name) => GpuRulesNative.IsDiscreteGpuName(name);
 
-    /// <summary>Reads present Insyde ACPI bridge devices (ACPI\CLV0001 and ACPI\CLV0002) from the PnP registry.</summary>
-    public List<AcpiBridgeDevice> GetAcpiBridgeDevices()
+    public List<AcpiBridgeDevice> GetAcpiBridgeDevices() => GetAcpiBridgeDevices(out _);
+
+    // An old Enum key can survive hardware removal. Only look up the current instances.
+    internal List<AcpiBridgeDevice> GetAcpiBridgeDevices(out bool queryFailed)
     {
+        var inventory = BridgeInventory.Detect();
+        queryFailed = inventory is null;
         var result = new List<AcpiBridgeDevice>();
-        foreach (var (baseId, enumKey, deviceName) in new[]
-                 {
-                     (@"ACPI\CLV0001", @"ACPI\CLV0001", "Acpi Bridge"),
-                     (@"ACPI\CLV0002", @"ACPI\CLV0002", "Acpi Bridge1"),
-                 })
+        if (inventory is null) return result;
+        foreach (var id in inventory.DeviceIds)
         {
+            var instances = inventory.Instances(id);
+            var device = new AcpiBridgeDevice
+            {
+                DeviceId = id,
+                Name = id == ClevoHardware.AcpiBridgeId ? "Acpi Bridge" : "Acpi Bridge1",
+                Status = "Unknown",
+                DriverVersion = "unknown",
+            };
+            result.Add(device);
+            if (instances.Count != 1) continue;
             try
             {
-                using var enumRoot = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{enumKey}");
-                if (enumRoot is null) continue;
-                foreach (var instance in enumRoot.GetSubKeyNames())
-                {
-                    using var node = enumRoot.OpenSubKey(instance);
-                    if (node is null) continue;
-                    string driverPath = node.GetValue("Driver")?.ToString() ?? string.Empty;
-                    string version = "unknown";
-                    string infName = string.Empty;
-                    if (!string.IsNullOrWhiteSpace(driverPath))
-                    {
-                        try
-                        {
-                            using var classKey = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{driverPath}");
-                            version = classKey?.GetValue("DriverVersion")?.ToString() ?? "unknown";
-                            infName = classKey?.GetValue("InfPath")?.ToString() ?? string.Empty;
-                        }
-                        catch { }
-                    }
-                    int configFlags = 0;
-                    try { configFlags = Convert.ToInt32(node.GetValue("ConfigFlags", 0)); } catch { }
-                    bool ok = (configFlags & 0x1) == 0;
-                    result.Add(new AcpiBridgeDevice
-                    {
-                        Name = deviceName,
-                        DeviceId = baseId,
-                        Status = ok ? "OK" : $"ConfigFlags 0x{configFlags:X}",
-                        DriverVersion = version,
-                        InfName = infName,
-                    });
-                }
+                using var node = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{instances[0]}");
+                if (node?.GetValue("Driver") is not string driverPath || string.IsNullOrWhiteSpace(driverPath)) continue;
+                using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{driverPath}");
+                device.InfName = key?.GetValue("InfPath") as string ?? string.Empty;
+                device.DriverVersion = key?.GetValue("DriverVersion") as string ?? "unknown";
+                int flags = Convert.ToInt32(node.GetValue("ConfigFlags", 0));
+                if (!string.IsNullOrWhiteSpace(device.InfName) && Version.TryParse(device.DriverVersion, out _))
+                    device.Status = (flags & 1) == 0 ? "OK" : $"ConfigFlags 0x{flags:X}";
             }
-            catch { }
+            catch { /* Preserve the observed device even if reading its binding failed. */ }
         }
-        return result.GroupBy(d => d.DeviceId).Select(g => g.First())
-            .OrderBy(d => d.DeviceId, StringComparer.OrdinalIgnoreCase).ToList();
+        return result;
     }
 
     private readonly object _npuGate = new();

@@ -142,6 +142,7 @@ public sealed class HardwareCapabilities
     public string BoardVendor { get; set; } = string.Empty;
     public string CpuName { get; set; } = string.Empty;
     public string GpuName { get; set; } = string.Empty;
+    public bool AcpiQueryFailed { get; set; }
     public List<AcpiBridgeDevice> AcpiDevices { get; set; } = [];
     public string Notes { get; set; } = string.Empty;
 

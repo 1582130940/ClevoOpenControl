@@ -331,7 +331,7 @@ public partial class DashboardPage : UserControl
         RefreshLockKeys();
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
         var loc = AppServices.Loc;
-        var missing = ComponentHealth.GetMissing(cap);
+        var missing = ComponentHealth.GetMissing(cap, AppServices.Settings.Current);
         ComponentsBar.Title = loc["Components.MissingTitle"];
         ComponentsBar.Message = string.Format(loc["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc));
         ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
@@ -1427,7 +1427,7 @@ public partial class DashboardPage : UserControl
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UpdateCcWarningBar();
-        var missing = ComponentHealth.GetMissing(AppServices.Hardware.Capabilities);
+        var missing = ComponentHealth.GetMissing(AppServices.Hardware.Capabilities, AppServices.Settings.Current);
         ComponentsBar.Title = loc["Components.MissingTitle"];
         ComponentsBar.Message = string.Format(loc["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc));
         ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;

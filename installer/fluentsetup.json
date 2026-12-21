@@ -52,14 +52,6 @@
         "--exit",
         "--handoff"
       ]
-    },
-    "cleanup": {
-      "removeScheduledTasks": [
-        "ClevoOpenControl"
-      ],
-      "removeRunValues": [
-        "ClevoOpenControl"
-      ]
     }
   },
   "requirements": {
@@ -139,19 +131,52 @@
       }
     },
     {
-      "id": "autostart",
+      "id": "autostart-begin",
       "when": "afterInstall",
       "run": "ClevoOpenControl.exe",
       "arguments": [
-        "--install-autostart"
+        "--setup-logon",
+        "begin"
+      ],
+      "timeoutSeconds": 45,
+      "onFailure": "fail",
+      "name": {
+        "en-US": "Prepare startup preference",
+        "zh-CN": "准备启动设置",
+        "zh-TW": "準備啟動設定"
+      }
+    },
+    {
+      "id": "autostart-select",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.exe",
+      "arguments": [
+        "--setup-logon",
+        "select"
+      ],
+      "timeoutSeconds": 45,
+      "onFailure": "fail",
+      "name": {
+        "en-US": "Select start with Windows",
+        "zh-CN": "选择开机自启动",
+        "zh-TW": "選擇開機自動啟動"
+      },
+      "ifOption": "autostart"
+    },
+    {
+      "id": "autostart-apply",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.exe",
+      "arguments": [
+        "--setup-logon",
+        "apply"
       ],
       "timeoutSeconds": 45,
       "onFailure": "warn",
-      "ifOption": "autostart",
       "name": {
-        "en-US": "Registering Clevo Open Control to start with Windows",
-        "zh-CN": "注册 Clevo Open Control 开机自启动",
-        "zh-TW": "註冊 Clevo Open Control 開機自動啟動"
+        "en-US": "Apply startup preference",
+        "zh-CN": "应用开机启动设置",
+        "zh-TW": "套用開機啟動設定"
       }
     },
     {
@@ -162,7 +187,7 @@
         "--remove-autostart"
       ],
       "timeoutSeconds": 45,
-      "onFailure": "ignore",
+      "onFailure": "warn",
       "name": {
         "en-US": "Removing startup registration",
         "zh-CN": "移除开机自启动注册",

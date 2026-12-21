@@ -83,7 +83,7 @@ public static class DiagnosticsService
         sb.AppendLine($"CPU: {caps.CpuName} ({caps.CpuVendor})");
         sb.AppendLine($"GPU: {caps.GpuName}");
         sb.AppendLine($"NPU: {caps.NpuName ?? "none"}");
-        var missing = ComponentHealth.GetMissing(caps);
+        var missing = ComponentHealth.GetMissing(caps, settings.Current);
         sb.AppendLine($"Missing components: {(missing.Count == 0 ? "none" : ComponentHealth.FormatMissing(missing, loc))}");
         foreach (var device in caps.AcpiDevices)
             sb.AppendLine($"ACPI device: {device.DeviceId} | {device.Name} | {device.Status} | v{device.DriverVersion}");

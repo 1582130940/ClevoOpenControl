@@ -63,6 +63,7 @@ public partial class App : Application
             bool maintenanceCli = e.Args.Any(a =>
                 a.Equals("--exit", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase) ||
+                a.Equals("--setup-logon", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("--install-autostart", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase));
             if (!maintenanceCli)
@@ -78,8 +79,7 @@ public partial class App : Application
         if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
         {
             bool keepFan = e.Args.Any(a => a.Equals("--handoff", StringComparison.OrdinalIgnoreCase));
-            RequestRunningInstanceExit(keepFan);
-            Shutdown(0);
+            Shutdown(RequestRunningInstanceExit(keepFan) ? 0 : 1);
             return;
         }
         if (e.Args.Any(a => a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase)))
@@ -88,31 +88,41 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
-        if (e.Args.Any(a => a.Equals("--install-autostart", StringComparison.OrdinalIgnoreCase)))
+        if (e.Args.Contains("--setup-logon", StringComparer.OrdinalIgnoreCase))
         {
-            // The installer runs this switch before showing the app; honor the saved interface
-            // language so the task author/description are localized the same way.
             AppServices.Loc.ApplyPreference(AppServices.Settings.Current.Language);
-            AutoStartService.SetEnabled(true);
-            Shutdown(0);
+            Shutdown(e.Args is ["--setup-logon", var step] &&
+                AutoStartService.ApplyInstallerChoice(step, AppServices.Settings) ? 0 : 1);
+            return;
+        }
+        // Compatibility with installers that launch the registration step directly.
+        if (e.Args.Contains("--install-autostart", StringComparer.OrdinalIgnoreCase))
+        {
+            AppServices.Loc.ApplyPreference(AppServices.Settings.Current.Language);
+            Shutdown(AutoStartService.SaveChoice(AppServices.Settings, true) ? 0 : 1);
             return;
         }
         if (e.Args.Any(a => a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase)))
         {
-            AutoStartService.SetEnabled(false);
-            FanHandoffService.CancelRestore();
+            if (AppEnvironment.IsSafeMode || !RequestRunningInstanceExit(keepFan: false))
+            {
+                Shutdown(1);
+                return;
+            }
+            bool removed = AutoStartService.SetEnabled(false);
+            removed &= AppServices.CcCleanup.RestoreShieldHooks().Errors.Count == 0;
             try
             {
-                // Uninstall path: make sure any running instance exits with normal fan restore,
-                // then restore firmware fan control directly in case the installer's close
-                // command already used the update handoff.
-                RequestRunningInstanceExit(keepFan: false);
                 using var hw = new HardwareService(new SettingsService());
                 await hw.InitializeAsync().ConfigureAwait(true);
-                if (hw.Capabilities.HasFanControl) hw.RestoreFirmwareFanAuto();
+                if (hw.Capabilities.HasFanControl)
+                {
+                    if (hw.RestoreFirmwareFanAuto()) FanHandoffService.CancelRestore();
+                    else removed = false;
+                }
             }
-            catch (Exception ex) { AppEnvironment.Log("Uninstall fan restore failed", ex); }
-            Shutdown(0);
+            catch (Exception ex) { removed = false; AppEnvironment.Log("Uninstall fan restore failed", ex); }
+            Shutdown(removed ? 0 : 1);
             return;
         }
         _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
@@ -151,6 +161,17 @@ public partial class App : Application
 
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
+        // A cleared installer checkbox must not be overridden by the defaults in a new profile.
+        if (!AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
+        {
+            bool? registered = await Task.Run(() => AutoStartService.TryReadEnabled(out var value) ? (bool?)value : null);
+            if (registered is bool enabled && settings.AutoStart != enabled)
+            {
+                if (!AppServices.Settings.Update(s => s.AutoStart = enabled))
+                    AppEnvironment.Log("Could not save the registered logon preference");
+                settings = AppServices.Settings.Current;
+            }
+        }
         // Drop persisted samples older than the range selected in the UI right at startup.
         AppServices.Trends.GetPoints(Math.Clamp(settings.TrendRangeMinutes, 15, 180));
         AppEnvironment.LogRetentionDays = settings.LogRetentionDays;
@@ -358,17 +379,6 @@ public partial class App : Application
             catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener start failed", ex); }
         }
 
-        // Sync autostart preference with Task Scheduler in the background (skipped in safe mode).
-        // SetEnabled skips re-registration when the existing task already matches.
-        if (!AppEnvironment.IsSafeMode)
-        {
-            _ = Task.Run(() =>
-            {
-                try { AutoStartService.SetEnabled(settings.AutoStart); }
-                catch (Exception ex) { AppEnvironment.Log("Autostart sync failed", ex); }
-            });
-        }
-
         // First launch after installation, or the first manual launch after an update, always
         // shows the main window even if the saved startup preference is "minimize to tray".
         // Autostart launches keep honoring the saved preference.
@@ -477,7 +487,13 @@ public partial class App : Application
         string heading;
         string subtitle;
         string body;
-        if (missing && report.PreviouslyComplete)
+        if (caps.AcpiQueryFailed)
+        {
+            heading = loc["HardwareNotice.Title"];
+            subtitle = loc["HardwareNotice.Subtitle.Unsupported"];
+            body = loc["HardwareNotice.Body.QueryFailed"];
+        }
+        else if (missing && report.PreviouslyComplete)
         {
             heading = loc["HardwareNotice.Heading.Missing"];
             subtitle = loc["HardwareNotice.Subtitle.Missing"];
@@ -910,11 +926,11 @@ public partial class App : Application
         e.Handled = true;
     }
 
-    private static void RequestRunningInstanceExit(bool keepFan = false)
+    private static bool RequestRunningInstanceExit(bool keepFan = false)
     {
         try
         {
-            if (!EventWaitHandle.TryOpenExisting(ExitRequestEventName, out var request)) return;
+            if (!EventWaitHandle.TryOpenExisting(ExitRequestEventName, out var request)) return true;
             using (request)
             {
                 EventWaitHandle? keepFanEvent = null;
@@ -925,17 +941,13 @@ public partial class App : Application
                 }
                 try
                 {
-                    request.Set();
-                    // Wait until the running instance has finished saving settings and releasing hardware.
-                    if (EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited))
-                    {
-                        using (exited) exited.WaitOne(TimeSpan.FromSeconds(10));
-                    }
+                    if (!EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited)) return false;
+                    using (exited) return request.Set() && exited.WaitOne(TimeSpan.FromSeconds(10));
                 }
                 finally { keepFanEvent?.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception ex) { AppEnvironment.Log("Instance exit failed", ex); return false; }
     }
 
     private void SetupInstanceEvents()

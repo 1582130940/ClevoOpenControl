@@ -1,6 +1,5 @@
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services.Hardware;
-using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services;
 
@@ -12,19 +11,8 @@ public static class ClevoHardware
 
     public static IReadOnlyList<string> CoreAcpiIds { get; } = [AcpiBridgeId, AcpiBridge1Id];
 
-    public static bool DeviceExists(string deviceId)
-    {
-        if (string.IsNullOrWhiteSpace(deviceId)) return false;
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{deviceId}");
-            return key is not null;
-        }
-        catch { return false; }
-    }
-
-    public static IReadOnlyList<string> GetMissingCoreAcpiIds(IEnumerable<string> presentIds) =>
-        CoreIdsFromMask(0x03 & ~CoreMaskFromIds(presentIds));
+    public static bool DeviceExists(string deviceId) =>
+        !string.IsNullOrWhiteSpace(deviceId) && BridgeInventory.Detect()?.Instances(deviceId).Count > 0;
 
     public static IReadOnlyList<string> PresentCoreAcpiIds(HardwareCapabilities caps)
     {
@@ -115,7 +103,7 @@ public static class HardwareEnvironment
         var result = HardwareRulesNative.EvaluateEnvironment(currentMask, previousMask,
             hadPreviousModel, hadPreviousBoard, modelChanged, boardChanged);
         return new HardwareEnvironmentReport(
-            AcpiComplete: result.AcpiComplete != 0,
+            AcpiComplete: !caps.AcpiQueryFailed && result.AcpiComplete != 0,
             MissingAcpiIds: ClevoHardware.CoreIdsFromMask(result.MissingMask),
             CurrentAcpiIds: currentIds,
             PreviousAcpiIds: previousIds,

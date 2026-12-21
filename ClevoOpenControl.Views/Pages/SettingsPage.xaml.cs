@@ -189,16 +189,18 @@ public partial class SettingsPage : UserControl
         var caps = AppServices.Hardware.Capabilities;
         ComponentsStatusLabel.Text = loc["Settings.ComponentsStatus"];
         AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
-        var missing = ComponentHealth.GetMissing(caps);
+        var missing = ComponentHealth.GetMissing(caps, AppServices.Settings.Current);
         bool ready = missing.Count == 0;
         ComponentsStatusGlyph.Kind = ready ? VectorIconKind.CircleCheck : VectorIconKind.Warning;
         ComponentsStatusGlyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
-        ComponentsStatusText.Text = ready
+        ComponentsStatusText.Text = caps.AcpiQueryFailed ? loc["HardwareNotice.Body.QueryFailed"] : ready
             ? loc["Components.StatusOk"]
             : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
         AcpiDevicePanel.Children.Clear();
-        foreach (var deviceId in ClevoHardware.CoreAcpiIds)
+        if (caps.AcpiQueryFailed) return;
+        var report = CurrentEnvironment(caps);
+        foreach (var deviceId in report.CurrentAcpiIds.Concat(report.MissingAcpiIds).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var device = caps.AcpiDevices.FirstOrDefault(d =>
                 string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
@@ -565,19 +567,37 @@ public partial class SettingsPage : UserControl
             : VramClockDisplayMode.Frequency)) return;
     }
 
-    private void AutoStartToggle_Click(object sender, RoutedEventArgs e)
+    private async void AutoStartToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = AutoStartToggle.IsChecked == true;
-        AppServices.Settings.Current.AutoStart = value;
-        AppServices.Settings.Save();
-        bool ok = AppEnvironment.IsSafeMode || AutoStartService.SetEnabled(value);
-        ShowResult(ok, AppServices.Loc["Settings.Saved"], string.Empty);
+        AutoStartToggle.IsEnabled = false;
+        try
+        {
+            var (ok, actual) = await Task.Run(() =>
+            {
+                bool saved = AutoStartService.SaveChoice(AppServices.Settings, value);
+                return (saved, !saved && AutoStartService.TryReadEnabled(out var enabled)
+                    ? enabled : AppServices.Settings.Current.AutoStart);
+            });
+            AutoStartToggle.IsChecked = actual;
+            ShowResult(ok, AppServices.Loc[ok ? "Settings.Saved" : "Common.Failed"], string.Empty);
+        }
+        catch (Exception ex)
+        {
+            AutoStartToggle.IsChecked = AppServices.Settings.Current.AutoStart;
+            ShowResult(false, AppServices.Loc["Settings.AutoStart"], ex.Message);
+        }
+        finally { AutoStartToggle.IsEnabled = true; }
     }
+
+    private static HardwareEnvironmentReport CurrentEnvironment(HardwareCapabilities caps) =>
+        AppServices.Settings.Read(s => HardwareEnvironment.Evaluate(caps,
+            s.LastHardwareModel, s.LastHardwareBoard, s.LastHardwareAcpi));
 
     private static bool CanManageCc => !AppEnvironment.IsSafeMode &&
         AppServices.Hardware.Capabilities is { IsClevoPlatform: true, HasDchu: true } caps &&
-        HardwareEnvironment.Evaluate(caps, null, null, null).AcpiComplete;
+        CurrentEnvironment(caps).AcpiComplete;
 
     private async void CcShieldToggle_Click(object sender, RoutedEventArgs e)
     {

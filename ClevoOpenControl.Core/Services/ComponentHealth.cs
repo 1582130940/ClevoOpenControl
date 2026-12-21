@@ -11,20 +11,24 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 public static class ComponentHealth
 {
-    public static List<string> GetMissing(HardwareCapabilities caps)
+    public static List<string> GetMissing(HardwareCapabilities caps, AppSettings settings)
+    {
+        if (AppEnvironment.IsSafeMode) return [];
+        return Evaluate(caps, CpuIdentity.NeedsPawnIo, settings);
+    }
+
+    internal static List<string> Evaluate(HardwareCapabilities caps, bool needsPawnIo, AppSettings? settings = null)
     {
         var missing = new List<string>();
-        if (AppEnvironment.IsSafeMode) return missing;
-
-        var presentAcpiIds = caps.AcpiDevices.Select(d => d.DeviceId);
-        bool acpiDeviceMissing = ClevoHardware.GetMissingCoreAcpiIds(presentAcpiIds).Count > 0;
-        bool acpiDeviceBad = caps.AcpiDevices.Any(d =>
-            d.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase) ||
-            !d.Status.Equals("OK", StringComparison.OrdinalIgnoreCase));
-        // PawnIO carries the Intel telemetry modules and the read-only AMDFamily17 module for
-        // AMD family 17h-1Ah. Other CPU platforms do not need it.
-        int mask = HardwareRulesNative.MissingComponents(acpiDeviceMissing, acpiDeviceBad,
-            caps.HasCcdchuService, CpuIdentity.NeedsPawnIo, caps.HasPawnIo, caps.HasDchu);
+        int bridges = ClevoHardware.CoreMaskFromIds(caps.AcpiDevices.Select(d => d.DeviceId));
+        bool bad = caps.AcpiDevices.Any(d => ClevoHardware.CoreAcpiIds.Contains(d.DeviceId, StringComparer.OrdinalIgnoreCase) &&
+            (!Version.TryParse(d.DriverVersion, out _) || !string.Equals(d.Status, "OK", StringComparison.OrdinalIgnoreCase)));
+        bool requiresService = (bridges & 2) != 0;
+        bool missingBridge = settings is null ? bridges == 0 || caps.AcpiQueryFailed :
+            !HardwareEnvironment.Evaluate(caps, settings.LastHardwareModel, settings.LastHardwareBoard,
+                settings.LastHardwareAcpi).AcpiComplete;
+        int mask = HardwareRulesNative.MissingComponents(missingBridge, bad,
+            !requiresService || caps.HasCcdchuService, needsPawnIo, caps.HasPawnIo, caps.HasDchu);
         if ((mask & 1) != 0) missing.Add("Component.AcpiBridge");
         if ((mask & 2) != 0) missing.Add("Component.DchuService");
         if ((mask & 4) != 0) missing.Add("Component.PawnIo");

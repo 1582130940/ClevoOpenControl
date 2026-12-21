@@ -71,8 +71,8 @@ pub struct HardwareEnvironment {
     pub board_changed: bool,
 }
 
-/// Mirrors the managed evaluation: complete only when both bridge IDs are present; the
-/// previous snapshot exists if any previous model/board/signature value was recorded.
+/// A single bridge can be native to a model. Losing an observed bridge on the
+/// same machine is not proof of a new layout: preserve the prior snapshot.
 pub fn evaluate_environment(
     current_mask: i32,
     previous_mask: i32,
@@ -83,12 +83,19 @@ pub fn evaluate_environment(
 ) -> HardwareEnvironment {
     let current = current_mask & ALL_CORE_MASK;
     let previous = previous_mask & ALL_CORE_MASK;
+    let missing = if current == 0 {
+        if previous == 0 { ALL_CORE_MASK } else { previous }
+    } else if model_changed || board_changed {
+        0
+    } else {
+        previous & !current
+    };
     HardwareEnvironment {
-        acpi_complete: current == ALL_CORE_MASK,
-        missing_mask: ALL_CORE_MASK & !current,
+        acpi_complete: current != 0 && missing == 0,
+        missing_mask: missing,
         current_mask: current,
         previous_mask: previous,
-        previously_complete: previous == ALL_CORE_MASK,
+        previously_complete: previous != 0,
         had_snapshot: had_previous_model || had_previous_board || previous != 0,
         model_changed,
         board_changed,
@@ -211,6 +218,24 @@ mod tests {
         assert!(report.had_snapshot);
         assert!(!report.previously_complete);
         assert!(report.model_changed);
+    }
+
+    #[test]
+    fn single_bridge_and_interrupted_detection() {
+        for mask in [1, 2] {
+            for previous in [0, mask] {
+                let report = evaluate_environment(mask, previous, false, false, false, false);
+                assert!(report.acpi_complete);
+                assert_eq!(report.missing_mask, 0);
+            }
+            assert!(evaluate_environment(mask, 3, true, true, false, true).acpi_complete);
+            let lost = evaluate_environment(mask, 3, true, true, false, false);
+            assert!(!lost.acpi_complete);
+            assert_eq!(lost.missing_mask, 3 ^ mask);
+            assert!(evaluate_environment(3, mask, true, true, false, false).acpi_complete);
+            assert_eq!(evaluate_environment(0, mask, true, true, false, false).missing_mask, mask);
+        }
+        assert!(!evaluate_environment(4, 0, false, false, false, false).acpi_complete);
     }
 
     #[test]
