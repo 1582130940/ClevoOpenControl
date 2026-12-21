@@ -17,6 +17,7 @@
   "Common.PreferenceNotSaved": "Change applied, but the preference could not be saved.",
   "Tray.Show": "Show window",
   "Tray.SwitchMode": "Switch mode",
+  "Tray.CurrentMode": "Current mode",
   "Tray.Exit": "Exit",
   "Tray.Status.State": "{0} · Fan {1}",
   "Tray.Status.Fan": "Fan {0} RPM",

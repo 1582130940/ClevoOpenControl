@@ -35,8 +35,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 | <img src="docs/screenshots/temperature.png" width="100%" alt="温度" /> | <img src="docs/screenshots/misc.png" width="100%" alt="其他" /> |
 | **电池** | **设置** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="电池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="设置" /> |
-| **浅色主题** | **OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
+| **浅色主题** | **托盘菜单 · OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/tray-zh-CN.png" width="57%" alt="托盘菜单" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
 
 ## 目录
 
@@ -143,6 +143,8 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 - **关于** — 显示应用信息、版本、开源仓库、Issues、常见问题、赞助与更新日志入口，开发者卡片带 GitHub 头像并每日
   刷新资料，附开源声明；赞助按钮打开可扫描的二维码对话框。
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
+- **托盘菜单** — 右键单击托盘图标可切换性能模式、显示窗口或退出。用 ↑/↓ 或 Home/End 移动，按 Enter 或空格执行，
+  按 Esc 关闭。读取不到当前模式时不显示勾选标记。
 - **后台运行** — 窗口隐藏时暂停完整遥测，托盘提示只读取少量传感器。主动温控或等待交还风扇控制时，COC 不降低进程优先级，
   也不启用 EcoQoS。遥测不上传，更新检查和关于页只读取 GitHub 公开信息。
 

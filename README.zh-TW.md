@@ -35,8 +35,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 | <img src="docs/screenshots/temperature.png" width="100%" alt="溫度" /> | <img src="docs/screenshots/misc.png" width="100%" alt="其他" /> |
 | **電池** | **設定** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="電池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="設定" /> |
-| **淺色佈景主題** | **OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="淺色佈景主題" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
+| **淺色佈景主題** | **系統匣選單 · OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="淺色佈景主題" /> | <img src="docs/screenshots/tray-zh-TW.png" width="57%" alt="系統匣選單" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
 
 ## 目錄
 
@@ -144,6 +144,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 - **關於** — 顯示應用程式資訊、版本、開源倉庫、Issues、常見問題、贊助與更新日誌入口，開發者卡片具 GitHub 頭像並
   每日更新資料，附開源聲明；贊助按鈕開啟可掃描的 QR Code 對話方塊。
 - **安裝輔助程式** — 提供在地化介面，負責元件檢查、驅動程式安裝更新與修復。
+- **系統匣選單** — 在系統匣圖示上按右鍵可切換效能模式、顯示視窗或結束程式。用 ↑/↓ 或 Home/End 移動，按 Enter 或空白鍵執行，
+  按 Esc 關閉。無法讀取目前模式時不顯示勾選標記。
 - **背景執行** — 視窗隱藏時暫停完整遙測，系統匣提示只讀取少量感測器。主動溫控或等待交還風扇控制時，COC 不降低處理程序優先順序，
   也不啟用 EcoQoS。遙測不上傳，更新檢查與關於頁只讀取 GitHub 公開資訊。
 

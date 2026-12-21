@@ -17,6 +17,7 @@
   "Common.PreferenceNotSaved": "更改已生效，但未能保存偏好设置。",
   "Tray.Show": "显示窗口",
   "Tray.SwitchMode": "切换模式",
+  "Tray.CurrentMode": "当前模式",
   "Tray.Exit": "退出",
   "Tray.Status.State": "{0} · 风扇 {1}",
   "Tray.Status.Fan": "风扇 {0} RPM",
