@@ -122,7 +122,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   1–330 W with PL1 ≤ PL2. Keep the saved PL1 time or select a preset from 1 to 128 seconds. PL2 time and PL4 are read-only.
   NVIDIA power limits use the range reported by the driver. Requested and enforced limits can differ.
   Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
-- **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
+- **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
+  On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
   PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory
   temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
   module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are

@@ -103,7 +103,8 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
   以及受支援的 Intel 處理器上 MSR `0x610` 和 `0x601` 的暫存器讀數。回報值不是 BIOS 預設值，驗證儲存值也無法確認暫存器變化或實際功耗。
   軟體允許 1–330 W，PL1 不得高於 PL2。PL1 時間可保留原值或選擇 1–128 秒的預設檔位，PL2 時間與 PL4 唯讀。
   NVIDIA 功耗限制範圍由驅動程式回報，要求值與實際執行值可能不同。另提供功耗趨勢圖和支援的 Windows 處理器原則、HAGS 設定。
-- **遙測來源** — 在 Intel CPU 上，CPU 溫度、封裝功耗、電壓與即時限制透過簽署的 PawnIO `IntelMSR` 讀取；PCH 溫度
+- **遙測來源** — CPU 頻率由 Windows PDH 計數器估算，未取得的樣本不當作零值。Intel CPU 的溫度、封裝功耗、電壓與即時限制
+  透過簽署的 PawnIO `IntelMSR` 讀取；PCH 溫度
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作為備援；DDR5 記憶體溫度透過 PawnIO `SmbusI801` 讀取 SPD5118。
   在 AMD 17h–1Ah 系列 CPU 上，透過簽署的 PawnIO `AMDFamily17` 模組以唯讀方式讀取 Tctl/Tdie 溫度、封裝功耗與
   SVI2 電壓，不執行 SMU/PM 表寫入；其他 CPU 及不可用的 AMD 感測器備援到 ACPI 熱區或 EC 遙測封包，無法讀取的

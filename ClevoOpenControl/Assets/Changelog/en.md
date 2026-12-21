@@ -1,3 +1,6 @@
+## 0.0.5.17
+- Keep tray samples separate from foreground readings. Skip sleeping GPUs without interrupting NPU sampling, and distinguish idle counters from missing data.
+
 ## 0.0.5.16
 - Ordinary fan control no longer queries Task Scheduler. An update still needs a verified recovery task before retaining a manual override. Successful takeover prevents a delayed release.
 - Check the live fan mode on resume. A cached power profile alone cannot trigger a mode change. Keep active cooling at normal priority in the tray.
