@@ -70,10 +70,8 @@ inbox `pnputil` tool.
 
 ## Native compatibility
 
-Windows 10 1809 (build 17763) remains the installer minimum; Windows 10 2004 and later (1904x,
-including 22H2 build 19045) and Windows 11 are fully supported. All P/Invoke imports used by the
-app and the Rust `coc_native.dll` are available on Windows 10 1809: kernel32/advapi32/user32/
-setupapi/hid/pdh/powrprof/system APIs and the Windows 10 API-set synchronization primitives.
+The installer minimum is Windows 10 1809 (build 17763) on x64. Availability of newer Windows
+features and optional driver interfaces is checked separately.
 Features that require a newer OS remain version-gated: HAGS and `pnputil /restart-device`
 require Windows 10 2004 (build 19041). Optional interfaces degrade gracefully when absent:
 NVML falls back to `nvidia-smi`, Radio Management hides airplane control when its COM service

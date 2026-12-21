@@ -43,89 +43,122 @@ function Get-ShortHash {
     return "00000000"
 }
 
-$version = "0.0.4.5"
+$version = ([xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Expected a four-part application version' }
+foreach ($lang in 'en','zh-CN','zh-TW') {
+    $heading = Get-Content -LiteralPath (Join-Path $root "ClevoOpenControl\Assets\Changelog\$lang.md") -Encoding UTF8 -TotalCount 1
+    if ($heading -ne "## $version") { throw "Changelog version mismatch ($lang): $heading" }
+}
 $hash = Get-ShortHash
 $informational = "$version+$hash"
 Write-Host "Building Clevo Open Control $informational"
 
-# Always remove old publish outputs (including versioned app-* folders from previous builds).
-$publishRoot = Join-Path $root "publish"
-if (Test-Path $publishRoot) {
-    Get-ChildItem $publishRoot -Force -ErrorAction SilentlyContinue | ForEach-Object {
-        try { Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop }
-        catch { Write-Warning "Could not remove stale publish item $($_.FullName): $($_.Exception.Message)" }
+# Never collect a payload from a directory in which the app has already run.
+# In particular, data and logs beside the binaries belong to the user.
+function Assert-NotLink([string]$Path) {
+    if ((Test-Path -LiteralPath $Path) -and
+        ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing to publish through a reparse point: $Path"
     }
 }
-$appPublish = Join-Path $publishRoot "app"
-New-Item -ItemType Directory -Force -Path $appPublish | Out-Null
 
-& $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
-    -c $Configuration -r win-x64 --self-contained false -o $appPublish `
-    -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
-    -p:ApplicationIcon="$root\ClevoOpenControl\Assets\app.ico" `
-    -p:DebugType=None -p:DebugSymbols=false
-if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
-
-if (-not $SkipHelper) {
-    & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
-        -c $Configuration -r win-x64 --self-contained false -o $appPublish `
-        -p:DebugType=None -p:DebugSymbols=false
-    if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
-}
-
-# Bundle the app-private InsydeDCHU.dll and the driver package payloads from drivers\.
-Write-Host "Copying app-private DCHU\InsydeDCHU.dll and driver payloads into the publish output."
-$payloadDrivers = Join-Path $root "drivers"
-$publishDrivers = Join-Path $appPublish "drivers"
-New-Item -ItemType Directory -Force -Path $publishDrivers | Out-Null
-if (Test-Path $payloadDrivers) {
-    Get-ChildItem $payloadDrivers | Where-Object { $_.Name -ne "DCHU" } | ForEach-Object {
-        Copy-Item $_.FullName $publishDrivers -Recurse -Force
-    }
-    $dchuSource = Join-Path $payloadDrivers "DCHU\InsydeDCHU.dll"
-    if (Test-Path $dchuSource) {
-        $dchuOut = Join-Path $appPublish "DCHU"
-        New-Item -ItemType Directory -Force -Path $dchuOut | Out-Null
-        Copy-Item $dchuSource (Join-Path $dchuOut "InsydeDCHU.dll") -Force
-    } else {
-        throw "Drivers payload missing: $dchuSource"
-    }
-} else {
-    throw "Drivers payload folder not found: $payloadDrivers"
-}
-
-# Remove debug symbols and anything not required at runtime.
-Get-ChildItem $appPublish -Recurse -Include *.pdb, *.xml -File -ErrorAction SilentlyContinue | Remove-Item -Force
-
-Write-Host "Publish output: $appPublish"
-
+$publishRoot = Join-Path $root 'publish'
+$destination = Join-Path $publishRoot 'app'
+$distDir = Join-Path $root 'installer/dist'
+Assert-NotLink $publishRoot
+Assert-NotLink $destination
 if ($Installer) {
-    # Keep only the current installer in installer\dist so old versions do not pile up.
-    $distDir = Join-Path $root "installer\dist"
-    if (Test-Path $distDir) {
-        Get-ChildItem $distDir -Filter "ClevoOpenControl-*-Setup.exe" -File -ErrorAction SilentlyContinue | ForEach-Object {
-            try { Remove-Item $_.FullName -Force -ErrorAction Stop }
-            catch { Write-Warning "Could not remove old installer $($_.FullName): $($_.Exception.Message)" }
+    if ($SkipHelper) { throw 'The installer requires the setup helper.' }
+    Assert-NotLink (Join-Path $root 'installer')
+    Assert-NotLink $distDir
+}
+$stageName = '.build-' + [Guid]::NewGuid().ToString('N')
+$stage = Join-Path $publishRoot $stageName
+# Keep publish intermediates separate from normal builds and their debug symbols.
+$artifacts = Join-Path $stage 'artifacts'
+$appPublish = Join-Path $stage 'app'
+New-Item -ItemType Directory -Path $stage | Out-Null
+try {
+    & $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
+        -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
+        -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
+        -p:DebugType=None -p:DebugSymbols=false
+    if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
+
+    if (-not $SkipHelper) {
+        & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
+            -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
+            -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
+            -p:DebugType=None -p:DebugSymbols=false
+        if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
+    }
+
+    # The app project supplies its private DLL. The service payload must stay separate.
+    Write-Host "Verifying the private DCHU library and copying driver payloads."
+    $payloadDrivers = Join-Path $root "drivers"
+    $publishDrivers = Join-Path $appPublish "drivers"
+    New-Item -ItemType Directory -Force -Path $publishDrivers | Out-Null
+    if (Test-Path $payloadDrivers) {
+        Get-ChildItem $payloadDrivers | Where-Object { $_.Name -ne "DCHU" } | ForEach-Object {
+            Copy-Item $_.FullName $publishDrivers -Recurse -Force
         }
+        $dchuSource = Join-Path $payloadDrivers "DCHU\InsydeDCHU.dll"
+        $dchuOutput = Join-Path $appPublish "DCHU/InsydeDCHU.dll"
+        if ((Get-FileHash -LiteralPath $dchuSource -Algorithm SHA256).Hash -ne
+            (Get-FileHash -LiteralPath $dchuOutput -Algorithm SHA256).Hash) {
+            throw "Published DCHU library does not match the private payload."
+        }
+    } else {
+        throw "Drivers payload folder not found: $payloadDrivers"
     }
-    $fsDll = Join-Path $toolsRoot "fluentsetup\pkg\tools\net10.0\any\fsetup.dll"
-    if (-not (Test-Path $fsDll)) {
-        Write-Host "FluentSetup CLI not found in .tools\fluentsetup; running scripts\setup-env.ps1 ..."
-        & (Join-Path $PSScriptRoot "setup-env.ps1")
+
+    # Remove debug symbols and anything not required at runtime.
+    Get-ChildItem $appPublish -Recurse -Include *.pdb, *.xml -File | Remove-Item -Force
+
+    if ($Installer) {
+        $fsDll = Join-Path $toolsRoot "fluentsetup\pkg\tools\net10.0\any\fsetup.dll"
+        if (-not (Test-Path $fsDll)) {
+            Write-Host "FluentSetup CLI not found in .tools\fluentsetup; running scripts\setup-env.ps1 ..."
+            & (Join-Path $PSScriptRoot "setup-env.ps1")
+        }
+        if (-not (Test-Path $fsDll)) { throw "FluentSetup CLI is missing: $fsDll" }
+        $env:DOTNET_ROLL_FORWARD = "Major"
+        $project = Join-Path $root "installer\fluentsetup.json"
+        $defines = @('-D', "Version=$version", '-D', "PayloadDir=../publish/$stageName/app",
+            '-D', "SetupDir=../publish/$stageName/dist")
+        & $dotnet $fsDll validate $project @defines
+        if ($LASTEXITCODE -ne 0) { throw "Installer project validation failed" }
+        & $dotnet $fsDll build $project @defines -D "PawnIOVersion=2.2.0.0"
+        if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+        $setupExe = Join-Path $stage "dist/ClevoOpenControl-$version-Setup.exe"
+        if (-not (Test-Path $setupExe)) { throw "Installer output not found: $setupExe" }
+        & $dotnet $fsDll inspect $setupExe --verify
+        if ($LASTEXITCODE -ne 0) { throw "Installer verification failed" }
     }
-    if (-not (Test-Path $fsDll)) { throw "FluentSetup CLI is missing: $fsDll" }
-    $env:DOTNET_ROLL_FORWARD = "Major"
-    $project = Join-Path $root "installer\fluentsetup.json"
-    & $dotnet $fsDll validate $project
-    if ($LASTEXITCODE -ne 0) { throw "Installer project validation failed" }
-    & $dotnet $fsDll build $project -D "Version=$version" -D "PawnIOVersion=2.2.0.0"
-    if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
-    $setupExe = Join-Path $root "installer\dist\ClevoOpenControl-$version-Setup.exe"
-    if (-not (Test-Path $setupExe)) { throw "Installer output not found: $setupExe" }
-    & $dotnet $fsDll inspect $setupExe --verify
-    if ($LASTEXITCODE -ne 0) { throw "Installer verification failed" }
-    Write-Host "Installer: $setupExe"
-} else {
-    Write-Host "To build the FluentSetup installer automatically, run:"
-    Write-Host "  .\scripts\build.ps1 -Installer"
+
+    # Refresh only files produced by this build. Do not sweep other publish folders.
+    foreach ($file in Get-ChildItem -LiteralPath $appPublish -File -Recurse -Force) {
+        $target = Join-Path $destination $file.FullName.Substring($appPublish.Length + 1)
+        for ($item = $target; $item -ne $publishRoot; $item = Split-Path -Parent $item) {
+            Assert-NotLink $item
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+    }
+    Write-Host "Publish output: $destination"
+    if ($Installer) {
+        New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+        $target = Join-Path $distDir (Split-Path -Leaf $setupExe)
+        Assert-NotLink $target
+        if (Test-Path -LiteralPath $target) {
+            [IO.File]::Replace($setupExe, $target, (Join-Path $stage 'previous-setup.exe'))
+        } else {
+            [IO.File]::Move($setupExe, $target)
+        }
+        Write-Host "Installer: $target"
+    } else {
+        Write-Host 'To build an installer, run .\scripts\build.ps1 -Installer'
+    }
+} finally {
+    Remove-Item -LiteralPath $stage -Recurse -Force
 }

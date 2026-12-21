@@ -40,18 +40,18 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 
 ## Absorption timeline
 
-| Date | Commit | Absorbed or applied |
-|---|---|---|
-| 2026-12-16 | `89f3348` | Initial DCHU/ACPI probing, fan, power, keyboard lighting and dashboard shell |
-| 2026-12-16 | `feb7c32` | DCHU capability table and fan controls, Clevo WMI fallback, fan offset/turbo, CPU policies, lighting and tray workflows |
-| 2026-12-16 | `951ee33` | Per-key RGB layout and HID transport, keyboard type and light-bar protocol, NPU telemetry |
-| 2026-12-17 | `10119f6` | Wake-free GPU D3 state, LibreHardwareMonitor GPU sensors, core unpark, HAGS, telemetry and trend foundation |
-| 2026-12-17 | `3fc31b7` | Trend hover, drag range and zoom reset, lighting trends, power page refinements |
-| 2026-12-17 | `28948a8` | Adaptive card layouts, append-only trend history cleanup and lower disk writes |
-| 2026-12-18 | `74f0d5e` | ACPI bridge checks, EC/DCHU write allow-lists, range checks, duplicate suppression, rate limits and read-back verification |
-| 2026-12-18 | `079d853` | Platform gating by CPU/GPU/firmware, GPU activity management for all adapters, localization and slider unification |
-| 2026-12-18 | `555de3a` | Turbo fan capability gate, fan mode interlocks with warning glyphs, UI and input sizing fixes |
-| 2026-12-18 | `fd26df4` | Visible disable reasons, unified spacing, per-app GPU app closing |
+| Version | Absorbed or applied |
+|---|---|
+| 0.0.0.1 | Initial DCHU/ACPI probing, fan, power, lighting and dashboard shell |
+| 0.0.0.9 | Per-key RGB layout and HID transport, keyboard types, light bar and NPU telemetry |
+| 0.0.1.0 | DCHU capability table, Clevo WMI fallback, fan offset and turbo, CPU policies and tray workflows |
+| 0.0.2.3 | GPU D3 detection, LibreHardwareMonitor sensors, core unparking, HAGS and trends |
+| 0.0.2.4 | Trend hover, drag range, zoom reset and power page refinements |
+| 0.0.2.8 | Adaptive card layouts and append-only trend history |
+| 0.0.2.10 | ACPI bridge checks and DCHU command validation |
+| 0.0.2.16 | CPU, GPU and firmware capability gates and GPU activity management |
+| 0.0.2.17 | Turbo fan detection, fan mode interlocks and input sizing |
+| 0.0.2.18 | Visible disable reasons and per-app GPU closing |
 
 ## Repository groups
 
@@ -73,44 +73,15 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
   Lenovo Legion Toolkit, L-Mechrevo, LibreHardwareMonitor, THRM, ClevoFanControl,
   Q-Control, open-revo, PreySense, L-Mechrevo-Next, Colorful Control Center, p15-control.
 
-## TUXEDO review
+## Clevo interface references
 
-TUXEDO publishes its Linux support stack as open source, not as closed vendor code:
-[`tuxedocomputers/tuxedo-drivers`](https://github.com/tuxedocomputers/tuxedo-drivers)
-is GPL-2.0-or-later (DKMS kernel modules such as `clevo_acpi`, `clevo_wmi`,
-`tuxedo_keyboard`, `tuxedo_nb05_fan_control` and `tuxedo_nb02_nvidia_power_ctrl`) and
-[`tuxedocomputers/tuxedo-control-center`](https://github.com/tuxedocomputers/tuxedo-control-center)
-(TCC) is GPL-3.0 (the desktop control panel and its profiles/settings UI). TUXEDO
-laptops are OEM rebrands of Clevo, Uniwill/Tongfang and similar barebones, so its drivers
-combine generic Clevo ACPI/WMI helpers with model-family quirks. Upstream community
-control panels for TUXEDO on GitHub are therefore usually TCC forks or GUIs layered on
-`tuxedo-drivers`, plus independent projects that reverse-engineered Clevo/Uniwill EC,
-ACPI and WMI interfaces; they are not evidence that TUXEDO code is proprietary.
-
-What applies to Clevo hardware in COC:
-
-- Generic Clevo WMI GUIDs, ACPI method names and `_DSM` UUIDs already match the
-  interfaces COC probes, confirming the current capability boundary.
-- Legacy FlexiCharger command `0x76` with explicit start/end threshold pairs is a
-  candidate fallback for older Clevo ECs after read-only validation; it is not called by
-  COC because the DCHU package channel already supplies validated charge thresholds.
-- TCC fan profiles, hysteresis thresholds and battery/charge worker structure are useful
-  UX and safety references; COC implements its own curve hysteresis and validation.
-- Do not reuse TUXEDO-only identifiers or family logic (`NB05`/`NB02`, TUXEDO-specific
-  device IDs, Uniwill/Tongfang assumptions) as if they were universal Clevo behavior.
-- The driver README asks integrators to contact TUXEDO first and include a
-  `Codeveloped-by` trailer when reusing code snippets. No TUXEDO code was copied into
-  COC; only public protocol facts and design concepts were cross-checked.
+[`tuxedo-drivers`](https://github.com/tuxedocomputers/tuxedo-drivers) (GPL-2.0-or-later)
+provides cross-checks for the Clevo WMI GUIDs, ACPI methods and `_DSM` identifiers.
+[`tuxedo-control-center`](https://github.com/tuxedocomputers/tuxedo-control-center) (GPL-3.0)
+is a reference for fan profiles and hysteresis. Model-specific IDs and commands do not
+establish support for other laptops. No driver code is included.
 
 ## Control Center 3.0 v7.102
 
-The full decompilation inventory of the bundled Control Center 3.0 v7.102 package,
-including per-module features, observed DCHU layout and absorption priorities, is in
-[CC_REFERENCE.md](CC_REFERENCE.md).
-
-## Periodic review
-
-Review these repositories quarterly and before releases that change hardware code. Check
-commits since the last review date, watch protocol tables, capability bits, write commands
-and license terms, validate only through read-only probes on the local X58xWNx, then update
-this file with the date and commit. Duplicate forks stay grouped under one row.
+See [CC_REFERENCE.md](CC_REFERENCE.md) for component versions, observed interfaces and
+implemented features.

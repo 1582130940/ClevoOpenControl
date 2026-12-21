@@ -1,3 +1,6 @@
+## 0.0.5.0
+- Use a single version for the app and installer and check it against all three changelogs.
+
 ## 0.0.4.5
 - Detect white-only keyboard backlights (KB type 1) and expose brightness-only control through DCHU 0x27/0x3D.
 - Enable BIOS Fn hotkey events (DCHU 0x46) at listener startup and reconnect and re-arm them with the ACPI event registration after resume.

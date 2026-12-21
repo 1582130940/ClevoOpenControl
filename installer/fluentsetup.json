@@ -2,8 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "Version": "0.0.4.5",
-    "PawnIOVersion": "2.2.0.0"
+    "PawnIOVersion": "2.2.0.0",
+    "PayloadDir": "../publish/app",
+    "SetupDir": "../installer/dist"
   },
   "app": {
     "id": "ClevoOpenControl",
@@ -23,7 +24,7 @@
     "mainExecutable": "ClevoOpenControl.exe"
   },
   "files": {
-    "source": "../publish/app",
+    "source": "$(PayloadDir)",
     "include": [
       "**/*"
     ],
@@ -179,7 +180,7 @@
     "defaultLanguage": "auto"
   },
   "output": {
-    "directory": "../installer/dist",
+    "directory": "$(SetupDir)",
     "fileName": "ClevoOpenControl-{Version}-Setup.exe",
     "architecture": "x64",
     "compression": "max",
