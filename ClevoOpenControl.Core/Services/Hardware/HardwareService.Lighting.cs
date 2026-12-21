@@ -14,116 +14,30 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     public KeyboardState ReadKeyboardState()
     {
-        lock (_hardwareWriteGate) { return ReadKeyboardStateCore(); }
+        lock (_hardwareWriteGate)
+        {
+            if (AppEnvironment.IsSafeMode) return _mockKeyboard.Clone();
+            var state = _settings.Read(s => s.Keyboard.Clone());
+            ReadLightingState(state, includeMatrix: false);
+            return state;
+        }
     }
 
-    private KeyboardState ReadKeyboardStateCore()
+    /// <summary>One detached read for the page, including its two independent restore slots.</summary>
+    public LightingHardwareSnapshot ReadLightingSnapshot()
     {
-        var state = new KeyboardState();
-        if (AppEnvironment.IsSafeMode) return CloneState(_mockKeyboard);
-        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+        lock (_hardwareWriteGate)
         {
-            // White-only keyboard: brightness is the only firmware control. Prefer the live
-            // 0x3D read; when the command is unavailable, keep the app-saved brightness.
-            state.Effect = KeyboardEffect.Custom;
-            state.Speed = 1;
-            state.DefaultColor = 0xFFFFFF;
-            state.SleepTimerEnabled = false;
-            if (TryReadWhiteKeyboardBrightness(out int whiteLevel))
-            {
-                state.Brightness = whiteLevel;
-                state.Enabled = whiteLevel > 0;
-            }
-            else
-            {
-                var saved = _settings.Current.Keyboard;
-                state.Brightness = Math.Clamp(saved.Brightness, 0, WhiteKeyboardBrightnessMax);
-                state.Enabled = saved.Enabled && state.Brightness > 0;
-            }
+            var snapshot = _settings.Read(s => new LightingHardwareSnapshot(s, AppEnvironment.IsSafeMode ? _mockKeyboard : null));
+            if (!AppEnvironment.IsSafeMode) ReadLightingState(snapshot.Keyboard, includeMatrix: true);
+            return snapshot;
         }
-        else if (Capabilities.KeyboardBackend != KeyboardBackend.None)
-        {
-            if (DchuProtocol.TryReadAppLinear(AppKeyMode, 1, out var mode))
-                state.Effect = (KeyboardEffect)mode[0];
-            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var speed))
-            {
-                // Per-key MCU stores speed as 0..2; other backends store 1..3.
-                state.Speed = Capabilities.KeyboardBackend == KeyboardBackend.PerKey
-                    ? Math.Clamp((int)speed[0] + 1, 1, 3)
-                    : Math.Clamp((int)speed[0], 1, 3);
-            }
-            if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var bright) && bright[0] <= 4) state.Brightness = bright[0];
-            if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) state.Enabled = en[0] != 0;
-            if (DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 1, out var st)) state.SleepTimerEnabled = st[0] != 0;
-            if (DchuProtocol.TryReadAppLinear(AppKeySleepTime, 3, out var tm))
-            {
-                // AppSettings 549..551 stores hours, minutes, seconds (CC computes total seconds).
-                int seconds = (tm[0] * 60 + tm[1]) * 60 + tm[2];
-                state.SleepTimerSeconds = seconds >= 5 ? seconds : 30;
-            }
+    }
 
-            // 0 = random/multicolor (default), 1 = custom color; uninitialised values default to random.
-            if (DchuProtocol.TryReadAppLinear(AppBreatheStatus, 1, out var bs)) state.BreatheCustom = bs[0] == 1;
-            if (DchuProtocol.TryReadAppLinear(AppBreatheColor, 3, out var bc)) state.BreatheColor = Rgb(bc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppBlinkStatus, 1, out var bls)) state.BlinkCustom = bls[0] == 1;
-            if (DchuProtocol.TryReadAppLinear(AppBlinkColor, 3, out var blc)) state.BlinkColor = Rgb(blc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppRippleStatus, 1, out var rs)) state.RippleCustom = rs[0] == 1;
-            if (DchuProtocol.TryReadAppLinear(AppRippleColor, 3, out var rc)) state.RippleColor = Rgb(rc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppFadeStatus, 1, out var fs)) state.FadeCustom = fs[0] == 1;
-            if (DchuProtocol.TryReadAppLinear(AppFadeColor, 3, out var fc)) state.FadeColor = Rgb(fc, 0);
-            if (DchuProtocol.TryReadAppLinear(AppFnColor, 3, out var fnc)) state.FnColor = Rgb(fnc, 0);
-            if (Capabilities.KeyboardBackend is KeyboardBackend.MultiZone or KeyboardBackend.LegacyMultiZone)
-            {
-                // CC 4.0 stores six zone colors: 1-4 at 597/601/605/522, zone 5 at 539, zone 6 at 525.
-                int[] zoneRegs = [597, 601, 605, 522, 539, 525];
-                for (int i = 0; i < zoneRegs.Length; i++)
-                {
-                    if (DchuProtocol.TryReadAppLinear(zoneRegs[i], 3, out var z)) state.ZoneColors[i] = Rgb(z, 0);
-                }
-            }
-            if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
-            {
-                // Legacy 15-color page-2 layout (CC30): 32 effect, 35 brightness,
-                // 36-39 sleep timer, 80 power, 81..83 all-color, 84+4*i zone [flag,R,G,B].
-                if (DchuProtocol.TryReadApp(2, 80, 1, out var on)) state.Enabled = on[0] != 0;
-                if (DchuProtocol.TryReadApp(2, 32, 1, out var modeByte))
-                    state.Effect = MapLegacyEffectFromByte(modeByte[0]);
-                if (DchuProtocol.TryReadApp(2, 35, 1, out var lvl) && lvl[0] <= 4) state.Brightness = lvl[0];
-                if (DchuProtocol.TryReadApp(2, 36, 4, out var timer))
-                {
-                    int seconds = (timer[1] * 60 + timer[2]) * 60 + timer[3];
-                    state.SleepTimerEnabled = timer[0] != 0;
-                    if (seconds >= 5) state.SleepTimerSeconds = seconds;
-                }
-                if (DchuProtocol.TryReadApp(2, 81, 3, out var allRgb)) state.DefaultColor = Rgb(allRgb, 0);
-                for (int i = 0; i < 3; i++)
-                {
-                    if (DchuProtocol.TryReadApp(2, 84 + 4 * i, 4, out var z) && z[0] != 0)
-                        state.ZoneColors[i] = (z[1] << 16) | (z[2] << 8) | z[3];
-                }
-            }
-        }
-
-        // Light bar persisted state (X58): 19-byte block at AppSettings linear 620:
-        // [0] effect 0..5, [1] speed 1..3, [2] brightness 0..4, [3] static color, [4] scan color.
-        if (LightBar.TryReadPersistedState(out var lb))
-        {
-            state.LightBarEffect = lb[0] switch
-            {
-                0 => LightBarEffect.Static,
-                1 => LightBarEffect.Breathe,
-                2 => LightBarEffect.Wave,
-                3 => LightBarEffect.Random,
-                4 => LightBarEffect.Scan,
-                5 => LightBarEffect.Color,
-                _ => LightBarEffect.Static,
-            };
-            state.LightBarSpeed = Math.Clamp((int)lb[1], 1, 3);
-            state.LightBarBrightness = Math.Clamp((int)lb[2], 0, 4);
-            byte colorId = state.LightBarEffect == LightBarEffect.Scan ? lb[4] : lb[3];
-            if (colorId is >= 1 and <= 7) state.LightBarColor = LightingRulesNative.LightBarPaletteRgb(colorId);
-        }
-        return state;
+    private void ReadLightingState(KeyboardState state, bool includeMatrix)
+    {
+        int? whiteLevel = TryReadWhiteKeyboardBrightness(out int level) ? level : null;
+        ReadLightingPages(state, Capabilities, whiteLevel, includeMatrix, ReadLightingPage);
     }
 
     private bool LegacyKeyboardType38 => AppEnvironment.IsSafeMode
@@ -161,32 +75,208 @@ public sealed partial class HardwareService
         return ok;
     }
 
-    private static KeyboardState CloneState(KeyboardState s) => new()
+    private bool ApplyWhite(LightingWrite write, int level)
     {
-        Effect = s.Effect,
-        Speed = s.Speed,
-        Brightness = s.Brightness,
-        Enabled = s.Enabled,
-        SleepTimerEnabled = s.SleepTimerEnabled,
-        SleepTimerSeconds = s.SleepTimerSeconds,
-        PerKeyColors = s.PerKeyColors.ToArray(),
-        BreatheCustom = s.BreatheCustom,
-        BreatheColor = s.BreatheColor,
-        BlinkCustom = s.BlinkCustom,
-        BlinkColor = s.BlinkColor,
-        RippleCustom = s.RippleCustom,
-        RippleColor = s.RippleColor,
-        FadeCustom = s.FadeCustom,
-        FadeColor = s.FadeColor,
-        FnColor = s.FnColor,
-        DefaultColor = s.DefaultColor,
-        ZoneColors = [.. s.ZoneColors],
-        LightBarEffect = s.LightBarEffect,
-        LightBarBrightness = s.LightBarBrightness,
-        LightBarSpeed = s.LightBarSpeed,
-        LightBarColor = s.LightBarColor,
-        LightBarColorsByEffect = new Dictionary<LightBarEffect, int>(s.LightBarColorsByEffect ?? KeyboardState.CreateDefaultLightBarColors()),
-    };
+        if (!Capabilities.HasDchu) return false;
+        int max = WhiteKeyboardBrightnessMax;
+        level = Math.Clamp(level, 0, max);
+        int? ReadLevel() => write.Io.ReadWhite() is int value && value >= 0 && value <= max ? value : null;
+        int? previous = ReadLevel();
+        bool Restore()
+        {
+            int old = previous!.Value;
+            bool sent = write.Io.SetWhite(old);
+            bool confirmed = ReadLevel() == old;
+            return sent && confirmed;
+        }
+        if (!write.Send("white brightness", () => write.Io.SetWhite(level), previous.HasValue ? Restore : null))
+            return false;
+        // Some white controllers support the setter only. A missing getter is not a
+        // brightness of zero, and the user's saved preference is not a device sample.
+        int? actual = ReadLevel();
+        return actual == level || (previous is null && actual is null);
+    }
+
+    private readonly ILightingTransport? _lightingTransport;
+    private readonly Func<Action<AppSettings>, bool>? _saveLighting;
+    private bool PreviewLighting => AppEnvironment.IsSafeMode && _lightingTransport is null;
+
+    internal HardwareService(SettingsService settings, ILightingTransport? transport,
+        Func<Action<AppSettings>, bool>? saveLighting = null) : this(settings)
+    {
+        _lightingTransport = transport;
+        _saveLighting = saveLighting;
+    }
+
+    // Called under _hardwareWriteGate. Update publishes only on success. The mock device
+    // is a separate object and must also be restored if the settings commit is rejected.
+    private bool EditLighting(Func<LightingWrite, bool> apply, Action<AppSettings>? save = null)
+    {
+        var preview = PreviewLighting ? _mockKeyboard.Clone() : null;
+        var write = new LightingWrite(_lightingTransport ?? new DeviceLighting(this));
+        try
+        {
+            if (apply(write) && write.Verify() &&
+                (save is null || (_saveLighting is null ? _settings.Update(save) : _saveLighting(save))))
+                return true;
+        }
+        catch (Exception ex) { LightingWrite.Report($"edit failed: {ex.Message}"); }
+        if (preview is not null) _mockKeyboard = preview;
+        else write.Rollback();
+        return false;
+    }
+
+    private sealed class DeviceLighting(HardwareService owner) : ILightingTransport
+    {
+        public byte[]? ReadPage(int page) => ReadLightingPage(page);
+        public bool WriteApp(int address, byte[] bytes) => DchuProtocol.TryWriteAppLinear(address, bytes);
+        public bool SetTimer(uint command) => DchuProtocol.SetSubCommand(121, 24, command);
+        public int? ReadWhite() => owner.TryReadWhiteKeyboardBrightness(out int level) ? level : null;
+        public bool SetWhite(int level) => owner.SendWhiteKeyboardBrightness(level);
+        public bool SetPerKey(KeyboardState state) => state.Effect == KeyboardEffect.Custom
+            ? owner.SendStatic(state) : owner.TryApplyPerKeyEffect(state);
+        public bool SetLevel(int brightness, int speedIndex, bool enabled) =>
+            owner.TrySendPerKeyLevel(brightness, speedIndex, enabled);
+        public bool SetZones(byte[] payload) => DchuProtocol.TryPackage(44, payload, out _);
+        public bool SetLegacyDchu(uint packet) => DchuProtocol.SetSubCommand(103, (byte)(packet >> 24), packet & 0xFFFFFF);
+        public bool SetLegacyWmi(uint packet) => ClevoWmiService.TrySendKbLed(packet);
+        public bool SetBar(int mode, int brightness, int speed, int palette, bool restoring)
+        {
+            // A partial HID send doesn't update the service's 150 ms success signature.
+            // Neither compensation nor the next retry may be mistaken for that old success.
+            using var bar = new LightBarService();
+            return bar.Apply(mode, brightness, speed, palette);
+        }
+    }
+
+    // Startup replays and hotkeys also use the raw hardware methods below. Only explicit
+    // page edits commit here, under the same gate as the write, once and only on success.
+    public bool ApplyKeyboardAndSave(KeyboardState selection, KeyboardState? lastLit = null)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!CanApplyKeyboard) return false;
+            var state = selection.Clone();
+            int max = Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly ? WhiteKeyboardBrightnessMax : 4;
+            state.Brightness = Math.Clamp(state.Brightness, 0, max);
+            state.Enabled &= state.Brightness > 0;
+            state.Speed = Math.Clamp(state.Speed, 1, 3);
+            if (Capabilities.LegacyRgbKeyboard && !Capabilities.HasLegacyRgbEffects) state.Effect = KeyboardEffect.Custom;
+            return EditLighting(write => ApplyKeyboardStateCore(write, state), s =>
+            {
+                CopyKeyboardSelection(state, s.Keyboard);
+                if (!state.Enabled && lastLit is { Enabled: true, Brightness: > 0 }) s.LastLitKeyboard = lastLit.Clone();
+            });
+        }
+    }
+
+    private bool CanApplyKeyboard => Capabilities.IsClevoPlatform && Capabilities.HasKeyboardLed &&
+        Capabilities.KeyboardBackend != KeyboardBackend.None &&
+        (Capabilities.KeyboardBackend != KeyboardBackend.PerKey || Capabilities.HasPerKeyCustomColors);
+
+    // A draft can predate a successful edit of another effect, the timer or the bar.
+    // Only copy fields actually sent to this backend; never replace the shared Keyboard object.
+    private void CopyKeyboardSelection(KeyboardState source, KeyboardState target)
+    {
+        target.Brightness = source.Brightness;
+        target.Enabled = source.Enabled;
+        var backend = Capabilities.KeyboardBackend;
+        if (backend == KeyboardBackend.WhiteOnly) return;
+        target.Effect = source.Effect;
+        target.Speed = source.Speed;
+        if (backend != KeyboardBackend.PerKey)
+        {
+            int count = backend switch
+            {
+                KeyboardBackend.LegacySingleZone => 1,
+                KeyboardBackend.LegacyMultiZone => 3,
+                _ => Math.Clamp(Capabilities.MultiZoneCount, 3, 6),
+            };
+            for (int i = 0; i < count; i++) target.ZoneColors[i] = source.ZoneColors.ElementAtOrDefault(i);
+            return;
+        }
+        switch (source.Effect)
+        {
+            case KeyboardEffect.Custom:
+                target.PerKeyColors = source.PerKeyColors.ToArray();
+                break;
+            case KeyboardEffect.Blink:
+                target.BlinkCustom = source.BlinkCustom;
+                target.BlinkColor = source.BlinkColor;
+                if (source.BlinkCustom) target.PerKeyColors = source.PerKeyColors.ToArray();
+                break;
+            case KeyboardEffect.Breathe:
+                target.BreatheCustom = source.BreatheCustom;
+                target.BreatheColor = source.BreatheColor;
+                break;
+            case KeyboardEffect.Ripple:
+                target.RippleCustom = source.RippleCustom;
+                target.RippleColor = source.RippleColor;
+                break;
+            case KeyboardEffect.FadeInOut:
+                target.FadeCustom = source.FadeCustom;
+                target.FadeColor = source.FadeColor;
+                break;
+            case KeyboardEffect.Fn:
+                target.FnColor = source.FnColor;
+                break;
+        }
+    }
+
+    public bool ApplyKeyboardSpeedAndSave(int speed)
+    {
+        lock (_hardwareWriteGate)
+        {
+            speed = Math.Clamp(speed, 1, 3);
+            return EditLighting(write => SetKeyboardSpeedCore(write, speed), s => s.Keyboard.Speed = speed);
+        }
+    }
+
+    public bool ApplyKeyboardSleepTimerAndSave(bool enabled, int seconds)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (seconds is < 5 or > 43200) return false;
+            return EditLighting(write => SetKeyboardSleepTimerCore(write, enabled, seconds), s =>
+            {
+                s.Keyboard.SleepTimerEnabled = enabled;
+                s.Keyboard.SleepTimerSeconds = seconds;
+            });
+        }
+    }
+
+    public bool ApplyLightBarAndSave(LightBarSnapshot selection, LightBarSnapshot? lastLit = null)
+    {
+        lock (_hardwareWriteGate)
+        {
+            int brightness = Math.Clamp(selection.Brightness, 0, 4);
+            int speed = Math.Clamp(selection.Speed, 1, 3);
+            var effect = selection.Effect;
+            int color = selection.Color & 0xFFFFFF;
+            return EditLighting(write => ApplyLightBarCore(write, effect, brightness, speed, color), s =>
+            {
+                StoreLightBar(s.Keyboard, effect, brightness, speed, color);
+                if (brightness == 0 && lastLit is { Brightness: > 0 })
+                    s.LastLitLightBar = new LightBarSnapshot
+                    {
+                        Effect = lastLit.Effect,
+                        Brightness = lastLit.Brightness,
+                        Speed = lastLit.Speed,
+                        Color = lastLit.Color,
+                    };
+            });
+        }
+    }
+
+    private static void StoreLightBar(KeyboardState target, LightBarEffect effect, int brightness, int speed, int color)
+    {
+        target.LightBarEffect = effect;
+        target.LightBarBrightness = brightness;
+        target.LightBarSpeed = speed;
+        target.LightBarColor = color;
+        target.LightBarColorsByEffect ??= KeyboardState.CreateDefaultLightBarColors();
+        target.LightBarColorsByEffect[effect] = color;
+    }
 
     /// <summary>
     /// Defaults: Wave effect, speed 2, brightness 2, sleep timer 30 s enabled, random multicolor
@@ -220,136 +310,135 @@ public sealed partial class HardwareService
         LightBarColorsByEffect = KeyboardState.CreateDefaultLightBarColors(),
     };
 
-    /// <summary>Restores the keyboard to CC defaults, applies them, and persists the state.</summary>
-    public KeyboardState ResetKeyboardDefaults()
+    /// <summary>Returns the applied defaults or null if any required keyboard operation failed.</summary>
+    public KeyboardState? ResetKeyboardDefaults()
     {
-        lock (_hardwareWriteGate) { return ResetKeyboardDefaultsCore(); }
-    }
+        lock (_hardwareWriteGate)
+        {
+            if (!CanApplyKeyboard) return null;
+            var defaults = CreateCcDefaultState();
+            var backend = Capabilities.KeyboardBackend;
+            if (backend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
+                defaults.Effect = KeyboardEffect.Custom;
+            if (backend == KeyboardBackend.WhiteOnly)
+            {
+                defaults.Effect = KeyboardEffect.Custom;
+                defaults.Speed = 1;
+                defaults.SleepTimerEnabled = false;
+                defaults.DefaultColor = 0xFFFFFF;
+                defaults.Brightness = Math.Min(defaults.Brightness, WhiteKeyboardBrightnessMax);
+            }
+            bool resetTimer = Capabilities.HasKeyboardSleepTimer && backend != KeyboardBackend.WhiteOnly;
+            bool ApplyDefaults(LightingWrite write)
+            {
+                if (PreviewLighting)
+                {
+                    ResetKeyboard(_mockKeyboard);
+                    return true;
+                }
+                // Reset inactive variants without briefly turning on a static effect. The
+                // final effect and the timer share this write's pre-reset page images.
+                if (backend == KeyboardBackend.PerKey &&
+                    (!WritePerKeyColorMatrix(write, defaults.PerKeyColors) ||
+                     !write.Write(AppBreatheStatus, 0, 0, 0, 255) ||
+                     !write.Write(AppBlinkStatus, 0, 0, 0, 255) ||
+                     !write.Write(AppRippleStatus, 0, 0, 0, 255) ||
+                     !write.Write(AppFadeStatus, 0, 0, 0, 255) ||
+                     !write.Write(AppFnColor, RgbBytes(defaults.FnColor)))) return false;
+                return ApplyKeyboardStateCore(write, defaults) &&
+                    (!resetTimer || SetKeyboardSleepTimerCore(write, defaults.SleepTimerEnabled, defaults.SleepTimerSeconds));
+            }
 
-    private KeyboardState ResetKeyboardDefaultsCore()
-    {
-        var defaults = CreateCcDefaultState();
-        if (Capabilities.LegacyRgbKeyboard) defaults.Effect = KeyboardEffect.Custom;
-        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
-        {
-            defaults.Effect = KeyboardEffect.Custom;
-            defaults.Speed = 1;
-            defaults.SleepTimerEnabled = false;
-            defaults.DefaultColor = 0xFFFFFF;
-            defaults.Brightness = Math.Clamp(defaults.Brightness, 0, WhiteKeyboardBrightnessMax);
-        }
-        if (Capabilities.KeyboardBackend != KeyboardBackend.None)
-        {
-            if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey && Capabilities.HasPerKeyCustomColors &&
-                !AppEnvironment.IsSafeMode)
+            void ResetKeyboard(KeyboardState target)
             {
-                ApplyPerKeyCustom(defaults.PerKeyColors, defaults.Brightness, defaults.Speed, enabled: true);
+                CopyKeyboardSelection(defaults, target);
+                if (backend == KeyboardBackend.PerKey)
+                {
+                    target.PerKeyColors = defaults.PerKeyColors.ToArray();
+                    target.BreatheCustom = target.BlinkCustom = target.RippleCustom = target.FadeCustom = false;
+                    target.BreatheColor = defaults.BreatheColor;
+                    target.BlinkColor = defaults.BlinkColor;
+                    target.RippleColor = defaults.RippleColor;
+                    target.FadeColor = defaults.FadeColor;
+                    target.FnColor = defaults.FnColor;
+                    target.DefaultColor = defaults.DefaultColor;
+                }
+                if (resetTimer)
+                {
+                    target.SleepTimerEnabled = defaults.SleepTimerEnabled;
+                    target.SleepTimerSeconds = defaults.SleepTimerSeconds;
+                }
             }
-            ApplyKeyboardState(defaults);
-            // Reset every random-capable effect back to its default random multicolor mode;
-            // ApplyKeyboardState only writes the status byte of the active effect.
-            if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
+
+            if (!EditLighting(ApplyDefaults, s =>
             {
-                DchuProtocol.WriteAppLinearByte(AppBreatheStatus, 0);
-                DchuProtocol.WriteAppLinearByte(AppBlinkStatus, 0);
-                DchuProtocol.WriteAppLinearByte(AppRippleStatus, 0);
-                DchuProtocol.WriteAppLinearByte(AppFadeStatus, 0);
-            }
+                ResetKeyboard(s.Keyboard);
+                s.LastLitKeyboard = null;
+            })) return null;
+            return _settings.Read(s => s.Keyboard.Clone());
         }
-        _settings.Update(s => s.Keyboard = CloneState(defaults));
-        return defaults;
     }
 
     /// <summary>Restores the light bar to the CC default static blue state.</summary>
     public bool ResetLightBarDefaults()
     {
-        lock (_hardwareWriteGate) { return ResetLightBarDefaultsCore(); }
-    }
-
-    private bool ResetLightBarDefaultsCore()
-    {
-        var defaults = CreateCcDefaultState();
-        if (Capabilities.HasLightBar &&
-            !ApplyLightBar(defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor))
-            return false;
-        _settings.Update(s =>
+        lock (_hardwareWriteGate)
         {
-            var saved = s.Keyboard;
-            saved.LightBarEffect = defaults.LightBarEffect;
-            saved.LightBarBrightness = defaults.LightBarBrightness;
-            saved.LightBarSpeed = defaults.LightBarSpeed;
-            saved.LightBarColor = defaults.LightBarColor;
-        });
-        return true;
-    }
-
-    public bool SetKeyboardBrightness(int brightness)
-    {
-        lock (_hardwareWriteGate) { return SetKeyboardBrightnessCore(brightness); }
-    }
-
-    private bool SetKeyboardBrightnessCore(int brightness)
-    {
-        int max = Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly
-            ? WhiteKeyboardBrightnessMax
-            : 4;
-        brightness = Math.Clamp(brightness, 0, max);
-        if (AppEnvironment.IsSafeMode) { _mockKeyboard.Brightness = brightness; _mockKeyboard.Enabled = brightness > 0; return true; }
-        if (!Capabilities.HasKeyboardLed) return false;
-        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
-            return SendWhiteKeyboardBrightness(brightness);
-        EnsureKeyboardAwake();
-        StopPerKeyEffect();
-        bool ok = DchuProtocol.WriteAppLinearByte(AppKeyBrightness, (byte)brightness);
-        ok &= DchuProtocol.WriteAppLinearByte(AppKeyEnabled, brightness > 0 ? (byte)1 : (byte)0);
-        if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
-        {
-            int speedIndex = 0;
-            if (DchuProtocol.TryReadAppLinear(AppKeySpeed, 1, out var sp)) speedIndex = Math.Clamp((int)sp[0], 0, 2);
-            bool hidOk = TrySendPerKeyLevel(brightness, speedIndex, brightness > 0);
-            ok = ok && hidOk;
+            var defaults = CreateCcDefaultState();
+            return EditLighting(write => ApplyLightBarCore(write, defaults.LightBarEffect, defaults.LightBarBrightness,
+                defaults.LightBarSpeed, defaults.LightBarColor), s =>
+            {
+                StoreLightBar(s.Keyboard, defaults.LightBarEffect, defaults.LightBarBrightness, defaults.LightBarSpeed, defaults.LightBarColor);
+                s.LastLitLightBar = null;
+            });
         }
-        else if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
-        {
-            var state = ReadKeyboardState();
-            state.Brightness = brightness;
-            state.Enabled = brightness > 0;
-            ok &= WriteMultiZone(state);
-        }
-        else if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
-        {
-            var saved = _settings.Current.Keyboard;
-            int[] colors = [saved.ZoneColors.ElementAtOrDefault(0), saved.ZoneColors.ElementAtOrDefault(1), saved.ZoneColors.ElementAtOrDefault(2)];
-            var currentEffect = saved.Effect;
-            ok &= ApplyLegacyRgb(colors, brightness, brightness > 0, currentEffect, saved.Speed);
-        }
-        return ok;
     }
 
-    public bool SetKeyboardSpeed(int speed)
+    private bool SetKeyboardBrightnessCore(int brightness) => EditLighting(write =>
     {
-        lock (_hardwareWriteGate) { return SetKeyboardSpeedCore(speed); }
+        if (!CanApplyKeyboard) return false;
+        brightness = Math.Clamp(brightness, 0, Capabilities.KeyboardBrightnessMax);
+        if (PreviewLighting)
+        {
+            _mockKeyboard.Brightness = brightness;
+            _mockKeyboard.Enabled = brightness > 0;
+            return true;
+        }
+        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly) return ApplyWhite(write, brightness);
+        var state = CurrentForEdit(write);
+        state.Brightness = brightness;
+        state.Enabled = brightness > 0;
+        return Capabilities.KeyboardBackend == KeyboardBackend.PerKey
+            ? ChangeLevel(write, state) : ApplyKeyboardStateCore(write, state);
+    });
+
+    private KeyboardState CurrentForEdit(LightingWrite write)
+    {
+        var state = _settings.Read(s => s.Keyboard.Clone());
+        if (Capabilities.HasDchu) ReadLightingPages(state, Capabilities, null, false, write.Page);
+        return state;
     }
 
-    private bool SetKeyboardSpeedCore(int speed)
+    private bool ChangeLevel(LightingWrite write, KeyboardState state)
     {
-        speed = Math.Clamp(speed, 1, 3);
-        if (AppEnvironment.IsSafeMode) { _mockKeyboard.Speed = speed; return true; }
-        if (!Capabilities.HasKeyboardLed) return false;
-        if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly) return false;
-        EnsureKeyboardAwake();
-        StopPerKeyEffect();
-        byte stored = Capabilities.KeyboardBackend == KeyboardBackend.PerKey ? (byte)(speed - 1) : (byte)speed;
-        bool ok = DchuProtocol.WriteAppLinearByte(AppKeySpeed, stored);
-        if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
-        {
-            int brightness = 0; bool enabled = true;
-            if (DchuProtocol.TryReadAppLinear(AppKeyBrightness, 1, out var br)) brightness = Math.Clamp((int)br[0], 0, 4);
-            if (DchuProtocol.TryReadAppLinear(AppKeyEnabled, 1, out var en)) enabled = en[0] != 0;
-            bool hidOk = TrySendPerKeyLevel(brightness, speed - 1, enabled);
-            ok = ok && hidOk;
-        }
-        return ok;
+        if (write.Page(2) is not { } page) return false;
+        bool known = page[35] <= 4 && page[34] <= 2 && page[80] <= 1;
+        return write.Write(AppKeySpeed, (byte)(state.Speed - 1), (byte)state.Brightness) &&
+            write.Write(AppKeyEnabled, state.Enabled ? (byte)1 : (byte)0) &&
+            write.Send("per-key level", () => write.Io.SetLevel(state.Brightness, state.Speed - 1, state.Enabled),
+                known ? () => write.Io.SetLevel(page[35], page[34], page[80] == 1) : null);
+    }
+
+    private bool SetKeyboardSpeedCore(LightingWrite write, int speed)
+    {
+        if (!CanApplyKeyboard || Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly ||
+            (Capabilities.LegacyRgbKeyboard && !Capabilities.HasLegacyRgbEffects)) return false;
+        if (PreviewLighting) { _mockKeyboard.Speed = speed; return true; }
+        var state = CurrentForEdit(write);
+        state.Speed = speed;
+        return Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
+            state.Effect is not (KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut)
+            ? ChangeLevel(write, state) : ApplyKeyboardStateCore(write, state);
     }
 
     private static byte PerKeyBrightnessRaw(int brightness) =>
@@ -403,13 +492,11 @@ public sealed partial class HardwareService
         return engine.TryGetBlinkFrame(out on, out colors);
     }
 
-    private bool WritePerKeyColorMatrix(int[]? colors)
+    private static bool WritePerKeyColorMatrix(LightingWrite write, int[] colors)
     {
-        if (colors is null) return false;
+        if (colors.Length != 120 || write.Page(3) is null) return false;
         var matrix = LightingRulesNative.BuildPerKeyMatrix(colors);
-        bool ok = DchuProtocol.TryWriteApp(2, 128, matrix[..128]);
-        ok &= DchuProtocol.TryWriteApp(3, 0, matrix[128..]);
-        return ok;
+        return write.Write(AppPerKeyMatrixAddress, matrix[..128]) && write.Write(768, matrix[128..]);
     }
 
     /// <summary>
@@ -502,20 +589,35 @@ public sealed partial class HardwareService
 
     public bool SetKeyboardSleepTimer(bool enabled, int seconds)
     {
-        lock (_hardwareWriteGate) { return SetKeyboardSleepTimerCore(enabled, seconds); }
+        lock (_hardwareWriteGate) { return EditLighting(write => SetKeyboardSleepTimerCore(write, enabled, seconds)); }
     }
 
-    private bool SetKeyboardSleepTimerCore(bool enabled, int seconds)
+    // The live command has no getter. Only a valid cached H:M:S tuple can supply a
+    // previous timeout; the disabled command is known from the switch alone.
+    private static uint TimerCommand(bool enabled, int seconds) => enabled ? ((uint)seconds << 8) | 255u : 0u;
+
+    private static uint? PreviousTimer(byte[] page)
     {
+        byte enabled = page[AppKeySleepEnabled - LightingPageBase];
+        if (enabled == 0) return 0u;
+        int offset = AppKeySleepTime - LightingPageBase;
+        int seconds = (page[offset] * 60 + page[offset + 1]) * 60 + page[offset + 2];
+        if (enabled != 1 || page[offset + 1] >= 60 || page[offset + 2] >= 60 || seconds is < 5 or > 43200)
+            return null;
+        return TimerCommand(true, seconds);
+    }
+
+    private bool SetKeyboardSleepTimerCore(LightingWrite write, bool enabled, int seconds)
+    {
+        if (!CanApplyKeyboard || !Capabilities.HasKeyboardSleepTimer || Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly) return false;
         seconds = Math.Clamp(seconds, 5, 43200);
-        if (AppEnvironment.IsSafeMode) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerSeconds = seconds; return true; }
-        if (!Capabilities.HasKeyboardSleepTimer) return false;
-        if (!DchuProtocol.WriteAppLinearByte(AppKeySleepEnabled, enabled ? (byte)1 : (byte)0)) return false;
-        if (!DchuProtocol.WriteAppLinearBytes(AppKeySleepTime,
-                (byte)(seconds / 3600), (byte)((seconds / 60) % 60), (byte)(seconds % 60))) return false;
-        // CC also sends the live timer command: cmd121/sub24 = (seconds << 8) | 0xFF, 0 disables.
-        uint command = enabled ? (uint)((seconds << 8) + 255) : 0u;
-        return DchuProtocol.SetSubCommand(121, 24, command);
+        if (PreviewLighting) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerSeconds = seconds; return true; }
+        if (!Capabilities.HasDchu || write.Page(2) is not { } page) return false;
+        uint? previous = PreviousTimer(page);
+        return write.Write(AppKeySleepEnabled, enabled ? (byte)1 : (byte)0) &&
+               write.Write(AppKeySleepTime, (byte)(seconds / 3600), (byte)(seconds / 60 % 60), (byte)(seconds % 60)) &&
+               write.Send("idle timer", () => write.Io.SetTimer(TimerCommand(enabled, seconds)),
+                   previous is uint old ? () => write.Io.SetTimer(old) : null);
     }
 
     /// <summary>
@@ -570,142 +672,112 @@ public sealed partial class HardwareService
         }
         if (!DchuProtocol.TryReadApp(2, 128, 128, out var first) || !DchuProtocol.TryReadApp(3, 0, 256, out var second))
             return false;
-        var matrix = new byte[384];
-        Array.Copy(first, 0, matrix, 0, 128);
-        Array.Copy(second, 0, matrix, 128, 256);
-        for (int i = 0; i < 120; i++)
-        {
-            int offset = PerKeyMatrixOffset(i);
-            colors[i] = (matrix[offset] << 16) | (matrix[offset + 1] << 8) | matrix[offset + 2];
-        }
+        colors = DecodePerKeyColors(first, second);
         return true;
     }
 
-    /// <summary>
-    /// Applies a per-key static color map through the HID MCU and persists the CC layout:
-    /// page2[32..35] = [12 static mode, static flag, speed 0..2, brightness 0..4], page2[80] = enabled,
-    /// matrix at absolute 640 with row padding row*64 + col*3 + col/5.
-    /// </summary>
-    public bool ApplyPerKeyCustom(int[]? colors, int brightness, int speed, bool enabled)
+    private static int[] DecodePerKeyColors(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
     {
-        lock (_hardwareWriteGate) { return ApplyPerKeyCustomCore(colors, brightness, speed, enabled); }
+        // The split is exactly at row 2. Each 64-byte row includes the MCU's padding.
+        var colors = new int[120];
+        for (int i = 0; i < colors.Length; i++)
+        {
+            int offset = PerKeyMatrixOffset(i);
+            colors[i] = offset < first.Length ? Rgb(first, offset) : Rgb(second, offset - first.Length);
+        }
+        return colors;
     }
 
-    private bool ApplyPerKeyCustomCore(int[]? colors, int brightness, int speed, bool enabled)
+    private bool SendStatic(KeyboardState state)
     {
-        if (colors is null || colors.Length < 120) return false;
-        if (!Capabilities.IsClevoPlatform) return false;
-        brightness = Math.Clamp(brightness, 0, 4);
-        int speedIndex = Math.Clamp(speed - 1, 0, 2);
-        if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
-        if (AppEnvironment.IsSafeMode)
-        {
-            _mockKeyboard.Effect = KeyboardEffect.Custom;
-            _mockKeyboard.Brightness = brightness;
-            _mockKeyboard.Speed = speed;
-            _mockKeyboard.Enabled = enabled;
-            _mockKeyboard.PerKeyColors = colors.Take(120).ToArray();
-            return true;
-        }
-        if (!Capabilities.HasPerKeyCustomColors) return false;
         EnsureKeyboardAwake();
         StopPerKeyEffect();
         using var hid = PerKeyHidService.TryOpen(out var error);
-        if (hid is null)
-        {
-            AppEnvironment.Log("Per-key HID open failed: " + error);
-            return false;
-        }
-        bool hidOk = hid.ApplyStatic(colors, brightness, speedIndex, enabled);
-        bool appOk = true;
-        byte[] settings = [12, 1, (byte)speedIndex, (byte)brightness];
-        appOk &= DchuProtocol.TryWriteApp(2, 32, settings);
-        appOk &= DchuProtocol.TryWriteApp(2, 80, [enabled ? (byte)1 : (byte)0]);
-        appOk &= WritePerKeyColorMatrix(colors);
-        if (!hidOk || !appOk)
-            AppEnvironment.Log($"Per-key custom apply incomplete: brightness={brightness} speedIndex={speedIndex} enabled={enabled} hid={hidOk} app={appOk}");
-        return hidOk && appOk;
+        if (hid is null) { AppEnvironment.Log("Per-key HID open failed: " + error); return false; }
+        return hid.ApplyStatic(state.PerKeyColors, state.Brightness, state.Speed - 1, state.Enabled);
     }
 
-    public bool ApplyKeyboardState(KeyboardState? state)
+    public bool ApplyKeyboardState(KeyboardState state)
     {
-        lock (_hardwareWriteGate) { return ApplyKeyboardStateCore(state); }
+        lock (_hardwareWriteGate) return EditLighting(write => ApplyKeyboardStateCore(write, state));
     }
 
-    private bool ApplyKeyboardStateCore(KeyboardState? state)
+    private KeyboardState? PriorKeyboard(LightingWrite write)
     {
-        if (state is null) return false;
-        if (!Capabilities.IsClevoPlatform) return false;
-        if (AppEnvironment.IsSafeMode) { _mockKeyboard = CloneState(state); return true; }
-        if (!Enum.IsDefined(typeof(KeyboardEffect), state.Effect))
+        if (!Capabilities.HasDchu || write.Page(2) is not { } page || page[80] > 1 || page[35] > 4 ||
+            page[34] > 3 || page.AsSpan(32, 4).IndexOfAnyExcept((byte)0) < 0) return null;
+        // Display fallbacks are not a preimage. Reject unknown effects and unset
+        // legacy zones; preserve actual zero RGB values rather than UI defaults.
+        var backend = Capabilities.KeyboardBackend;
+        if (backend == KeyboardBackend.PerKey ? page[34] > 2 : page[34] == 0) return null;
+        if (Capabilities.LegacyRgbKeyboard)
         {
-            AppEnvironment.Log($"Keyboard effect {state.Effect} is not defined");
-            return false;
+            if (MapLegacyEffectToByte(MapLegacyEffectFromByte(page[32])) != page[32]) return null;
         }
-        if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
+        else if (!Enum.IsDefined((KeyboardEffect)page[32])) return null;
+        var state = new KeyboardState();
+        ReadLightingPages(state, Capabilities, null, false, write.Page);
+        if (Capabilities.LegacyRgbKeyboard && state.Enabled && state.Brightness > 0 &&
+            (!Capabilities.HasLegacyRgbEffects || state.Effect is KeyboardEffect.Custom or KeyboardEffect.Breathe))
+        {
+            int count = backend == KeyboardBackend.LegacySingleZone ? 1 : 3;
+            for (int i = 0; i < count; ++i)
+                if (page[84 + 4 * i] != 1) return null;
+        }
+        if (backend != KeyboardBackend.PerKey) return state;
+        int status = state.Effect switch
+        {
+            KeyboardEffect.Breathe => AppBreatheStatus,
+            KeyboardEffect.Blink => AppBlinkStatus,
+            KeyboardEffect.Ripple => AppRippleStatus,
+            KeyboardEffect.FadeInOut => AppFadeStatus,
+            _ => 0,
+        };
+        if (status != 0 && page[status - LightingPageBase] > 1) return null;
+        state.FnColor = Rgb(page, AppFnColor - LightingPageBase);
+        state.BreatheColor = Rgb(page, AppBreatheColor - LightingPageBase);
+        state.BlinkColor = Rgb(page, AppBlinkColor - LightingPageBase);
+        state.RippleColor = Rgb(page, AppRippleColor - LightingPageBase);
+        state.FadeColor = Rgb(page, AppFadeColor - LightingPageBase);
+        if (state.Effect == KeyboardEffect.Custom || (state.Effect == KeyboardEffect.Blink && state.BlinkCustom))
+        {
+            if (write.Page(3) is not { } second) return null;
+            state.PerKeyColors = DecodePerKeyColors(page.AsSpan(128), second);
+        }
+        return state;
+    }
+
+    private bool ApplyKeyboardStateCore(LightingWrite write, KeyboardState state)
+    {
+        if (!CanApplyKeyboard || !Enum.IsDefined(state.Effect)) return false;
+        if (PreviewLighting) { CopyKeyboardSelection(state, _mockKeyboard); return true; }
         if (Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly)
+            return ApplyWhite(write, state.Enabled ? state.Brightness : 0);
+        var before = PriorKeyboard(write);
+        if (Capabilities.LegacyRgbKeyboard) return ApplyClassic(write, state, before);
+        if (write.Page(2) is null) return false;
+        if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
+            return ApplyZones(write, state, before);
+        if (Capabilities.KeyboardBackend != KeyboardBackend.PerKey) return false;
+        bool custom = state.Effect == KeyboardEffect.Custom;
+        if (!write.Write(AppKeyMode, (byte)state.Effect, custom ? (byte)1 : (byte)0,
+            (byte)(state.Speed - 1), (byte)state.Brightness) ||
+            !write.Write(AppKeyEnabled, state.Enabled && state.Brightness > 0 ? (byte)1 : (byte)0)) return false;
+        bool Variant(int address, bool selected, int rgb) => write.Write(address,
+            [selected ? (byte)1 : (byte)0, .. RgbBytes(rgb)]);
+        bool saved = state.Effect switch
         {
-            // White-only firmware only exposes brightness (0 = off), never colour or effects.
-            return SendWhiteKeyboardBrightness(state.Enabled ? state.Brightness : 0);
-        }
-        EnsureKeyboardAwake();
-        StopPerKeyEffect();
-        bool ok = false;
-        int effect = (int)state.Effect;
-
-        if (Capabilities.KeyboardBackend == KeyboardBackend.PerKey)
-        {
-            if (state.Effect == KeyboardEffect.Custom && Capabilities.HasPerKeyCustomColors)
-                return ApplyPerKeyCustom(state.PerKeyColors, state.Brightness, state.Speed, state.Enabled);
-
-            int speedIndex = Math.Clamp(state.Speed - 1, 0, 2);
-            bool appOk = true;
-            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyMode, (byte)effect);
-            appOk &= DchuProtocol.WriteAppLinearByte(545, 0); // clear per-key static flag (page2[33])
-            appOk &= DchuProtocol.WriteAppLinearByte(AppKeySpeed, (byte)speedIndex);
-            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyBrightness, (byte)Math.Clamp(state.Brightness, 0, 4));
-            appOk &= DchuProtocol.WriteAppLinearByte(AppKeyEnabled, state.Enabled && state.Brightness > 0 ? (byte)1 : (byte)0);
-            switch (state.Effect)
-            {
-                case KeyboardEffect.Breathe:
-                    appOk &= DchuProtocol.WriteAppLinearByte(AppBreatheStatus, state.BreatheCustom ? (byte)1 : (byte)0);
-                    appOk &= DchuProtocol.WriteAppLinearBytes(AppBreatheColor, RgbBytes(state.BreatheColor));
-                    break;
-                case KeyboardEffect.Blink:
-                    appOk &= DchuProtocol.WriteAppLinearByte(AppBlinkStatus, state.BlinkCustom ? (byte)1 : (byte)0);
-                    appOk &= DchuProtocol.WriteAppLinearBytes(AppBlinkColor, RgbBytes(state.BlinkColor));
-                    // Blink (custom variant) blinks the per-key matrix colours; persist it.
-                    if (state.BlinkCustom) appOk &= WritePerKeyColorMatrix(state.PerKeyColors);
-                    break;
-                case KeyboardEffect.Ripple:
-                    appOk &= DchuProtocol.WriteAppLinearByte(AppRippleStatus, state.RippleCustom ? (byte)1 : (byte)0);
-                    appOk &= DchuProtocol.WriteAppLinearBytes(AppRippleColor, RgbBytes(state.RippleColor));
-                    break;
-                case KeyboardEffect.FadeInOut:
-                    appOk &= DchuProtocol.WriteAppLinearByte(AppFadeStatus, state.FadeCustom ? (byte)1 : (byte)0);
-                    appOk &= DchuProtocol.WriteAppLinearBytes(AppFadeColor, RgbBytes(state.FadeColor));
-                    break;
-                case KeyboardEffect.Fn:
-                    appOk &= DchuProtocol.WriteAppLinearBytes(AppFnColor, RgbBytes(state.FnColor));
-                    break;
-                case KeyboardEffect.Custom:
-                    appOk &= DchuProtocol.WriteAppLinearBytes(593, RgbBytes(state.DefaultColor));
-                    break;
-            }
-            bool hidOk = TryApplyPerKeyEffect(state);
-            ok = appOk && hidOk;
-            if (!appOk || !hidOk)
-                AppEnvironment.Log($"Keyboard apply incomplete: effect={state.Effect} brightness={state.Brightness} speed={state.Speed} enabled={state.Enabled} app={appOk} hid={hidOk}");
-        }
-        else if (Capabilities.KeyboardBackend == KeyboardBackend.MultiZone)
-        {
-            ok = WriteMultiZone(state);
-        }
-        else if (Capabilities.KeyboardBackend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone)
-        {
-            ok = ApplyLegacyRgb(GetLegacyZoneColors(state), state.Brightness, state.Enabled, state.Effect, state.Speed);
-        }
-        return ok;
+            KeyboardEffect.Custom => WritePerKeyColorMatrix(write, state.PerKeyColors),
+            KeyboardEffect.Breathe => Variant(AppBreatheStatus, state.BreatheCustom, state.BreatheColor),
+            KeyboardEffect.Blink => Variant(AppBlinkStatus, state.BlinkCustom, state.BlinkColor) &&
+                (!state.BlinkCustom || WritePerKeyColorMatrix(write, state.PerKeyColors)),
+            KeyboardEffect.Ripple => Variant(AppRippleStatus, state.RippleCustom, state.RippleColor),
+            KeyboardEffect.FadeInOut => Variant(AppFadeStatus, state.FadeCustom, state.FadeColor),
+            KeyboardEffect.Fn => write.Write(AppFnColor, RgbBytes(state.FnColor)),
+            _ => true,
+        };
+        return saved && write.Send("per-key effect", () => write.Io.SetPerKey(state),
+            before is null ? null : () => write.Io.SetPerKey(before));
     }
 
     private static KeyboardEffect MapLegacyEffectFromByte(byte value) =>
@@ -719,120 +791,59 @@ public sealed partial class HardwareService
             ? [state.ZoneColors.ElementAtOrDefault(0)]
             : [state.ZoneColors.ElementAtOrDefault(0), state.ZoneColors.ElementAtOrDefault(1), state.ZoneColors.ElementAtOrDefault(2)];
 
-    private bool SendLegacyKbPacket(uint rawPacket)
+    private bool ApplyClassic(LightingWrite write, KeyboardState state, KeyboardState? previous)
     {
-        // Raw 4-byte little-endian SetDCHU_Data(103) packet. RawPacket low 3 bytes are the
-        // payload and the top byte is the subcommand selector (0xF0/0xF1/0xF2/0xF4/0xE0/...).
-        uint value = rawPacket & 0x00FFFFFF;
-        byte sub = (byte)((rawPacket >> 24) & 0xFF);
-        bool ok = DchuProtocol.SetSubCommand(103, sub, value);
-        if (!ok && Capabilities.IsClevoPlatform && Capabilities.HasClevoWmi)
-            ok = ClevoWmiService.TrySendKbLed(rawPacket);
-        return ok;
+        if (!Capabilities.LegacyRgbKeyboard || (!Capabilities.HasDchu && !Capabilities.HasClevoWmi)) return false;
+        if (state.Effect != KeyboardEffect.Custom && MapLegacyEffectToByte(state.Effect) == 0) return false;
+        if (Capabilities.HasDchu)
+        {
+            bool on = state.Enabled && state.Brightness > 0;
+            if (!write.Write(AppKeyEnabled, on ? (byte)1 : (byte)0)) return false;
+            if (!on)
+            {
+                if (!write.Write(AppKeyBrightness, 0)) return false;
+            }
+            else
+            {
+                var colors = GetLegacyZoneColors(state);
+                if (!write.Write(AppKeyMode, MapLegacyEffectToByte(state.Effect)) ||
+                    !write.Write(AppKeySpeed, (byte)state.Speed, (byte)state.Brightness) ||
+                    !write.Write(593, RgbBytes(colors[0]))) return false;
+                for (int i = 0; i < colors.Length; i++)
+                    if (!write.Write(596 + i * 4, [1, .. RgbBytes(colors[i])])) return false;
+            }
+        }
+        // Use the same validated command set for the previous effect. Never invent a WMI-only snapshot.
+        bool Send(uint word) => (Capabilities.HasDchu && write.Io.SetLegacyDchu(word)) ||
+            (Capabilities.HasClevoWmi && write.Io.SetLegacyWmi(word));
+        bool Apply(KeyboardState kb)
+        {
+            if (!kb.Enabled || kb.Brightness == 0) return Send(0xF4000000u) && Send(0xE0000007u);
+            byte level = LightingRulesNative.LegacyBrightnessLevel(kb.Brightness, LegacyKeyboardType38);
+            if (!Send(0xF4000000u | level)) return false;
+            bool effect = Capabilities.HasLegacyRgbEffects && kb.Effect != KeyboardEffect.Custom;
+            if (!effect || kb.Effect == KeyboardEffect.Breathe)
+            {
+                var colors = GetLegacyZoneColors(kb);
+                for (int i = 0; i < colors.Length; i++)
+                    if (!Send(LightingRulesNative.LegacyZonePacket((byte)(0xF0 + i), colors[i] & 0xFFFFFF,
+                        _legacyKbType is 6 or 22))) return false;
+            }
+            if (effect && !Send(LightingRulesNative.LegacyEffectPacket(kb.Effect, kb.Speed))) return false;
+            return Send(0xE007B007u);
+        }
+        return write.Send("classic keyboard", () => Apply(state), previous is null ? null : () => Apply(previous));
     }
 
-    /// <summary>
-    /// Applies legacy Clevo RGB/15-color values through DCHU command 103 (0x67):
-    /// 0xF0/0xF1/0xF2 zone colors, 0xF4 brightness, 0xE0 master power and effect packets.
-    /// Encoding follows CC 4.0: KB type 6 uses half-range channels; other types scale blue by
-    /// 200/255. Protocol cross-checked with CC 4.0, CppKeyboardColour, ClevoControlPanel and
-    /// legacy 15-color keyboard protocol.
-    /// </summary>
-    public bool ApplyLegacyRgb(int[]? colors, int brightness, bool enabled, KeyboardEffect effect = KeyboardEffect.Custom, int speed = 1)
+    private bool ApplyZones(LightingWrite write, KeyboardState state, KeyboardState? previous)
     {
-        lock (_hardwareWriteGate) { return ApplyLegacyRgbCore(colors, brightness, enabled, effect, speed); }
-    }
-
-    private bool ApplyLegacyRgbCore(int[]? colors, int brightness, bool enabled, KeyboardEffect effect, int speed)
-    {
-        if (colors is null) return false;
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.IsClevoPlatform || !Capabilities.LegacyRgbKeyboard) return false;
-        if (Capabilities.KeyboardBackend == KeyboardBackend.None) return false;
-        if (!Enum.IsDefined(typeof(KeyboardEffect), effect)) return false;
-        if (!Capabilities.HasLegacyRgbEffects)
-            effect = KeyboardEffect.Custom;
-        else if (effect != KeyboardEffect.Custom && MapLegacyEffectToByte(effect) == 0)
-        {
-            AppEnvironment.Log($"Legacy keyboard effect {effect} is not supported by this firmware");
-            return false;
-        }
-        brightness = Math.Clamp(brightness, 0, 4);
-        speed = Math.Clamp(speed, 1, 3);
-        bool ok = true;
-        if (!enabled || brightness == 0)
-        {
-            ok &= SendLegacyKbPacket(0xF4000000u); // brightness 0 first (CC order)
-            ok &= SendLegacyKbPacket(0xE0000007u); // master off
-            _settings.Update(s => { s.Keyboard.Brightness = brightness; s.Keyboard.Enabled = false; });
-            return ok;
-        }
-        byte level = LightingRulesNative.LegacyBrightnessLevel(brightness, LegacyKeyboardType38);
-        ok &= SendLegacyKbPacket(0xF4000000u | level);
-        bool effectMode = Capabilities.HasLegacyRgbEffects && effect != KeyboardEffect.Custom;
-        if (effectMode)
-        {
-            // Breathe uses the current zone colors plus the EC breathe packet.
-            if (effect == KeyboardEffect.Breathe) ok &= WriteLegacyZones(colors);
-            uint effectPacket = LightingRulesNative.LegacyEffectPacket(effect, speed);
-            ok &= SendLegacyKbPacket(effectPacket);
-        }
-        else
-        {
-            ok &= WriteLegacyZones(colors);
-        }
-        // Master power word: enable controller, logo, light bar and left/mid/right zones.
-        ok &= SendLegacyKbPacket(0xE007B007u);
-        PersistLegacyKeyboard(colors, brightness, enabled, effect);
-        return ok;
-    }
-
-    private bool WriteLegacyZones(int[]? colors)
-    {
-        if (colors is null) return false;
-        bool ok = true;
-        int[] subs = Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone ? [0xF0] : [0xF0, 0xF1, 0xF2];
-        bool fullBlueRange = _legacyKbType is 6 or 22;
-        for (int i = 0; i < subs.Length; i++)
-        {
-            int rgb = colors.ElementAtOrDefault(i) & 0xFFFFFF;
-            ok &= SendLegacyKbPacket(LightingRulesNative.LegacyZonePacket((byte)subs[i], rgb, fullBlueRange));
-        }
-        return ok;
-    }
-
-    private void PersistLegacyKeyboard(int[] colors, int brightness, bool enabled, KeyboardEffect effect)
-    {
-        if (colors is null) return;
-        DchuProtocol.WriteAppByte(2, 80, enabled ? (byte)1 : (byte)0);
-        DchuProtocol.WriteAppByte(2, 32, MapLegacyEffectToByte(effect));
-        DchuProtocol.WriteAppByte(2, 35, (byte)brightness);
-        int[] padded = [0, 0, 0, 0, 0, 0];
-        for (int i = 0; i < colors.Length && i < 6; i++) padded[i] = colors[i] & 0xFFFFFF;
-        DchuProtocol.TryWriteApp(2, 81, RgbBytes(padded[0]));
-        for (int i = 0; i < 3; i++)
-            DchuProtocol.TryWriteApp(2, 84 + 4 * i, [1, (byte)((padded[i] >> 16) & 0xFF), (byte)((padded[i] >> 8) & 0xFF), (byte)(padded[i] & 0xFF)]);
-    }
-
-    private bool WriteMultiZone(KeyboardState state)
-    {
-        // CC 4.0 multizone command: package 44, 37 bytes. Zones 1-4 are at 17..28, zone 5 at
-        // 29..31 with brightness 32, zone 6 at 33..35 with brightness 36.
-        int effect = MapMultiZoneEffect(state.Effect);
-        if (effect is < 1 or > 7)
-        {
-            AppEnvironment.Log($"Multi-zone keyboard effect {state.Effect} is not supported");
-            return false;
-        }
-        var zoneColors = new int[6];
-        for (int i = 0; i < zoneColors.Length; i++) zoneColors[i] = state.ZoneColors.ElementAtOrDefault(i);
-        if (!LightingRulesNative.TryBuildMultizonePayload(state.Effect, state.Speed, state.Brightness,
-                state.Enabled, Capabilities.MultiZoneCount, zoneColors, out var buf))
-        {
-            AppEnvironment.Log($"Multi-zone keyboard effect {state.Effect} is not supported");
-            return false;
-        }
-        return DchuProtocol.TryPackage(44, buf, out _);
+        bool Build(KeyboardState value, out byte[] bytes) => LightingRulesNative.TryBuildMultizonePayload(
+            value.Effect, value.Speed, value.Brightness, value.Enabled, Capabilities.MultiZoneCount,
+            Enumerable.Range(0, 6).Select(i => value.ZoneColors.ElementAtOrDefault(i)).ToArray(), out bytes);
+        if (!Capabilities.HasPackageChannel || !Build(state, out var payload)) return false;
+        Func<bool>? restore = previous is not null && Build(previous, out var original)
+            ? () => write.Io.SetZones(original) : null;
+        return write.Send("multi-zone keyboard", () => write.Io.SetZones(payload), restore);
     }
 
     private static int MapMultiZoneEffect(KeyboardEffect effect) => LightingRulesNative.MultizoneEffect(effect);
@@ -840,22 +851,37 @@ public sealed partial class HardwareService
     /// <summary>Applies light bar settings through the OEM HID light bar device.</summary>
     public bool ApplyLightBar(LightBarEffect effect, int brightness, int speed, int color)
     {
+        lock (_hardwareWriteGate) { return EditLighting(write => ApplyLightBarCore(write, effect, brightness, speed, color)); }
+    }
+
+    private bool ApplyLightBarCore(LightingWrite write, LightBarEffect effect, int brightness, int speed, int color)
+    {
+        if (!Enum.IsDefined(effect) || !Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
         brightness = Math.Clamp(brightness, 0, 4);
         speed = Math.Clamp(speed, 1, 3);
-        if (!Enum.IsDefined(typeof(LightBarEffect), effect)) return false;
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
-        int firmwareMode = MapLightBarEffect(effect);
-        int colorId = LightBarService.ColorToPaletteId(color);
-        lock (_hardwareWriteGate)
+        if (PreviewLighting)
         {
-            return LightBar.Apply(firmwareMode, brightness, speed, colorId);
+            StoreLightBar(_mockKeyboard, effect, brightness, speed, color);
+            return true;
         }
+        const int address = LightBarService.AppLightBarStateAddress;
+        if (!Capabilities.HasDchu || write.Page(2) is not { } page) return false;
+        var original = page.AsSpan(address - LightingPageBase, 19).ToArray();
+        int mode = MapLightBarEffect(effect);
+        int palette = LightBarService.ColorToPaletteId(color);
+        var plan = LightingRulesNative.BuildLightBarPlan(mode, brightness, speed, palette, original);
+        if (!write.Expect(address, plan.State)) return false;
+        // Only static and scan send a colour packet. For other modes the palette argument
+        // is ignored by the HID plan. Restore the raw block afterwards, including both slots.
+        bool Restore() => write.Io.SetBar(original[0], original[2], original[1],
+            original[0] == 4 ? original[4] : original[3], restoring: true);
+        return write.Send("light bar", () => write.Io.SetBar(mode, brightness, speed, palette, restoring: false),
+            LightingRulesNative.LightBarStateValid(original) ? Restore : null);
     }
 
     public static int MapLightBarEffect(LightBarEffect effect) => LightingRulesNative.LightBarEffectMode(effect);
 
-    private static int Rgb(byte[] data, int offset) =>
+    private static int Rgb(ReadOnlySpan<byte> data, int offset) =>
         (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
 
     private static byte[] RgbBytes(int rgb) =>

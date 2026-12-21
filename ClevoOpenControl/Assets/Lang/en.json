@@ -99,7 +99,6 @@
   "Lighting.Variant.Random": "Random color",
   "Lighting.Variant.Custom": "Custom color",
   "Lighting.Color": "Color",
-  "Lighting.DefaultColor": "Default color",
   "Lighting.LightBar": "Light bar",
   "Lighting.LightBarEffect.Static": "Static",
   "Lighting.LightBarEffect.Breathe": "Breathe",

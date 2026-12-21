@@ -319,26 +319,20 @@ public partial class App : Application
         {
             // FnKey/CC re-arm the keyboard idle-off timer at startup; this also wakes the
             // keyboard lighting MCU from its sleep state so HID lighting commands take effect.
-            try { AppServices.Hardware.ReapplyKeyboardSleepTimer(); }
-            catch (Exception ex) { AppEnvironment.Log("Keyboard sleep timer startup apply failed", ex); }
-            // Host-driven effects (software blink and event-driven ripple/fade) must be
-            // re-armed after a restart; otherwise the keyboard stays in a mode nothing drives.
-            try
+            await Task.Run(() =>
             {
-                var kbState = AppServices.Hardware.ReadKeyboardState();
-                // Keep the in-memory idle timer in sync with the firmware so preview animations
-                // pause together with the keyboard (and the light bar) when it sleeps.
-                settings.Keyboard.SleepTimerEnabled = kbState.SleepTimerEnabled;
-                settings.Keyboard.SleepTimerSeconds = Math.Clamp(kbState.SleepTimerSeconds, 5, 43200);
-                if (AppServices.Hardware.Capabilities.KeyboardBackend == KeyboardBackend.PerKey &&
-                    AppServices.Hardware.Capabilities.HasPerKeyCustomColors &&
-                    kbState.Effect is KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut &&
-                    kbState.Enabled && kbState.Brightness > 0)
+                var hardware = AppServices.Hardware;
+                try
                 {
-                    AppServices.Hardware.ApplyKeyboardState(kbState);
+                    if (hardware.Capabilities.HasKeyboardSleepTimer) hardware.ReapplyKeyboardSleepTimer();
+                    if (!hardware.Capabilities.HasPerKeyCustomColors) return;
+                    var kb = hardware.ReadKeyboardState();
+                    if (kb.Enabled && kb.Brightness > 0 &&
+                        kb.Effect is KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut)
+                        hardware.ApplyKeyboardState(kb);
                 }
-            }
-            catch (Exception ex) { AppEnvironment.Log("Keyboard effect startup apply failed", ex); }
+                catch (Exception ex) { AppEnvironment.Log("Keyboard startup restore failed", ex); }
+            });
         }
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
         _lastAirplaneState = AppEnvironment.IsSafeMode ? false : AppServices.Hardware.ReadAirplaneMode();

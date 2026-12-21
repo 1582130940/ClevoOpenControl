@@ -15,7 +15,7 @@
             <controls:AdaptiveCardPanel x:Name="LightingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="470" MaxColumns="2">
 
                 <!-- Keyboard -->
-                <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,8">
                             <Border Style="{StaticResource PillStyle}" DockPanel.Dock="Right"><TextBlock x:Name="BackendText" Style="{StaticResource CaptionTextStyle}" /></Border>
@@ -36,7 +36,7 @@
                                 <ColumnDefinition Width="16" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
+                            <StackPanel x:Name="BrightnessPanel" Grid.Column="0">
                                 <DockPanel>
                                     <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                     <TextBlock x:Name="BrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
@@ -58,10 +58,7 @@
                         </StackPanel>
                         <UniformGrid x:Name="EffectPanel" Columns="4" />
 
-                        <StackPanel x:Name="VariantPanel" Orientation="Horizontal" Margin="0,2,0,0">
-                            <RadioButton x:Name="RbVariantRandom" GroupName="EffectVariant" Margin="0,0,10,0" Checked="Variant_Changed" />
-                            <RadioButton x:Name="RbVariantCustom" GroupName="EffectVariant" Checked="Variant_Changed" />
-                        </StackPanel>
+                        <StackPanel x:Name="VariantPanel" Orientation="Horizontal" Margin="0,2,0,0" Visibility="Collapsed" />
                         <Border x:Name="ZoneEditPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
                                 CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -82,7 +79,7 @@
                                 <WrapPanel Margin="0,8,0,0">
                                     <ui:Button x:Name="PerKeyFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyFillButton_Click" Margin="0,0,8,6" />
                                     <ui:Button x:Name="PerKeyClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyClearButton_Click" Margin="0,0,8,6" />
-                                    <ComboBox x:Name="PerKeyRowCombo" Width="92" Margin="0,0,8,6" SelectionChanged="PerKeyRowCombo_SelectionChanged" />
+                                    <ComboBox x:Name="PerKeyRowCombo" Width="92" Margin="0,0,8,6" />
                                     <ui:Button x:Name="PerKeyRowFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowFillButton_Click" Margin="0,0,8,6" />
                                     <ui:Button x:Name="PerKeyRowClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowClearButton_Click" Margin="0,0,0,6" />
                                 </WrapPanel>
@@ -93,7 +90,7 @@
                                 <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                 <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <controls:InlineColorPicker x:Name="KeyboardColorPicker" />
+                            <ContentControl x:Name="KeyboardColorPickerHost" HorizontalContentAlignment="Stretch" Focusable="False" />
                         </StackPanel>
                         <WrapPanel Margin="0,10,0,0">
                             <ui:Button x:Name="KeyboardOffButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,6" />
