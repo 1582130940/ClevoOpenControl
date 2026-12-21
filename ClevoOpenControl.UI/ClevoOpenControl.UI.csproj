@@ -11,6 +11,7 @@
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ClevoOpenControl.Tests" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
   </ItemGroup>

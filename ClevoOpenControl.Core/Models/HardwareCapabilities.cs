@@ -58,6 +58,8 @@ public sealed class HardwareCapabilities
     public bool HasPowerSavingMode { get; set; }
     /// <summary>Firmware-declared power mode mask (bit 0 Quiet, 1 PowerSaving, 2 Performance, 3 Entertainment).</summary>
     public int PowerModeMask { get; set; } = 0x0F;
+    // An unreadable capability packet permits the legacy mode list, a confirmed zero does not.
+    public bool CanSwitchPowerMode => HasDchu && HasPowerModes && (!PowerModesKnown || PowerModeMask != 0);
     public bool HasPStateControl { get; set; }
     public bool HasEppControl { get; set; }
     public int EppMin { get; set; }

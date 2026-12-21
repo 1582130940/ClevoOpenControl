@@ -35,6 +35,7 @@ public partial class App : Application
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
+    private TrayMenuWindow? _trayMenu;
     private bool? _lastActivityActive;
     private readonly object _suspendStateGate = new();
     private PowerMode? _powerModeBeforeSuspend;
@@ -648,8 +649,17 @@ public partial class App : Application
     {
         try
         {
+            if (_exitRequested) return;
+            _trayMenu?.Close();
             ApplicationResourceLoader.EnsureLoaded();
             var menu = new TrayMenuWindow();
+            if (_mainWindow is null)
+                menu.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary
+                {
+                    Theme = ThemeService.Resolve(AppServices.Settings.Current.Theme),
+                });
+            _trayMenu = menu;
+            menu.Closed += (_, _) => { if (_trayMenu == menu) _trayMenu = null; };
             menu.PowerModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
             menu.ShowRequested += (_, _) => ShowMainWindow();
             menu.ExitRequested += (_, _) => ExitApplication();
@@ -663,9 +673,12 @@ public partial class App : Application
         bool ok = false;
         try
         {
-            ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
-                AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var fan) &&
-                AppServices.TrySyncFanController(fan));
+            // Recheck the row before releasing fan control in case capabilities changed.
+            var hardware = AppServices.Hardware;
+            ok = await Task.Run(() => hardware.Capabilities.CanSwitchPowerMode &&
+                hardware.GetAvailablePowerModes().Contains(mode) &&
+                AppServices.FanController?.TryDeactivate() != false &&
+                hardware.SetPowerModeWithLinkedFan(mode, out var fan) && AppServices.TrySyncFanController(fan));
         }
         catch (Exception ex) { AppEnvironment.Log("Tray power mode change failed", ex); }
         if (!ok)

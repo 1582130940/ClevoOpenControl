@@ -20,8 +20,8 @@ public sealed class TrayStatusService : IDisposable
     private volatile bool _disposed;
     private int _busy;
     private long _nextModeReadMs;
-    private PowerMode _powerMode = PowerMode.Entertainment;
-    private FanMode _fanMode = FanMode.Auto;
+    private PowerMode? _powerMode;
+    private FanMode? _fanMode;
     private TelemetrySnapshot? _snapshot;
 
     public TrayStatusService(HardwareService hardware, TelemetryService telemetry, SettingsService settings)
@@ -130,17 +130,15 @@ public sealed class TrayStatusService : IDisposable
 
     private void RefreshModes(bool force)
     {
-        PowerMode power;
-        FanMode fan;
         lock (_gate)
         {
             if (!force && Environment.TickCount64 < _nextModeReadMs) return;
             _nextModeReadMs = Environment.TickCount64 + 3000;
-            power = _powerMode;
-            fan = _fanMode;
         }
-        try { power = _hardware.GetPowerMode(); } catch { }
-        try { fan = _hardware.GetFanMode(); } catch { }
+        PowerMode? power = null;
+        FanMode? fan = null;
+        try { if (_hardware.TryGetPowerMode(out var mode)) power = mode; } catch { }
+        try { if (_hardware.TryGetFanMode(out var mode)) fan = mode; } catch { }
         lock (_gate)
         {
             _powerMode = power;
@@ -158,8 +156,8 @@ public sealed class TrayStatusService : IDisposable
             tray.SetStatus(string.Empty);
             return;
         }
-        PowerMode power;
-        FanMode fan;
+        PowerMode? power;
+        FanMode? fan;
         TelemetrySnapshot? snapshot;
         lock (_gate)
         {
@@ -170,12 +168,13 @@ public sealed class TrayStatusService : IDisposable
         tray.SetStatus(snapshot is null ? string.Empty : BuildStatus(power, fan, snapshot));
     }
 
-    private static string BuildStatus(PowerMode powerMode, FanMode fanMode, TelemetrySnapshot snapshot)
+    internal static string BuildStatus(PowerMode? powerMode, FanMode? fanMode, TelemetrySnapshot snapshot)
     {
         var loc = LocalizationService.Instance;
         var lines = new List<string>(3);
         lines.Add(string.Format(CultureInfo.CurrentCulture, loc["Tray.Status.State"],
-            loc[$"Mode.{powerMode}"], loc[$"FanMode.{fanMode}"]));
+            powerMode.HasValue ? loc[$"Mode.{powerMode}"] : loc["Common.Unknown"],
+            fanMode.HasValue ? loc[$"FanMode.{fanMode}"] : loc["Common.Unknown"]));
 
         bool gpuAwake = snapshot.GpuPowerState is not (GpuPowerState.D3Sleep or GpuPowerState.Disabled);
         var environment = new List<string>(2);

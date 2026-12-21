@@ -1,3 +1,7 @@
+## 0.0.5.20
+- Use icons and keyboard navigation in the tray menu. Only supported power modes appear, and an unreadable mode is left unchecked.
+- The tray tooltip shows unknown power and fan modes instead of assuming Entertainment or Auto.
+
 ## 0.0.5.19
 - Check native library compatibility once before using the shared hardware rules.
 

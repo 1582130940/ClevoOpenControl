@@ -37,8 +37,8 @@ These previews use simulated devices and readings. Available controls vary by mo
 | <img src="docs/screenshots/temperature.png" width="100%" alt="Temperature" /> | <img src="docs/screenshots/misc.png" width="100%" alt="Misc" /> |
 | **Battery** | **Settings** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="Battery" /> | <img src="docs/screenshots/settings.png" width="100%" alt="Settings" /> |
-| **Light theme** | **OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/osd.png" width="100%" alt="OSD" /> |
+| **Light theme** | **Tray menu · OSD** |
+| <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/tray-en.png" width="57%" alt="Tray menu" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
 
 ## Table of Contents
 
@@ -176,6 +176,8 @@ These previews use simulated devices and readings. Available controls vary by mo
 - **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
+- **Tray menu** — Right-click the tray icon to switch power modes, show the window or exit. Use ↑/↓ or Home/End to
+  move, Enter or Space to activate, and Esc to close. No check mark appears if the mode cannot be read.
 - **Background operation** — hiding the window pauses full telemetry. The tray tooltip uses a smaller sensor set.
   While active cooling or a pending firmware release needs normal scheduling, COC does not request below-normal
   priority or EcoQoS. No telemetry is uploaded. Update checks and the About page use public GitHub metadata.

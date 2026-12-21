@@ -1,10 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -22,7 +20,6 @@ public partial class TrayMenuWindow : Window
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
 
-    private PowerMode _mode = PowerMode.Entertainment;
     private int _anchorX;
     private int _anchorY;
     private bool _placed;
@@ -32,7 +29,24 @@ public partial class TrayMenuWindow : Window
     public TrayMenuWindow()
     {
         InitializeComponent();
-        Loaded += OnLoaded;
+        MenuContent.PowerModeRequested += (_, mode) =>
+        {
+            if (_closing) return;
+            Close();
+            PowerModeRequested?.Invoke(this, mode);
+        };
+        MenuContent.ShowRequested += (_, _) =>
+        {
+            if (_closing) return;
+            Close();
+            ShowRequested?.Invoke(this, EventArgs.Empty);
+        };
+        MenuContent.ExitRequested += (_, _) =>
+        {
+            if (_closing) return;
+            Close();
+            ExitRequested?.Invoke(this, EventArgs.Empty);
+        };
         Deactivated += OnDeactivated;
         DpiChanged += OnDpiChanged;
     }
@@ -48,12 +62,6 @@ public partial class TrayMenuWindow : Window
         if (!_closing) Close();
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        RefreshTexts();
-        RefreshState();
-    }
-
     /// <summary>
     /// Places the popup next to the tray icon on the monitor that owns the click point and
     /// scales it using that monitor's DPI. Using the physical cursor position avoids falling
@@ -61,6 +69,10 @@ public partial class TrayMenuWindow : Window
     /// </summary>
     public void ShowAt(double screenX, double screenY)
     {
+        var hardware = AppServices.Hardware;
+        var caps = hardware.Capabilities;
+        var modes = caps.CanSwitchPowerMode ? hardware.GetAvailablePowerModes() : [];
+        MenuContent.Populate(AppServices.Loc, caps.Model, AppEnvironment.VersionOnly, modes);
         _anchorX = (int)Math.Round(screenX);
         _anchorY = (int)Math.Round(screenY);
         // Show hidden for a frame, position on the target monitor, then reveal to avoid flashing
@@ -72,6 +84,17 @@ public partial class TrayMenuWindow : Window
         Opacity = 1;
         Activate();
         Focus();
+        if (!_closing && modes.Count > 0) _ = ReadCurrentModeAsync();
+    }
+
+    private async Task ReadCurrentModeAsync()
+    {
+        try
+        {
+            var mode = await Task.Run(() => AppServices.Hardware.TryGetPowerMode(out var value) ? (PowerMode?)value : null);
+            if (!_closing && IsVisible) MenuContent.SetCurrentMode(mode, AppServices.Loc);
+        }
+        catch (Exception ex) { AppEnvironment.Log("Tray mode query failed", ex); }
     }
 
     private void OnDpiChanged(object? sender, DpiChangedEventArgs e)
@@ -82,7 +105,7 @@ public partial class TrayMenuWindow : Window
 
     private void PlaceAtAnchor()
     {
-        if (_placing) return;
+        if (_placing || _closing) return;
         _placing = true;
         try
         {
@@ -136,95 +159,18 @@ public partial class TrayMenuWindow : Window
         }
     }
 
-    private void RefreshTexts()
-    {
-        var loc = AppServices.Loc;
-        var caps = AppServices.Hardware.Capabilities;
-        HeaderTitle.Text = loc["App.Name"];
-        HeaderVersion.Text = AppEnvironment.VersionOnly;
-        HeaderModel.Text = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Dash"] : caps.Model;
-        ModeHeader.Text = loc["Tray.SwitchMode"];
-        ShowText.Text = loc["Tray.Show"];
-        ExitText.Text = loc["Tray.Exit"];
-    }
-
-    private void RefreshState()
-    {
-        try { _mode = AppServices.Hardware.GetPowerMode(); }
-        catch { }
-        BuildModeRows();
-    }
-
-    private void BuildModeRows()
-    {
-        ModePanel.Children.Clear();
-        // Only list the power modes the firmware actually exposes (same list as F3 and the
-        // dashboard selector); append the current mode if the capability packet is unreadable.
-        var modes = AppServices.Hardware.GetAvailablePowerModes().ToList();
-        if (modes.Count == 0 || !modes.Contains(_mode)) modes.Add(_mode);
-        foreach (var mode in modes)
-        {
-            var captured = mode;
-            var row = CreateRow(AppServices.Loc[$"Mode.{mode}"], _mode == mode);
-            row.MouseLeftButtonUp += (_, _) =>
-            {
-                PowerModeRequested?.Invoke(this, captured);
-                Close();
-            };
-            ModePanel.Children.Add(row);
-        }
-    }
-
-    private Border CreateRow(string text, bool selected)
-    {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(19) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var check = new TextBlock
-        {
-            Text = "\uE73E",
-            FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
-            FontSize = 11,
-            VerticalAlignment = VerticalAlignment.Center,
-            Opacity = selected ? 1 : 0,
-        };
-        check.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
-        var label = new TextBlock
-        {
-            Text = text,
-            FontSize = 12.5,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        Grid.SetColumn(label, 1);
-        grid.Children.Add(check);
-        grid.Children.Add(label);
-        return new Border
-        {
-            Child = grid,
-            CornerRadius = this.FindResource("ControlCornerRadius") is CornerRadius radius ? radius : new CornerRadius(4),
-            Padding = new Thickness(8, 6, 8, 6),
-            Background = Brushes.Transparent,
-            Cursor = Cursors.Hand,
-            Style = (Style)FindResource("TrayRowStyle"),
-        };
-    }
-
-    private void ShowRow_Click(object sender, MouseButtonEventArgs e)
-    {
-        ShowRequested?.Invoke(this, EventArgs.Empty);
-        Close();
-    }
-
-    private void ExitRow_Click(object sender, MouseButtonEventArgs e)
-    {
-        Close();
-        ExitRequested?.Invoke(this, EventArgs.Empty);
-    }
-
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) Close();
+        if (_closing) return;
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = MenuContent.NavigationTarget(e.Key, Keyboard.FocusedElement)?.Focus() == true;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
