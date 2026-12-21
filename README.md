@@ -140,9 +140,11 @@ Screenshots are shared by all README languages and are refreshed only when the i
   the state. Its name is kept from PnP and deferred NVIDIA capabilities are confirmed when it wakes. NVIDIA VRAM
   clocks are normalized from the driver's half-data-rate value using the maximum memory clock and bus width, matching
   HWiNFO-style chip frequency and effective data rate. The sampling interval is 1, 2, 3 or 5 seconds, default 2 s.
-- **Lighting** — per-key RGB, 3/4/6-zone RGB, legacy DCHU 15-color keyboards and white-only backlights (brightness only), with a `CLEVO_GET` WMI fallback
-  where available. Changes apply immediately. Per-key RGB
-  supports per-key Blink, while Key ripple and FadeInOut are driven by a keyboard hook. Previews follow the hardware
+- **Lighting** — white backlights offer brightness only (0–2 or 0–5). Legacy single- and three-zone RGB keyboards
+  use DCHU command 103 with a `CLEVO_GET` WMI fallback. Modern four- to six-zone keyboards use package 44.
+  Per-key RGB and the light bar each require a matching HID device and can be reset separately. The RGB idle timer
+  appears only with a valid cached switch and duration. This indicates compatibility, not a live timer reading.
+  Per-key effects include Blink, Key ripple and FadeInOut. Previews reflect the selected settings
   and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette
   and R/G/B/HEX inputs, and disables itself when the current effect does not support custom colors. Per-key row
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
@@ -207,7 +209,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
   firmware may override very low custom fan curves at high temperature as a hardware guard; switching back to Auto
   restores the default strategy.
 - **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
-  last lit state for Restore. The blue-light filter
+  last lit state for Restore. If a lighting edit fails, COC tries to restore the affected cache fields and replay
+  previous commands. Check the lights themselves: a matching cache does not confirm the physical effect. The blue-light filter
   uses display gamma ramps and is reapplied after display changes, resolution or refresh-rate changes, and system
   resume. Missing battery readings are shown as unavailable, not zero. Design capacity is independent of the full
   charge reading. A cycle count or battery age can establish a replacement warning even without a health percentage.

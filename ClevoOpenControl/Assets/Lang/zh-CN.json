@@ -99,7 +99,6 @@
   "Lighting.Variant.Random": "随机颜色",
   "Lighting.Variant.Custom": "自定义颜色",
   "Lighting.Color": "颜色",
-  "Lighting.DefaultColor": "默认颜色",
   "Lighting.LightBar": "光条",
   "Lighting.LightBarEffect.Static": "静态",
   "Lighting.LightBarEffect.Breathe": "呼吸",

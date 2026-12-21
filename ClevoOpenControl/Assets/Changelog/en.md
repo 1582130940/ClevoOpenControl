@@ -1,3 +1,7 @@
+## 0.0.5.10
+- Apply and reset keyboard and light bar settings independently. Preview the actual white backlight steps.
+- Check changed cache fields and try to restore previous bytes and commands on failure. This does not verify physical light output.
+
 ## 0.0.5.9
 - Match battery readings by device. Keep missing values unknown and display health even without a percentage.
 
