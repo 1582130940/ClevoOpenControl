@@ -25,10 +25,16 @@ system-wide.
 3. Do not convert WPF pages/controls, themes or other UI-facing code that would make upstream
    syncing harder.
 4. Keep Win32/DLL/process/WMI adapters in C#; only pure, deterministic rules cross into Rust.
-5. Hardware writes remain behind capability checks, clamped ranges, duplicate suppression,
-   rate limits, read-back verification and firmware-auto restore.
+   For Control Center cleanup, native name and path matches identify candidates only. The
+   managed service checks registration, publisher and installation path or Windows package
+   identity before acting. An empty inventory is not confirmation of an uninstall.
+5. Keep capability and range checks at the write boundary. Verify saved fields or device
+   responses where available. Command acceptance and recovery attempts do not establish
+   physical fan speed, light output or power enforcement.
 6. Native ABI entry points validate pointer alignment, lengths and caller-owned output buffers;
    pure Rust logic must not panic on malformed input because the release profile aborts on panic.
+   `NativeRuntime` checks `coc_abi_version` once for all managed bindings. An incompatible
+   library is rejected before the first call into a rule module.
 
 ## Constraints
 
