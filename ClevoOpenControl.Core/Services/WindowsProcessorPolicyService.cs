@@ -196,25 +196,9 @@ public static class WindowsProcessorPolicyService
         }
     }
 
-    public static bool TryReadPStates(out bool enabled)
+    public static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected)
     {
-        var value = ReadSwitches(true, false).Dynamic;
-        enabled = value == true;
-        return value.HasValue;
-    }
-
-    public static bool TryReadCoreUnpark(out bool enabled)
-    {
-        var value = ReadSwitches(false, true).Unpark;
-        enabled = value == true;
-        return value.HasValue;
-    }
-
-    public static bool SetPStates(bool enabled) => ApplyPStates(enabled).Success;
-
-    public static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading? expected = null)
-    {
-        lock (PolicyGate) return ApplyPStates(enabled, expected ?? ReadSwitches(true, false), Store);
+        lock (PolicyGate) return ApplyPStates(enabled, expected, Store);
     }
 
     internal static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected, IProcessorPolicyStore store)
@@ -244,8 +228,6 @@ public static class WindowsProcessorPolicyService
         return []; // Never apply to a truncated list of schemes.
     }
 
-    public static bool SetCoreUnpark(bool enabled) => ApplyCoreUnpark(enabled, ReadSwitches(false, true)).Success;
-
     public static PowerWriteResult ApplyCoreUnpark(bool enabled, ProcessorSwitchReading expected)
     {
         lock (PolicyGate)
@@ -265,15 +247,11 @@ public static class WindowsProcessorPolicyService
             s == active ? expected.UnparkAc : null, s == active ? expected.UnparkDc : null)).ToArray());
     }
 
-    public static bool TryGetEppRange(out int min, out int max, out int increment) =>
-        TryGetEppRange(0, out min, out max, out increment);
-
-    public static bool TryGetEppRange(int efficiencyClass, out int min, out int max, out int increment)
+    public static bool TryGetEppRange(out int min, out int max, out int increment)
     {
         lock (PolicyGate)
         {
-            var setting = Setting(ProcessorPolicyKind.Epp, efficiencyClass);
-            var range = setting == Guid.Empty ? null : Store.Range(setting, ProcessorPolicyKind.Epp, 0);
+            var range = Store.Range(PerfEppByClass[0], ProcessorPolicyKind.Epp, 0);
             min = range?.Min ?? EppDefaultMin;
             max = range?.Max ?? EppDefaultMax;
             increment = range?.Step ?? 1;
@@ -281,23 +259,12 @@ public static class WindowsProcessorPolicyService
         }
     }
 
-    public static bool HasEppSetting(int efficiencyClass) => TryReadEpp(efficiencyClass, out _, out _);
-    public static bool HasMaxFrequencySetting(int efficiencyClass) => TryReadMaxFrequency(efficiencyClass, out _, out _);
-
-    public static bool TryReadEpp(int efficiencyClass, out int ac, out int dc) =>
-        TryRead(ProcessorPolicyKind.Epp, efficiencyClass, out ac, out dc);
-
-    public static bool TryReadMaxFrequency(int efficiencyClass, out int acMhz, out int dcMhz) =>
-        TryRead(ProcessorPolicyKind.MaxFrequency, efficiencyClass, out acMhz, out dcMhz);
-
-    private static bool TryRead(ProcessorPolicyKind kind, int id, out int ac, out int dc)
+    public static bool HasMaxFrequencySetting(int efficiencyClass)
     {
         lock (PolicyGate)
         {
             var store = Store;
-            var row = Read(store, store.ActiveScheme(), kind, id, MaxFrequencyCeilingMhz);
-            ac = row.Ac ?? 0;
-            dc = row.Dc ?? 0;
+            var row = Read(store, store.ActiveScheme(), ProcessorPolicyKind.MaxFrequency, efficiencyClass, MaxFrequencyCeilingMhz);
             return row.Ac.HasValue && row.Dc.HasValue && store.ActiveScheme() == row.Scheme;
         }
     }
@@ -374,23 +341,6 @@ public static class WindowsProcessorPolicyService
                 pairs.Add(new(row.Scheme, setting, name, ac, dc, row.Ac, row.Dc));
             }
             return Commit(store, first.Scheme, pairs);
-        }
-    }
-
-    public static bool SetEpp(int efficiencyClass, int value) => SetEpp(efficiencyClass, value, value);
-    public static bool SetEpp(int efficiencyClass, int ac, int dc) => SetPair(ProcessorPolicyKind.Epp, efficiencyClass, ac, dc);
-    public static bool SetMaxFrequency(int efficiencyClass, int mhz) => SetMaxFrequency(efficiencyClass, mhz, mhz);
-    public static bool SetMaxFrequency(int efficiencyClass, int acMhz, int dcMhz) =>
-        SetPair(ProcessorPolicyKind.MaxFrequency, efficiencyClass, acMhz, dcMhz);
-
-    private static bool SetPair(ProcessorPolicyKind kind, int id, int ac, int dc)
-    {
-        lock (PolicyGate)
-        {
-            var store = Store;
-            var row = Read(store, store.ActiveScheme(), kind, id, MaxFrequencyCeilingMhz);
-            return row.Accepts(ac, dc) && Commit(store, row.Scheme,
-                [new(row.Scheme, Setting(kind, id), $"{kind} {id}", ac, dc, row.Ac, row.Dc)]).Success;
         }
     }
 

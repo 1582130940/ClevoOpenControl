@@ -115,17 +115,12 @@ Screenshots are shared by all README languages and are refreshed only when the i
   Maximum and MAX-Q modes force full duty through the PK04(1)/0xC1 duty
   channel when the EC ignores the mode bit. Firmware control returns on Auto, resume or normal exit; during an
   installer update the current duty is kept until the next instance starts, with a timed fallback to firmware auto.
-- **Performance** — PL1 and PL2 with their time windows, Control Center saved values, DCHU-reported PL values and
-  live CPU and GPU power, and live MSR limits and processor policy controls where the platform supports them. PL1, PL2 and PL1
-  time are editable within 1–330 W and 1–128 seconds; PL2 time is read-only and shown from MSR 0x610 when available,
-  and PL4 is shown read-only when available. DCHU package 18 reports current PL values, not a static BIOS default. On Intel
-  CPUs the page shows Intel SpeedStep and Speed Shift EPP; on AMD and other CPUs the same Windows power-policy controls
-  (P-state range, EPP and maximum processor frequency, mapped to CPPC on supported AMD CPUs) use vendor-neutral labels
-  and are hidden if unavailable. On hybrid CPUs the frequency cap shows separate P-core and E-core rows sized from
-  the CPU turbo ratio limits (0 = unlimited), and EPP uses the Windows-reported range across all core classes. NVIDIA
-  adapters add the board power-limit range when the driver exposes a writable range. The Windows
-  features card holds hardware-accelerated GPU scheduling (HAGS) and CPU core unparking (AC and battery), with a power
-  trend chart at the bottom.
+- **Performance** — compare three sources in the power limits card. DCHU page 6 holds saved PL1, PL2 and PL1 time.
+  Package 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
+  register limits. Saving a profile does not confirm a register change. COC accepts 1–330 W with PL1 ≤ PL2 and
+  discrete PL1 time options from 1 to 128 seconds. PL2 time and PL4 are read-only.
+  NVIDIA power limits use the range reported by the driver. Requested and enforced limits can differ.
+  Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
 - **Telemetry sources** — on Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
   PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory
   temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
@@ -200,14 +195,12 @@ Screenshots are shared by all README languages and are refreshed only when the i
   shows the panel model and modes reported for it, and disables itself when the panel is off or unavailable. Closing
   the window hides to the tray by default, which can be changed in Settings; restoring it keeps the previous
   normal or maximized state.
-- **Performance and temperature** — PL1, PL2 and PL1 time are written through DCHU; PL2 time has no separate DCHU
-  field and is shown read-only from MSR 0x610 when available. On Intel, live MSR 0x610/0x601 values depend on firmware
-  availability and firmware/MSR lock state;
-  unavailable or unconfigured fields show N/A. Processor policies such as P-state range and EPP edit Windows
-  power-plan settings only and never write MSRs; their labels follow the CPU vendor and the rows hide when Windows
-  does not expose them. Core unparking applies to both AC and battery power and restores 4% when turned off. EC
-  firmware may override very low custom fan curves at high temperature as a hardware guard; switching back to Auto
-  restores the default strategy.
+- **Processor policies** — use the sliders or numeric inputs for each core class to set EPP and maximum frequency
+  separately on AC and battery in the active Windows plan. Lower EPP favors performance. Where offered, 0 MHz means
+  no plan limit. **Sync available classes** checks the range and step of every editable class. No MSRs are written.
+  If dynamic processor state or core unparking differs by power source, **Mixed** shows both values. Choosing On
+  or Off changes both: dynamic state sets the active plan to 5–100% or 100–100%; unparking sets the minimum
+  unparked share in all plans to 100% or 4%.
 - **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
   last lit state for Restore. If a lighting edit fails, COC tries to restore the affected cache fields and replay
   previous commands. Check the lights themselves: a matching cache does not confirm the physical effect. The blue-light filter

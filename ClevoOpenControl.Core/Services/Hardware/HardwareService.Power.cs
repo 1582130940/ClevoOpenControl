@@ -44,21 +44,6 @@ public sealed partial class HardwareService
         }
     }
 
-    public bool TryReadDchuPowerState(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
-        out bool pl1Set, out bool pl2Set, out bool pl1TimeSet, out bool pl2TimeSet)
-    {
-        var profile = ReadDchuPowerProfile();
-        pl1 = profile?.Pl1 ?? 0;
-        pl2 = profile?.Pl2 ?? 0;
-        pl1Time = profile?.Pl1Time ?? 0;
-        pl2Time = 0;
-        pl1Set = pl1 > 0;
-        pl2Set = pl2 > 0;
-        pl1TimeSet = pl1Time > 0;
-        pl2TimeSet = false;
-        return profile is not null;
-    }
-
     /// <summary>Package 18 is a firmware report, not a BIOS default. It has no separate PL2 time.</summary>
     public bool TryReadDchuPowerReported(out int pl1, out int pl2, out float pl1Time, out float pl2Time,
         out bool pl1TimeSet, out bool pl2TimeSet)
@@ -88,9 +73,6 @@ public sealed partial class HardwareService
         return PowerRulesNative.PlausibleLivePl(pl1, pl2);
     }
 
-    public bool TryReadLivePl1Pl2(out double pl1, out double pl2) =>
-        TryReadLivePl1Pl2(out pl1, out pl2, out _, out _);
-
     /// <summary>Reads the firmware-managed PL4 peak power limit from MSR 0x601 (read-only).</summary>
     public bool TryReadLivePl4(out double pl4)
     {
@@ -100,17 +82,15 @@ public sealed partial class HardwareService
         return Msr.TryReadRapPl4PowerLimit(out pl4);
     }
 
-    public bool SetPl1Pl2(int pl1, int pl2, float? plTime = null) => SavePl1Pl2(pl1, pl2, plTime).Success;
-
     /// <summary>Confirms only the saved DCHU page. Null time preserves all four original bytes.</summary>
-    public PowerWriteResult SavePl1Pl2(int pl1, int pl2, float? plTime, DchuPowerProfile? expected = null)
+    public PowerWriteResult SavePl1Pl2(int pl1, int pl2, float? plTime, DchuPowerProfile expected)
     {
         PowerWriteResult result;
         lock (_hardwareWriteGate)
         {
             if (!HasPowerProfile || !PowerRulesNative.ValidatePlSet(pl1, pl2, plTime))
                 return new(PowerWriteStatus.NotWritten, "DCHU 6");
-            result = PowerLimitTransaction.Save(pl1, pl2, plTime, expected?.Block, ReadProfileBlock, WriteProfileField,
+            result = PowerLimitTransaction.Save(pl1, pl2, plTime, expected.Block, ReadProfileBlock, WriteProfileField,
                 block => PowerRulesNative.VerifyPlReadback(block, pl1, pl2, plTime),
                 () => _settings.Update(s => { s.Pl1Watts = pl1; s.Pl2Watts = pl2; }));
         }
@@ -122,15 +102,7 @@ public sealed partial class HardwareService
     }
 
     // Windows processor plan settings, never hardware feature switches.
-    public bool TryReadPStates(out bool enabled)
-    {
-        enabled = false;
-        return Capabilities.HasPStateControl && WindowsProcessorPolicyService.TryReadPStates(out enabled);
-    }
-
-    public bool SetPStates(bool enabled) => ApplyPStates(enabled).Success;
-
-    public PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading? expected = null) => Capabilities.HasPStateControl
+    public PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected) => Capabilities.HasPStateControl
         ? WindowsProcessorPolicyService.ApplyPStates(enabled, expected) : new(PowerWriteStatus.NotWritten);
 
     public IReadOnlyList<ProcessorPolicyReading> ReadProcessorPolicies() =>
@@ -138,55 +110,6 @@ public sealed partial class HardwareService
 
     public PowerWriteResult ApplyProcessorPolicies(IReadOnlyList<ProcessorPolicyChange> changes) =>
         WindowsProcessorPolicyService.ApplyPolicies(Capabilities, changes);
-
-    public bool TryReadEpp(int efficiencyClass, out int ac, out int dc)
-    {
-        ac = dc = 0;
-        return Capabilities.HasEppControl && WindowsProcessorPolicyService.TryReadEpp(efficiencyClass, out ac, out dc);
-    }
-
-    /// <summary>Only report a common value when every detected class agrees.</summary>
-    public bool TryReadEpp(out int ac, out int dc)
-    {
-        ac = dc = 0;
-        var rows = ReadProcessorPolicies().Where(r => r.Kind == ProcessorPolicyKind.Epp).ToArray();
-        if (rows.Length == 0 || rows[0].Ac is not int a || rows[0].Dc is not int d ||
-            rows.Any(r => r.Ac != a || r.Dc != d)) return false;
-        ac = a;
-        dc = d;
-        return true;
-    }
-
-    /// <summary>The legacy all-class operation must not silently skip a failed read.
-    /// The page explicitly selects editable classes from its displayed snapshot instead.</summary>
-    public bool SetEpp(int value)
-    {
-        var changes = ReadProcessorPolicies().Where(r => r.Kind == ProcessorPolicyKind.Epp)
-            .Select(r => new ProcessorPolicyChange(r, value, value)).ToArray();
-        return ApplyProcessorPolicies(changes).Success;
-    }
-
-    public bool TryReadMaxFrequency(int efficiencyClass, out int acMhz, out int dcMhz)
-    {
-        acMhz = dcMhz = 0;
-        return Capabilities.HasMaxFrequencyControl &&
-            WindowsProcessorPolicyService.TryReadMaxFrequency(efficiencyClass, out acMhz, out dcMhz);
-    }
-
-    public bool TryReadMaxFrequency(int efficiencyClass, out int mhz)
-    {
-        mhz = 0;
-        if (!TryReadMaxFrequency(efficiencyClass, out int ac, out int dc) || ac != dc) return false;
-        mhz = ac;
-        return true;
-    }
-
-    public bool SetMaxFrequency(int efficiencyClass, int mhz)
-    {
-        var row = ReadProcessorPolicies().FirstOrDefault(r => r.Kind == ProcessorPolicyKind.MaxFrequency &&
-            r.EfficiencyClass == efficiencyClass);
-        return row is not null && ApplyProcessorPolicies([new(row, mhz, mhz)]).Success;
-    }
 
     // nvidia-smi may wait for a process. Serialize its limit operations separately
     // so they cannot block EC fan control while waiting for the driver.
@@ -217,8 +140,6 @@ public sealed partial class HardwareService
             return Os.TryGetNvidiaPowerLimits(out info);
         }
     }
-
-    public bool SetGpuPowerLimit(double watts) => ApplyGpuPowerLimit(watts, null, out _).Success;
 
     public PowerWriteResult ApplyGpuPowerLimit(double watts, GpuPowerLimitInfo? expected, out GpuPowerLimitInfo? current)
     {

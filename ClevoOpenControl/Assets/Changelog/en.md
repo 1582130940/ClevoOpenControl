@@ -1,3 +1,7 @@
+## 0.0.5.12
+- Add separate AC and battery sliders and numeric inputs for each core class. Show both values when processor state or core parking is mixed.
+- Compare saved DCHU limits, firmware reports and read-only register values in one card.
+
 ## 0.0.5.11
 - Recheck the DCHU profile or Windows plan before writing. Verify changes and any recovery at the same source. Report local save failures separately from a verified DCHU write.
 

@@ -134,17 +134,25 @@ identity, pending restart or in-use package prevents removal. No Windows Update 
   so that sensor stays hidden. Per-core temperatures and RAPL envelope fields remain Intel-only.
 - **Other CPUs** — no matching module; PawnIO is skipped and ACPI/EC/Windows fallbacks are used.
 
-P-state range (`PROCTHROTTLEMIN`/`PROCTHROTTLEMAX`), EPP (`PERFEPP`/`PERFEPP1`) and maximum
-processor frequency (`PROCFREQMAX`/`PROCFREQMAX1`/`PROCFREQMAX2`, 0 = unlimited, verified by
-read-back) are Windows power-policy settings edited through `powrprof.dll`, never MSRs. On
-hybrid Intel CPUs class 0 is E-cores and class 1 P-cores, so the UI shows one row per detected
-class and caps its slider at the CPU turbo ratio limit (`MSR_TURBO_RATIO_LIMIT` and
-`MSR_SECONDARY_TURBO_RATIO_LIMIT`, read-only through PawnIO; nominal frequency is the fallback).
-The EPP value is the Windows percentage reported by `PowerReadValueMin/Max/Increment`
-(0–100% on current Windows, mapped by Windows to the hardware HWP EPP register 0–255) and is
-written to every detected class. Intel uses SpeedStep/Speed Shift names; AMD and other CPUs use
-vendor-neutral labels and hide the rows when the Windows policy is unavailable.
-Core unparking applies to both AC and battery power; HAGS is a Windows graphics setting.
+The active Windows plan supplies AC and battery values for EPP (`PERFEPP`) and maximum
+frequency (`PROCFREQMAX`) by processor class. Both values and the setting range must be
+readable to edit a class. Each class has separate AC and battery sliders and numeric inputs.
+Sliders follow the Windows step; synchronization checks all editable classes. EPP is a Windows
+policy, not a direct HWP register value. A frequency cap requires a detected turbo ceiling for
+that class; nominal frequency alone does not enable it. Where available, 0 means no plan limit.
+
+If AC and battery ranges or core parking percentages differ, **Mixed** shows both readings
+rather than a single switch position. Choosing On or Off changes both power sources. Dynamic
+processor state sets `PROCTHROTTLEMIN`/`PROCTHROTTLEMAX` to 5–100% or 100–100% in the active
+plan. Core unparking sets the minimum active share to 100% or 4% across all plans.
+
+COC accepts PL1 ≤ PL2 in the software range 1–330 W and the listed PL1 time options from
+1 to 128 seconds. DCHU page 6 offsets 33, 37 and 41 hold saved values; offset 32 is the
+saved flag. COC checks the original block before writing, then reads back the saved profile.
+If only the local preference save fails, the verified DCHU change remains. Buffer 18 reports
+platform values, not BIOS defaults. Intel MSR `0x610` (PL1/PL2 and timing) and `0x601` (PL4)
+are read-only register samples. None of these sources measures actual power consumption or
+proves which limit the platform enforces.
 
 ## GPU and NPU notes
 
