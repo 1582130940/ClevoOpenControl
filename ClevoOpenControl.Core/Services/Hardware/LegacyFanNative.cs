@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using ClevoOpenControl.Models;
 
@@ -38,14 +39,69 @@ internal static class LegacyFanNative
         public int[,] DutiesRaw { get; } = new int[ChannelCount, PointCount];
         public bool[] Present { get; } = new bool[ChannelCount];
 
-        public int DutyPercent(int fan, int point) => RawToPercent(DutiesRaw[fan, point]);
+        public int DutyPercent(int fan, int point) => (DutiesRaw[fan, point] * 100 + 127) / 255;
 
         public FanCurve Curve(int fan)
         {
             var points = new List<FanCurvePoint>(PointCount);
             for (int i = 0; i < PointCount; i++)
                 points.Add(new FanCurvePoint { Temperature = Temperatures[fan, i], Duty = DutyPercent(fan, i) });
-            return new FanCurve { Points = points };
+            return new FanCurve(points);
+        }
+
+        /// <summary>Build a reversible command 14 from command 13. Percent round-trips lose EC duty bits.</summary>
+        internal bool TryBuildRestorePayload(out byte[] payload)
+        {
+            payload = new byte[PayloadLength];
+            for (int fan = 0; fan < ChannelCount; fan++)
+            {
+                if (!Present[fan]) continue;
+                int t2 = Temperatures[fan, 1], t3 = Temperatures[fan, 2];
+                if (t2 < 0 || t3 <= t2 || t3 > FanCurve.MaxTemperatureC) return false;
+                int pos = 2 + fan * 4;
+                payload[pos] = (byte)t2;
+                payload[pos + 1] = (byte)DutiesRaw[fan, 1];
+                payload[pos + 2] = (byte)t3;
+                payload[pos + 3] = (byte)DutiesRaw[fan, 2];
+                WriteRawSlope(payload, fan);
+            }
+            return true;
+        }
+
+        // Command 13 does not expose R2. Recompute it in raw space for an unchanged channel,
+        // or a mixed edit where one of the raw bytes is not representable as an integer percent.
+        private static void WriteRawSlope(byte[] payload, int fan)
+        {
+            int pos = 2 + fan * 4;
+            int dt = payload[pos + 2] - payload[pos];
+            int dd = Math.Max(0, payload[pos + 3] - payload[pos + 1]);
+            ushort slope = (ushort)((dd * 16 + dt / 2) / dt);
+            BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(16 + fan * 6), slope);
+        }
+
+        internal void PreserveRawDuties(byte[] payload, int fan, int duty2, int duty3)
+        {
+            int pos = 2 + fan * 4;
+            bool keep2 = DutyPercent(fan, 1) == duty2, keep3 = DutyPercent(fan, 2) == duty3;
+            if (keep2) payload[pos + 1] = (byte)DutiesRaw[fan, 1];
+            if (keep3) payload[pos + 3] = (byte)DutiesRaw[fan, 2];
+            if (keep2 || keep3) WriteRawSlope(payload, fan);
+        }
+
+        internal bool Matches(byte[] payload, DecodedCurves original)
+        {
+            for (int fan = 0; fan < ChannelCount; fan++)
+            {
+                if (Present[fan] != original.Present[fan]) return false;
+                if (!Present[fan]) continue;
+                int pos = 2 + fan * 4;
+                if (Temperatures[fan, 1] != payload[pos] || DutiesRaw[fan, 1] != payload[pos + 1] ||
+                    Temperatures[fan, 2] != payload[pos + 2] || DutiesRaw[fan, 2] != payload[pos + 3] ||
+                    Temperatures[fan, 0] != original.Temperatures[fan, 0] || DutiesRaw[fan, 0] != original.DutiesRaw[fan, 0] ||
+                    Temperatures[fan, 3] != original.Temperatures[fan, 3] || DutiesRaw[fan, 3] != original.DutiesRaw[fan, 3])
+                    return false;
+            }
+            return true;
         }
     }
 

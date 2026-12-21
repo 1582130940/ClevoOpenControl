@@ -1,9 +1,4 @@
-using System.Linq;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
 using ClevoOpenControl.Models;
-using Microsoft.Win32;
 
 namespace ClevoOpenControl.Services.Hardware;
 
@@ -12,12 +7,23 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     // Power modes + linked fan mode
     // ---------------------------------------------------------------------
-    public PowerMode GetPowerMode()
+    public PowerMode GetPowerMode() => TryGetPowerMode(out var mode) ? mode : PowerMode.Entertainment;
+
+    // Page 1 selects the saved profile. It is not a live EC mode indication.
+    private int _acceptedPowerMode = -1;
+    internal PowerMode? AcceptedPowerMode => Volatile.Read(ref _acceptedPowerMode) is >= 0 and var value
+        ? (PowerMode)value : null;
+
+    internal Func<Func<bool>, bool>? ConfirmTakeover { get; set; }
+    internal bool TakeControl(Func<bool> start) => ConfirmTakeover is { } confirm ? confirm(start) : start();
+
+    public bool TryGetPowerMode(out PowerMode mode)
     {
-        if (AppEnvironment.IsSafeMode) return _mockMode;
-        if (DchuProtocol.TryReadApp(1, 1, 1, out var data))
-            return PowerModeExtensions.FromHardware(data[0]);
-        return PowerMode.Entertainment;
+        if (AppEnvironment.IsSafeMode) { mode = _mockMode; return true; }
+        mode = default;
+        if (!DchuProtocol.TryReadApp(1, 1, 1, out var data) || data[0] > 3) return false;
+        mode = PowerModeExtensions.FromHardware(data[0]);
+        return true;
     }
 
     public bool SetPowerMode(PowerMode mode)
@@ -36,15 +42,6 @@ public sealed partial class HardwareService
             return false;
         }
         byte value = mode.ToHardware();
-        // Snapshot the saved mode bytes so a rejected cmd121/25 can be rolled back instead of
-        // leaving the saved preference and live EC mode out of sync.
-        bool hadSaved = DchuProtocol.TryReadApp(1, 1, 1, out var oldSaved);
-        bool hadAc = DchuProtocol.TryReadApp(1, 16, 1, out var oldAc);
-        // Page 1 offset 1 is the saved/current mode read back by GetPowerMode; page 1 offset 16
-        // is the AC preference. Both must be persisted before the immediate cmd121/sub25 switch.
-        bool saved = DchuProtocol.WriteAppByte(1, 1, value);
-        if (!saved && DchuProtocol.TryReadApp(1, 1, 1, out var check) && check[0] == value) saved = true;
-        bool acSaved = DchuProtocol.WriteAppByte(1, 16, value);
         uint payload = value;
         if (mode is PowerMode.Performance or PowerMode.Entertainment)
         {
@@ -56,18 +53,30 @@ public sealed partial class HardwareService
             if (Capabilities.HasTurboFanSwitch &&
                 DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
         }
-        bool command = DchuProtocol.SetSubCommand(121, 25, payload);
-        if (!command)
+        bool accepted = ChangePowerMode(value,
+            offset => DchuProtocol.TryReadApp(1, offset, 1, out var bytes) ? bytes[0] : null,
+            (offset, data) => DchuProtocol.WriteAppByte(1, offset, data),
+            () => DchuProtocol.SetSubCommand(121, 25, payload));
+        Volatile.Write(ref _acceptedPowerMode, accepted ? (int)mode : -1);
+        return accepted;
+    }
+
+    internal static bool ChangePowerMode(byte value, Func<int, byte?> read, Func<int, byte, bool> write,
+        Func<bool> apply)
+    {
+        if (value > 3 || read(1) is not byte saved || read(16) is not byte ac) return false;
+        bool Put(int offset, byte data) => write(offset, data) && read(offset) == data;
+        bool attemptedAc = false;
+        if (Put(1, value))
         {
-            if (hadSaved && oldSaved.Length > 0) DchuProtocol.WriteAppByte(1, 1, oldSaved[0]);
-            if (hadAc && oldAc.Length > 0) DchuProtocol.WriteAppByte(1, 16, oldAc[0]);
-            AppEnvironment.Log($"Power mode {mode}: cmd121/sub25 failed; saved bytes rolled back");
+            attemptedAc = true;
+            if (Put(16, value) && apply()) return true;
         }
-        if (!saved)
-            AppEnvironment.Log($"Power mode {mode}: page1[1] save failed");
-        if (!acSaved)
-            AppEnvironment.Log($"Power mode {mode}: page1[16] save failed");
-        return saved && acSaved && command;
+        // Even a rejected transfer can have changed its target. Verify both restored fields.
+        bool restored = !attemptedAc || Put(16, ac);
+        restored &= Put(1, saved);
+        AppEnvironment.Log($"Power mode {value} failed; saved bytes restored={restored}");
+        return false;
     }
 
     private static int FanSlotAddress(PowerMode mode) => AppFanModeSlotBase + FanRulesNative.SlotIndex((int)mode);
@@ -75,42 +84,34 @@ public sealed partial class HardwareService
     public static bool IsFanModeAllowed(PowerMode powerMode, FanMode fanMode) =>
         FanRulesNative.IsModeAllowed((int)powerMode, (int)fanMode);
 
-    /// <summary>
-    /// Returns the fan mode linked to a power mode. Prefers the firmware per-mode slot
-    /// (AppSettings page 4 offsets 70..73 as written by FnKey) and falls back to local
-    /// settings; unsupported combinations resolve to Automatic.
-    /// </summary>
-    public FanMode GetLinkedFanMode(PowerMode powerMode)
-    {
-        FanMode saved = _settings.Current.FanModeByPowerMode.Get(powerMode);
-        if (!AppEnvironment.IsSafeMode && DchuProtocol.TryReadAppLinear(FanSlotAddress(powerMode), 1, out var slot))
-        {
-            byte value = slot[0];
-            // FnKey stores full speed as 0 (automatic); 0xFF means uninitialised.
-            int slotMode = FanRulesNative.ModeFromSlot(value);
-            if (slotMode >= 0) saved = (FanMode)slotMode;
-        }
-        if (!IsFanModeAllowed(powerMode, saved)) saved = FanMode.Auto;
-        return saved;
-    }
-
     public bool SetFanModeForPowerMode(PowerMode powerMode, FanMode fanMode)
     {
-        lock (_hardwareWriteGate) { return SetFanModeForPowerModeCore(powerMode, fanMode); }
+        bool Apply()
+        {
+            lock (_hardwareWriteGate)
+                return TryGetPowerMode(out var actual) && actual == powerMode &&
+                    SetFanModeForPowerModeCore(powerMode, fanMode);
+        }
+        return fanMode is FanMode.Max or FanMode.MaxQ ? TakeControl(Apply) : Apply();
     }
 
     private bool SetFanModeForPowerModeCore(PowerMode powerMode, FanMode fanMode)
     {
-        if (!IsFanModeAllowed(powerMode, fanMode)) fanMode = FanMode.Auto;
-        bool ok = SetFanMode(fanMode);
-        if (ok) _settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode));
-        if (AppEnvironment.IsSafeMode) return ok;
-        if (ok)
+        if (!IsFanModeAllowed(powerMode, fanMode) || !SetFanModeCore(fanMode)) return false;
+        if (!AppEnvironment.IsSafeMode)
         {
             byte stored = (byte)FanRulesNative.ModeSlotValue((int)fanMode);
-            DchuProtocol.WriteAppLinearByte(FanSlotAddress(powerMode), stored);
+            int address = FanSlotAddress(powerMode);
+            if (!DchuProtocol.WriteAppLinearByte(address, stored) ||
+                !DchuProtocol.TryReadAppLinear(address, 1, out var verify) || verify[0] != stored)
+            {
+                if (_manualFanOverride) RestoreFirmwareFanAutoCore();
+                return false;
+            }
         }
-        return ok;
+        if (_settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode))) return true;
+        if (_manualFanOverride) RestoreFirmwareFanAutoCore();
+        return false;
     }
 
     /// <summary>
@@ -125,20 +126,12 @@ public sealed partial class HardwareService
     private bool SetPowerModeWithLinkedFanCore(PowerMode mode, out FanMode appliedFan)
     {
         appliedFan = FanMode.Auto;
-        bool modeOk = SetPowerMode(mode);
-        if (!modeOk) return false;
-        // SetFanMode(Auto) releases any manual PK04/C1 override and hands the channels back to
-        // firmware control; the mode's remembered fan rule is also reset to Auto.
-        if (SetFanModeForPowerMode(mode, FanMode.Auto))
-        {
-            _settings.Update(s => s.FanModeByPowerMode.Set(mode, FanMode.Auto));
-        }
-        else
-        {
-            // A rejected fan command must not turn a completed mode switch into a failure.
-            AppEnvironment.Log($"Power mode {mode}: automatic fan mode was not applied");
-        }
-        return true;
+        // Do not commit a power-mode change on top of a stuck C1 override.
+        if ((_manualFanOverride || FanAutoRestorePending) && !RestoreFirmwareFanAutoCore()) return false;
+        if (!SetPowerModeCore(mode)) return false;
+        if (!Capabilities.HasFanControl || SetFanModeForPowerModeCore(mode, FanMode.Auto)) return true;
+        AppEnvironment.Log($"Power mode {mode}: mode changed but automatic fan mode was not applied");
+        return false;
     }
 
     // ---------------------------------------------------------------------
@@ -166,14 +159,15 @@ public sealed partial class HardwareService
         return true;
     }
 
-    public FanMode GetFanMode()
+    public FanMode GetFanMode() => TryGetFanMode(out var mode) ? mode : FanMode.Auto;
+
+    /// <summary>Uses the saved mode on ECs without a live bitmap, never a synthetic Auto.</summary>
+    public bool TryGetFanMode(out FanMode mode)
     {
-        if (AppEnvironment.IsSafeMode) return _mockFanMode;
-        if (TryReadLiveFanMode(out var live)) return live;
-        // Fall back to the saved mode when this firmware does not expose cmd13[14].
-        if (DchuProtocol.TryReadApp(4, 5, 1, out var data) && Enum.IsDefined(typeof(FanMode), (int)data[0]))
-            return (FanMode)data[0];
-        return FanMode.Auto;
+        if (TryReadLiveFanMode(out mode)) return true;
+        if (!DchuProtocol.TryReadApp(4, 5, 1, out var data) || !Enum.IsDefined((FanMode)data[0])) return false;
+        mode = (FanMode)data[0];
+        return true;
     }
 
     /// <summary>
@@ -201,8 +195,8 @@ public sealed partial class HardwareService
 
         // Hand the channels back to firmware before changing the EC mode. This clears stale
         // manual C1 duties from the custom scheduler or a previous Max/MaxQ override.
-        if (!RestoreFirmwareFanAuto())
-            AppEnvironment.Log("Fan mode: releasing manual fan override returned failure");
+        if ((FanLayout.ManualMask != 0 || _manualFanOverride || FanAutoRestorePending) &&
+            !RestoreFirmwareFanAutoCore()) return false;
 
         static bool accepted(FanMode live, FanMode wanted) =>
             FanRulesNative.IsModeAccepted((int)wanted, (int)live);
@@ -254,12 +248,10 @@ public sealed partial class HardwareService
         if (mode is FanMode.Max or FanMode.MaxQ && !(cmdOk && liveKnown && d7Verified))
         {
             fallbackUsed = true;
-            var duties = Enumerable.Repeat(100, Math.Clamp(Capabilities.FanCount, 1, 4)).ToArray();
-            fallbackOk = ApplyManualFanDuties(duties);
+            fallbackOk = ApplyManualFanDuty(100);
             AppEnvironment.Log(fallbackOk
                 ? $"Fan mode {mode}: EC mode unverified, using 100% manual duty fallback"
                 : $"Fan mode {mode}: manual duty fallback failed");
-            if (!fallbackOk) RestoreFirmwareFanAuto();
         }
 
         bool d7Effective = cmdOk && liveKnown && d7Verified;
@@ -275,8 +267,8 @@ public sealed partial class HardwareService
         if (!saved && fallbackUsed && fallbackOk)
         {
             // Do not leave a full-speed manual override behind if the mode could not be saved.
-            RestoreFirmwareFanAuto();
-            AppEnvironment.Log($"Fan mode set failed: mode={mode} saved=false (manual fallback released)");
+            bool released = RestoreFirmwareFanAutoCore();
+            AppEnvironment.Log($"Fan mode set failed: mode={mode} saved=false manual fallback released={released}");
             return false;
         }
         if (!saved)
@@ -287,62 +279,65 @@ public sealed partial class HardwareService
         return true;
     }
 
-    /// <summary>
-    /// Direct per-fan duty override used by the custom fan scheduler.
-    /// Uses the SetDCHU_Data(4) PK04(1) packet with EC command 0xC1, matching
-    /// ClevoFanControl: [1, fanIndex+1, rawDuty, 0, 0, 0, 0xC1, ...]. The fan offset
-    /// field (AppSettings 4/7) is a separate EC setting and is never written here.
-    /// </summary>
-    private int[] FanSlotIndices()
+    public FanLayout FanLayout => new(Capabilities);
+
+    // All ownership changes happen under _hardwareWriteGate. Remember the actual mask even
+    // across a failed partial write or a new probe returning fewer channels.
+    private int _manualFanMask;
+    private volatile bool _fanAutoRestorePending;
+    private int _fanControlGeneration;
+    internal int FanControlGeneration => Volatile.Read(ref _fanControlGeneration);
+    public bool FanAutoRestorePending => _fanAutoRestorePending;
+    public event EventHandler? FanAutoRestoreStateChanged;
+
+    private void SetRestorePending(bool pending)
     {
-        int mask = FanRulesNative.SlotMask(Capabilities.FanChannelMask, Capabilities.FanCount);
-        var slots = new List<int>(4);
-        for (int i = 0; i < 4; i++)
-            if ((mask & (1 << i)) != 0) slots.Add(i);
-        return slots.ToArray();
+        if (_fanAutoRestorePending == pending) return;
+        _fanAutoRestorePending = pending;
+        FanAutoRestoreStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public bool ApplyManualFanDuty(int percent)
-    {
-        percent = Math.Clamp(percent, 0, 100);
-        return ApplyManualFanDuties([percent]);
-    }
+    public bool ApplyManualFanDuty(int percent) => ApplyManualFanDuties([percent]);
 
-    /// <summary>
-    /// Applies separate per-fan duties (20..100%) using the PK04(1)/0xC1 direct protocol.
-    /// The 20% floor matches the firmware table edit rule so a bad curve cannot stop a fan.
-    /// </summary>
+    /// <summary>One duty per present slot, in ascending physical order. C1 always has a 20% floor.</summary>
     public bool ApplyManualFanDuties(IReadOnlyList<int> duties, bool fromCustomScheduler = false)
     {
         lock (_hardwareWriteGate) { return ApplyManualFanDutiesCore(duties, fromCustomScheduler); }
     }
 
+    internal bool ApplyScheduledFanDuties(int[] duties, int mask, int generation)
+    {
+        lock (_hardwareWriteGate)
+        {
+            // A mode switch/release may have completed while this tick was sampling sensors.
+            if (generation != _fanControlGeneration || mask != FanLayout.ManualMask) return false;
+            return ApplyManualFanDutiesCore(duties, fromCustomScheduler: true);
+        }
+    }
+
     private bool ApplyManualFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasFanControl || duties is null || duties.Count == 0) return false;
-        var slots = FanSlotIndices();
-        bool ok = true;
-        for (int k = 0; k < slots.Length; k++)
+        int mask = FanLayout.ManualMask;
+        if (mask == 0 || duties is null || duties.Count == 0 || FanAutoRestorePending) return false;
+        if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
+        if (!fromCustomScheduler) _fanControlGeneration++;
+        int k = 0;
+        for (int slot = 0; slot < 4; slot++)
         {
-            int percent = Math.Clamp(k < duties.Count ? duties[k] : duties[^1], FanCurve.MinDutyPercent, 100);
-            var packet = FanRulesNative.ManualDutyPacket(slots[k], percent);
-            // Mark the override before the call so a partial failure is still released on Dispose.
+            if ((mask & (1 << slot)) == 0) continue;
+            int percent = Math.Clamp(duties[Math.Min(k++, duties.Count - 1)], FanCurve.MinDutyPercent, 100);
+            var packet = FanRulesNative.ManualDutyPacket(slot, percent);
+            _manualFanMask |= mask;
             _manualFanOverride = true;
             _manualFanOverrideFromCustom = fromCustomScheduler;
-            if (!DchuProtocol.TrySetData(4, packet, 256))
-            {
-                ok = false;
-                break;
-            }
+            if (DchuProtocol.TrySetData(4, packet, 256)) continue;
+            // A rejected transport may already have applied a packet. Never leave a partial set.
+            bool restored = RestoreFirmwareFanAutoCore(invalidateScheduler: false);
+            AppEnvironment.Log($"Fan duty write failed at slot {slot + 1}; partial override released={restored}");
+            return false;
         }
-        if (!ok)
-        {
-            // Never leave only part of the fan channels on a manual duty.
-            AppEnvironment.Log($"Fan duty write failed; releasing partial override ({FanSlotIndices().Length} channels)");
-            RestoreFirmwareFanAuto();
-        }
-        return ok;
+        return true;
     }
 
     /// <summary>Returns the fan channels to firmware-automatic control (SetDCHU_Data 0x69 mask).</summary>
@@ -351,44 +346,45 @@ public sealed partial class HardwareService
         lock (_hardwareWriteGate) { return RestoreFirmwareFanAutoCore(); }
     }
 
-    private bool RestoreFirmwareFanAutoCore()
+    private bool RestoreFirmwareFanAutoCore(bool invalidateScheduler = true)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasFanControl) return false;
-        uint mask = 0;
-        foreach (int slot in FanSlotIndices()) mask |= 1u << slot;
-        if (mask == 0) return false;
-        var payload = BitConverter.GetBytes(mask);
-        bool ok = DchuProtocol.TrySetData(0x69, payload, payload.Length);
-        if (ok)
-        {
-            _manualFanOverride = false;
-            _manualFanOverrideFromCustom = false;
-        }
-        return ok;
+        if (invalidateScheduler) _fanControlGeneration++;
+        int mask = _manualFanMask | FanLayout.ManualMask;
+        return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload, payload.Length), Thread.Sleep);
     }
 
-    /// <summary>
-    /// Releases a leftover custom-scheduler duty only while the EC is still in Custom mode.
-    /// A delayed scheduler deactivation must not clear a Max/MaxQ 100% fallback after the user
-    /// has already switched to another fan mode.
-    /// </summary>
+    // Called under the hardware write gate. A later mode command cannot confirm a C1 release.
+    internal bool ReleaseFanMask(int mask, Func<byte[], bool> release, Action<int> wait)
+    {
+        if (mask is <= 0 or > 15) return false;
+        var payload = BitConverter.GetBytes(mask);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt != 0) wait(25 * attempt);
+            if (!release(payload)) continue;
+            _manualFanMask = 0;
+            _manualFanOverride = false;
+            _manualFanOverrideFromCustom = false;
+            SetRestorePending(false);
+            return true;
+        }
+        _manualFanMask = mask;
+        SetRestorePending(true);
+        AppEnvironment.Log($"Fan automatic control restore failed: 0x69 mask=0x{mask:X}, release pending");
+        return false;
+    }
+
+    /// <summary>A late scheduler stop must never undo a newer Max/MaxQ manual fallback.</summary>
     public bool RestoreFirmwareFanAutoIfCustom()
     {
         if (AppEnvironment.IsSafeMode) return true;
         lock (_hardwareWriteGate)
         {
-            if (!Capabilities.HasFanControl) return false;
-            bool confirmedNonCustom = false;
-            if (TryReadLiveFanMode(out var live))
-                confirmedNonCustom = live != FanMode.Custom;
-            else if (DchuProtocol.TryReadApp(4, 5, 1, out var saved) &&
-                     Enum.IsDefined(typeof(FanMode), (int)saved[0]))
-                confirmedNonCustom = (FanMode)saved[0] != FanMode.Custom;
-            // A custom-scheduler duty written after the EC mode changed must still be released;
-            // a Max/MaxQ fallback duty is intentional and stays active in its own mode.
-            if (confirmedNonCustom && !_manualFanOverrideFromCustom) return true;
-            return RestoreFirmwareFanAuto();
+            if (_manualFanOverride && !_manualFanOverrideFromCustom) return true;
+            if (!_manualFanOverrideFromCustom && !FanAutoRestorePending &&
+                TryGetFanMode(out var mode) && mode != FanMode.Custom) return true;
+            return RestoreFirmwareFanAutoCore();
         }
     }
 
@@ -412,7 +408,7 @@ public sealed partial class HardwareService
     {
         percent = Math.Clamp(percent, 0, 100);
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasFanOffsetControl) return false;
+        if (!Capabilities.HasFanOffsetControl || !TryGetPowerMode(out var mode)) return false;
         uint raw = (uint)FanRulesNative.PercentToRaw(percent);
         if (!DchuProtocol.SetSubCommand(121, 14, raw))
         {
@@ -420,8 +416,7 @@ public sealed partial class HardwareService
             return false;
         }
         bool ok = DchuProtocol.WriteAppByte(4, 7, (byte)percent);
-        var mode = GetPowerMode();
-        int slot = mode switch { PowerMode.PowerSaving => 1, PowerMode.Performance => 2, PowerMode.Entertainment => 3, _ => 0 };
+        int slot = FanRulesNative.SlotIndex((int)mode);
         if (ok) ok = DchuProtocol.WriteAppLinearByte(1098 + slot, (byte)percent);
         return ok && TryReadFanOffset(out var verify) && verify == percent;
     }
@@ -451,12 +446,12 @@ public sealed partial class HardwareService
     private bool SetTurboFanCore(bool enabled)
     {
         if (AppEnvironment.IsSafeMode) { _mockTurbo = enabled; return true; }
-        if (!Capabilities.HasTurboFanSwitch) return false;
+        if (!Capabilities.HasTurboFanSwitch || !TryGetPowerMode(out var power)) return false;
         if (enabled)
         {
-            if (GetFanMode() == FanMode.Custom)
+            if (!TryGetFanMode(out var mode) || mode == FanMode.Custom)
             {
-                AppEnvironment.Log("Turbo Fan rejected: Custom fan mode is active");
+                AppEnvironment.Log("Turbo Fan rejected: fan mode unknown or Custom");
                 return false;
             }
             if (TryReadNoiselessMode(out var noiseless) && noiseless)
@@ -472,7 +467,7 @@ public sealed partial class HardwareService
             return false;
         }
         // Re-apply the current power mode so FnKey-equivalent turbo bits are refreshed.
-        bool ok = SetPowerMode(GetPowerMode());
+        bool ok = SetPowerMode(power);
         if (!ok && hadOld && old.Length > 0)
             DchuProtocol.WriteAppByte(4, 8, old[0]);
         return ok && TryReadTurboFan(out var verify) && verify == enabled;
@@ -508,7 +503,8 @@ public sealed partial class HardwareService
             return false;
         }
         // Drop any Max/MaxQ or custom-scheduler manual duty before handing control back to EC.
-        RestoreFirmwareFanAuto();
+        if ((FanLayout.ManualMask != 0 || _manualFanOverride || FanAutoRestorePending) &&
+            !RestoreFirmwareFanAutoCore()) return false;
         var request = new byte[256];
         request[0] = 55;
         request[1] = enabled ? (byte)8 : (byte)0;
@@ -545,9 +541,16 @@ public sealed partial class HardwareService
 
     public FanStatus GetFanStatus()
     {
+        TryGetFanStatus(out var status);
+        return status;
+    }
+
+    /// <summary>Distinguish transport/decode failures from a successful sample of stopped fans.</summary>
+    public bool TryGetFanStatus(out FanStatus status)
+    {
         if (AppEnvironment.IsSafeMode)
         {
-            return new FanStatus
+            status = new FanStatus
             {
                 Fan1Rpm = 1850,
                 Fan2Rpm = 1720,
@@ -559,15 +562,17 @@ public sealed partial class HardwareService
                 GpuTemperatureC = 46,
                 SysTemperatureC = 45,
             };
+            return true;
         }
-        if (!DchuProtocol.TryGetBuffer(12, out var b))
+        if ((!DchuProtocol.TryGetBuffer(12, out var b) &&
+             (!Capabilities.HasClevoWmi || !ClevoWmiService.TryReadFanTelemetry(out b))) ||
+            !FanTelemetryNative.TryDecodeFanStatus(b, out var t))
         {
-            if (Capabilities.HasClevoWmi && ClevoWmiService.TryReadFanTelemetry(out var wmi)) b = wmi;
-            else return new FanStatus();
+            status = new FanStatus();
+            return false;
         }
-        if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t)) return new FanStatus();
         static double? Temp(int value) => value < 0 ? null : value;
-        return new FanStatus
+        status = new FanStatus
         {
             Fan1Rpm = t.Fan1Rpm,
             Fan2Rpm = t.Fan2Rpm,
@@ -582,6 +587,7 @@ public sealed partial class HardwareService
             Gpu2TemperatureC = Temp(t.Gpu2TempC),
             SysTemperatureC = Temp(t.SysTempC),
         };
+        return true;
     }
 
     /// <summary>Returns PCH temperature from PawnIO (thermal PCI/PMT); never substitutes the EC SYS sensor.</summary>
@@ -737,296 +743,184 @@ public sealed partial class HardwareService
         return false;
     }
 
-    private sealed class RawFanTable
-    {
-        public byte[] Bytes { get; init; } = new byte[112];
-        // [8..13]: idle RPM, max RPM, turbo max RPM (u16 big-endian each).
-        public int MaxRpm => (Bytes[10] << 8) | Bytes[11];
-        public int TurboMaxRpm => (Bytes[12] << 8) | Bytes[13];
-    }
-
-    /// <summary>Reads fan tables on explicit user request (fan curve panel).</summary>
+    /// <summary>Reads only confirmed curve slots. An unconfirmed protocol never triggers table I/O.</summary>
     public Dictionary<int, FanCurve>? ReadFanCurves()
     {
-        lock (_hardwareWriteGate) { return ReadFanCurvesCore(); }
-    }
-
-    private Dictionary<int, FanCurve>? ReadFanCurvesCore()
-    {
-        if (AppEnvironment.IsSafeMode)
+        lock (_hardwareWriteGate)
         {
-            var mock = new Dictionary<int, FanCurve>();
-            for (int i = 0; i < Capabilities.FanCount; i++)
+            var layout = FanLayout;
+            if (layout.IsIncomplete || layout.FirmwareMask == 0) return null;
+            var curves = new Dictionary<int, FanCurve>();
+            if (AppEnvironment.IsSafeMode)
             {
-                mock[i] = Capabilities.HasLegacyFanTable
-                    ? new FanCurve { Points = FanCurve.CreateLegacyDefaultPoints() }
-                    : new FanCurve();
+                foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
+                    curves[slot] = layout.IsLegacy ? new FanCurve(FanCurve.CreateLegacyDefaultPoints()) : new FanCurve();
             }
-            return mock;
-        }
-        if (Capabilities.HasLegacyFanTable) return ReadLegacyFanCurvesCore();
-        var tables = ReadFanTablesRaw();
-        if (tables is null) return null;
-        var result = new Dictionary<int, FanCurve>();
-        for (int i = 0; i < 4; i++)
-        {
-            var t = tables[i];
-            if (t is null) continue;
-            if (!FanTableNative.TryDecodeCurve(t.Bytes, out var temperatures, out var duties)) continue;
-            var curve = new FanCurve();
-            for (int j = 0; j < FanCurve.PointCount; j++)
+            else if (layout.IsLegacy)
             {
-                curve.Points[j] = new FanCurvePoint
+                if (!TryReadLegacyTable(out var table)) return null;
+                foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
+                    if (table.Present[slot] && table.Curve(slot).NormalizeLegacy() is { } curve) curves[slot] = curve;
+            }
+            else
+            {
+                for (int first = 0; first < 4; first += 2)
                 {
-                    Temperature = temperatures[j],
-                    Duty = duties[j],
-                };
+                    int mask = layout.FirmwareMask & (3 << first);
+                    if (mask == 0 || !DchuProtocol.TryPackage(40 + first, null, out var pair)) continue;
+                    foreach (int slot in FanLayout.Slots(mask))
+                    {
+                        int offset = (slot - first) * 128;
+                        if (!FanTableNative.IsValidTable(pair, offset) ||
+                            !FanTableNative.TryDecodeCurve(pair[offset..(offset + FanTableNative.TableSize)],
+                                out var temps, out var duties)) continue;
+                        var points = new List<FanCurvePoint>(FanCurve.PointCount);
+                        for (int i = 0; i < FanCurve.PointCount; i++)
+                            points.Add(new FanCurvePoint { Temperature = temps[i], Duty = duties[i] });
+                        curves[slot] = new FanCurve(points);
+                    }
+                }
             }
-            result[i] = curve;
+            return curves.Count == 0 ? null : curves;
         }
-        return result.Count > 0 ? result : null;
     }
 
-    /// <summary>
-    /// Compatibility fallback: reads the classic 4-point fan curve table from command 13.
-    /// Three channels (CPU, GPU1, GPU2) live at offsets 0x10..0x27.
-    /// </summary>
-    private Dictionary<int, FanCurve>? ReadLegacyFanCurvesCore()
+    public bool WriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves) => TryWriteFanCurves(curves, out _);
+
+    /// <summary>Returns the curves actually accepted, including EC-owned legacy endpoints.</summary>
+    public bool TryWriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves,
+        out Dictionary<int, FanCurve> applied, PowerMode? expectedPower = null)
     {
-        if (!DchuProtocol.TryGetBuffer(13, out var buf) || !LegacyFanNative.TryDecode(buf, out var decoded))
-            return null;
-        var result = new Dictionary<int, FanCurve>();
-        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        lock (_hardwareWriteGate)
         {
-            if (!decoded.Present[fan]) continue;
-            var curve = new FanCurve { Points = new List<FanCurvePoint>(FanCurve.LegacyPointCount) };
-            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
+            applied = [];
+            var layout = FanLayout;
+            if (layout.IsIncomplete || layout.FirmwareMask == 0 || curves is null || curves.Count == 0 ||
+                !TryReadLiveFanMode(out var mode) || mode != FanMode.Custom) return false;
+            if (expectedPower.HasValue && (!TryGetPowerMode(out var actual) || actual != expectedPower)) return false;
+            var selected = new Dictionary<int, FanCurve>();
+            foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
+                if (curves.TryGetValue(slot, out var curve) && curve is not null) selected.Add(slot, curve);
+            if (selected.Count == 0) return false;
+            if (layout.IsLegacy)
             {
-                curve.Points.Add(new FanCurvePoint
+                if (!AppEnvironment.IsSafeMode && !WriteLegacyFanCurvesCore(selected)) return false;
+            }
+            else
+            {
+                if (!TryGetPowerMode(out var power) || (expectedPower.HasValue && expectedPower != power)) return false;
+                foreach (int slot in selected.Keys)
                 {
-                    Temperature = decoded.Temperatures[fan, point],
-                    Duty = decoded.DutyPercent(fan, point),
-                });
+                    if (selected[slot].Points is not { Count: FanCurve.PointCount }) return false;
+                    selected[slot] = selected[slot].Normalized();
+                }
+                if (!AppEnvironment.IsSafeMode && !WriteModernFanCurvesCore(selected, power.ToHardware())) return false;
             }
-            result[fan] = curve;
+            applied = selected;
+            return true;
         }
-        return result.Count > 0 ? result : null;
     }
 
-    private RawFanTable?[]? ReadFanTablesRaw()
+    // Packages 40/42 return two blocks at 0 and 128. Packages 41/43 expect them at 16 and
+    // 128. Preserve the entire sibling block, including a confirmed all-zero absent channel.
+    private static bool TryReadFanPair(int first, out byte[] payload)
     {
-        lock (_hardwareWriteGate) { return ReadFanTablesRawCore(); }
+        if (!DchuProtocol.TryPackage(40 + first, null, out payload)) return false;
+        Array.Copy(payload, 0, payload, 16, FanTableNative.TableSize);
+        Array.Clear(payload, 0, 16);
+        Array.Clear(payload, 240, 16);
+        return DchuProtocolRulesNative.ValidateFanTablePair(payload);
     }
 
-    private RawFanTable?[]? ReadFanTablesRawCore()
+    private static bool WriteModernFanCurvesCore(Dictionary<int, FanCurve> curves, byte power)
     {
-        if (!DchuProtocol.TryPackage(40, null, out var f12)) return null;
-        byte[] f34 = new byte[256];
-        if (Capabilities.FanCount >= 3 || (Capabilities.FanChannelMask & 0x0C) != 0)
-            DchuProtocol.TryPackage(42, null, out f34);
-        var result = new RawFanTable?[4];
-        if (IsValidTable(f12, 0)) result[0] = new RawFanTable { Bytes = f12[..112] };
-        if (IsValidTable(f12, 128)) result[1] = new RawFanTable { Bytes = f12.Skip(128).Take(112).ToArray() };
-        if (IsValidTable(f34, 0)) result[2] = new RawFanTable { Bytes = f34[..112] };
-        if (IsValidTable(f34, 128)) result[3] = new RawFanTable { Bytes = f34.Skip(128).Take(112).ToArray() };
-        return result;
-    }
-
-    private static bool IsValidTable(byte[] data, int offset = 0) => FanTableNative.IsValidTable(data, offset);
-    private static bool IsValidTable(byte[] table) => table.Length >= FanTableNative.TableSize && FanTableNative.IsValidTable(table, 0);
-
-    /// <summary>
-    /// Writes custom fan curves using the verified Clevo/Insyde 10-level RPM table layout:
-    /// table[0] = 128 + fanIndex * 16 + power mode, rising/falling temperatures at 22..31 and
-    /// 32..41, falling/rising RPMs (u16 BE) at 42..61 and 62..81, edit markers at 82..111.
-    /// </summary>
-    public bool WriteFanCurves(IReadOnlyDictionary<int, FanCurve> curves)
-    {
-        lock (_hardwareWriteGate) { return WriteFanCurvesCore(curves); }
-    }
-
-    private bool WriteFanCurvesCore(IReadOnlyDictionary<int, FanCurve> curves)
-    {
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasFanControl || curves.Count == 0) return false;
-        if (GetFanMode() != FanMode.Custom)
+        var pairs = new List<(int First, byte[] Before, byte[] After)>(2);
+        for (int first = 0; first < 4; first += 2)
         {
-            AppEnvironment.Log("Fan curve write rejected: EC is not in Custom fan mode");
-            return false;
-        }
-        if (Capabilities.HasLegacyFanTable) return WriteLegacyFanCurvesCore(curves);
-        var raw = ReadFanTablesRaw();
-        if (raw is null) return false;
-        var tables = new byte[4][];
-        var modified = new bool[4];
-        byte powerModeId = GetPowerMode().ToHardware();
-        for (int i = 0; i < 4; i++)
-        {
-            tables[i] = raw[i]?.Bytes.ToArray() ?? new byte[112];
-            if (!curves.TryGetValue(i, out var curve) || curve is null) continue;
-            if (raw[i] is null) continue; // fan table not present on this device
-            var normalized = curve.Normalized();
-            if (normalized.Points.Count < FanCurve.PointCount)
+            if (!curves.ContainsKey(first) && !curves.ContainsKey(first + 1)) continue;
+            if (!TryReadFanPair(first, out var before)) return false;
+            var after = (byte[])before.Clone();
+            for (int slot = first; slot < first + 2; slot++)
             {
-                AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} has fewer than {FanCurve.PointCount} points");
-                return false;
+                if (!curves.TryGetValue(slot, out var curve)) continue;
+                int offset = slot == first ? 16 : 128;
+                if (!FanTableNative.IsValidTable(before, offset)) return false;
+                var table = before[offset..(offset + FanTableNative.TableSize)];
+                if (FanTableNative.ApplyCurve(table, slot, power,
+                        curve.Points.Select(p => p.Temperature).ToArray(),
+                        curve.Points.Select(p => p.Duty).ToArray()) != 0) return false;
+                table.CopyTo(after, offset);
             }
-            var temperatures = new int[FanCurve.PointCount];
-            var duties = new int[FanCurve.PointCount];
-            for (int j = 0; j < FanCurve.PointCount; j++)
-            {
-                temperatures[j] = normalized.Points[j].Temperature;
-                duties[j] = normalized.Points[j].Duty;
-            }
-            int applied = FanTableNative.ApplyCurve(tables[i], i, powerModeId, temperatures, duties);
-            if (applied != 0)
-            {
-                if (applied == FanTableNative.InvalidTemperatures)
-                    AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} temperatures must be strictly increasing within 0-100°C");
-                else
-                    AppEnvironment.Log($"Fan curve write rejected: fan {i + 1} table encoding failed ({applied})");
-                return false;
-            }
-            modified[i] = true;
+            if (!DchuProtocolRulesNative.ValidateFanTablePair(after)) return false;
+            if (!after.AsSpan().SequenceEqual(before)) pairs.Add((first, before, after));
         }
-        if (!modified.Any(m => m)) return false;
 
-        bool need12 = modified[0] || modified[1];
-        bool need34 = modified[2] || modified[3];
-        byte[] BuildFanPayload(int a, int b)
+        static bool Matches(int first, byte[] expected) =>
+            TryReadFanPair(first, out var actual) && actual.AsSpan().SequenceEqual(expected);
+
+        int attempted = 0;
+        foreach (var pair in pairs)
         {
-            var payload = new byte[256];
-            if (raw[a] is not null) Array.Copy(raw[a]!.Bytes, 0, payload, 16, 112);
-            if (raw[b] is not null) Array.Copy(raw[b]!.Bytes, 0, payload, 128, 112);
-            return payload;
-        }
-        var payload12 = need12 ? BuildFanPayload(0, 1) : null;
-        var payload34 = need34 ? BuildFanPayload(2, 3) : null;
-        bool ok12 = true, ok34 = true;
-        if (need12)
-        {
-            var write12 = new byte[256];
-            Array.Copy(tables[0], 0, write12, 16, 112);
-            Array.Copy(tables[1], 0, write12, 128, 112);
-            ok12 = DchuProtocol.TryPackage(41, write12, out _);
-        }
-        if (need34)
-        {
-            var write34 = new byte[256];
-            Array.Copy(tables[2], 0, write34, 16, 112);
-            Array.Copy(tables[3], 0, write34, 128, 112);
-            ok34 = DchuProtocol.TryPackage(43, write34, out _);
-        }
-        bool RollbackFanTables(bool attempt12, bool attempt34)
-        {
+            attempted++;
+            if (DchuProtocol.TryPackage(41 + pair.First, pair.After, out _) && Matches(pair.First, pair.After)) continue;
+            // A failure can happen after transmission. Verify the failed pair too.
             bool restored = true;
-            if (attempt12 && payload12 is not null) restored &= DchuProtocol.TryPackage(41, payload12, out _);
-            if (attempt34 && payload34 is not null) restored &= DchuProtocol.TryPackage(43, payload34, out _);
-            return restored;
-        }
-        if (!(ok12 && ok34))
-        {
-            bool restored = RollbackFanTables(ok12 && need12, ok34 && need34);
-            AppEnvironment.Log($"Fan curve write failed: package41={ok12} package43={ok34} rollback={(restored ? "ok" : "failed")}");
-            return false;
-        }
-        var readBack = ReadFanTablesRaw();
-        if (readBack is null)
-        {
-            bool restored = RollbackFanTables(need12, need34);
-            AppEnvironment.Log($"Fan curve write verification failed: table read unavailable, rollback={(restored ? "ok" : "failed")}");
-            return false;
-        }
-        for (int i = 0; i < 4; i++)
-        {
-            if (!modified[i]) continue;
-            if (readBack[i] is null || !readBack[i]!.Bytes.AsSpan().SequenceEqual(tables[i]))
+            for (int i = attempted - 1; i >= 0; i--)
             {
-                bool restored = RollbackFanTables(need12, need34);
-                AppEnvironment.Log($"Fan curve write verification failed: fan {i + 1} readback differs, rollback={(restored ? "ok" : "failed")}");
-                return false;
+                var original = pairs[i];
+                DchuProtocol.TryPackage(41 + original.First, original.Before, out _);
+                restored &= Matches(original.First, original.Before);
             }
+            AppEnvironment.Log($"Fan curve package {41 + pair.First} failed; rollback verified={restored}");
+            return false;
         }
         return true;
     }
 
-    /// <summary>
-    /// Compatibility fallback: writes the classic 4-point fan curve via command 14.
-    /// Only middle points (T2/D2, T3/D3) and the R2 slope are sent; T1/T4 stay EC-owned.
-    /// The EC replaces the whole table, so live channels are merged and absent ones skipped.
-    /// </summary>
-    private bool WriteLegacyFanCurvesCore(IReadOnlyDictionary<int, FanCurve> curves)
+    private static bool TryReadLegacyTable(out LegacyFanNative.DecodedCurves table)
     {
-        if (!DchuProtocol.TryGetBuffer(13, out var before) || !LegacyFanNative.TryDecode(before, out var current))
-        {
-            AppEnvironment.Log("Legacy fan curve write failed: command 13 read unavailable");
-            return false;
-        }
-        var temps = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
+        if (DchuProtocol.TryGetBuffer(13, out var bytes)) return LegacyFanNative.TryDecode(bytes, out table);
+        table = null!;
+        return false;
+    }
+
+    /// <summary>Command 14 replaces the whole set. Edit T2/D2/T3/D3 only, using live command 13 endpoints.</summary>
+    private static bool WriteLegacyFanCurvesCore(Dictionary<int, FanCurve> curves)
+    {
+        if (!TryReadLegacyTable(out var current) || !current.TryBuildRestorePayload(out var restore) ||
+            !DchuProtocolRulesNative.ValidateSetData(14, restore, restore.Length)) return false;
+
+        var temperatures = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
         var duties = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
-        var present = new bool[LegacyFanNative.ChannelCount];
-        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
+        var edited = new bool[LegacyFanNative.ChannelCount];
+        foreach (int slot in curves.Keys)
         {
-            present[fan] = current.Present[fan];
-            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
-            {
-                temps[fan, point] = current.Temperatures[fan, point];
-                duties[fan, point] = current.DutyPercent(fan, point);
-            }
-        }
-        var originalTemps = (int[,])temps.Clone();
-        var originalDuties = (int[,])duties.Clone();
-        var originalPresent = (bool[])present.Clone();
-        var modified = new bool[LegacyFanNative.ChannelCount];
-        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
-        {
-            if (!curves.TryGetValue(fan, out var curve) || curve is null) continue;
-            if (!current.Present[fan]) continue; // channel absent in the EC table; leave it alone
-            var normalized = curve.NormalizeLegacy();
-            if (normalized is null)
-            {
-                AppEnvironment.Log($"Legacy fan curve write rejected: fan {fan + 1} needs 4 points with T2 < T3 and non-decreasing duties");
+            if (!current.Present[slot] || curves[slot].WithLegacyEndpoints(current.Curve(slot)) is not { } merged)
                 return false;
-            }
-            for (int point = 0; point < FanCurve.LegacyPointCount; point++)
+            curves[slot] = merged;
+            edited[slot] = true;
+            for (int i = 1; i <= 2; i++)
             {
-                temps[fan, point] = normalized.Points[point].Temperature;
-                duties[fan, point] = normalized.Points[point].Duty;
+                temperatures[slot, i] = merged.Points[i].Temperature;
+                duties[slot, i] = merged.Points[i].Duty;
             }
-            modified[fan] = true;
         }
-        if (!modified.Any(m => m)) return false;
-        if (!LegacyFanNative.TryEncode(temps, duties, present, out var payload, out var encodeError))
+        if (!LegacyFanNative.TryEncode(temperatures, duties, edited, out var changes, out _)) return false;
+        var payload = (byte[])restore.Clone();
+        foreach (int slot in curves.Keys)
         {
-            AppEnvironment.Log($"Legacy fan curve write rejected: encode error {encodeError}");
-            return false;
+            current.PreserveRawDuties(changes, slot, duties[slot, 1], duties[slot, 2]);
+            int pos = 2 + slot * 4, slope = 16 + slot * 6;
+            Array.Copy(changes, pos, payload, pos, 4);
+            Array.Copy(changes, slope, payload, slope, 2);
         }
-        byte[]? restorePayload = LegacyFanNative.TryEncode(originalTemps, originalDuties, originalPresent, out var restore, out _)
-            ? restore : null;
-        if (!DchuProtocol.TrySetData(14, payload, 256))
-        {
-            AppEnvironment.Log("Legacy fan curve write failed: command 14 rejected");
-            return false;
-        }
-        if (!DchuProtocol.TryGetBuffer(13, out var after) || !LegacyFanNative.TryDecode(after, out var readBack))
-        {
-            bool restored = restorePayload is not null && DchuProtocol.TrySetData(14, restorePayload, 256);
-            AppEnvironment.Log($"Legacy fan curve write verification failed: readback unavailable, rollback={(restored ? "ok" : "failed")}");
-            return false;
-        }
-        for (int fan = 0; fan < LegacyFanNative.ChannelCount; fan++)
-        {
-            if (!present[fan]) continue;
-            int writeBase = 2 + fan * 4;
-            bool matches = readBack.Temperatures[fan, 1] == payload[writeBase]
-                && readBack.DutiesRaw[fan, 1] == payload[writeBase + 1]
-                && readBack.Temperatures[fan, 2] == payload[writeBase + 2]
-                && readBack.DutiesRaw[fan, 2] == payload[writeBase + 3];
-            if (matches) continue;
-            bool restored = restorePayload is not null && DchuProtocol.TrySetData(14, restorePayload, 256);
-            AppEnvironment.Log($"Legacy fan curve write verification failed: fan {fan + 1} readback differs, rollback={(restored ? "ok" : "failed")}");
-            return false;
-        }
-        return true;
+        if (payload.AsSpan().SequenceEqual(restore)) return true;
+        if (DchuProtocol.TrySetData(14, payload, payload.Length) && TryReadLegacyTable(out var result) &&
+            result.Matches(payload, current)) return true;
+
+        DchuProtocol.TrySetData(14, restore, restore.Length);
+        bool restored = TryReadLegacyTable(out var readBack) && readBack.Matches(restore, current);
+        AppEnvironment.Log($"Legacy fan curve command 14 failed; rollback verified={restored}");
+        return false;
     }
 }

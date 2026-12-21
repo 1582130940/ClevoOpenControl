@@ -27,7 +27,12 @@ public sealed class FanCurve
     /// <summary>At and above this temperature the curve is pinned to 100% duty.</summary>
     public const int ThermalFullDutyC = 90;
 
-    public List<FanCurvePoint> Points { get; set; } = CreateDefaultPoints();
+    public List<FanCurvePoint> Points { get; set; }
+
+    public FanCurve() : this(CreateDefaultPoints()) { }
+
+    // Do not allocate a ten-point native template just to replace it with legacy/live points.
+    public FanCurve(List<FanCurvePoint> points) => Points = points;
 
     /// <summary>
     /// Built-in smooth template: 20% minimum keeps both fans spinning quietly and avoids the
@@ -72,12 +77,9 @@ public sealed class FanCurve
     public FanCurve Clone()
     {
         var points = Points ?? [];
-        return new FanCurve
-        {
-            Points = points.Select(p => p is null
-                ? new FanCurvePoint()
-                : new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList(),
-        };
+        return new FanCurve(points.Select(p => p is null
+            ? new FanCurvePoint()
+            : new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList());
     }
 
     /// <summary>
@@ -88,14 +90,8 @@ public sealed class FanCurve
     public FanCurve Normalized()
     {
         var source = Points ?? [];
-        var points = new List<FanCurvePoint>(source.Count);
-        foreach (var p in source)
-        {
-            points.Add(p is null
-                ? new FanCurvePoint()
-                : new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty });
-        }
-        return new FanCurve { Points = FanCurveNative.Normalize(points).ToList() };
+        var points = source.Any(p => p is null) ? Clone().Points : source;
+        return new FanCurve(FanCurveNative.Normalize(points).ToList());
     }
 
     /// <summary>
@@ -117,13 +113,8 @@ public sealed class FanCurve
     public double Evaluate(double temperatureC)
     {
         var source = Points ?? [];
-        var points = new List<FanCurvePoint>(source.Count);
-        foreach (var p in source)
-        {
-            if (p is not null)
-                points.Add(new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty });
-        }
-        return FanCurveNative.Evaluate(points, temperatureC);
+        return FanCurveNative.Evaluate(source.Any(p => p is null) ? source.Where(p => p is not null).ToList() : source,
+            temperatureC);
     }
 
     /// <summary>
@@ -147,7 +138,15 @@ public sealed class FanCurve
         if (points[0].Temperature > 0 && points[1].Temperature <= points[0].Temperature) return null;
         if (points[3].Temperature > 0 && points[2].Temperature >= points[3].Temperature) return null;
         if (points[2].Duty < points[1].Duty) return null;
-        return new FanCurve { Points = points };
+        return new FanCurve(points);
+    }
+
+    /// <summary>Command 14 cannot change endpoints. Validate T2/T3 against this EC, not the saved template.</summary>
+    public FanCurve? WithLegacyEndpoints(FanCurve live)
+    {
+        if (Points is not { Count: LegacyPointCount } || live?.Points is not { Count: LegacyPointCount } ||
+            Points[1] is null || Points[2] is null || live.Points[0] is null || live.Points[3] is null) return null;
+        return new FanCurve([live.Points[0], Points[1], Points[2], live.Points[3]]).NormalizeLegacy();
     }
 
     /// <summary>
@@ -156,29 +155,20 @@ public sealed class FanCurve
     /// </summary>
     public double EvaluateLegacyLinear(double temperatureC)
     {
-        var points = (Points ?? [])
-            .Where(p => p is not null)
-            .Select(p => new FanCurvePoint { Temperature = Math.Clamp(p.Temperature, 0, MaxTemperatureC), Duty = Math.Clamp(p.Duty, 0, 100) })
-            .ToList();
-        // A zero temperature on an endpoint is the EC's "not populated" marker; ignore it
-        // when real curve points exist.
-        var populated = points.Where(p => p.Temperature > 0).OrderBy(p => p.Temperature).ToList();
-        if (populated.Count > 0) points = populated;
-        else points = points.OrderBy(p => p.Temperature).ToList();
-        if (points.Count == 0) return 0;
-        if (temperatureC <= points[0].Temperature) return points[0].Duty;
-        if (temperatureC >= points[^1].Temperature) return points[^1].Duty;
-        for (int i = 1; i < points.Count; i++)
+        // Locate the bracketing pair directly. This is also used while editing invalid or
+        // temporarily unsorted points, and does not need an allocation per preview sample.
+        FanCurvePoint? below = null, above = null;
+        if (Points is null) return 0;
+        foreach (var point in Points)
         {
-            if (temperatureC > points[i].Temperature) continue;
-            var a = points[i - 1];
-            var b = points[i];
-            int span = b.Temperature - a.Temperature;
-            if (span <= 0) return b.Duty;
-            double t = (temperatureC - a.Temperature) / span;
-            return Math.Clamp(a.Duty + (b.Duty - a.Duty) * t, 0, 100);
+            if (point is null || point.Temperature <= 0) continue; // unpopulated EC endpoint
+            if (point.Temperature <= temperatureC && (below is null || point.Temperature > below.Temperature)) below = point;
+            if (point.Temperature >= temperatureC && (above is null || point.Temperature < above.Temperature)) above = point;
         }
-        return points[^1].Duty;
+        if (below is null) return Math.Clamp(above?.Duty ?? 0, 0, 100);
+        if (above is null || above.Temperature == below.Temperature) return Math.Clamp(below.Duty, 0, 100);
+        double t = (temperatureC - below.Temperature) / (above.Temperature - below.Temperature);
+        return Math.Clamp(below.Duty + (above.Duty - below.Duty) * t, 0, 100);
     }
 }
 

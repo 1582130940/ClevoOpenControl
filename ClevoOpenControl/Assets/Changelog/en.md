@@ -1,3 +1,6 @@
+## 0.0.5.13
+- Preserve classic fan endpoints and unchanged duty bytes. Check the live Custom mode before writing curves and stop mode changes if manual control cannot be released.
+
 ## 0.0.5.12
 - Add separate AC and battery sliders and numeric inputs for each core class. Show both values when processor state or core parking is mixed.
 - Compare saved DCHU limits, firmware reports and read-only register values in one card.
