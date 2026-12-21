@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
 
@@ -41,6 +42,14 @@ internal static class LegacyFanNative
         public bool[] Present { get; } = new bool[ChannelCount];
 
         public int DutyPercent(int fan, int point) => RawToPercent(DutiesRaw[fan, point]);
+
+        public FanCurve Curve(int fan)
+        {
+            var points = new List<FanCurvePoint>(PointCount);
+            for (int i = 0; i < PointCount; i++)
+                points.Add(new FanCurvePoint { Temperature = Temperatures[fan, i], Duty = DutyPercent(fan, i) });
+            return new FanCurve { Points = points };
+        }
     }
 
     internal static int RawToPercent(int raw) => (raw * 100 + 127) / 255;
