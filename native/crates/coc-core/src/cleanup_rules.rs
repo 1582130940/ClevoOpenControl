@@ -1,294 +1,188 @@
-//! Pure Control Center cleanup matching rules: process name sets, CC tree path checks,
-//! uninstall/product name classification and install-directory checks. Process/registry/file
-//! operations stay managed.
+//! Pure matching rules. A process name is a cheap candidate filter, not permission to kill.
+//! The caller must verify product ownership, actual install roots, and reject reparse points.
 
 pub const CC_PROCESS_NAMES: [&str; 22] = [
-    "CC40",
-    "CC30",
-    "ControlCenter30",
-    "ControlCenter",
-    "FanSpeedSetting",
-    "LedKeyboardSetting",
-    "KB_Perkey",
-    "BatteryPackUtility",
-    "BatteryUtility",
-    "EnergySave",
-    "FnKey",
-    "LaunchFnkey",
-    "COUWP",
-    "Flexikey",
-    "CPUOC_BG",
-    "CPU_OC",
-    "GPUOverclocking",
-    "GPUOC",
-    "perkeyhook",
-    "CClnk",
-    "WakePanelUp_Hook",
-    "HkeyTray",
+    "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
+    "KB_Perkey", "BatteryPackUtility", "BatteryUtility", "EnergySave", "FnKey", "LaunchFnkey",
+    "COUWP", "Flexikey", "CPUOC_BG", "CPU_OC", "GPUOverclocking", "GPUOC", "perkeyhook", "CClnk",
+    "WakePanelUp_Hook", "HkeyTray",
 ];
 
 pub const KEEP_PROCESS_NAMES: [&str; 9] = [
-    "ClevoOpenControl",
-    "ClevoOpenControl.SetupHelper",
-    "DCHUService",
-    "CCDCHUService",
-    "HKClipSvc",
-    "explorer",
-    "dwm",
-    "csrss",
-    "winlogon",
+    "ClevoOpenControl", "ClevoOpenControl.SetupHelper", "DCHUService", "CCDCHUService", "HKClipSvc",
+    "explorer", "dwm", "csrss", "winlogon",
 ];
 
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    let haystack = haystack.as_bytes();
-    let needle = needle.as_bytes();
-    if needle.len() > haystack.len() {
-        return false;
-    }
-    for start in 0..=haystack.len() - needle.len() {
-        if haystack[start..start + needle.len()]
-            .iter()
-            .zip(needle.iter())
-            .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase())
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
-    let text = text.as_bytes();
-    let prefix = prefix.as_bytes();
-    text.len() >= prefix.len()
-        && text[..prefix.len()]
-            .iter()
-            .zip(prefix.iter())
-            .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase())
+fn one_of(text: &str, names: &[&str]) -> bool {
+    names.iter().any(|name| text.eq_ignore_ascii_case(name))
 }
 
 pub fn is_cc_process_name(name: &str) -> bool {
-    CC_PROCESS_NAMES
-        .iter()
-        .any(|known| name.eq_ignore_ascii_case(known))
+    one_of(name, &CC_PROCESS_NAMES)
 }
 
 pub fn is_keep_process_name(name: &str) -> bool {
-    KEEP_PROCESS_NAMES
-        .iter()
-        .any(|known| name.eq_ignore_ascii_case(known))
+    one_of(name, &KEEP_PROCESS_NAMES) || name.to_ascii_lowercase().starts_with("clevoopencontrol.")
 }
 
-/// True for executables inside the Control Center install folder or CLEVOCO AppX package tree.
+// Keep in sync with CcCleanupService's AppX allowlist. An unrelated CLEVOCO package
+// (in particular a driver component) is not a Control Center package.
+fn is_cc_package_dir(dir: &str) -> bool {
+    let fields: Vec<_> = dir.split('_').collect();
+    fields.len() == 5
+        && one_of(fields[0], &[
+            "CLEVOCO.FnhotkeysandOSD", "CLEVOCO.ControlCenter", "CLEVOCO.ControlCenter3.0",
+            "CLEVOCO.ControlCenter4.0", "CLEVOCO.CC30", "CLEVOCO.CC40", "CLEVOCO.FanSpeedSetting",
+            "CLEVOCO.LEDKeyboardSetting", "CLEVOCO.BatteryPackUtility", "CLEVOCO.BatteryUtility",
+            "CLEVOCO.Flexikey", "CLEVOCO.EnergySave", "CLEVOCO.GPUOverclocking",
+            "CLEVOCO.CPUOverclocking", "Clevo.ControlCenter", "ControlCenter",
+        ])
+        && fields[1].split('.').count() == 4
+        && fields[1].split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        && one_of(fields[2], &["x64", "x86", "arm64", "neutral"])
+        && fields[3].is_empty()
+        && fields[4].eq_ignore_ascii_case("6h6z29zh29qx0")
+}
+
+fn is_local_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":\\"
+        && path[3..].split('\\').all(|part| {
+            !part.is_empty() && !part.ends_with(['.', ' '])
+                && !part.contains([':', '/', '"', '*', '?', '<', '>', '|', '\0'])
+        })
+}
+
+/// Only direct Program Files install roots and known, publisher-qualified WindowsApps packages.
+/// Neither a keyword in an argument nor an unrelated executable inside a CC tree is sufficient.
 pub fn is_cc_tree_path(path: &str) -> bool {
-    contains_ignore_ascii_case(path, "\\ControlCenter\\")
-        || contains_ignore_ascii_case(path, "\\WindowsApps\\CLEVOCO.")
-        || contains_ignore_ascii_case(path, "\\CLEVOCO.")
+    if !is_local_path(path) {
+        return false;
+    }
+    let mut parts = path[3..].split('\\');
+    let root = parts.next().unwrap_or_default();
+    let folder = parts.next().unwrap_or_default();
+    if !one_of(root, &["Program Files", "Program Files (x86)"]) {
+        return false;
+    }
+    if folder.eq_ignore_ascii_case("WindowsApps") {
+        if !is_cc_package_dir(parts.next().unwrap_or_default()) {
+            return false;
+        }
+    } else if !folder.eq_ignore_ascii_case("ControlCenter") {
+        return false;
+    }
+    let file = parts.next_back().unwrap_or_default();
+    if parts.any(|part| {
+        let part = part.to_ascii_lowercase();
+        part.contains("dchuservice") || part.starts_with("clevoopencontrol") || part.starts_with("clevo open control")
+    }) {
+        return false;
+    }
+    match file.rsplit_once('.') {
+        Some((name, ext)) => ext.eq_ignore_ascii_case("exe") && is_cc_process_name(name),
+        None => false,
+    }
 }
 
-/// Matches uninstall-registry entries whose display name/publisher identifies Control Center.
-pub fn is_control_center_entry(display: &str, publisher: &str) -> bool {
-    if contains_ignore_ascii_case(display, "Clevo Open Control") {
-        return false;
-    }
-    if contains_ignore_ascii_case(display, "Killer") || contains_ignore_ascii_case(publisher, "Rivet") {
-        return false;
-    }
-    if contains_ignore_ascii_case(display, "Fn hotkeys") || contains_ignore_ascii_case(display, "FnKeyPack") {
+fn known_display(display: &str) -> bool {
+    let display = display.trim().to_ascii_lowercase();
+    let name = display.strip_prefix("clevo ").unwrap_or(&display);
+    if matches!(name, "fn hotkeys and osd" | "fn hot keys and osd" | "fnkeypack") {
         return true;
     }
-    if contains_ignore_ascii_case(display, "ControlCenter") {
-        return true;
-    }
-    contains_ignore_ascii_case(display, "Control Center")
-        && (contains_ignore_ascii_case(publisher, "Control Center")
-            || contains_ignore_ascii_case(publisher, "Clevo"))
-}
-
-/// Matches product display names for orphaned MSI registration cleanup.
-pub fn is_control_center_product_name(name: &str) -> bool {
-    if name.trim().is_empty() {
+    let Some(suffix) = name.strip_prefix("control center").or_else(|| name.strip_prefix("controlcenter")) else {
         return false;
-    }
-    if contains_ignore_ascii_case(name, "Clevo Open Control") {
-        return false;
-    }
-    if contains_ignore_ascii_case(name, "Killer") {
-        return false;
-    }
-    contains_ignore_ascii_case(name, "ControlCenter")
-        || contains_ignore_ascii_case(name, "Control Center")
-        || contains_ignore_ascii_case(name, "Fn hotkeys")
-        || contains_ignore_ascii_case(name, "FnKeyPack")
-}
-
-/// True when the normalized install directory is directly under Program Files or Program Files
-/// (x86) and its folder name contains "ControlCenter".
-pub fn looks_like_cc_install_dir(full_path: &str, program_files: &str, program_files_x86: &str) -> bool {
-    if full_path.is_empty() || full_path.chars().count() < 4 {
-        return false;
-    }
-    let under_program_files = {
-        let pf = format!("{}\\", program_files);
-        let pfx = format!("{}\\", program_files_x86);
-        starts_with_ignore_ascii_case(full_path, &pf) || starts_with_ignore_ascii_case(full_path, &pfx)
     };
-    if !under_program_files {
-        return false;
+    let suffix = suffix.strip_prefix(' ').unwrap_or(suffix);
+    if matches!(suffix, "" | "package") {
+        return true;
     }
-    let file_name = full_path
-        .rsplit(|c| c == '\\' || c == '/')
-        .next()
-        .unwrap_or(full_path);
-    contains_ignore_ascii_case(file_name, "ControlCenter")
+    let (version, package) = suffix.split_once(' ').unwrap_or((suffix, ""));
+    matches!(version, "2.0" | "3.0" | "4.0")
+        && (matches!(package, "" | "package") || package.strip_prefix("package v").is_some_and(|v| {
+            v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }))
 }
 
-fn file_stem(path: &str) -> &str {
-    let base = path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path);
-    match base.rfind('.') {
-        Some(index) => &base[..index],
-        None => base,
-    }
+/// Display names alone never authorize an uninstall, including FnKeyPack and ControlCenter.
+pub fn is_control_center_entry(display: &str, publisher: &str) -> bool {
+    one_of(publisher.trim(), &[
+        // Explicit legal-name variants only. Do not strip arbitrary punctuation or
+        // accept a vendor prefix (e.g. "Clevo CO.,LTD. Software").
+        "Clevo", "CLEVO CO.", "CLEVO CORP.", "CLEVO CORPORATION",
+        "CLEVO CO., LTD.", "CLEVO CO.,LTD.", "CLEVO CO., LTD", "CLEVO CO.,LTD",
+        "CLEVO CO. LTD.", "CLEVO CO. LTD", "CLEVO CO LTD.", "CLEVO CO LTD",
+    ]) && known_display(display)
 }
 
-/// Splits a registry uninstall command line into executable and arguments. Quoted
-/// executables keep spaces; unquoted command lines split on the first space.
+/// A name-only hint must carry the vendor. Never use this for Installer registry deletion.
+pub fn is_control_center_product_name(name: &str) -> bool {
+    name.trim().to_ascii_lowercase().starts_with("clevo ") && known_display(name)
+}
+
+pub fn looks_like_cc_install_dir(full_path: &str, program_files: &str, program_files_x86: &str) -> bool {
+    is_local_path(full_path) && full_path.rsplit_once('\\').is_some_and(|(parent, leaf)| {
+        leaf.eq_ignore_ascii_case("ControlCenter") && one_of(parent, &[program_files, program_files_x86])
+    })
+}
+
 pub fn split_command_line(command_line: &str) -> (String, String) {
     let line = command_line.trim();
-    if line.is_empty() {
+    if let Some(quoted) = line.strip_prefix('"') {
+        if let Some((exe, args)) = quoted.split_once('"') {
+            if args.is_empty() || args.starts_with(char::is_whitespace) {
+                return (exe.to_string(), args.trim().to_string());
+            }
+        }
         return (String::new(), String::new());
     }
-    if line.starts_with('"') {
-        let bytes = line.as_bytes();
-        match bytes[1..].iter().position(|&b| b == b'"') {
-            Some(relative) => {
-                let end = 1 + relative;
-                (line[1..end].to_string(), line[end + 1..].trim().to_string())
-            }
-            None => (line.trim_matches('"').to_string(), String::new()),
-        }
-    } else {
-        match line.find(' ') {
-            Some(space) => (line[..space].to_string(), line[space + 1..].trim().to_string()),
-            None => (line.to_string(), String::new()),
-        }
-    }
+    let (exe, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    (exe.to_string(), args.trim().to_string())
 }
 
-fn replace_msi_install_flag(args: &str) -> String {
-    let chars: Vec<char> = args.chars().collect();
-    let mut out = String::with_capacity(args.len());
-    let mut i = 0usize;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '/'
-            && i + 1 < chars.len()
-            && chars[i + 1].eq_ignore_ascii_case(&'i')
-            && (i == 0 || chars[i - 1].is_whitespace())
-            && (i + 2 == chars.len() || chars[i + 2].is_whitespace() || chars[i + 2] == '{')
-        {
-            out.push('/');
-            out.push('X');
-            i += 2;
-            continue;
-        }
-        out.push(c);
-        i += 1;
-    }
-    out
+fn valid_product_code(code: &str) -> bool {
+    code.len() == 38 && code != "{00000000-0000-0000-0000-000000000000}"
+        && code.bytes().enumerate().all(|(i, b)| match i {
+            0 => b == b'{',
+            37 => b == b'}',
+            9 | 14 | 19 | 24 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn has_msi_quiet_flag(args: &str) -> bool {
-    let chars: Vec<char> = args.chars().collect();
-    let mut i = 0usize;
-    while i + 1 < chars.len() {
-        if chars[i] == '/' && chars[i + 1].eq_ignore_ascii_case(&'q') {
-            let mut after = i + 2;
-            if after < chars.len()
-                && matches!(chars[after].to_ascii_lowercase(), 'n' | 'b' | 'r' | 'f')
-            {
-                after += 1;
-            }
-            if after == chars.len() || !is_word_char(chars[after]) {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
-/// Normalizes msiexec arguments: switches /I to /X, defaults to /qn and appends /norestart.
-pub fn normalize_msi_args(exe: &str, args: &str, product_code: &str) -> String {
-    if !file_stem(exe).eq_ignore_ascii_case("msiexec") {
-        return args.to_string();
-    }
-    let mut a = args.to_string();
-    if a.trim().is_empty() && !product_code.is_empty() {
-        a = format!("/x {}", product_code);
-    }
-    a = replace_msi_install_flag(&a);
-    if !has_msi_quiet_flag(&a) {
-        a.push_str(" /qn");
-    }
-    if !contains_ignore_ascii_case(&a, "/norestart") {
-        a.push_str(" /norestart");
-    }
-    a.trim().to_string()
-}
-
-/// Builds the quiet uninstall command for a Control Center registry entry.
+/// MSI commands are constructed only from the caller-verified product code. In particular
+/// never inherit a different product, transform, property, or executable from UninstallString.
 pub fn build_uninstall_command(
     quiet_uninstall: &str,
     uninstall: &str,
     product_code: &str,
     is_msi: bool,
 ) -> (String, String) {
-    if !quiet_uninstall.trim().is_empty() {
-        let (exe, args) = split_command_line(quiet_uninstall.trim());
-        if !exe.is_empty() {
-            let normalized = normalize_msi_args(&exe, &args, product_code);
-            return (exe, normalized);
-        }
+    if is_msi {
+        return if valid_product_code(product_code) {
+            ("msiexec.exe".to_string(), format!("/x {product_code} /qn /norestart"))
+        } else {
+            (String::new(), String::new())
+        };
     }
-    if !uninstall.trim().is_empty() {
-        let (exe, args) = split_command_line(uninstall.trim());
-        if !exe.is_empty() {
-            let name = file_stem(&exe);
-            if name.eq_ignore_ascii_case("msiexec") {
-                let normalized = normalize_msi_args(&exe, &args, product_code);
-                return (exe, normalized);
-            }
-            if starts_with_ignore_ascii_case(name, "unins") {
-                return (
-                    exe,
-                    format!("{} /VERYSILENT /NORESTART /SUPPRESSMSGBOXES", args)
-                        .trim()
-                        .to_string(),
-                );
-            }
-            if contains_ignore_ascii_case(name, "uninst") {
-                return (exe, format!("{} /S", args).trim().to_string());
-            }
-            if !is_msi {
-                return (exe, args);
-            }
-        }
+    let quiet = !quiet_uninstall.trim().is_empty();
+    let (exe, args) = split_command_line(if quiet { quiet_uninstall } else { uninstall });
+    let file = exe.rsplit('\\').next().unwrap_or_default().to_ascii_lowercase();
+    if !is_local_path(&exe) || !matches!(file.as_str(), "unins000.exe" | "unins.exe" | "uninstall.exe" | "uninst.exe")
+        || !args.split_whitespace().all(|a| one_of(a, &["/S", "/SILENT", "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/LOG"]))
+    {
+        return (String::new(), String::new());
     }
-    if is_msi && !product_code.is_empty() {
-        return (
-            "msiexec.exe".to_string(),
-            format!("/x {} /qn /norestart", product_code),
-        );
+    if quiet && !args.is_empty() {
+        return (exe, args);
     }
-    (String::new(), String::new())
+    let flags = if matches!(file.as_str(), "unins000.exe" | "unins.exe") {
+        "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES"
+    } else {
+        "/S"
+    };
+    (exe, format!("{args} {flags}").trim().to_string())
 }
 
 #[cfg(test)]
@@ -296,147 +190,101 @@ mod tests {
     use super::*;
 
     #[test]
-    fn process_lists_match() {
-        assert!(is_cc_process_name("CC40"));
+    fn exact_candidates_and_trusted_trees() {
         assert!(is_cc_process_name("controlcenter"));
-        assert!(is_cc_process_name("wakepanelup_hook"));
-        assert!(!is_cc_process_name("notepad"));
         assert!(!is_cc_process_name("CC400"));
-        assert!(is_keep_process_name("ClevoOpenControl"));
+        assert!(is_keep_process_name("ClevoOpenControl.SetupHelper"));
         assert!(is_keep_process_name("ccdchuservice"));
-        assert!(!is_keep_process_name("chrome"));
+        assert!(is_cc_tree_path(r"C:\Program Files (x86)\ControlCenter\CC40.exe"));
+        assert!(is_cc_tree_path(r"C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.1.0.0_x64__6h6z29zh29qx0\FnKey.exe"));
+        for path in [
+            r"C:\Users\Clevo\AppData\ControlCenter\CC40.exe",
+            r"C:\Program Files\AnotherVendor\ControlCenter\ControlCenter.exe",
+            r"C:\Program Files\ControlCenter\..\Other\FnKey.exe",
+            r"C:\Program Files\ControlCenter\Other.exe",
+            r"C:\Program Files\ControlCenter\ClevoOpenControl.exe",
+            r"C:\Program Files\ControlCenter\CCDCHUService.exe",
+            r"C:\Program Files\ControlCenter\FnKey.exe /start",
+            r"C:\Program Files\ControlCenter\FnKey.exe:stream.exe",
+            r"D:\CLEVOCO.test\FnKey.exe",
+            r"C:\Program Files\WindowsApps\CLEVOCO.Unrelated_1.0.0.0_x64__6h6z29zh29qx0\FnKey.exe",
+            r"C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_1.0.0.0_x64__other\FnKey.exe",
+        ] {
+            assert!(!is_cc_tree_path(path), "{path}");
+        }
     }
 
     #[test]
-    fn tree_path_and_entry_rules() {
-        assert!(is_cc_tree_path("C:\\Program Files (x86)\\ControlCenter\\CC40.exe"));
-        assert!(is_cc_tree_path("C:\\Program Files\\WindowsApps\\CLEVOCO.FnhotkeysandOSD_1.0\\app.exe"));
-        assert!(is_cc_tree_path("D:\\CLEVOCO.test\\x.exe"));
-        assert!(!is_cc_tree_path("C:\\Tools\\clevo\\x.exe"));
+    fn require_product_and_publisher() {
         assert!(is_control_center_entry("Control Center 3.0", "Clevo"));
-        assert!(!is_control_center_entry("Control Center 3.0", "Rivet"));
-        assert!(!is_control_center_entry("Clevo Open Control", "Clevo"));
-        assert!(is_control_center_entry("Fn hotkeys and OSD", ""));
-        assert!(!is_control_center_entry("Killer Control Center", "Intel"));
+        assert!(is_control_center_entry("Control Center 3.0 Package v7.102", "CLEVO CO."));
+        assert!(is_control_center_entry("Fn hotkeys and OSD", "clevo"));
         assert!(is_control_center_product_name("Clevo Control Center"));
-        assert!(!is_control_center_product_name("Clevo Open Control"));
-        assert!(!is_control_center_product_name("   "));
+        for (display, publisher) in [
+            ("Example Control Center", "Example Inc"), ("Example Control Center", "Clevo"),
+            ("ControlCenter", "Example Inc"), ("Control Center 3.0", "NotClevo"),
+            ("Control Center", "Control Center"), ("Killer Control Center", "Rivet"),
+            ("Clevo Open Control", "Clevo"), ("FnKeyPack", ""), ("Fn hotkeys and OSD", ""),
+            ("ControlCenter3.0 Backup", "Clevo"), ("Control Center Driver", "Clevo"),
+        ] {
+            assert!(!is_control_center_entry(display, publisher), "{display}");
+            assert!(!is_control_center_product_name(display), "{display}");
+        }
     }
 
     #[test]
-    fn install_dir_rule() {
-        assert!(looks_like_cc_install_dir(
-            "C:\\Program Files (x86)\\ControlCenter",
-            "C:\\Program Files",
-            "C:\\Program Files (x86)"
-        ));
-        assert!(looks_like_cc_install_dir(
-            "C:\\Program Files\\MyControlCenterApp",
-            "C:\\Program Files",
-            "C:\\Program Files (x86)"
-        ));
-        assert!(!looks_like_cc_install_dir(
-            "C:\\Program Files\\Other",
-            "C:\\Program Files",
-            "C:\\Program Files (x86)"
-        ));
-        assert!(!looks_like_cc_install_dir(
-            "D:\\ControlCenter",
-            "C:\\Program Files",
-            "C:\\Program Files (x86)"
-        ));
+    fn publisher_variants_do_not_match_another_company() {
+        for publisher in [" CLEVO CO.,LTD. ", "Clevo Co., Ltd.", "clevo co.,ltd", "CLEVO CO. LTD.", "Clevo Co Ltd"] {
+            assert!(is_control_center_entry("ControlCenter3.0", publisher), "{publisher}");
+            assert!(!is_control_center_entry("Control Center Driver", publisher));
+        }
+        for publisher in ["", "CLEVOCO", "CLEVO CO.,LTD. Software", "Not CLEVO CO., LTD.",
+                          "Clevo Europe", "CLEVO CO.,LTD.\0", "CLEVO & Other Co., Ltd."] {
+            assert!(!is_control_center_entry("Clevo Control Center", publisher), "{publisher}");
+        }
     }
 
     #[test]
-    fn command_line_splitting() {
-        assert_eq!(
-            split_command_line("  \"C:\\Program Files\\CC\\unins000.exe\" /S  "),
-            ("C:\\Program Files\\CC\\unins000.exe".to_string(), "/S".to_string())
-        );
-        assert_eq!(
-            split_command_line("msiexec.exe /x {ABC}"),
-            ("msiexec.exe".to_string(), "/x {ABC}".to_string())
-        );
-        assert_eq!(
-            split_command_line("C:\\Tools\\unins.exe"),
-            ("C:\\Tools\\unins.exe".to_string(), String::new())
-        );
-        assert_eq!(
-            split_command_line("\"C:\\Unclosed"),
-            ("C:\\Unclosed".to_string(), String::new())
-        );
-        assert_eq!(split_command_line("   "), (String::new(), String::new()));
+    fn protected_subtrees_and_lookalike_packages_are_not_candidates() {
+        for path in [
+            r"C:\Program Files\ControlCenter\CCDCHUService\FnKey.exe",
+            r"C:\Program Files\ControlCenter\ClevoOpenControl.SetupHelper\CC40.exe",
+            r"C:\Program Files\ControlCenter\Clevo Open Control\CC30.exe",
+            r"C:\Program Files\ControlCenter.\CC40.exe",
+            r"C:\Program Files\ControlCenter2\ControlCenter.exe",
+            r"C:\Program Files\WindowsApps\CLEVOCO.ControlCenter_1.2.3_x64__6h6z29zh29qx0\CC40.exe",
+            r"C:\Program Files\WindowsApps\CLEVOCO.ControlCenter_1.2.3.4_x64__6h6z29zh29qx0.fake\CC40.exe",
+        ] {
+            assert!(!is_cc_tree_path(path), "{path}");
+        }
     }
 
     #[test]
-    fn msi_argument_normalization() {
-        assert_eq!(
-            normalize_msi_args("C:\\Windows\\System32\\msiexec.exe", "/I {PRODUCT}", "{PRODUCT}"),
-            "/X {PRODUCT} /qn /norestart"
-        );
-        assert_eq!(
-            normalize_msi_args("msiexec.exe", "", "{PRODUCT}"),
-            "/x {PRODUCT} /qn /norestart"
-        );
-        assert_eq!(
-            normalize_msi_args("MsiExec", " /I{P} /qb /NORESTART ", "{P}"),
-            "/X{P} /qb /NORESTART"
-        );
-        assert_eq!(
-            normalize_msi_args("msiexec.exe", "/x {P} /qn", "{P}"),
-            "/x {P} /qn /norestart"
-        );
-        assert_eq!(
-            normalize_msi_args("msiexec.exe", "/x {P} /qbf", "{P}"),
-            "/x {P} /qbf /qn /norestart"
-        );
-        assert_eq!(
-            normalize_msi_args("C:\\CC\\unins000.exe", "/S", "{P}"),
-            "/S"
-        );
-        assert_eq!(
-            normalize_msi_args("msiexec.exe", "/quiet", "{P}"),
-            "/quiet /qn /norestart"
-        );
-        assert_eq!(
-            normalize_msi_args("msiexec.exe", "/q", "{P}"),
-            "/q /norestart"
-        );
+    fn install_dir_must_be_a_specific_direct_child() {
+        let allowed = |path| looks_like_cc_install_dir(path, r"C:\Program Files", r"C:\Program Files (x86)");
+        assert!(allowed(r"C:\Program Files (x86)\ControlCenter"));
+        assert!(!allowed(r"C:\Program Files\MyControlCenterApp"));
+        assert!(!allowed(r"C:\Program Files\Other\ControlCenter"));
+        assert!(!allowed(r"C:\Program Files\..\ControlCenter"));
+        assert!(!allowed(r"D:\ControlCenter"));
+        assert!(!looks_like_cc_install_dir(r"\ControlCenter", "", ""));
     }
 
     #[test]
-    fn uninstall_command_selection() {
+    fn uninstall_never_inherits_a_different_msi_or_arbitrary_program() {
+        let code = "{01234567-89AB-CDEF-0123-456789ABCDEF}";
         assert_eq!(
-            build_uninstall_command("", "\"C:\\CC\\unins000.exe\" /LOG", "{P}", false),
-            ("C:\\CC\\unins000.exe".to_string(), "/LOG /VERYSILENT /NORESTART /SUPPRESSMSGBOXES".to_string())
+            build_uninstall_command("other.exe /S", "msiexec /i {OTHER} TRANSFORMS=x", code, true),
+            ("msiexec.exe".into(), format!("/x {code} /qn /norestart"))
         );
-        assert_eq!(
-            build_uninstall_command("", "C:\\CC\\myuninst.exe /x", "{P}", false),
-            ("C:\\CC\\myuninst.exe".to_string(), "/x /S".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("", "\"C:\\Program Files\\CC\\uninst.exe\"", "{P}", false),
-            ("C:\\Program Files\\CC\\uninst.exe".to_string(), "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("", "C:\\CC\\remove.exe /x", "{P}", false),
-            ("C:\\CC\\remove.exe".to_string(), "/x".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("", "C:\\CC\\remove.exe /x", "{P}", true),
-            ("msiexec.exe".to_string(), "/x {P} /qn /norestart".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("\"C:\\Windows\\System32\\msiexec.exe\" /I {P}", "", "{P}", true),
-            ("C:\\Windows\\System32\\msiexec.exe".to_string(), "/X {P} /qn /norestart".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("", "", "{P}", true),
-            ("msiexec.exe".to_string(), "/x {P} /qn /norestart".to_string())
-        );
-        assert_eq!(
-            build_uninstall_command("", "", "{P}", false),
-            (String::new(), String::new())
-        );
+        for invalid in ["", "{OTHER}", "{00000000-0000-0000-0000-000000000000}", "{01234567-89AB-CDEF-0123-456789ABCDEF} /i"] {
+            assert_eq!(build_uninstall_command("", "msiexec /x {OTHER}", invalid, true), Default::default());
+        }
+        for line in ["msiexec.exe /i {OTHER}", "cmd.exe /C anything", r"C:\CC\remove.exe /S", r"C:\CC\unins000.exe /LOG=other"] {
+            assert_eq!(build_uninstall_command(line, "", code, false), Default::default());
+        }
+        assert_eq!(split_command_line("\"C:\\Unclosed"), Default::default());
+        assert_eq!(build_uninstall_command("", r"C:\CC\unins000.exe /LOG", "", false),
+                   (r"C:\CC\unins000.exe".into(), "/LOG /VERYSILENT /NORESTART /SUPPRESSMSGBOXES".into()));
     }
 }

@@ -1390,8 +1390,11 @@ public partial class DashboardPage : UserControl
     private bool _ccShieldEnabled = true;
 
     /// <summary>Called by the main window when the set of running Control Center processes changes.</summary>
-    public void SetCcWarning(bool running, string[] processes, bool shieldEnabled)
+    private string? _ccScanError;
+
+    public void SetCcWarning(bool running, string[] processes, bool shieldEnabled, string? scanError = null)
     {
+        _ccScanError = scanError;
         _ccRunning = running;
         _ccProcesses = processes;
         _ccShieldEnabled = shieldEnabled;
@@ -1405,7 +1408,13 @@ public partial class DashboardPage : UserControl
         CcWarningBar.Title = loc["CcWarning.Title"];
         CcWarningBar.Message = string.Format(loc[_ccShieldEnabled ? "CcWarning.RunningShield" : "CcWarning.Running"],
             string.Join(loc["Common.ListSeparator"], _ccProcesses));
-        CcWarningBar.IsOpen = _ccRunning && !AppEnvironment.IsSafeMode;
+        if (_ccScanError is not null)
+        {
+            if (!_ccRunning) CcWarningBar.Title = loc["Settings.CcSection"];
+            CcWarningBar.Message = (_ccRunning ? CcWarningBar.Message + " " : string.Empty) + loc["CcWarning.ScanFailed"];
+        }
+        CcWarningBar.ToolTip = _ccScanError;
+        CcWarningBar.IsOpen = (_ccRunning || _ccScanError is not null) && !AppEnvironment.IsSafeMode;
     }
 
     // -----------------------------------------------------------------

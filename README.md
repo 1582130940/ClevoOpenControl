@@ -88,9 +88,8 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Dashboard** — CPU, GPU, mainboard, battery, memory and disk telemetry together with power modes, the default fan
   rule, Windows power mode, GPU switching, internal-display model and display modes, Fn and Win locks,
   Caps/Num/Scroll status, and display and audio controls. Unsupported items are hidden automatically. VRAM clock can be
-  shown as the memory frequency or effective data rate. The tray menu
-  and the UI share the firmware-declared power mode list. A warning appears when Control Center processes are still
-  running.
+  shown as the memory frequency or effective data rate. The tray menu and UI share the detected power modes.
+  The Dashboard warns when Control Center processes are still running or COC cannot verify the scan.
 - **Responsive layout** — every page uses the same card layout. Cards keep their natural height, and wider or
   maximized windows gain extra columns instead of stretching single cards. The Dashboard stays compact at the default
   width and moves GPU switching into the upper row when maximized.
@@ -351,10 +350,19 @@ silent. Identical messages are suppressed for five minutes, logs rotate at a siz
 older than the configured retention period are removed; the default is 3 days. **Open log folder** in Settings opens
 the active log folder.
 
-Import and cleanup prefers the Control Center and Fn hotkeys and OSD uninstall paths, removing UWP and MSI packages,
-leftover services, install folders, shortcuts, startup entries and unsupported configuration files while keeping
-`CCDCHUService` in the driver store. Other user profiles, `WindowsApps` and system-managed folders are left untouched. Shield and cleanup also verify
-remaining processes, startup entries and scheduled tasks and report specific failures in Settings.
+**Settings → Export diagnostic package** saves a local ZIP with `report.txt`, `capabilities.json`, `telemetry.json`,
+`settings.json` and available logs. Review identifiers such as serial numbers and paths before sharing. Safe mode
+exports only the first three files, using simulated hardware and telemetry, without a settings file or logs.
+
+**Control Center shield** checks executable paths against registered installations or Windows packages, not just
+process or task names. It stops verified processes and temporarily disables their startup entries. Turning it off
+restores only entries COC backed up and can still verify, without overwriting replacements or relaunching processes.
+COC retries outstanding restores at normal startup with the shield off and attempts restoration before uninstall.
+
+**Import and clean Control Center** is a separate, permanent action. COC must read and save importable settings
+without warnings before attempting removal. Residual cleanup requires a confirmed uninstall and is limited to
+verified targets. If no installation matches, ownership is uncertain or removal cannot be confirmed, COC keeps
+startup backups, files and settings. It preserves `CCDCHUService`. Check Settings for failures and restart prompts.
 
 ## Cautions
 

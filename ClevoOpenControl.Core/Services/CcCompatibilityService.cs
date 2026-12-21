@@ -82,7 +82,11 @@ public sealed class CcCompatibilityService
         try
         {
             var profile = Path.Combine(AppEnvironment.ComboKeyDir, "profile_Fan.xml");
-            if (File.Exists(profile) && !AppEnvironment.IsReparsePoint(profile)) ReadFanXml(profile, s);
+            if (File.Exists(profile))
+            {
+                if (AppEnvironment.IsReparsePointOrParent(profile)) s.Warnings.Add("Unsafe profile_Fan.xml path");
+                else ReadFanXml(profile, s);
+            }
         }
         catch (Exception ex) { s.Warnings.Add("profile_Fan.xml: " + ex.Message); }
         return s;

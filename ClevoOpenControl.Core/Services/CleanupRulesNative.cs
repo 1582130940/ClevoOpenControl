@@ -66,10 +66,10 @@ internal static class CleanupRulesNative
             int length = Encoding.UTF8.GetBytes(text, new Span<byte>(buffer, maxBytes));
             return rule switch
             {
-                TextRule.CcProcessName => IsCcProcessNameNative(buffer, length) != 0,
-                TextRule.KeepProcessName => IsKeepProcessNameNative(buffer, length) != 0,
-                TextRule.CcTreePath => IsCcTreePathNative(buffer, length) != 0,
-                _ => IsProductNameNative(buffer, length) != 0,
+                TextRule.CcProcessName => IsCcProcessNameNative(buffer, length) == 1,
+                TextRule.KeepProcessName => IsKeepProcessNameNative(buffer, length) == 1,
+                TextRule.CcTreePath => IsCcTreePathNative(buffer, length) == 1,
+                _ => IsProductNameNative(buffer, length) == 1,
             };
         }
         byte[] bytes = Encoding.UTF8.GetBytes(text);
@@ -77,10 +77,10 @@ internal static class CleanupRulesNative
         {
             return rule switch
             {
-                TextRule.CcProcessName => IsCcProcessNameNative(ptr, bytes.Length) != 0,
-                TextRule.KeepProcessName => IsKeepProcessNameNative(ptr, bytes.Length) != 0,
-                TextRule.CcTreePath => IsCcTreePathNative(ptr, bytes.Length) != 0,
-                _ => IsProductNameNative(ptr, bytes.Length) != 0,
+                TextRule.CcProcessName => IsCcProcessNameNative(ptr, bytes.Length) == 1,
+                TextRule.KeepProcessName => IsKeepProcessNameNative(ptr, bytes.Length) == 1,
+                TextRule.CcTreePath => IsCcTreePathNative(ptr, bytes.Length) == 1,
+                _ => IsProductNameNative(ptr, bytes.Length) == 1,
             };
         }
     }
@@ -93,6 +93,10 @@ internal static class CleanupRulesNative
 
     internal static bool IsControlCenterProductName(string? name) => Evaluate(name, TextRule.ProductName);
 
+    // Classify incomplete registrations for diagnostics only. A hint never grants ownership.
+    internal static bool IsControlCenterDisplayCandidate(string display) =>
+        IsControlCenterProductName(display) || IsControlCenterProductName("Clevo " + display.Trim());
+
     internal static bool IsControlCenterEntry(string display, string publisher)
     {
         byte[] displayBytes = Encoding.UTF8.GetBytes(display);
@@ -103,7 +107,7 @@ internal static class CleanupRulesNative
             fixed (byte* publisherPtr = publisherBytes)
             {
                 return IsUninstallEntryNative(displayPtr, displayBytes.Length,
-                    publisherPtr, publisherBytes.Length) != 0;
+                    publisherPtr, publisherBytes.Length) == 1;
             }
         }
     }
@@ -120,7 +124,7 @@ internal static class CleanupRulesNative
             fixed (byte* pfxPtr = pfxBytes)
             {
                 return LooksLikeInstallDirNative(fullPtr, fullBytes.Length,
-                    pfPtr, pfBytes.Length, pfxPtr, pfxBytes.Length) != 0;
+                    pfPtr, pfBytes.Length, pfxPtr, pfxBytes.Length) == 1;
             }
         }
     }
@@ -128,6 +132,14 @@ internal static class CleanupRulesNative
     internal static (string Exe, string Args) BuildUninstallCommand(string? quietUninstall,
         string? uninstall, string? productCode, bool isMsi)
     {
+        // Never hand MSI free-form registry commands to the native command builder.
+        // The machine product/owner has already been verified by the cleanup service.
+        if (isMsi)
+        {
+            if (!CcCleanupService.IsValidProductCode(productCode)) return (string.Empty, string.Empty);
+            quietUninstall = uninstall = null;
+        }
+        else productCode = null;
         byte[] quietBytes = Encoding.UTF8.GetBytes(quietUninstall ?? string.Empty);
         byte[] uninstallBytes = Encoding.UTF8.GetBytes(uninstall ?? string.Empty);
         byte[] productBytes = Encoding.UTF8.GetBytes(productCode ?? string.Empty);

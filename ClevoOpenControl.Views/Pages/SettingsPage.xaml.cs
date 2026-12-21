@@ -174,7 +174,8 @@ public partial class SettingsPage : UserControl
             int durationSeconds = Math.Clamp((int)Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
             OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
             AutoStartToggle.IsChecked = s.AutoStart;
-            CcShieldToggle.IsChecked = s.CcShieldEnabled;
+            CcShieldToggle.IsChecked = CanManageCc && s.CcShieldEnabled;
+            CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc;
             GpuSensorEnhancementToggle.IsChecked = s.GpuSensorEnhancement;
             VramClockEffectiveToggle.IsChecked = s.VramClockDisplay == VramClockDisplayMode.Effective;
             RefreshAcpiStatus();
@@ -574,61 +575,64 @@ public partial class SettingsPage : UserControl
         ShowResult(ok, AppServices.Loc["Settings.Saved"], string.Empty);
     }
 
+    private static bool CanManageCc => !AppEnvironment.IsSafeMode &&
+        AppServices.Hardware.Capabilities is { IsClevoPlatform: true, HasDchu: true } caps &&
+        HardwareEnvironment.Evaluate(caps, null, null, null).AcpiComplete;
+
     private async void CcShieldToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = CcShieldToggle.IsChecked == true;
-        AppServices.Settings.Current.CcShieldEnabled = value;
-        AppServices.Settings.Save();
-        CcShieldToggle.IsEnabled = false;
+        var loc = AppServices.Loc;
+        CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = false;
         try
         {
-            if (value)
+            if (!CanManageCc || !AppServices.Settings.TryCommit(s => { s.CcShieldEnabled = value; return true; }))
             {
-                var result = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-                if (!AppServices.Settings.Current.CcShieldEnabled) return;
-                AppServices.CcGuard.Start();
-                bool ok = result.Errors.Count == 0;
-                if (!ok) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
-                string message = ok
-                    ? AppServices.Loc["Settings.Saved"]
-                    : string.Format(AppServices.Loc["Settings.ActionPartialDetails"], FormatFailureDetails(result.Errors));
-                ShowResult(ok, AppServices.Loc["Settings.ApplyShield"], message);
-                if (!ok) ResultBar.ToolTip = AppEnvironment.LogDir;
+                CcShieldToggle.IsChecked = AppServices.Settings.Current.CcShieldEnabled;
+                ShowResult(false, loc["Settings.CcShield"], loc["Common.Failed"]);
+                return;
             }
-            else
-            {
-                AppServices.CcGuard.Stop();
-                ShowResult(true, AppServices.Loc["Settings.Saved"], string.Empty);
-            }
+            AppServices.CcGuard.Stop();
+            var result = await Task.Run(() => value ? AppServices.CcCleanup.ApplyShield()
+                : AppServices.CcCleanup.RestoreShieldHooks());
+            if (value && AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
+            bool ok = result.Errors.Count == 0;
+            if (!ok) AppEnvironment.Log("CC shield errors: " + string.Join("; ", result.Errors));
+            ShowResult(ok, loc["Settings.CcShield"], ok ? loc["Settings.Saved"]
+                : string.Format(loc["Settings.ActionPartialDetails"], FormatFailureDetails(result.Errors)));
         }
-        finally { CcShieldToggle.IsEnabled = true; }
+        catch (Exception ex) { ShowResult(false, loc["Settings.CcShield"], ex.Message); }
+        finally { CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc; }
     }
 
     private async void ImportCleanButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
-        if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportClean.ConfirmTitle"], loc["Settings.ImportClean.Confirm"]))
+        if (!CanManageCc || !await FluentDialog.ConfirmAsync(loc["Settings.ImportClean.ConfirmTitle"], loc["Settings.ImportClean.Confirm"]))
             return;
-        ImportCleanButton.IsEnabled = false;
+        ImportCleanButton.IsEnabled = CcShieldToggle.IsEnabled = false;
+        AppServices.CcGuard.Stop();
         try
         {
-            // Read existing Control Center settings first, then apply them to our configuration.
             var snapshot = await Task.Run(() => AppServices.CcCompatibility.ReadSnapshot());
-            AppServices.Settings.Update(s =>
+            if (snapshot.Warnings.Count != 0 || !AppServices.Settings.TryCommit(candidate =>
             {
-                AppServices.CcCompatibility.ImportInto(snapshot, s);
-                s.CcConfigImported = true;
-            });
-
+                if (!AppServices.CcCompatibility.ImportInto(snapshot, candidate)) return false;
+                candidate.CcConfigImported = true;
+                return true;
+            }))
+            {
+                ShowResult(false, loc["Settings.ImportClean"], loc["Settings.ImportAborted"] +
+                    (snapshot.Warnings.Count == 0 ? string.Empty : " " + FormatFailureDetails(snapshot.Warnings)));
+                return;
+            }
             var result = await Task.Run(() => AppServices.CcCleanup.DeepClean(removeUserConfigs: true));
-            AppServices.Settings.Update(s =>
-            {
-                s.UnsupportedConfigsCleaned = true;
-                s.CcConfigImported = true;
-            });
+            if (result.UninstallConfirmed && result.Errors.Count == 0 && !AppServices.Settings.TryCommit(candidate =>
+                { candidate.UnsupportedConfigsCleaned = true; return true; }))
+                result.Errors.Add(loc["Common.PreferenceNotSaved"]);
             if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
-            bool clean = result.Errors.Count == 0;
+            bool clean = result.UninstallConfirmed && result.Errors.Count == 0;
             string message = clean
                 ? loc["Settings.CleanupDone"]
                 : string.Format(loc["Settings.CleanupPartialDetails"], FormatFailureDetails(result.Errors));
@@ -644,7 +648,8 @@ public partial class SettingsPage : UserControl
         }
         finally
         {
-            ImportCleanButton.IsEnabled = true;
+            CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc;
+            if (CanManageCc && AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
         }
     }
 

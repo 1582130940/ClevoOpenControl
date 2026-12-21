@@ -351,19 +351,22 @@ public partial class MainWindow : FluentWindow, IShellWindow
         {
             // Process enumeration can take tens of milliseconds; keep it off the UI thread so
             // animations and input stay smooth while the periodic watcher runs.
-            IReadOnlyList<string> running;
-            try { running = await Task.Run(() => AppServices.CcCleanup.GetRunningCcProcessNames()); }
-            catch { running = Array.Empty<string>(); }
+            var (running, error) = await Task.Run(() =>
+            {
+                var names = AppServices.CcCleanup.GetRunningCcProcessNames(out var result);
+                return (names, result.Errors.Count == 0 ? null : string.Join("; ", result.Errors));
+            });
             bool shield = AppServices.Settings.Current.CcShieldEnabled;
-            string key = running.Count == 0
-                ? string.Empty
-                : string.Join(",", running.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) + "|" + shield;
+            string key = string.Join(",", running.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) + "|" + shield + "|" + error;
             if (key == _lastCcWarningKey) return;
             _lastCcWarningKey = key;
-            CcWarningButton.Visibility = running.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _dashboardPage?.SetCcWarning(running.Count > 0, running.ToArray(), shield);
+            if (error is not null) AppEnvironment.Log("CC process scan: " + error);
+            CcWarningButton.ToolTip = AppServices.Loc[error is null ? "CcWarning.Tip" : "CcWarning.ScanFailed"];
+            CcWarningButton.Visibility = running.Count > 0 || error is not null ? Visibility.Visible : Visibility.Collapsed;
+            _dashboardPage?.SetCcWarning(running.Count > 0, running.ToArray(), shield, error);
             RefreshContentHeight();
         }
+        catch (Exception ex) { AppEnvironment.Log("CC process scan failed", ex); }
         finally { _ccWatchRunning = false; }
     }
 

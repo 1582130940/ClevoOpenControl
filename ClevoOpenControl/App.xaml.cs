@@ -192,53 +192,6 @@ public partial class App : Application
             settings = AppServices.Settings.Current;
         }
 
-        // Import existing Control Center settings once (read-only).
-        if (!settings.CcConfigImported && !AppEnvironment.IsSafeMode)
-        {
-            try
-            {
-                var snapshot = AppServices.CcCompatibility.ReadSnapshot();
-                if (AppServices.CcCompatibility.ImportInto(snapshot, settings))
-                {
-                    settings.CcConfigImported = true;
-                    AppServices.Settings.Save();
-                    AppEnvironment.Log("Imported Control Center configuration");
-                }
-            }
-            catch (Exception ex) { AppEnvironment.Log("CC config import failed", ex); }
-        }
-
-        // Default startup behavior: stop Control Center processes immediately (fast kill), then
-        // disable its launch hooks in the background and start the hardware probe right away so
-        // fan control engages as early as possible at logon.
-        if (!AppEnvironment.IsSafeMode)
-        {
-            if (settings.CcShieldEnabled)
-            {
-                try
-                {
-                    int stopped = AppServices.CcCleanup.StopProcessesOnly();
-                    if (stopped > 0) AppEnvironment.Log($"Startup CC shield stopped {stopped} process(es)");
-                }
-                catch (Exception ex) { AppEnvironment.Log("Startup CC process stop failed", ex); }
-                AppServices.CcGuard.Start();
-                _ = Task.Run(() =>
-                {
-                    try
-                    {
-                        var hooks = AppServices.CcCleanup.ApplyShieldHooks();
-                        if (hooks.Errors.Count > 0)
-                            AppEnvironment.Log("Startup CC shield errors: " + string.Join("; ", hooks.Errors));
-                    }
-                    catch (Exception ex) { AppEnvironment.Log("Startup CC shield hooks failed", ex); }
-                });
-            }
-            else
-            {
-                AppServices.CcGuard.Stop();
-            }
-        }
-
         await AppServices.Hardware.InitializeAsync();
         if (!AppEnvironment.IsSafeMode)
         {
@@ -251,6 +204,33 @@ public partial class App : Application
                 !string.Equals(settings.LastHardwareCapabilitySignature, capabilitySignature, StringComparison.Ordinal);
             bool hardwareChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged || capabilityChanged;
             bool supportedHardware = caps.IsClevoPlatform && caps.HasDchu && hardwareReport.AcpiComplete;
+            if (supportedHardware && !settings.CcConfigImported)
+            {
+                try
+                {
+                    var snapshot = await Task.Run(() => AppServices.CcCompatibility.ReadSnapshot());
+                    if (snapshot.Warnings.Count == 0 && AppServices.Settings.TryCommit(candidate =>
+                    {
+                        if (!AppServices.CcCompatibility.ImportInto(snapshot, candidate)) return false;
+                        candidate.CcConfigImported = true;
+                        return true;
+                    })) settings = AppServices.Settings.Current;
+                }
+                catch (Exception ex) { AppEnvironment.Log("CC config import failed", ex); }
+            }
+            if (supportedHardware && settings.CcShieldEnabled)
+            {
+                var shield = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+                if (shield.Errors.Count > 0) AppEnvironment.Log("CC shield: " + string.Join("; ", shield.Errors));
+                AppServices.CcGuard.Start();
+            }
+            else if (!settings.CcShieldEnabled)
+            {
+                // Only entries with an intact journal and unchanged identity can be restored.
+                var restored = await Task.Run(AppServices.CcCleanup.RestoreShieldHooks);
+                if (restored.Errors.Count != 0)
+                    AppEnvironment.Log("CC shield restore pending: " + string.Join("; ", restored.Errors));
+            }
             HardwareConfigMigrationResult? migration = null;
             if (hardwareChanged && supportedHardware)
             {

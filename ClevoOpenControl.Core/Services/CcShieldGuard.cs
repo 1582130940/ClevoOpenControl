@@ -1,20 +1,20 @@
 namespace ClevoOpenControl.Services;
 
-/// <summary>
-/// Lightweight guard that keeps Control Center processes terminated while the CC shield is
-/// enabled. The startup shield already stops CC and disables its launch hooks; this guard
-/// covers packages or launchers that re-spawn a CC process during the current session.
-/// Process checks are cheap and run every 2 seconds; startup hook cleanup is re-applied only
-/// occasionally so logon startup and fan control activation are never blocked by it.
-/// </summary>
+/// <summary>Recheck verified user processes every two seconds and launch hooks less often.</summary>
 public sealed class CcShieldGuard : IDisposable
 {
     private readonly CcCleanupService _cleanup;
     private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
-    private volatile bool _wanted;
-    private int _disposed;
+    private readonly object _gate = new();
+    private bool _wanted;
+    private bool _disposed;
+    private int _generation;
     private int _ticks;
+    private int _busy;
+    private CcCleanupService.CleanupResult? _lastResult;
+
+    public CcCleanupService.CleanupResult? LastResult => Volatile.Read(ref _lastResult);
 
     public CcShieldGuard(CcCleanupService cleanup, SettingsService settings)
     {
@@ -23,52 +23,75 @@ public sealed class CcShieldGuard : IDisposable
         _timer = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    public bool IsRunning => _wanted;
+    public bool IsRunning { get { lock (_gate) return _wanted; } }
 
     public void Start()
     {
-        if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0) return;
-        _wanted = true;
-        _ticks = 0;
-        try { _timer.Change(TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(2)); } catch { }
+        lock (_gate)
+        {
+            if (_disposed || AppEnvironment.IsSafeMode || !_settings.Current.CcShieldEnabled || _wanted) return;
+            _generation++;
+            _ticks = 0;
+            _wanted = _timer.Change(TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(2));
+        }
     }
 
     public void Stop()
     {
-        _wanted = false;
-        try { _timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        lock (_gate)
+        {
+            if (_disposed || !_wanted) return;
+            _wanted = false;
+            _generation++;
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
+    private bool StillWanted(int generation)
+    {
+        lock (_gate)
+            return _wanted && _generation == generation && !AppEnvironment.IsSafeMode && _settings.Current.CcShieldEnabled;
     }
 
     private void Tick()
     {
-        if (!_wanted || Volatile.Read(ref _disposed) != 0 || AppEnvironment.IsSafeMode) return;
+        if (Interlocked.Exchange(ref _busy, 1) != 0) return;
         try
         {
-            if (!_settings.Current.CcShieldEnabled) { Stop(); return; }
-            int tick = Interlocked.Increment(ref _ticks);
-
-            // Repeat only the hook/task cleanup after Explorer and logon items have settled
-            // (about 20 seconds after start) and then every 5 minutes.
-            if (tick == 10 || tick % 150 == 0)
+            int generation, tick;
+            lock (_gate)
             {
-                var result = _cleanup.ApplyShieldHooks();
-                if (result.Errors.Count > 0)
-                    AppEnvironment.Log("CC guard shield errors: " + string.Join("; ", result.Errors));
+                if (!_wanted || _disposed || AppEnvironment.IsSafeMode) return;
+                if (!_settings.Current.CcShieldEnabled) { Stop(); return; }
+                generation = _generation;
+                tick = ++_ticks;
             }
-
-            // Cheap name scan every tick; full path scan only every ~30 s so renamed helpers
-            // are still caught without opening every process module every 2 seconds.
-            bool fullScan = tick == 10 || tick % 15 == 0;
-            int stopped = _cleanup.StopProcessesOnly(includePathScan: fullScan);
-            if (stopped > 0) AppEnvironment.Log($"CC guard stopped {stopped} respawned process(es)");
+            // No guard lock while waiting for or doing cleanup. The service checks the
+            // generation *inside* its operation gate, so an old tick cannot undo a restore.
+            var result = _cleanup.GuardPass(tick == 10 || tick % 150 == 0, () => StillWanted(generation));
+            Volatile.Write(ref _lastResult, result);
+            if (result.Errors.Count > 0) AppEnvironment.Log("CC guard: " + string.Join("; ", result.Errors));
+            if (result.StoppedProcesses > 0) AppEnvironment.Log($"CC guard stopped {result.StoppedProcesses} respawned process(es)");
         }
-        catch (Exception ex) { AppEnvironment.Log("CC guard tick failed", ex); }
+        catch (Exception ex)
+        {
+            var result = new CcCleanupService.CleanupResult();
+            result.Errors.Add("CC guard tick failed: " + ex.Message);
+            Volatile.Write(ref _lastResult, result);
+            AppEnvironment.Log("CC guard tick failed", ex);
+        }
+        finally { Volatile.Write(ref _busy, 0); }
     }
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _wanted = false;
-        try { _timer.Dispose(); } catch { }
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _wanted = false;
+            _generation++;
+            _timer.Dispose();
+        }
     }
 }
