@@ -44,15 +44,33 @@ All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CL
 or PCI subsystem vendor `0x1558`) in addition to each feature's own capability bit. No
 Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or device paths are used.
 
-Compatibility fallbacks keep older Control Center 3.x firmware usable: cached AppSettings page 7
-capability flags when the live package 8 query is unavailable, classic 4-point fan curves through
-DCHU commands 13/14 (only the middle two points and R2 slope are written, with read-back
-verification), and legacy charge thresholds through DCHU integer 119 and commands 118/5-6 (with
-package 17 bytes 208/209 as a secondary read) when FlexiCharger package 30/31 is unavailable.
-Battery condition labels follow BatteryUtility thresholds read-only; diagnostic and refresh
-features are not exposed. White-only keyboards (KB type 1) use the brightness-only DCHU
-`0x27`/`0x3D` path; colour, effect and sleep-timer controls stay hidden. BIOS Fn event
-delivery (`0x46`) and the ACPI event registration are re-armed at startup and after resume.
+DCHU AppSettings is a driver cache, not live EC telemetry. COC prefers capability package 8;
+older firmware can use a valid page 7 cache as a compatibility hint. Page 1 selects the saved
+power profile. Changing it checks the saved bytes at offsets 1 and 16 and sends `121/25`.
+An accepted command is not a measurement. After resume, the cache alone cannot authorize
+reapplying a changed power mode; it must match a command accepted in this session.
+
+Buffer 13 byte 15 selects the keyboard type. Type 1 uses `0x27`/`0x3D` for brightness only.
+Legacy types 6/22/38 (one zone) and 2 (three zones) use command 103 with a Clevo WMI fallback.
+Types 7/23 require package 44 and use 4–6 zones. Per-key RGB and the light bar have separate
+HID checks. On RGB keyboards, a cached enable byte of 0 or 1 **and** a valid H:M:S duration
+of 5–43,200 seconds at linear offsets 548–551 are evidence of timer compatibility only.
+There is no live timer getter for `121/24`. Lighting edits check affected cache fields and
+attempt to restore their original bytes and replay prior commands on failure. Neither cache
+read-back nor command acceptance verifies physical light output.
+
+The Fn listener enables events with `0x46` after registration, including after resume. It keeps
+the `OutLog` fallback until direct events are ready and limits retries on reconnection.
+
+Charging protection prefers packages 30/31. With no package channel or two empty replies,
+integer 119 can confirm the legacy enable flag and threshold pair for 118/5–6. Buffer 17
+alone never authorizes a write. A malformed response or transport failure is not a reason to
+switch protocols during a write. COC checks changes and recovery on the original channel.
+If a previously disabled FlexiCharger reports off again but its original threshold pair cannot
+be verified, COC reports switch-only recovery, not a full restore. Failure to save a local
+preference does not undo a verified charge policy. Battery condition uses BatteryUtility
+thresholds without running diagnostics or refresh cycles.
+
 DCHU output uses one 4096-byte pinned buffer under the transport lock. Only the requested
 settings bytes or validated packet are copied. Buffer 12 can be reused for less than 75 ms;
 writes and suspend/resume invalidate it. Curve and charge verification reads are not cached.

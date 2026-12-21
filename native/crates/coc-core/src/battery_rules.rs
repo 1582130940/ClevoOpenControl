@@ -84,8 +84,20 @@ pub fn decode_charge_mode(packet: &[u8]) -> Result<Option<ChargeModeData>, Charg
     if data.allowed_starts_count == 0 || data.allowed_stops_count == 0 {
         return Err(ChargeDecodeError::MissingCandidates);
     }
-    if data.enabled && data.start > 0 && data.start >= data.stop {
-        return Err(ChargeDecodeError::InvalidEnabledRange);
+    let starts = &data.allowed_starts[..data.allowed_starts_count as usize];
+    let stops = &data.allowed_stops[..data.allowed_stops_count as usize];
+    if !starts.iter().any(|s| stops.iter().any(|e| s < e)) {
+        return Err(ChargeDecodeError::MissingCandidates);
+    }
+    // Some firmware clears both thresholds when disabled. A partial/invalid pair is never
+    // a usable snapshot, nor is an enabled policy outside the advertised candidates.
+    if data.enabled || data.start != 0 || data.stop != 0 {
+        if data.start < 1 || data.start >= data.stop {
+            return Err(ChargeDecodeError::InvalidEnabledRange);
+        }
+        if data.enabled && (!starts.contains(&data.start) || !stops.contains(&data.stop)) {
+            return Err(ChargeDecodeError::InvalidField);
+        }
     }
     Ok(Some(data))
 }
@@ -123,7 +135,8 @@ pub struct ChargePolicy {
 
 /// Computes the firmware packet values for the selected charge mode and validates them against
 /// the firmware candidate lists. Mode values match the managed BatteryChargeMode enum:
-/// 0 = Maximum, 1 = Recommended, everything else = Custom.
+/// 0 = Maximum, 1 = Recommended (exactly 70/80), 2 = Custom.
+/// Unlike migration, applying a policy never snaps a request to a different threshold.
 pub fn select_charge_policy(
     mode: i32,
     requested_start: i32,
@@ -132,26 +145,14 @@ pub fn select_charge_policy(
     allowed_stops: &[i32],
 ) -> ChargePolicy {
     let (enabled, start, stop) = match mode {
-        0 => {
-            let mut s = allowed_starts.last().copied().unwrap_or(100);
-            if s == 0 {
-                s = 100;
-            }
-            (0, s, 100)
-        }
-        1 => (
-            1,
-            nearest_allowed(allowed_starts, 70),
-            nearest_allowed(allowed_stops, 80),
-        ),
-        _ => {
-            let s = requested_start.clamp(1, 99);
-            let min_stop = (s + 1).min(100);
-            let e = requested_stop.clamp(min_stop, 100);
-            (1, s, e)
-        }
+        0 => (0, allowed_starts.iter().copied().filter(|&s| s < 100).max().unwrap_or(0), 100),
+        1 => (1, 70, 80),
+        2 => (1, requested_start, requested_stop),
+        _ => (0, 0, 0),
     };
-    if !(1..=100).contains(&start) || !(1..=100).contains(&stop) || start >= stop {
+    if !(1..=99).contains(&start) || !(2..=100).contains(&stop) || start >= stop
+        || allowed_starts.is_empty() || allowed_stops.is_empty()
+    {
         return ChargePolicy {
             status: POLICY_INVALID_RANGE,
             enabled,
@@ -160,7 +161,7 @@ pub fn select_charge_policy(
         };
     }
     if enabled == 1 {
-        if !allowed_starts.is_empty() && !allowed_starts.contains(&start) {
+        if !allowed_starts.contains(&start) {
             return ChargePolicy {
                 status: POLICY_START_NOT_ALLOWED,
                 enabled,
@@ -168,7 +169,7 @@ pub fn select_charge_policy(
                 stop,
             };
         }
-        if !allowed_stops.is_empty() && !allowed_stops.contains(&stop) {
+        if !allowed_stops.contains(&stop) {
             return ChargePolicy {
                 status: POLICY_STOP_NOT_ALLOWED,
                 enabled,
@@ -453,7 +454,7 @@ mod tests {
         p[2] = 80;
         for (i, v) in [40u8, 50, 60, 70, 80, 90].iter().enumerate() {
             p[16 + i] = *v;
-            p[32 + i] = 50 + (*v / 10);
+            p[32 + i] = *v + 10;
         }
         p
     }
@@ -492,7 +493,7 @@ mod tests {
         let custom = select_charge_policy(2, 65, 85, &starts, &stops);
         assert_eq!(custom.status, POLICY_START_NOT_ALLOWED);
         let custom = select_charge_policy(2, 65, 85, &[], &[]);
-        assert_eq!(custom.status, POLICY_OK);
+        assert_eq!(custom.status, POLICY_INVALID_RANGE);
         assert_eq!((custom.start, custom.stop), (65, 85));
         assert_eq!(nearest_allowed(&starts, 64), 60);
         assert_eq!(nearest_allowed(&starts, 65), 60);

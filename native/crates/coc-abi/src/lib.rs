@@ -2428,7 +2428,7 @@ mod tests {
         packet[2] = 80;
         for (i, v) in [40u8, 50, 60, 70, 80, 90].iter().enumerate() {
             packet[16 + i] = *v;
-            packet[32 + i] = 50 + (*v / 10);
+            packet[32 + i] = *v + 10;
         }
         let mut enabled = 0;
         let mut start = 0;

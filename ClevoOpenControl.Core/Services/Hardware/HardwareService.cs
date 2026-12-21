@@ -522,7 +522,7 @@ public sealed partial class HardwareService : IDisposable
 
         // Battery charge protection: firmware package sub 30 with valid candidate lists.
         ChargeModeInfo? chargeInfo = null;
-        if (hasDchu && hasBattery) chargeInfo = GetChargeModeInfo();
+        _chargeChannel = hasDchu && hasBattery ? ProbeChargeChannel(out chargeInfo) : ChargeChannel.Unknown;
 
         // PCH temperature: PawnIO signed IntelPCHThermal first, then the signed OOBMSM PMT
         // route for non-zero-bus PCH platforms (Arrow Lake-HX). The EC SYS sensor is a
@@ -593,7 +593,7 @@ public sealed partial class HardwareService : IDisposable
             CanMigrateKeyboardSettings = hasFanInfo && (backend != KeyboardBackend.None || rawKbType == 0) &&
                 (backend != KeyboardBackend.WhiteOnly || keyboardFlags.HasValue),
             CanMigrateLightBarSettings = lightBar || (extendedCap && !barDeclared && !usesCachedCapabilityPage),
-            CanMigrateChargeSettings = chargeInfo is not null && !chargeInfo.IsReadOnly,
+            CanMigrateChargeSettings = _chargeChannel is ChargeChannel.FlexiCharger or ChargeChannel.Legacy119 or ChargeChannel.Unsupported,
             ChargeStartCandidates = chargeInfo?.AllowedStarts.ToArray() ?? [],
             ChargeStopCandidates = chargeInfo?.AllowedStops.ToArray() ?? [],
             UsesCachedCapabilityPage = usesCachedCapabilityPage,
@@ -647,8 +647,9 @@ public sealed partial class HardwareService : IDisposable
             // White-only firmware has no keyboard idle timer protocol in the references.
             HasKeyboardSleepTimer = timerSupported,
             HasBattery = hasBattery,
-            HasBatteryChargeMode = chargeInfo is not null,
-            BatteryChargeModeIsLegacy = chargeInfo?.IsLegacy == true,
+            HasBatteryChargeMode = _chargeChannel is ChargeChannel.FlexiCharger or ChargeChannel.Legacy119,
+            HasReadOnlyChargeThresholds = HasReadOnlyChargeThresholds,
+            BatteryChargeModeIsLegacy = _chargeChannel == ChargeChannel.Legacy119,
             HasBatteryChargePower = hasBattery,
             HasBrightness = hasBrightness,
             HasBlueLightFilter = true,

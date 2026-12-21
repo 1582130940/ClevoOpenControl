@@ -105,6 +105,8 @@ internal static class Program
             Console.WriteLine(caps.FanCurvePointCount == 0 ? "  fan curves             software only" :
                 $"  firmware fan curves    {caps.FanCurvePointCount} points, mask 0x{caps.FanCurveChannelMask:X}");
         }
+        if (caps.HasReadOnlyChargeThresholds)
+            Console.WriteLine("  charge thresholds      read-only (buffer 17)");
         if (caps.BatteryChargeModeIsLegacy)
             Console.WriteLine("  charge mode            legacy DCHU 118");
         if (caps.UsesCachedCapabilityPage)

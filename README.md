@@ -159,8 +159,9 @@ Screenshots are shared by all README languages and are refreshed only when the i
 - **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), condition classification
   (Healthy, Deteriorated or Replace from Control Center BatteryUtility thresholds), wear, cycle count, manufacture
   date, manufacturer, device name, serial number, unique ID and chemistry when reported by the battery firmware, charge
-  and discharge power, voltage and charging modes (verified after applying, with the legacy DCHU 118 path when
-  FlexiCharger package 30/31 is unavailable), plus a battery and power trend chart.
+  and discharge power, voltage and trends. Charging protection uses FlexiCharger 30/31 or verified legacy 119/118.
+  Thresholds from buffer 17 alone are read-only. COC checks changes and recovery on the original channel. If it
+  confirms only that FlexiCharger is back off, the original thresholds remain unverified. Refresh to check them.
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
 
@@ -11,11 +12,9 @@ public partial class BatteryPage : UserControl
     private ChargeModeInfo? _chargeInfo;
     private BatteryDetailedInfo? _batteryInfo;
     private bool _loading = true;
-    private bool _initialized;
+    private readonly BatteryPageRequests _requests = new();
     private bool _chargeReadFailed;
     private bool _trendRangeInitializing;
-    private int _refreshBusy;
-    private int _pageGeneration;
 
     public BatteryPage()
     {
@@ -37,10 +36,12 @@ public partial class BatteryPage : UserControl
             AppServices.Trends.Updated -= OnTrendsUpdated;
             AppServices.Trends.Updated += OnTrendsUpdated;
             UpdateTrend();
-            if (!_initialized) { _initialized = true; _ = RefreshPageAsync(); }
+            RequestRefresh();
         };
         Unloaded += (_, _) =>
         {
+            _requests.Unload();
+            ResultBar.IsOpen = false;
             ThemeService.ThemeApplied -= OnThemeApplied;
             AppServices.Trends.Updated -= OnTrendsUpdated;
         };
@@ -121,23 +122,41 @@ public partial class BatteryPage : UserControl
 
     public void OnNavigatedTo()
     {
-        if (!_initialized) _initialized = true;
         _trendRangeInitializing = true;
         TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
         UpdateTrend();
-        _ = RefreshPageAsync();
+        RequestRefresh();
     }
 
-    private async Task RefreshPageAsync()
+    private void RequestRefresh()
     {
-        if (Interlocked.Exchange(ref _refreshBusy, 1) == 1) return;
-        int generation = Interlocked.Increment(ref _pageGeneration);
+        // Navigation can precede Loaded; in that case Loaded starts the read.
+        if (IsLoaded && _requests.RequestRefresh() is { } request) _ = RefreshPageAsync(request);
+    }
+
+    private void FinishRequest(CancellationToken request)
+    {
+        if (_requests.Finish(request) is { } next)
+        {
+            _ = RefreshPageAsync(next);
+            return;
+        }
+        if (!IsLoaded || request.IsCancellationRequested || _requests.IsBusy) return;
+        ChargeOptionsPanel.IsEnabled = true;
+        UpdateChargeApplyState();
+    }
+
+    private async Task RefreshPageAsync(CancellationToken request)
+    {
         try
         {
+            ChargeOptionsPanel.IsEnabled = ChargeApplyButton.IsEnabled = false;
             var cap = AppServices.Hardware.Capabilities;
             if (!cap.HasBattery)
             {
+                _batteryInfo = null;
+                _chargeInfo = null;
                 UnsupportedCard.Visibility = Visibility.Visible;
                 OverviewCard.Visibility = Visibility.Collapsed;
                 ChargeCard.Visibility = Visibility.Collapsed;
@@ -151,29 +170,36 @@ public partial class BatteryPage : UserControl
             {
                 ChargeModeInfo? c = null;
                 bool failed = false;
-                if (AppServices.Hardware.Capabilities.HasBatteryChargeMode)
+                if (cap.HasBatteryChargeMode || cap.HasReadOnlyChargeThresholds)
                 {
                     c = AppServices.Hardware.GetChargeModeInfo();
                     failed = c is null;
                 }
+                request.ThrowIfCancellationRequested();
                 if (AppEnvironment.IsSafeMode)
                     return (SafeModeData.CreateBatteryDetails(), c, failed);
                 var b = AppServices.Hardware.Os.GetBatteryDetails();
                 return (b, c, failed);
-            });
-            if (generation != Volatile.Read(ref _pageGeneration)) return;
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (generation != Volatile.Read(ref _pageGeneration)) return;
-                _batteryInfo = battery;
-                _chargeInfo = charge;
-                _chargeReadFailed = chargeFailed;
-                RenderBattery(_batteryInfo);
-                RenderChargeInfo(_chargeInfo);
-            });
+            }, request);
+            if (!IsLoaded || !_requests.CanPublish(request)) return;
+            _batteryInfo = battery;
+            _chargeInfo = charge;
+            _chargeReadFailed = chargeFailed;
+            RenderBattery(_batteryInfo);
+            RenderChargeInfo(_chargeInfo);
         }
-        catch (Exception ex) { AppEnvironment.Log("Battery refresh failed", ex); }
-        finally { Interlocked.Exchange(ref _refreshBusy, 0); }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Battery refresh failed", ex);
+            if (!IsLoaded || !_requests.CanPublish(request)) return;
+            _batteryInfo = null;
+            _chargeInfo = null;
+            _chargeReadFailed = true;
+            RenderBattery(null);
+            RenderChargeInfo(null);
+        }
+        finally { FinishRequest(request); }
     }
 
     private void RenderBattery(BatteryDetailedInfo? info)
@@ -364,7 +390,7 @@ public partial class BatteryPage : UserControl
         ChargeApplyButton.IsEnabled = false;
         try
         {
-            if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode)
+            if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode && !AppServices.Hardware.HasReadOnlyChargeThresholds)
             {
                 ChargeCard.Visibility = Visibility.Collapsed;
                 if (ChargeLegacyNote is not null) ChargeLegacyNote.Visibility = Visibility.Collapsed;
@@ -379,6 +405,13 @@ public partial class BatteryPage : UserControl
                 ChargeUnavailableText.Visibility = Visibility.Visible;
                 ChargeUnavailableText.Text = _chargeReadFailed ? AppServices.Loc["Battery.ReadFailed"] : AppServices.Loc["Battery.NotSupported"];
                 if (ChargeLegacyNote is not null) ChargeLegacyNote.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (info.IsReadOnly)
+            {
+                ChargeOptionsPanel.Visibility = ChargeLegacyNote.Visibility = Visibility.Collapsed;
+                ChargeUnavailableText.Visibility = Visibility.Visible;
+                ChargeUnavailableText.Text = string.Format(AppServices.Loc["Battery.LegacyReadOnly"], info.StartPercent, info.StopPercent);
                 return;
             }
             ChargeOptionsPanel.Visibility = Visibility.Visible;
@@ -433,7 +466,7 @@ public partial class BatteryPage : UserControl
     private void UpdateChargeApplyState()
     {
         if (ChargeApplyButton is null) return;
-        if (_loading || _chargeInfo is null || ChargeOptionsPanel.Visibility != Visibility.Visible)
+        if (_loading || _requests.IsBusy || _chargeInfo is null || ChargeOptionsPanel.Visibility != Visibility.Visible)
         {
             ChargeApplyButton.IsEnabled = false;
             return;
@@ -480,7 +513,7 @@ public partial class BatteryPage : UserControl
         UpdateChargeApplyState();
     }
 
-    private void ChargeApplyButton_Click(object sender, RoutedEventArgs e)
+    private async void ChargeApplyButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
         if (_chargeInfo is null)
@@ -501,20 +534,35 @@ public partial class BatteryPage : UserControl
                 return;
             }
         }
-        Interlocked.Increment(ref _pageGeneration);
-        bool ok = AppServices.Hardware.SetChargeMode(mode, start, stop, _chargeInfo);
-        AppServices.Settings.Update(s =>
+        if (!IsLoaded || _chargeInfo.IsReadOnly || _requests.TryBeginWrite() is not { } request) return;
+        var displayed = _chargeInfo;
+        ChargeOptionsPanel.IsEnabled = ChargeApplyButton.IsEnabled = false;
+        try
         {
-            s.BatteryChargeMode = mode;
-            if (mode == BatteryChargeMode.Custom)
+            var result = await Task.Run(() => AppServices.Hardware.ApplyChargeMode(mode, start, stop, displayed, request), request);
+            if (!IsLoaded || !_requests.CanPublish(request)) return;
+            _chargeInfo = result.Current;
+            _chargeReadFailed = _chargeInfo is null;
+            string message = result.Success ? string.Empty : loc[result.Rollback switch
             {
-                s.BatteryCustomStart = start;
-                s.BatteryCustomStop = stop;
-            }
-        });
-        if (ok) _chargeInfo = AppServices.Hardware.GetChargeModeInfo();
-        ShowResult(ok, ok ? loc["Battery.Saved"] : loc["Common.Failed"], string.Empty);
-        RenderChargeInfo(_chargeInfo);
+                ChargeRollback.StateOnly => "Battery.RestoredStateOnly",
+                ChargeRollback.Complete => "Battery.Restored",
+                ChargeRollback.Failed => "Battery.RollbackFailed",
+                _ => result.PreferenceNotSaved ? "Common.PreferenceNotSaved" : "Battery.ApplyFailed",
+            }];
+            ShowResult(result.Success, result.Success || result.PreferenceNotSaved
+                ? loc["Battery.Saved"] : loc["Common.Failed"], message);
+            RenderChargeInfo(_chargeInfo);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Charge update failed", ex);
+            if (!IsLoaded || !_requests.CanPublish(request)) return;
+            ShowResult(false, loc["Common.Failed"], loc["Battery.ApplyFailed"]);
+            RequestRefresh();
+        }
+        finally { FinishRequest(request); }
     }
 
     private void ShowResult(bool success, string title, string message)
@@ -559,7 +607,8 @@ public partial class BatteryPage : UserControl
         BatteryWearLabel.Text = loc["Battery.Wear"];
         ChargeTitle.Text = loc["Battery.Mode"];
         ChargeLegacyNote.Text = loc["Battery.ChargeLegacyNote"];
-        ChargeUnavailableText.Text = loc["Battery.ReadFailed"];
+        ChargeUnavailableText.Text = _chargeInfo is { IsReadOnly: true } ro
+            ? string.Format(loc["Battery.LegacyReadOnly"], ro.StartPercent, ro.StopPercent) : loc["Battery.ReadFailed"];
         RbMaximumTitle.Text = loc["Battery.Mode.Maximum"];
         RbMaximumDesc.Text = loc["Battery.Mode.Maximum.Desc"];
         RbRecommendedTitle.Text = loc["Battery.Mode.Recommended"];

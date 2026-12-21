@@ -339,211 +339,69 @@ public sealed partial class HardwareService
     private static extern short GetAsyncKeyState(int vKey);
 
     // ---------------------------------------------------------------------
-    // Battery charge protection (package 30 read / 31 write)
-    // Compatibility fallback for Control Center 3.x firmware: DCHU integer 119
-    // read (or package 17 bytes 208/209) and DCHU 118 sub-commands 5/6 write.
+    // Battery charge protection. Only the startup probe chooses a protocol.
     // ---------------------------------------------------------------------
-    private static readonly int[] LegacyChargeStarts = [40, 50, 60, 70, 80, 90, 95];
-    private static readonly int[] LegacyChargeStops = [50, 60, 70, 80, 90, 100];
+    private ChargeChannel _chargeChannel;
+    private static readonly BatteryChargeProtocol ChargeProtocol = new(
+        hasPackageChannel: () => DchuProtocol.HasPackageChannel,
+        read30: () => DchuProtocol.TryPackage(30, null, out var packet) ? packet : null,
+        read119: () => DchuProtocol.TryGetInteger(119, out var packed) ? packed : null,
+        read17: () => DchuProtocol.TryGetBuffer(17, out var buffer) ? buffer : null,
+        write31: payload => DchuProtocol.TryPackage(31, payload, out _),
+        write118: (sub, value) => DchuProtocol.SetSubCommand(118, sub, value),
+        waitForUpdate: () => Thread.Sleep(30));
+
+    internal static ChargeChannel ProbeChargeChannel(out ChargeModeInfo? info)
+    {
+        info = null;
+        return AppEnvironment.IsSafeMode ? ChargeChannel.Unknown : ChargeProtocol.Probe(out info);
+    }
+
+    public bool HasReadOnlyChargeThresholds => _chargeChannel == ChargeChannel.Legacy17;
 
     public ChargeModeInfo? GetChargeModeInfo()
     {
-        lock (_hardwareWriteGate) { return GetChargeModeInfoCore(); }
-    }
-
-    private ChargeModeInfo? GetChargeModeInfoCore()
-    {
-        if (AppEnvironment.IsSafeMode) return _mockCharge;
-        // Prefer the modern FlexiCharger package 30/31 channel.
-        if (DchuProtocol.TryPackage(30, null, out var o) &&
-            BatteryRulesNative.TryDecodeChargeMode(o, out var info))
-            return info;
-        // Compatibility fallback: Control Center 3.x EnergySave charge thresholds.
-        return TryGetLegacyChargeMode(out var legacy) ? legacy : null;
-    }
-
-    private static bool TryGetLegacyChargeMode(out ChargeModeInfo info)
-    {
-        info = null!;
-        bool enabled = false;
-        int start = 0, stop = 0;
-        bool found = false;
-        if (DchuProtocol.TryGetInteger(119, out var packed))
+        lock (_hardwareWriteGate)
         {
-            int rawEnabled = packed & 0xFF;
-            int rawStart = (packed >> 8) & 0xFF;
-            int rawStop = (packed >> 16) & 0xFF;
-            bool highByteZero = (packed & unchecked((int)0xFF000000)) == 0;
-            if (highByteZero && rawEnabled is 0 or 1)
+            if (AppEnvironment.IsSafeMode) return BatteryChargeProtocol.MockSnapshot(_mockCharge);
+            return ChargeProtocol.Read(_chargeChannel);
+        }
+    }
+
+    public ChargeApplyResult ApplyChargeMode(BatteryChargeMode mode, int start, int stop,
+        ChargeModeInfo? current, CancellationToken cancellationToken)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (cancellationToken.IsCancellationRequested) return new(false, null);
+            if (AppEnvironment.IsSafeMode)
+                return BatteryChargeProtocol.ApplyMock(_mockCharge, mode, start, stop, current);
+            var caps = Capabilities;
+            if (!caps.HasBatteryChargeMode || caps.BatteryChargeModeIsLegacy != (_chargeChannel == ChargeChannel.Legacy119))
+                return new(false, null);
+
+            var result = ChargeProtocol.Apply(_chargeChannel, mode, start, stop, current, cancellationToken);
+            if (!result.Success)
+                AppEnvironment.Log($"Charge mode rejected or unverified ({_chargeChannel}); rollback: {result.Rollback}");
+            // Commit under the write gate, never from a delayed UI continuation.
+            return SaveChargePreference(result, mode, _settings.Update);
+        }
+    }
+
+    internal static ChargeApplyResult SaveChargePreference(ChargeApplyResult result, BatteryChargeMode mode,
+        Func<Action<AppSettings>, bool> update)
+    {
+        if (!result.Success) return result;
+        bool saved = update(s =>
+        {
+            s.BatteryChargeMode = mode;
+            if (mode == BatteryChargeMode.Custom)
             {
-                bool valid;
-                if (rawEnabled == 1)
-                {
-                    valid = rawStart >= 1 && rawStop <= 100 && rawStart < rawStop;
-                }
-                else
-                {
-                    valid = rawStart >= 1 && rawStart <= 99 && rawStop >= 2 && rawStop <= 100 && rawStart < rawStop;
-                    if (!valid)
-                    {
-                        rawStart = 95;
-                        rawStop = 100;
-                        valid = true;
-                    }
-                }
-                if (valid)
-                {
-                    enabled = rawEnabled == 1;
-                    start = rawStart;
-                    stop = rawStop;
-                    found = true;
-                }
+                s.BatteryCustomStart = result.Current!.StartPercent;
+                s.BatteryCustomStop = result.Current.StopPercent;
             }
-        }
-        if (!found && DchuProtocol.TryGetBuffer(17, out var buf17))
-        {
-            // EnergySave reads StopChargeLimit at 0xD0 (208) and StopDischargeLimit at
-            // 0xD1 (209); any zero falls back to the 100% / 95% defaults.
-            int rawStop = buf17[208];
-            int rawStart = buf17[209];
-            if (rawStop == 0 || rawStart == 0)
-            {
-                rawStop = 100;
-                rawStart = 95;
-            }
-            if (buf17.Any(b => b != 0) &&
-                LegacyChargeStarts.Contains(rawStart) &&
-                LegacyChargeStops.Contains(rawStop))
-            {
-                start = rawStart;
-                stop = rawStop;
-                enabled = stop < 100 || start < 95;
-                found = true;
-            }
-        }
-        if (!found) return false;
-
-        var starts = LegacyChargeStarts.Append(start).Distinct().OrderBy(v => v).ToList();
-        var stops = LegacyChargeStops.Append(stop).Distinct().OrderBy(v => v).ToList();
-        info = new ChargeModeInfo
-        {
-            Enabled = enabled,
-            StartPercent = start,
-            StopPercent = stop,
-            AllowedStarts = starts,
-            AllowedStops = stops,
-            IsLegacy = true,
-        };
-        return true;
-    }
-
-    public bool SetChargeMode(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
-    {
-        lock (_hardwareWriteGate) { return SetChargeModeCore(mode, start, stop, current); }
-    }
-
-    private bool SetChargeModeCore(BatteryChargeMode mode, int start, int stop, ChargeModeInfo? current)
-    {
-        if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasBatteryChargeMode || !Enum.IsDefined(typeof(BatteryChargeMode), mode)) return false;
-        var info = current ?? GetChargeModeInfo();
-        if (info is null) return false;
-        var policy = BatteryRulesNative.SelectChargePolicy(mode, start, stop, info.AllowedStarts, info.AllowedStops);
-        if (policy.Status == BatteryRulesNative.PolicyStartNotAllowed)
-        {
-            AppEnvironment.Log($"Charge mode rejected: start {policy.Start} is not a firmware candidate");
-            return false;
-        }
-        if (policy.Status == BatteryRulesNative.PolicyStopNotAllowed)
-        {
-            AppEnvironment.Log($"Charge mode rejected: stop {policy.Stop} is not a firmware candidate");
-            return false;
-        }
-        if (policy.Status != BatteryRulesNative.PolicyOk)
-        {
-            AppEnvironment.Log($"Charge mode rejected: start={policy.Start} stop={policy.Stop}");
-            return false;
-        }
-        if (info.IsLegacy || Capabilities.BatteryChargeModeIsLegacy)
-            return SetLegacyChargeModeCore(policy, info);
-        byte enabled = (byte)policy.Enabled;
-        byte s = (byte)policy.Start;
-        byte e = (byte)policy.Stop;
-        var payload = new byte[4];
-        payload[1] = enabled; // payload[0] is replaced by package sub-command 31
-        payload[2] = s;
-        payload[3] = e;
-        if (!DchuProtocol.TryPackage(31, payload, out _)) return false;
-        // Verify the firmware accepted the policy (empty/unchanged packet is failure).
-        var verify = GetChargeModeInfo();
-        if (verify is null) return false;
-        bool accepted = BatteryRulesNative.VerifyPolicy(enabled == 1, s, e,
-            verify.Enabled, verify.StartPercent, verify.StopPercent);
-        if (!accepted)
-        {
-            // Best-effort restore of the previously read policy when the firmware reported a mismatch.
-            if (BatteryRulesNative.TryGetRestorePolicy(info, out var restoreEnabled, out var restoreStart, out var restoreStop))
-            {
-                var restore = new byte[4];
-                restore[1] = restoreEnabled;
-                restore[2] = restoreStart;
-                restore[3] = restoreStop;
-                DchuProtocol.TryPackage(31, restore, out _);
-            }
-            AppEnvironment.Log($"Charge mode verification failed: expected enabled={enabled} {s}-{e}, got enabled={(verify.Enabled ? 1 : 0)} {verify.StartPercent}-{verify.StopPercent}");
-        }
-        return accepted;
-    }
-
-    /// <summary>
-    /// Compatibility fallback write for Control Center 3.x firmware. The legacy block stores
-    /// only the enabled flag plus start/stop thresholds (DCHU 118 sub-commands 5 and 6).
-    /// </summary>
-    private bool SetLegacyChargeModeCore(ChargePolicyResult policy, ChargeModeInfo previous)
-    {
-        bool enable = policy.Enabled != 0;
-        int start = policy.Start;
-        int stop = policy.Stop;
-        if (!WriteLegacyChargePolicy(enable, start, stop))
-        {
-            AppEnvironment.Log($"Legacy charge fallback write failed: enabled={(enable ? 1 : 0)} {start}-{stop}");
-            return false;
-        }
-        bool accepted = false;
-        ChargeModeInfo? verify = null;
-        for (int attempt = 0; attempt < 5; attempt++)
-        {
-            verify = TryGetLegacyChargeMode(out var current) ? current : null;
-            if (verify is not null &&
-                (!enable || (verify.Enabled && verify.StartPercent == start && verify.StopPercent == stop)))
-            {
-                accepted = true;
-                break;
-            }
-            Thread.Sleep(30);
-        }
-        if (!accepted)
-        {
-            RestoreLegacyChargePolicy(previous);
-            AppEnvironment.Log($"Legacy charge fallback verification failed: expected enabled={(enable ? 1 : 0)} {start}-{stop}, got enabled={(verify?.Enabled == true ? 1 : 0)} {verify?.StartPercent ?? 0}-{verify?.StopPercent ?? 0}; previous policy restored");
-        }
-        return accepted;
-    }
-
-    private static bool WriteLegacyChargePolicy(bool enabled, int start, int stop)
-    {
-        if (!enabled)
-            return DchuProtocol.SetSubCommand(118, 5, 0);
-        // Thresholds are written before the enable flag, matching Control Center 3.x.
-        if (!DchuProtocol.SetSubCommand(118, 6, (uint)(start | (stop << 8)))) return false;
-        return DchuProtocol.SetSubCommand(118, 5, 1);
-    }
-
-    private static void RestoreLegacyChargePolicy(ChargeModeInfo previous)
-    {
-        if (previous.Enabled)
-            WriteLegacyChargePolicy(true, previous.StartPercent, previous.StopPercent);
-        else
-            WriteLegacyChargePolicy(false, 0, 0);
+        });
+        // A settings failure does not undo a verified hardware change.
+        return saved ? result : result with { Success = false, PreferenceNotSaved = true };
     }
 }

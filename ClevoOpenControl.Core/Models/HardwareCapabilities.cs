@@ -121,6 +121,7 @@ public sealed class HardwareCapabilities
 
     public bool HasBattery { get; set; }
     public bool HasBatteryChargeMode { get; set; }
+    public bool HasReadOnlyChargeThresholds { get; set; }
     /// <summary>
     /// Compatibility fallback: FlexiCharger package 30/31 is unavailable and charge thresholds
     /// come from DCHU integer 119 (Control Center 3.x EnergySave protocol), with package 17
@@ -297,7 +298,7 @@ public sealed class ChargeModeInfo
     public int StopPercent { get; set; }
     public IReadOnlyList<int> AllowedStarts { get; set; } = [];
     public IReadOnlyList<int> AllowedStops { get; set; } = [];
-    /// <summary>Compatibility fallback values read from package 17 instead of FlexiCharger package 30.</summary>
+    /// <summary>Compatibility channel 119 or read-only thresholds from buffer 17.</summary>
     public bool IsLegacy { get; set; }
 }
 
