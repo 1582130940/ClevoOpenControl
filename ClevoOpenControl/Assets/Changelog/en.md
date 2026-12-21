@@ -1,3 +1,7 @@
+## 0.0.5.2
+- Verify Control Center ownership before shielding. Restore only unchanged entries parked by COC and retry pending restores at startup with the shield off.
+- Cancel cleanup if importing or saving fails. Keep startup backups and settings if no installation matches or removal cannot be confirmed.
+
 ## 0.0.5.1
 - Keep preview settings in memory and logs separate. Safe-mode diagnostic ZIPs include only a simulated report, capabilities and telemetry.
 - Keep the previous profile on save failure. Warn when a change was applied but its preference was not saved.
