@@ -1,3 +1,6 @@
+## 0.0.5.6
+- Shared short-lived fan telemetry buffer reads (< 75 ms), clearing cache on writes and sleep/resume so failed commands never block recovery writes.
+
 ## 0.0.5.5
 - Keep saved curves when a table read is incomplete and preserve settings for unconfirmed features. Restore per-mode curves when switching back from a classic table.
 

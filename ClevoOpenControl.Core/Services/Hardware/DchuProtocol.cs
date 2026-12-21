@@ -37,19 +37,15 @@ public static partial class DchuProtocol
             return false;
         }
         if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _getBuffer is null) return false;
-        var native = IntPtr.Zero;
         try
         {
-            native = AllocateOutput();
             lock (LoadGate)
             {
+                if (cmd == 12 && FanSample.TryCopy(Environment.TickCount64, buffer)) return true;
                 if (!AllowCommandReadLocked()) return false;
-                int status = _getBuffer(cmd, native);
-                if (status != cmd) return false;
-                var raw = ReadOutput(native);
-                // DLL copies the first byte after the 256-byte payload.
-                if (raw[PacketSize] != raw[0]) return false;
-                Array.Copy(raw, buffer, PacketSize);
+                int status = _getBuffer(cmd, Scratch.Reset());
+                if (status != cmd || !Scratch.CopyPacket(buffer)) return false;
+                if (cmd == 12) FanSample.Store(Environment.TickCount64, buffer);
                 return true;
             }
         }
@@ -58,7 +54,6 @@ public static partial class DchuProtocol
             AppEnvironment.Log($"GetDCHU_Data_Buffer({cmd}) unavailable", ex);
             return false;
         }
-        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     /// <summary>
@@ -98,16 +93,11 @@ public static partial class DchuProtocol
             lock (LoadGate)
             {
                 if (!AllowCommandReadLocked()) return false;
-                int result = value;
+                int result = cmd is 61 or 119 ? int.MinValue : value;
                 int status = _getInteger(cmd, ref result);
                 if (cmd == 61)
                 {
-                    // White-only keyboard brightness (0x3D, Linux clevo GET_KB_WHITE_LEDS).
-                    // Some DLL builds echo the command id and fill result, others mirror the
-                    // brightness value in status; accept both and reject out-of-range values.
-                    if (status <= 0) return false;
-                    if (status != cmd && status != result) return false;
-                    if (result is < 0 or > 5) return false;
+                    if (!ValidWhiteReading(status, result)) return false;
                     value = result;
                     return true;
                 }
@@ -115,7 +105,7 @@ public static partial class DchuProtocol
                 {
                     // Legacy charge read (Control Center 3.x): some DLL builds return the packed
                     // data value as status while older builds echo the command ID and fill result.
-                    if (status <= 0) return false;
+                    if (status <= 0 || result == int.MinValue) return false;
                     if (status != cmd && status != result) return false;
                     value = result;
                     return true;
@@ -143,21 +133,13 @@ public static partial class DchuProtocol
         }
         data = new byte[length];
         if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _readSettings is null) return false;
-        var native = IntPtr.Zero;
         try
         {
-            native = AllocateOutput();
             lock (LoadGate)
             {
                 if (!AllowCommandReadLocked()) return false;
-                int status = _readSettings(package, subCommand, length, native);
-                if (status != AppSettingsCapacity)
-                {
-                    data = new byte[length];
-                    return false;
-                }
-                var raw = ReadOutput(native);
-                Array.Copy(raw, data, length);
+                if (_readSettings(package, subCommand, length, Scratch.Reset()) != AppSettingsCapacity) return false;
+                Scratch.CopyPrefix(data);
                 return true;
             }
         }
@@ -166,7 +148,6 @@ public static partial class DchuProtocol
             AppEnvironment.Log($"ReadAppSettings({package},{subCommand}) unavailable", ex);
             return false;
         }
-        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     public static bool TryWriteApp(int package, int subCommand, byte[] payload)
@@ -187,10 +168,11 @@ public static partial class DchuProtocol
                 if (RecentAppWrites.TryGetValue(key, out var last) &&
                     now - last.Tick < 50 && last.Data.AsSpan().SequenceEqual(payload))
                     return true;
+                // A failed call may have partially changed firmware. Never deduplicate a rollback.
+                InvalidateSamplesLocked();
                 int status = _writeSettings(package, subCommand, payload.Length, payload);
                 if (status == 1)
                 {
-                    if (RecentAppWrites.Count > 256) RecentAppWrites.Clear();
                     RecentAppWrites[key] = (payload.ToArray(), now);
                 }
                 return status == 1;
@@ -246,6 +228,7 @@ public static partial class DchuProtocol
                 };
                 uint hash = HashPayload(cmd, payload, length);
                 if (IsDuplicateMutationLocked(key, hash, duplicateWindow)) return true;
+                InvalidateSamplesLocked();
                 int status = _setData(cmd, payload, length);
                 // 0 = transport failure; negative/Ones rejected (EC unavailable can return 0xFFFFFFFF).
                 if (status > 0)
@@ -277,14 +260,12 @@ public static partial class DchuProtocol
             return false;
         }
         if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _setDataEx is null) return false;
-        var native = IntPtr.Zero;
         try
         {
             var inBuf = new byte[PacketSize];
             if (input is not null)
                 Array.Copy(input, inBuf, Math.Min(input.Length, inBuf.Length));
             inBuf[0] = (byte)subCommand;
-            native = AllocateOutput();
             lock (LoadGate)
             {
                 uint packageHash = 0;
@@ -300,16 +281,13 @@ public static partial class DchuProtocol
                             Array.Copy(cached, output, PacketSize);
                         return true;
                     }
+                    InvalidateSamplesLocked();
                 }
                 else if (!AllowCommandReadLocked())
                 {
                     return false;
                 }
-                int status = _setDataEx(4, inBuf, PacketSize, native);
-                if (status != 4) return false;
-                var raw = ReadOutput(native);
-                if (raw[PacketSize] != raw[0]) return false;
-                Array.Copy(raw, output, PacketSize);
+                if (_setDataEx(4, inBuf, PacketSize, Scratch.Reset()) != 4 || !Scratch.CopyPacket(output)) return false;
                 if (IsMutatingPackage(subCommand))
                 {
                     RecordMutationLocked(packageKey, packageHash);
@@ -323,7 +301,6 @@ public static partial class DchuProtocol
             AppEnvironment.Log($"SetDCHU_DataEx(4,{subCommand}) failed", ex);
             return false;
         }
-        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     /// <summary>
@@ -340,20 +317,14 @@ public static partial class DchuProtocol
             return false;
         }
         if (AppEnvironment.IsSafeMode || !EnsureLoaded() || _setDataEx is null) return false;
-        var native = IntPtr.Zero;
         try
         {
             var inBuf = new byte[PacketSize];
             Array.Copy(payload, inBuf, Math.Min(payload.Length, inBuf.Length));
-            native = AllocateOutput();
             lock (LoadGate)
             {
                 if (!AllowCommandReadLocked()) return false;
-                int status = _setDataEx(4, inBuf, PacketSize, native);
-                if (status != 4) return false;
-                var raw = ReadOutput(native);
-                if (raw[PacketSize] != raw[0]) return false;
-                Array.Copy(raw, output, PacketSize);
+                if (_setDataEx(4, inBuf, PacketSize, Scratch.Reset()) != 4 || !Scratch.CopyPacket(output)) return false;
                 return true;
             }
         }
@@ -362,7 +333,6 @@ public static partial class DchuProtocol
             AppEnvironment.Log("SetDCHU_DataEx(4, raw packet) failed", ex);
             return false;
         }
-        finally { if (native != IntPtr.Zero) Marshal.FreeHGlobal(native); }
     }
 
     /// <summary>
@@ -460,23 +430,67 @@ public static partial class DchuProtocol
         return (packet[0] == 0 && packet[1] == 0) || (packet[0] == 1 && packet[1] == 0);
     }
 
-    private static IntPtr AllocateOutput()
+    internal static bool ValidWhiteReading(int status, int value) =>
+        value is >= 0 and <= 5 && (status == 61 || (status > 0 && status == value));
+
+    // The vendor API is synchronous. Keep one pinned 4 KiB block behind LoadGate, never
+    // exposing it to a caller, even for the mirrored packet byte at offset 256.
+    private static readonly OutputScratch Scratch = new();
+    private static readonly FanSampleCache FanSample = new();
+
+    internal sealed class OutputScratch
     {
-        var ptr = Marshal.AllocHGlobal(DriverScratchSize);
-        // Sentinel layout lets us detect an untouched output buffer reliably. The 4096-byte
-        // allocation leaves headroom for vendor DLLs that write their whole internal block.
-        var seed = new byte[DriverScratchSize];
-        Array.Fill(seed, (byte)0xA5);
-        seed[PacketSize] = 0x5A;
-        Marshal.Copy(seed, 0, ptr, seed.Length);
-        return ptr;
+        private readonly byte[] _bytes = GC.AllocateUninitializedArray<byte>(DriverScratchSize, pinned: true);
+
+        internal IntPtr Reset()
+        {
+            _bytes.AsSpan().Fill(0xA5);
+            _bytes[PacketSize] = 0x5A;
+            return Marshal.UnsafeAddrOfPinnedArrayElement(_bytes, 0);
+        }
+
+        internal bool CopyPacket(byte[] packet)
+        {
+            if (_bytes[0] != _bytes[PacketSize] || packet.Length != PacketSize) return false;
+            CopyPrefix(packet);
+            return true;
+        }
+
+        internal void CopyPrefix(byte[] target) => _bytes.AsSpan(0, target.Length).CopyTo(target);
     }
 
-    private static byte[] ReadOutput(IntPtr ptr)
+    internal sealed class FanSampleCache
     {
-        var raw = new byte[DriverScratchSize];
-        Marshal.Copy(ptr, raw, 0, raw.Length);
-        return raw;
+        private readonly byte[] _sample = new byte[PacketSize];
+        private long? _tick;
+
+        internal void Store(long tick, byte[] packet)
+        {
+            packet.CopyTo(_sample, 0);
+            _tick = tick;
+        }
+
+        internal bool TryCopy(long tick, byte[] target)
+        {
+            if (_tick is not long at || tick - at is < 0 or >= 75) return false;
+            _sample.CopyTo(target, 0);
+            return true;
+        }
+
+        internal void Clear() => _tick = null;
+    }
+
+    internal static void InvalidateSamples()
+    {
+        lock (LoadGate) InvalidateSamplesLocked();
+    }
+
+    private static void InvalidateSamplesLocked()
+    {
+        FanSample.Clear();
+        RecentAppWrites.Clear();
+        RecentPackageOutputs.Clear();
+        RecentMutations.Clear();
     }
 
     // Helpers for fixed-size writes.
