@@ -391,6 +391,13 @@ public sealed class DiscreteGpuService : IDisposable
         return activities.FirstOrDefault(a => a.IsDiscrete);
     }
 
+    internal IEnumerable<GpuPowerState> CoolingStates()
+    {
+        if (_disposed || AppEnvironment.IsSafeMode) yield break;
+        foreach (var device in GetAdapters())
+            if (device.IsDiscrete) yield return _power.GetState(device);
+    }
+
     private IReadOnlyList<GpuAdapterInfo> GetAdapters()
     {
         lock (_adapterGate)
