@@ -1,3 +1,6 @@
+## 0.0.5.7
+- Keep Windows event notifications until direct Fn events are ready. Retry failed enable and readiness checks on reconnection.
+
 ## 0.0.5.6
 - Shared short-lived fan telemetry buffer reads (< 75 ms), clearing cache on writes and sleep/resume so failed commands never block recovery writes.
 
