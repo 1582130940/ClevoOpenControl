@@ -11,6 +11,8 @@ public enum FanModeResult
     Rejected,
     Applied,
     Unconfirmed,
+    SoftwareControl,
+    DutyUnconfirmed,
     ModeNotSaved,
     SlotNotSaved,
     PreferenceNotSaved,
@@ -25,6 +27,8 @@ public enum FanModeResult
 
 internal static class FanModeConfirmation
 {
+    internal const int PollCount = 9;
+
     // A zero bitmap immediately after 121/1 can be temporary. Wait for a real D7 indication;
     // never re-send a command just because a machine does not expose the bitmap.
     internal static FanModeResult Request(FanMode mode, Func<bool> send, Func<FanMode?> read,
@@ -36,7 +40,7 @@ internal static class FanModeConfirmation
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (attempt != 0 && !send()) return FanModeResult.Rejected;
-            for (int poll = 0; poll <= 8; poll++)
+            for (int poll = 0; poll < PollCount; poll++)
             {
                 if (poll != 0 || attempt != 0) wait(50);
                 last = read();

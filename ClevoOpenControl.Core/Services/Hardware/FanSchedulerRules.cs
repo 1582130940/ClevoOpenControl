@@ -98,7 +98,7 @@ internal sealed class FanSchedulerRules
             Math.Max(FanCurve.MinDutyPercent, FanControlMathNative.ThermalGuard(duty, hottest));
 
     /// <summary>Missing readings never become zero. The caller can hold, but not renew, the last good output.</summary>
-    internal int[]? Evaluate(FanStatus status, bool gpuSleeping, long sampleMs)
+    internal int[]? Evaluate(FanStatus status, bool gpuSleeping, long sampleMs, int softwareOffset = 0)
     {
         double? cpu = Temperature(status.CpuTemperatureC);
         double? gpu = gpuSleeping ? null : Temperature(status.GpuTemperatureC);
@@ -121,7 +121,8 @@ internal sealed class FanSchedulerRules
         for (int i = 0; i < _channels.Length; i++)
         {
             var channel = _channels[i];
-            duties[i] = channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
+            int target = channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
+            duties[i] = Math.Min(100, target + Math.Clamp(softwareOffset, 0, 100));
         }
         _lastSampleMs = sampleMs;
         return duties;
