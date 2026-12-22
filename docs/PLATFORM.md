@@ -81,6 +81,10 @@ the R2 slope are written. An incomplete table preserves saved curves and blocks 
 active control. It is not a software-only layout. With manual slots but no table protocol,
 software curves run only under active control in Custom mode. Writing tables and starting
 active control require a live Custom indication from buffer 13 byte 14, not page 4's saved mode.
+A missing bitmap after a Custom request triggers bounded polling, not a blind resend. A verified
+saved selection can still be pending. With a complete layout, edits can be saved locally;
+**Recheck and apply** checks the profile and live Custom mode again before applying curves.
+The tray does not present a cached selection as the live fan mode.
 
 Active cooling requires a curve per controlled slot, fresh temperatures and a successful
 first set of duty commands. A complete classic table can still omit a detected SYS fan: its
@@ -159,7 +163,10 @@ identity, pending restart or in-use package prevents removal. No Windows Update 
 
 The active Windows plan supplies AC and battery values for EPP (`PERFEPP`) and maximum
 frequency (`PROCFREQMAX`) by processor class. Both values and the setting range must be
-readable to edit a class. Each class has separate AC and battery sliders and numeric inputs.
+readable to edit a class. Without a detected battery, these editors hide the DC inputs and
+preserve the corresponding plan values. Windows processor-core records supply physical counts
+and efficiency classes. A single class has a neutral processor label. Missing topology does
+not turn logical processor counts into physical counts or disable the base EPP policy.
 Each section validates all edited classes against their own ranges and steps before applying
 the changes in one transaction. Unedited classes retain their values. EPP is a Windows
 policy, not a direct HWP register value. A frequency cap requires a detected turbo ceiling for
