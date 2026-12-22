@@ -1,3 +1,9 @@
+## 0.0.5.21
+- Align PL1, PL2, timing and power readings. Gray hints in empty fields are not saved.
+- Apply EPP and frequency edits per section without copying settings across core types. Show plugged-in and battery values and keep mixed states distinct from presets.
+- Hide the color picker for random effects and restore the custom palette when switching back.
+- Open the installation folder directly. Manual checks and the release page remain available when automatic checks are off.
+
 ## 0.0.5.20
 - Use icons and keyboard navigation in the tray menu. Only supported power modes appear, and an unreadable mode is left unchecked.
 - The tray tooltip shows unknown power and fan modes instead of assuming Entertainment or Auto.

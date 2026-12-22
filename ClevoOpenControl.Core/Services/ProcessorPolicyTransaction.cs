@@ -55,13 +55,7 @@ public sealed record ProcessorPolicyReading(Guid Scheme, ProcessorPolicyKind Kin
         (ac == Ac || range.Contains(ac)) && (dc == Dc || range.Contains(dc));
 }
 
-public readonly record struct ProcessorPolicyChange(ProcessorPolicyReading Original, int Ac, int Dc)
-{
-    /// <summary>Never omit an editable class just because its range differs from the source.</summary>
-    public static ProcessorPolicyChange[] ForAvailableClasses(IReadOnlyList<ProcessorPolicyReading> rows,
-        ProcessorPolicyKind kind, int ac, int dc) => rows.Where(r => r.Kind == kind && r.Editable)
-            .Select(r => new ProcessorPolicyChange(r, ac, dc)).ToArray();
-}
+public readonly record struct ProcessorPolicyChange(ProcessorPolicyReading Original, int Ac, int Dc);
 
 internal interface IProcessorPolicyStore
 {

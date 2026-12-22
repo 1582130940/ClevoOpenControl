@@ -16,6 +16,22 @@ public sealed record ProcessorSwitchReading(Guid Scheme, int? MinAc, int? MinDc,
     public bool UnparkMixed => CanChangeUnpark && UnparkAc != UnparkDc;
     public bool? Unpark => CanChangeUnpark && !UnparkMixed ? UnparkAc == 100 : null;
 
+    // A custom but equal pair is neither COC preset. Keep both actions available.
+    public bool? DynamicPreset => Dynamic.HasValue && MaxAc == WindowsProcessorPolicyService.ProcessorStateMax
+        ? MinAc switch
+        {
+            WindowsProcessorPolicyService.ProcessorStateMin => true,
+            WindowsProcessorPolicyService.ProcessorStateMax => false,
+            _ => null,
+        } : null;
+
+    public bool? UnparkPreset => Unpark.HasValue ? UnparkAc switch
+    {
+        WindowsProcessorPolicyService.UnparkOn => true,
+        WindowsProcessorPolicyService.UnparkOff => false,
+        _ => null,
+    } : null;
+
     private static bool ValidRange(int? min, int? max) => min >= 0 && max <= 100 && min <= max;
 }
 
@@ -41,6 +57,8 @@ public static class WindowsProcessorPolicyService
 
     public const int EppDefaultMin = 0;
     public const int EppDefaultMax = 100;
+    internal const int UnparkOn = 100;
+    internal const int UnparkOff = 4;
     public const int ProcessorStateMin = 5;
     public const int ProcessorStateMax = 100;
     public const int MaxFrequencyMinMhz = 100;
@@ -242,7 +260,7 @@ public static class WindowsProcessorPolicyService
     {
         var active = expected.Scheme;
         if (!expected.CanChangeUnpark || !schemes.Contains(active)) return new(PowerWriteStatus.NotWritten);
-        int value = enabled ? 100 : 4;
+        int value = enabled ? UnparkOn : UnparkOff;
         return Commit(store, active, schemes.Select(s => new PolicyWrite(s, ProcMinCores, $"CPMINCORES {s}", value, value,
             s == active ? expected.UnparkAc : null, s == active ? expected.UnparkDc : null)).ToArray());
     }

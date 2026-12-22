@@ -33,7 +33,7 @@ public static class AppEnvironment
     }
 
     public static string BaseDirectory { get; } = AppContext.BaseDirectory;
-    public static string InstallDirectory { get; } = TrimDirectory(Path.GetFullPath(AppContext.BaseDirectory));
+    public static string InstallDirectory { get; } = NormalizeDirectoryPath(BaseDirectory);
     /// <summary>
     /// True when running from an installed copy registered by the installer. Local source/build
     /// outputs keep their data and logs beside the binaries so they never mix with installed logs.
@@ -99,7 +99,24 @@ public static class AppEnvironment
     public static string VersionOnly => VersionDisplay.Split(' ')[0];
     public static string CommitShort => VersionDisplay.Split(' ').LastOrDefault() ?? "00000000";
 
-    public static string ReleaseUrl => $"https://github.com/{GitHubOwner}/{GitHubRepo}/releases/latest";
+    private const string ReleasesPage = $"https://github.com/{GitHubOwner}/{GitHubRepo}/releases";
+    public static string ReleaseUrl => ReleasesPage + "/latest";
+
+    public static string ResolveReleaseUrl(string? savedUrl, string? cachedUrl)
+    {
+        // A web URL in saved settings or a feed is not necessarily a release page for this project.
+        static string? ReleasePage(string? url)
+        {
+            if (!TryGetWebUri(url, out var uri) || !uri.IsWellFormedOriginalString()) return null;
+            string page = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+            return page.Equals(ReleasesPage, StringComparison.OrdinalIgnoreCase) ||
+                   page.Equals(ReleaseUrl, StringComparison.OrdinalIgnoreCase) ||
+                   page.StartsWith(ReleasesPage + "/tag/", StringComparison.OrdinalIgnoreCase)
+                ? uri.AbsoluteUri : null;
+        }
+
+        return ReleasePage(savedUrl) ?? ReleasePage(cachedUrl) ?? ReleaseUrl;
+    }
 
     public static void EnsureDirectories()
     {
@@ -219,7 +236,7 @@ public static class AppEnvironment
                         using var key = baseKey.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}");
                         if (key?.GetValue("InstallLocation") is string location && !string.IsNullOrWhiteSpace(location))
                         {
-                            string installDir = TrimDirectory(Path.GetFullPath(location.Trim()));
+                            string installDir = NormalizeDirectoryPath(location.Trim());
                             if (string.Equals(current, installDir, StringComparison.OrdinalIgnoreCase)) return true;
                         }
                     }
@@ -236,6 +253,9 @@ public static class AppEnvironment
             return false;
         }
     }
+
+    private static string NormalizeDirectoryPath(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     private static string TrimDirectory(string path) =>
         path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -426,22 +446,25 @@ public static class AppEnvironment
         }
     }
 
-    public static void OpenFolder(string path)
+    internal static ProcessStartInfo? CreateFolderStartInfo(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return null;
+        // Pass the folder itself to the shell, not an argument for Explorer to parse.
+        return new ProcessStartInfo(NormalizeDirectoryPath(path)) { UseShellExecute = true, Verb = "open" };
+    }
+
+    public static bool OpenFolder(string path, bool createIfMissing = false)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
-            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            if (File.Exists(explorer))
-            {
-                var psi = new ProcessStartInfo(explorer) { UseShellExecute = false };
-                psi.ArgumentList.Add(path);
-                Process.Start(psi);
-                return;
-            }
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            var info = CreateFolderStartInfo(path);
+            if (info is null) return false;
+            if (createIfMissing) Directory.CreateDirectory(info.FileName);
+            if (!Directory.Exists(info.FileName)) return false;
+            Process.Start(info);
+            return true;
         }
-        catch (Exception ex) { Log("Open folder failed", ex); }
+        catch (Exception ex) { Log("Open folder failed", ex); return false; }
     }
 
     public static string HexColor(int rgb) => $"#{rgb & 0xFFFFFF:X6}";

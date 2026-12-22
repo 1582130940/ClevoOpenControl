@@ -186,6 +186,11 @@ internal static class PowerTests
             Check((mixed with { MinAc = 5, MaxDc = 100, UnparkAc = 100 }) is { Dynamic: true, Unpark: true } &&
                 (mixed with { MinDc = 100, MaxDc = 100, UnparkDc = 4 }) is { Dynamic: false, Unpark: false },
                 "Single switch states were not preserved");
+            var custom = mixed with { MinAc = 20, MinDc = 20, MaxDc = 100, UnparkAc = 50, UnparkDc = 50 };
+            Check(custom is { DynamicPreset: null, UnparkPreset: null, CanChangeDynamic: true, CanChangeUnpark: true } &&
+                (custom with { MinAc = 5, MinDc = 5, UnparkAc = 4, UnparkDc = 4 }) is { DynamicPreset: true, UnparkPreset: false } &&
+                (custom with { MinAc = 100, MinDc = 100, UnparkAc = 100, UnparkDc = 100 }) is { DynamicPreset: false, UnparkPreset: true },
+                "Mixed or custom values must not be advertised as the On/Off presets");
             var missing = mixed with { MaxDc = null, UnparkAc = null };
             Check(missing is { CanChangeDynamic: false, DynamicMixed: false, CanChangeUnpark: false, UnparkMixed: false } &&
                 !WindowsProcessorPolicyService.ApplyPStates(enable, missing, plan).Success &&
@@ -260,6 +265,11 @@ internal static class PowerTests
             new() { EfficiencyClass = 2, MaxMhz = 0 }],
     };
 
+    // Exercise the transaction with identical requests too, including a class with a lower ceiling.
+    private static ProcessorPolicyChange[] SameValues(IReadOnlyList<ProcessorPolicyReading> rows,
+        ProcessorPolicyKind kind, int ac, int dc) => rows.Where(r => r.Kind == kind && r.Editable)
+            .Select(r => new ProcessorPolicyChange(r, ac, dc)).ToArray();
+
     private static void PartialClassSupport()
     {
         var plan = new Plan();
@@ -268,7 +278,7 @@ internal static class PowerTests
         var half = rows.Single(r => r.Kind == ProcessorPolicyKind.Epp && r.EfficiencyClass == 2);
         Check(half.Ac == 50 && half.Dc is null && !half.Editable && rows.Count(r => r.Editable) == 4,
             "A missing DC index must not invent zero or disable unrelated classes");
-        var changes = ProcessorPolicyChange.ForAvailableClasses(rows, ProcessorPolicyKind.Epp, 35, 65);
+        var changes = SameValues(rows, ProcessorPolicyKind.Epp, 35, 65);
         Check(changes.Length == 2 && WindowsProcessorPolicyService.ApplyPolicies(caps, changes, plan).Success &&
             plan.Writes.SequenceEqual([(Epp0, true, 35), (Epp0, false, 65), (Epp1, true, 35), (Epp1, false, 65)]) &&
             plan.Activations == 1, "EPP AC/DC sync did not use exactly the editable classes");
@@ -277,10 +287,10 @@ internal static class PowerTests
             plan.Writes.Count == 5 && plan.Writes[^1] == (Freq1, true, 4800) && plan.Values[(Freq0, true)] == 4000,
             "Single-class frequency edit overwrote a different class or DC");
         rows = WindowsProcessorPolicyService.ReadPolicies(caps, plan);
-        changes = ProcessorPolicyChange.ForAvailableClasses(rows, ProcessorPolicyKind.MaxFrequency, 4800, 0);
+        changes = SameValues(rows, ProcessorPolicyKind.MaxFrequency, 4800, 0);
         Check(changes.Length == 2 && !WindowsProcessorPolicyService.ApplyPolicies(caps, changes, plan).Success &&
             plan.Writes.Count == 5, "Sync silently skipped the class whose maximum was lower");
-        changes = ProcessorPolicyChange.ForAvailableClasses(rows, ProcessorPolicyKind.MaxFrequency, 4000, 0);
+        changes = SameValues(rows, ProcessorPolicyKind.MaxFrequency, 4000, 0);
         Check(WindowsProcessorPolicyService.ApplyPolicies(caps, changes, plan).Success && plan.Values[(Freq0, false)] == 0 &&
             plan.Values[(Freq1, true)] == 4000 && plan.Values[(Freq1, false)] == 0, "Frequency sync lost the DC unlimited value");
     }
@@ -290,7 +300,7 @@ internal static class PowerTests
         var caps = Classes();
         var plan = new Plan();
         var rows = WindowsProcessorPolicyService.ReadPolicies(caps, plan);
-        var changes = ProcessorPolicyChange.ForAvailableClasses(rows, ProcessorPolicyKind.Epp, 30, 60);
+        var changes = SameValues(rows, ProcessorPolicyKind.Epp, 30, 60);
         PowerWriteResult Apply() => WindowsProcessorPolicyService.ApplyPolicies(caps, changes, plan);
         plan.Values.Remove((Epp1, false));
         Check(Apply().Status == PowerWriteStatus.NotWritten && plan.Writes.Count == 0, "Preflight skipped the last DC index");
@@ -306,7 +316,7 @@ internal static class PowerTests
         PowerWriteResult Attempt(Plan fresh)
         {
             plan = fresh;
-            changes = ProcessorPolicyChange.ForAvailableClasses(WindowsProcessorPolicyService.ReadPolicies(caps, plan),
+            changes = SameValues(WindowsProcessorPolicyService.ReadPolicies(caps, plan),
                 ProcessorPolicyKind.Epp, 30, 60);
             return Apply();
         }

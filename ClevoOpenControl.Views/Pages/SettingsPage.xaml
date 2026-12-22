@@ -97,7 +97,7 @@
                             <ui:Button x:Name="CheckUpdateButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
                                        Click="CheckUpdateButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="OpenUpdateButton" Style="{StaticResource AppButtonStyle}"
-                                       Click="OpenUpdateButton_Click" IsEnabled="False" Margin="0,0,0,6" />
+                                       Click="OpenUpdateButton_Click" Margin="0,0,0,6" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>

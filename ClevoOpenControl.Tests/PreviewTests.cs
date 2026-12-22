@@ -51,7 +51,7 @@ internal static class PreviewTests
         CheckCards("Dashboard", "GpuSwitchCard", "GpuActivityPanel");
         CheckCards("Cooling", "NoiselessCard", "FanOffsetCard", "TurboFanCard");
         CheckCards("Power", "PlCard", "GpuLimitCard", "CpuFeatureCard", "WindowsFeaturesCard", "MaxFreqSection",
-            "PStateToggle", "PStateChoices", "CoreUnparkToggle", "CoreUnparkChoices");
+            "PStateRow", "EppRow", "CoreUnparkRow", "LivePowerSection");
 
         static void CheckCards(string page, params string[] names)
         {
@@ -74,6 +74,8 @@ internal static class PreviewTests
         Check(sliders.Length == 2, "Each processor class needs separate AC and DC sliders");
         foreach (string source in new[] { "Ac", "Dc" })
         {
+            Check(template.Descendants().Any(e => e.Name.LocalName == "TextBlock" &&
+                (string?)e.Attribute("Text") == $"{{Binding {source}Label}}"), $"Missing visible {source} power-source label");
             var slider = sliders.Single(s => (string?)s.Attribute("Value") ==
                 $"{{Binding {source}Position, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}}");
             var box = template.Descendants().Single(e => e.Name.LocalName == "TextBox" &&
@@ -88,11 +90,31 @@ internal static class PreviewTests
         foreach (string id in new[] { "PState", "CoreUnpark" })
         {
             var choices = Named(page, id + "Choices");
-            string? click = (string?)Named(page, id + "Toggle").Attribute("Click");
-            Check((string?)Named(page, id + "Status").Attribute("TextWrapping") == "Wrap" && click is not null &&
+            string click = id + "Toggle_Click";
+            Check((string?)Named(page, id + "Status").Attribute("TextWrapping") == "Wrap" &&
+                  (string?)choices.Attribute("IsEnabled") == "False" && (string?)choices.Attribute("Grid.Column") == "1" &&
                   (string?)Named(choices, id + "On").Attribute("Click") == click &&
                   (string?)Named(choices, id + "Off").Attribute("Click") == click,
                 $"{id} needs a mixed AC/DC status and explicit choices, not a single on/off toggle");
+        }
+
+        Check(!template.Descendants().Any(e => e.Name.LocalName == "Button") &&
+            new[] { "EppApplyButton", "MaxFreqApplyButton" }.All(name => (string?)Named(page, name).Attribute("Click") == "PolicyApply_Click"),
+            "Use one Apply action per policy, not a per-class copy command");
+        var table = Named(page, "LimitTable");
+        foreach (string name in new[] { "Pl1", "Pl2", "Pl1Time" })
+        {
+            var header = Named(table, name + "Label");
+            var editor = Named(table, name + "Box");
+            var cell = name == "Pl1Time" ? editor : editor.Parent!;
+            var column = (string?)header.Attribute("Grid.Column");
+            Check(column is not null && (string?)cell.Attribute("Grid.Column") == column &&
+                new[] { "Dchu", "FwReported", "Live" }.All(prefix =>
+                    (string?)Named(table, prefix + name + "Value").Attribute("Grid.Column") == column),
+                $"{name} title, readings and editor must share one column");
+            if (name != "Pl1Time")
+                Check(Named(cell, name + "Hint").Name.LocalName == "TextBlock" && editor.Attribute("Text") is null,
+                    $"{name} placeholder cannot be an input value");
         }
 
         // Use the safe plan and class ceilings, not a Windows policy query or a page handler.

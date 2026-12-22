@@ -85,7 +85,7 @@
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
-                        <StackPanel x:Name="ColorEditorPanel" Margin="0,8,0,0" ToolTipService.ShowOnDisabled="True">
+                        <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" Margin="0,8,0,0">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
                                 <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                 <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
@@ -153,13 +153,13 @@
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <StackPanel x:Name="LightBarColorHeader" Visibility="Collapsed" Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock x:Name="LightBarColorLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}"
                                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                             <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        <WrapPanel x:Name="LightBarPalettePanel" Margin="0,0,0,0" />
+                        <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" />
                         <WrapPanel Margin="0,2,0,0">
                             <ui:Button x:Name="LightBarOffButton" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="LightBarRestoreButton" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />

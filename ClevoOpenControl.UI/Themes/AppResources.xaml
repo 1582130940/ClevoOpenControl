@@ -423,6 +423,7 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="10,0,30,0" />
                 <Setter Property="MinHeight" Value="32" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -448,7 +449,7 @@
                                     </ToggleButton.Template>
                                 </ToggleButton>
                                 <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                                                  HorizontalAlignment="Left" IsHitTestVisible="False"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" IsHitTestVisible="False"
                                                   Content="{TemplateBinding SelectionBoxItem}"
                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                   ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"

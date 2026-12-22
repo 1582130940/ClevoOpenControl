@@ -212,7 +212,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         }
         _updateVersion = version;
         _updateTitle = title ?? string.Empty;
-        _updateUrl = string.IsNullOrWhiteSpace(url) ? AppEnvironment.ReleaseUrl : url;
+        _updateUrl = AppEnvironment.ResolveReleaseUrl(url, null);
         RefreshUpdateBannerText();
         UpdateBanner.Visibility = Visibility.Visible;
         RefreshContentHeight();
@@ -242,7 +242,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     }
 
     private void UpdateBannerOpen_Click(object sender, RoutedEventArgs e) =>
-        AppEnvironment.OpenUrl(string.IsNullOrWhiteSpace(_updateUrl) ? AppEnvironment.ReleaseUrl : _updateUrl);
+        AppEnvironment.OpenUrl(_updateUrl);
 
     private void UpdateBannerClose_Click(object sender, RoutedEventArgs e)
     {

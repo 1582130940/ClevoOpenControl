@@ -7,6 +7,7 @@ using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
+using Appearance = Wpf.Ui.Controls.ControlAppearance;
 
 namespace ClevoOpenControl.Views;
 
@@ -20,7 +21,9 @@ public partial class PowerPage : UserControl
     private bool _liveBusy;
     private DchuPowerProfile? _profile;
     private ProcessorSwitchReading? _switches;
-    private PolicyEditor[] _editors = [];
+    private ProcessorPolicyEditor[] _editors = [];
+    private int? _reportedPl1, _reportedPl2;
+    private double? _registerPl1, _registerPl2;
     private bool? _hags;
     private GpuPowerLimitInfo? _gpuInfo;
     private bool _updatingGpu;
@@ -92,6 +95,8 @@ public partial class PowerPage : UserControl
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
         PlCard.Visibility = VisibleIf(cap.HasPl1Pl2);
+        LivePowerSection.Visibility = VisibleIf(cap.HasCpuPower || cap.HasGpuPower);
+        PkgPowerRow.Visibility = VisibleIf(cap.HasCpuPower);
         GpuPowerRow.Visibility = VisibleIf(cap.HasGpuPower);
         TotalPowerRow.Visibility = VisibleIf(cap.HasCpuPower && cap.HasGpuPower);
         PowerTrendCard.Visibility = VisibleIf(cap.HasPowerControls);
@@ -100,6 +105,7 @@ public partial class PowerPage : UserControl
         EppRow.Visibility = VisibleIf(cap.HasEppControl);
         MaxFreqSection.Visibility = VisibleIf(cap.HasMaxFrequencyControl);
         CpuFeatureFirstDivider.Visibility = VisibleIf(cap.HasPStateControl && (cap.HasEppControl || cap.HasMaxFrequencyControl));
+        FrequencyDivider.Visibility = VisibleIf(cap.HasEppControl && cap.HasMaxFrequencyControl);
         CoreUnparkRow.Visibility = VisibleIf(cap.HasCoreUnparkControl);
         PowerPanel.Visibility = Visibility.Visible;
         UnsupportedCard.Visibility = Visibility.Collapsed;
@@ -230,7 +236,11 @@ public partial class PowerPage : UserControl
         int generation = _generation;
         var previous = _profile;
         _profile = null;
-        PlInputs.IsEnabled = PlRefreshButton.IsEnabled = false;
+        Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
+        PlApplyButton.IsEnabled = PlRefreshButton.IsEnabled = false;
+        _reportedPl1 = _reportedPl2 = null;
+        _registerPl1 = _registerPl2 = null;
+        UpdateLimitHints();
         string na = AppServices.Loc["Common.NotAvailable"];
         DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
         FwReportedPl1Value.Text = FwReportedPl2Value.Text = FwReportedPl1TimeValue.Text = na;
@@ -248,14 +258,20 @@ public partial class PowerPage : UserControl
             return (saved, p1, p2, time, timeSet);
         });
         if (!Current(generation)) return;
-        var profile = snapshot.saved;
+        ShowProfile(snapshot.saved, (snapshot.p1, snapshot.p2, snapshot.time, snapshot.timeSet), keepDraft ? previous : null);
+    }
+
+    internal void ShowProfile(DchuPowerProfile? profile, (int Pl1, int Pl2, float Time, bool TimeSet) reported,
+        DchuPowerProfile? previous = null)
+    {
+        string na = AppServices.Loc["Common.NotAvailable"];
         DchuPl1Value.Text = profile?.Pl1 is int p1 ? $"{p1} W" : na;
         DchuPl2Value.Text = profile?.Pl2 is int p2 ? $"{p2} W" : na;
         DchuPl1TimeValue.Text = profile?.Pl1Time is float time ? $"{time:G} s" : na;
-        FwReportedPl1Value.Text = snapshot.p1 > 0 ? $"{snapshot.p1} W" : na;
-        FwReportedPl2Value.Text = snapshot.p2 > 0 ? $"{snapshot.p2} W" : na;
-        FwReportedPl1TimeValue.Text = snapshot.timeSet ? $"{snapshot.time:G} s" : na;
-        if (!keepDraft || profile is null || !profile.Matches(previous))
+        FwReportedPl1Value.Text = reported.Pl1 > 0 ? $"{reported.Pl1} W" : na;
+        FwReportedPl2Value.Text = reported.Pl2 > 0 ? $"{reported.Pl2} W" : na;
+        FwReportedPl1TimeValue.Text = reported.TimeSet ? $"{reported.Time:G} s" : na;
+        if (profile is null || !profile.Matches(previous))
         {
             Pl1Box.Text = profile?.Pl1?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             Pl2Box.Text = profile?.Pl2?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
@@ -264,9 +280,29 @@ public partial class PowerPage : UserControl
             Pl1TimeBox.SelectedIndex = option + 1;
         }
         _profile = profile;
-        PlInputs.IsEnabled = profile is not null;
+        _reportedPl1 = reported.Pl1;
+        _reportedPl2 = reported.Pl2;
+        UpdateLimitHints();
+        Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = profile is not null;
         PlRefreshButton.IsEnabled = true;
         UpdatePlApplyState();
+    }
+
+    // Hints never enter Text, the page-6 snapshot or the save request.
+    private void UpdateLimitHints()
+    {
+        var loc = AppServices.Loc;
+        void Hint(TextBlock hint, TextBox box, int? reported, double? register)
+        {
+            bool firmware = reported is >= HardwareService.PowerLimitMinWatts and <= HardwareService.PowerLimitMaxWatts;
+            double? watts = firmware ? reported : register;
+            bool valid = watts is >= HardwareService.PowerLimitMinWatts and <= HardwareService.PowerLimitMaxWatts;
+            hint.Text = valid ? $"{watts:0.##}" : $"{HardwareService.PowerLimitMinWatts}–{HardwareService.PowerLimitMaxWatts}";
+            string source = firmware ? FwReportedSectionTitle.Text : LiveCurrentTitle.Text;
+            box.ToolTip = valid ? loc.Format("Power.PlHint", source, hint.Text) : PlDesc.Text;
+        }
+        Hint(Pl1Hint, Pl1Box, _reportedPl1, _registerPl1);
+        Hint(Pl2Hint, Pl2Box, _reportedPl2, _registerPl2);
     }
 
     private static bool ParseIndex(string text, out int value) =>
@@ -336,6 +372,12 @@ public partial class PowerPage : UserControl
             });
             if (!Current(generation) || request != _liveRequest) return;
             string na = AppServices.Loc["Common.NotAvailable"];
+            double? pl1 = sample.ok ? sample.pl1 : null, pl2 = sample.ok ? sample.pl2 : null;
+            if (pl1 != _registerPl1 || pl2 != _registerPl2)
+            {
+                (_registerPl1, _registerPl2) = (pl1, pl2);
+                UpdateLimitHints();
+            }
             LivePl1Value.Text = sample.ok ? $"{sample.pl1:0.##} W" : na;
             LivePl2Value.Text = sample.ok ? $"{sample.pl2:0.##} W" : na;
             LivePl1TimeValue.Text = sample.ok ? FormatWindow(sample.time1) : na;
@@ -351,6 +393,8 @@ public partial class PowerPage : UserControl
         {
             AppEnvironment.Log("Live power read failed", ex);
             if (!Current(generation) || request != _liveRequest) return;
+            _registerPl1 = _registerPl2 = null;
+            UpdateLimitHints();
             LivePl1Value.Text = LivePl2Value.Text = LivePl1TimeValue.Text = LivePl2TimeValue.Text =
                 LivePl4Value.Text = PkgPowerValue.Text = GpuPowerValue.Text = TotalPowerValue.Text = AppServices.Loc["Common.NotAvailable"];
         }
@@ -366,20 +410,20 @@ public partial class PowerPage : UserControl
     private void ShowProcessorSwitches(ProcessorSwitchReading? state)
     {
         var loc = AppServices.Loc;
-        string Status(bool? value, bool mixed, string ac, string dc) => mixed
-            ? string.Format(loc["Power.Policy.Mixed"], ac, dc)
-            : value is bool on ? $"{loc[on ? "Osd.On" : "Osd.Off"]} · {ac}" : loc["Common.NotAvailable"];
+        string Status(bool known, bool mixed, string ac, string dc) => !known ? loc["Common.NotAvailable"]
+            : mixed ? loc.Format("Power.Policy.Mixed", ac, dc) : loc.Format("Power.Policy.Both", ac);
+        static string Range(int? min, int? max) => min == max ? $"{min}%" : $"{min}–{max}%";
 
         _switches = state;
-        PStateToggle.IsChecked = state?.Dynamic;
-        PStateToggle.Visibility = VisibleIf(state?.Dynamic is not null);
-        PStateChoices.Visibility = VisibleIf(state?.DynamicMixed == true);
-        PStateStatus.Text = Status(state?.Dynamic, state?.DynamicMixed == true,
-            $"{state?.MinAc}–{state?.MaxAc}%", $"{state?.MinDc}–{state?.MaxDc}%");
-        CoreUnparkToggle.IsChecked = state?.Unpark;
-        CoreUnparkToggle.Visibility = VisibleIf(state?.Unpark is not null);
-        CoreUnparkChoices.Visibility = VisibleIf(state?.UnparkMixed == true);
-        CoreUnparkStatus.Text = Status(state?.Unpark, state?.UnparkMixed == true,
+        PStateChoices.IsEnabled = state?.CanChangeDynamic == true;
+        PStateOn.Appearance = state?.DynamicPreset == true ? Appearance.Primary : Appearance.Secondary;
+        PStateOff.Appearance = state?.DynamicPreset == false ? Appearance.Primary : Appearance.Secondary;
+        PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true,
+            Range(state?.MinAc, state?.MaxAc), Range(state?.MinDc, state?.MaxDc));
+        CoreUnparkChoices.IsEnabled = state?.CanChangeUnpark == true;
+        CoreUnparkOn.Appearance = state?.UnparkPreset == true ? Appearance.Primary : Appearance.Secondary;
+        CoreUnparkOff.Appearance = state?.UnparkPreset == false ? Appearance.Primary : Appearance.Secondary;
+        CoreUnparkStatus.Text = Status(state?.CanChangeUnpark == true, state?.UnparkMixed == true,
             $"{state?.UnparkAc}%", $"{state?.UnparkDc}%");
     }
 
@@ -414,23 +458,13 @@ public partial class PowerPage : UserControl
             WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && cap.HasCoreUnparkControl);
             UnsupportedCard.Visibility = VisibleIf(!windows && !cap.HasPowerControls);
             PowerPanel.Visibility = VisibleIf(windows || cap.HasPowerControls);
-            var previous = _editors;
-            _editors = data.policies.Select(row =>
-            {
-                var draft = applied is null || applied.Any(change => change.Original == row)
-                    ? null : previous.FirstOrDefault(editor => editor.Reading == row);
-                var cls = cap.ProcessorClasses.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
-                return new PolicyEditor(row, data.policies, cls, draft);
-            }).ToArray();
-            EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp);
-            MaxFreqRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.MaxFrequency);
+            ShowPolicyEditors(data.policies, cap, applied);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Windows policy read failed", ex);
             if (!Current(generation)) return;
-            _editors = [];
-            EppRows.ItemsSource = MaxFreqRows.ItemsSource = null;
+            ShowPolicyEditors([], cap, null);
             ShowProcessorSwitches(null);
             HagsToggle.IsChecked = null;
             HagsToggle.IsEnabled = false;
@@ -441,113 +475,55 @@ public partial class PowerPage : UserControl
         }
     }
 
-    private sealed class PolicyEditor : INotifyPropertyChanged
+    private void ShowPolicyEditors(IReadOnlyList<ProcessorPolicyReading> policies, HardwareCapabilities caps,
+        IReadOnlyList<ProcessorPolicyChange>? applied)
     {
-        private readonly IReadOnlyList<ProcessorPolicyReading> _rows;
-        private string _ac, _dc;
-        public ProcessorPolicyReading Reading { get; }
-        public string Caption { get; }
-        public string AcLabel => AppServices.Loc["PowerModeWindows.Ac"];
-        public string DcLabel => AppServices.Loc["PowerModeWindows.Dc"];
-        public string ApplyLabel => AppServices.Loc["Common.Apply"];
-        public string SyncLabel => AppServices.Loc["Power.Policy.Sync"];
-        public Visibility SyncVisibility { get; }
-        public string Ac { get => _ac; set => SetText(ref _ac, value, nameof(Ac), nameof(AcPosition)); }
-        public string Dc { get => _dc; set => SetText(ref _dc, value, nameof(Dc), nameof(DcPosition)); }
-        public int LastPosition => Reading.Range?.LastPosition ?? 0;
-        public double AcPosition { get => Position(Ac, Reading.Ac); set => MoveSlider(true, value); }
-        public double DcPosition { get => Position(Dc, Reading.Dc); set => MoveSlider(false, value); }
-        public bool CanApply => Changes(false).Length != 0;
-        public bool CanSync => SyncVisibility == Visibility.Visible && Changes(true).Length != 0;
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        internal PolicyEditor(ProcessorPolicyReading row, IReadOnlyList<ProcessorPolicyReading> rows,
-            ProcessorCoreClassInfo? cls, PolicyEditor? draft)
+        var previous = _editors;
+        foreach (var editor in previous) editor.PropertyChanged -= PolicyChanged;
+        _editors = policies.Select(row =>
         {
-            var loc = AppServices.Loc;
-            Reading = row;
-            _rows = rows;
-            _ac = draft?.Ac ?? row.Ac?.ToString(CultureInfo.InvariantCulture) ?? loc["Common.NotAvailable"];
-            _dc = draft?.Dc ?? row.Dc?.ToString(CultureInfo.InvariantCulture) ?? loc["Common.NotAvailable"];
-            SyncVisibility = VisibleIf(row.Editable && rows.Any(other => other.Kind == row.Kind && other.Editable &&
-                other.EfficiencyClass != row.EfficiencyClass));
-            string name = string.Format(loc["Power.Policy.Class"], row.EfficiencyClass);
-            if (cls is { CoreCount: > 0 })
-            {
-                string maximum = cls.MaxMhz > 0 ? cls.MaxMhz.ToString(CultureInfo.InvariantCulture) : loc["Common.Dash"];
-                if (cls.IsPerformanceClass || cls.IsEfficiencyClass)
-                    name = string.Format(loc[cls.IsPerformanceClass ? "Power.MaxFreq.Performance" : "Power.MaxFreq.Efficiency"],
-                        cls.CoreCount, maximum);
-                else if (cls.MaxMhz > 0)
-                    name = string.Format(loc["Power.MaxFreq.Class"], cls.EfficiencyClass, cls.CoreCount, maximum);
-                else name += $" × {cls.CoreCount}";
-            }
-            string unit = row.Kind == ProcessorPolicyKind.MaxFrequency ? " MHz" : string.Empty;
-            Caption = row.Editable && row.Range is { } range
-                ? $"{name} · {(range.AllowUnlimited ? $"0 ({loc["Power.MaxFreqUnlimited"]}) / " : "")}{range.Min}–{range.Max}{unit} · {string.Format(loc["Power.Policy.Step"], range.Step)}"
-                : $"{name} · {loc["Common.NotAvailable"]}";
-        }
+            var draft = applied is null || applied.Any(change => change.Original == row)
+                ? null : previous.FirstOrDefault(editor => editor.Reading == row);
+            var cls = caps.ProcessorClasses.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
+            return new ProcessorPolicyEditor(row, cls, AppServices.Loc, draft);
+        }).ToArray();
+        foreach (var editor in _editors) editor.PropertyChanged += PolicyChanged;
+        EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp);
+        MaxFreqRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.MaxFrequency);
+        MaxFreqDesc.Text = AppServices.Loc[policies.Any(row => row.Kind == ProcessorPolicyKind.MaxFrequency && row.Range?.AllowUnlimited == true)
+            ? "Power.MaxFreqDesc" : "Power.MaxFreqRestricted"];
+        UpdatePolicyButtons();
+    }
 
-        private int Position(string text, int? original)
-        {
-            if (Reading.Range is not { } range) return 0;
-            if (ParseIndex(text, out int value) && range.PositionOf(value) is int position) return position;
-            // Keep an invalid draft verbatim; a thumb position must not validate or round it.
-            return original is int before ? range.PositionOf(before) ?? 0 : 0;
-        }
+    private void PolicyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ProcessorPolicyEditor.Ac) or nameof(ProcessorPolicyEditor.Dc))
+            UpdatePolicyButtons();
+    }
 
-        private void MoveSlider(bool ac, double position)
-        {
-            if (!Reading.Editable || Reading.Range is not { } range || position < 0 ||
-                position > range.LastPosition || position != Math.Truncate(position)) return;
-            string text = range.ValueAt((int)position).ToString(CultureInfo.InvariantCulture);
-            if (ac) Ac = text;
-            else Dc = text;
-        }
-
-        private void SetText(ref string field, string value, string textProperty, string positionProperty)
-        {
-            if (field == value) return;
-            field = value;
-            PropertyChanged?.Invoke(this, new(textProperty));
-            PropertyChanged?.Invoke(this, new(positionProperty));
-            PropertyChanged?.Invoke(this, new(nameof(CanApply)));
-            PropertyChanged?.Invoke(this, new(nameof(CanSync)));
-        }
-
-        internal ProcessorPolicyChange[] Changes(bool sync)
-        {
-            if (!ParseIndex(Ac, out int ac) || !ParseIndex(Dc, out int dc) || !Reading.Accepts(ac, dc)) return [];
-            ProcessorPolicyChange[] changes = sync
-                ? ProcessorPolicyChange.ForAvailableClasses(_rows, Reading.Kind, ac, dc)
-                : [new(Reading, ac, dc)];
-            if (changes.Any(c => !c.Original.Accepts(ac, dc)) || changes.All(c => c.Original.Ac == ac && c.Original.Dc == dc))
-                return [];
-            return changes;
-        }
+    private void UpdatePolicyButtons()
+    {
+        EppApplyButton.IsEnabled = ProcessorPolicyEditor.Changes(_editors, ProcessorPolicyKind.Epp).Length != 0;
+        MaxFreqApplyButton.IsEnabled = ProcessorPolicyEditor.Changes(_editors, ProcessorPolicyKind.MaxFrequency).Length != 0;
     }
 
     private void PolicyRefreshButton_Click(object sender, RoutedEventArgs e) => _ = RefreshPoliciesAsync();
-    private async void PolicyApply_Click(object sender, RoutedEventArgs e) => await ApplyPolicyAsync(sender, false);
-    private async void PolicySync_Click(object sender, RoutedEventArgs e) => await ApplyPolicyAsync(sender, true);
 
-    private async Task ApplyPolicyAsync(object sender, bool sync)
+    private async void PolicyApply_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: PolicyEditor editor } || !_editors.Contains(editor)) return;
-        var changes = editor.Changes(sync);
+        bool epp = sender == EppApplyButton;
+        var changes = ProcessorPolicyEditor.Changes(_editors, epp ? ProcessorPolicyKind.Epp : ProcessorPolicyKind.MaxFrequency);
         if (changes.Length == 0) return;
-        string title = editor.Reading.Kind == ProcessorPolicyKind.Epp ? EppTitle.Text : MaxFreqTitle.Text;
-        string target = sync ? editor.SyncLabel : string.Format(AppServices.Loc["Power.Policy.Class"], editor.Reading.EfficiencyClass);
-        var result = await WriteAsync(() => AppServices.Hardware.ApplyProcessorPolicies(changes), title,
-            $"{title} · {target} · AC {editor.Ac} / DC {editor.Dc}");
+        string title = epp ? EppTitle.Text : MaxFreqTitle.Text;
+        var result = await WriteAsync(() => AppServices.Hardware.ApplyProcessorPolicies(changes), title);
         if (result is not null) await RefreshPoliciesAsync(result.Value.Success ? changes : []);
     }
 
     private async void PStateToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_switches is not { CanChangeDynamic: true } expected) return;
-        bool enabled = expected.DynamicMixed ? sender == PStateOn : PStateToggle.IsChecked == true;
-        PStateToggle.IsChecked = expected.Dynamic;
+        bool enabled = sender == PStateOn;
+        if (expected.DynamicPreset == enabled) return;
         if (await WriteAsync(() => AppServices.Hardware.ApplyPStates(enabled, expected), PStateTitle.Text) is not null)
             await RefreshPoliciesAsync([]);
     }
@@ -555,8 +531,8 @@ public partial class PowerPage : UserControl
     private async void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_switches is not { CanChangeUnpark: true } expected) return;
-        bool enabled = expected.UnparkMixed ? sender == CoreUnparkOn : CoreUnparkToggle.IsChecked == true;
-        CoreUnparkToggle.IsChecked = expected.Unpark;
+        bool enabled = sender == CoreUnparkOn;
+        if (expected.UnparkPreset == enabled) return;
         if (await WriteAsync(() => WindowsProcessorPolicyService.ApplyCoreUnpark(enabled, expected), CoreUnparkTitle.Text) is not null)
             await RefreshPoliciesAsync([]);
     }
@@ -628,13 +604,14 @@ public partial class PowerPage : UserControl
             GpuRequestedLimitValue.Text = FormatWatts(info?.RequestedW);
             GpuCurrentLimitValue.Text = FormatWatts(info?.EnforcedW);
             GpuDefaultLimitValue.Text = FormatWatts(info?.DefaultW);
+            GpuLimitRange.Text = info is null ? string.Empty : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
+            GpuLimitBox.ToolTip = GpuLimitRange.Text;
             if (info is null) { GpuLimitBox.Text = string.Empty; return; }
             GpuLimitSlider.Minimum = info.MinW;
             GpuLimitSlider.Maximum = info.MaxW;
             double value = info.RequestedW ?? info.CurrentW;
             GpuLimitSlider.Value = value;
             GpuLimitBox.Text = $"{value:0.##}";
-            GpuLimitBox.ToolTip = $"{info.MinW:0.##}–{info.MaxW:0.##} W";
         }
         finally { _updatingGpu = false; }
     }
@@ -705,13 +682,12 @@ public partial class PowerPage : UserControl
         LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
         GpuPowerLabel.Text = loc["Power.GpuPower"];
         TotalPowerLabel.Text = loc["Power.TotalPower"];
-        Pl1Label.Text = loc["Power.LivePl1"];
-        Pl2Label.Text = loc["Power.LivePl2"];
-        Pl1TimeLabel.Text = loc["Power.LivePl1Time"];
-        Pl1InputLabel.Text = loc["Power.Pl1Input"] + " (W)";
-        Pl2InputLabel.Text = loc["Power.Pl2Input"] + " (W)";
-        Pl1TimeInputLabel.Text = loc["Power.Pl1Time"] + " (s)";
-        Pl1TimeBox.ItemsSource = new object[] { loc["Common.Dash"] }.Concat(HardwareService.PlTimeOptions.Cast<object>());
+        PlSourceLabel.Text = loc["Power.PlSource"];
+        PlEditLabel.Text = loc["Power.PlEdit"];
+        Pl1Label.Text = loc["Power.LivePl1"] + " (W)";
+        Pl2Label.Text = loc["Power.LivePl2"] + " (W)";
+        Pl1TimeLabel.Text = loc["Power.LivePl1Time"] + " (s)";
+        Pl1TimeBox.ItemsSource = new object[] { loc["Power.PlKeep"] }.Concat(HardwareService.PlTimeOptions.Cast<object>());
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
         CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
         PStateTitle.Text = loc[intel ? "Power.PState" : "Power.PState.Generic"];
@@ -728,7 +704,7 @@ public partial class PowerPage : UserControl
         GpuRequestedLimitLabel.Text = loc["Power.GpuRequestedLimit"];
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
         GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
-        GpuApplyButton.Content = loc["Common.Apply"];
+        EppApplyButton.Content = MaxFreqApplyButton.Content = GpuApplyButton.Content = loc["Common.Apply"];
         GpuDefaultButton.Content = loc["Power.GpuDefault"];
         PowerTrendTitle.Text = loc["Trend.TitlePower"];
         PowerTrendToggleLabel.Text = loc["Trend.Show"];

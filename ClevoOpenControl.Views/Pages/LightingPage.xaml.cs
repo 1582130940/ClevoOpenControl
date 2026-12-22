@@ -21,10 +21,14 @@ public partial class LightingPage : UserControl
         ("Alert", LightBarEffect.Scan, 4, 3, 0xFF0000),
     ];
 
+    // Higher values retain the more specific data when slider and color edits coalesce.
+    private enum KeyboardEdit { Speed, General, EffectColor, Matrix }
+
     private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly DispatcherTimer _keyboardApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly DispatcherTimer _lightBarApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
-    private bool _reading, _ready, _binding, _speedOnly;
+    private KeyboardEdit _pendingEdit;
+    private bool _reading, _ready, _binding;
     private int _visit, _keyboardRevision, _barRevision;
 
     // Editable UI drafts never alias settings or a request already on the worker thread.
@@ -35,6 +39,7 @@ public partial class LightingPage : UserControl
     private LightBarSnapshot _appliedBar = new();
     private LightBarSnapshot? _lastLitBar;
     private Dictionary<LightBarEffect, int> _barColors = [];
+    private readonly Dictionary<LightBarEffect, (int Revision, int Color)> _pendingBarColors = [];
     private int _paintColor = 0x0000FF;
     private int _selectedZone;
     private readonly List<Border> _zoneSwatches = [];
@@ -57,24 +62,14 @@ public partial class LightingPage : UserControl
         _ => 0,
     };
     private bool CanEdit => _ready && !_binding;
-    private bool HasVariant => PerKey && _keyboard.Effect is KeyboardEffect.Breathe or KeyboardEffect.Blink or KeyboardEffect.Ripple or KeyboardEffect.FadeInOut;
-    private bool CustomVariant => _keyboard.Effect switch
-    {
-        KeyboardEffect.Breathe => _keyboard.BreatheCustom,
-        KeyboardEffect.Blink => _keyboard.BlinkCustom,
-        KeyboardEffect.Ripple => _keyboard.RippleCustom,
-        KeyboardEffect.FadeInOut => _keyboard.FadeCustom,
-        _ => false,
-    };
-    private bool Painting => PerKey && (_keyboard.Effect == KeyboardEffect.Custom ||
-        (_keyboard.Effect == KeyboardEffect.Blink && _keyboard.BlinkCustom));
+    private LightingColorState ColorState => _ready ? new(Caps, _keyboard, _bar.Effect) : default;
 
     public LightingPage()
     {
         InitializeComponent();
         _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
         _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
-        KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply();
+        KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
         Loaded += (_, _) => OnNavigatedTo();
         Unloaded += (_, _) =>
         {
@@ -83,7 +78,7 @@ public partial class LightingPage : UserControl
             FlushBarEdit();
             ++_visit;
             _ready = _reading = false;
-            KeyboardCard.Visibility = LightBarCard.Visibility = SleepTimerCard.Visibility = Visibility.Collapsed;
+            UpdateEditorVisibility();
         };
     }
 
@@ -116,7 +111,7 @@ public partial class LightingPage : UserControl
         int visit = ++_visit;
         _ready = false;
         _reading = true;
-        KeyboardCard.Visibility = LightBarCard.Visibility = SleepTimerCard.Visibility = Visibility.Collapsed;
+        UpdateEditorVisibility();
         bool unsupported = !HasKeyboard && !Caps.HasLightBar;
         UnsupportedCard.Visibility = VisibleIf(unsupported);
         if (unsupported) { _reading = false; return; }
@@ -151,9 +146,24 @@ public partial class LightingPage : UserControl
         }
         _ready = true;
         BuildEditors();
-        KeyboardCard.Visibility = VisibleIf(HasKeyboard);
-        LightBarCard.Visibility = VisibleIf(Caps.HasLightBar);
-        SleepTimerCard.Visibility = VisibleIf(HasTimer);
+    }
+
+    private void UpdateEditorVisibility()
+    {
+        KeyboardCard.Visibility = VisibleIf(_ready && HasKeyboard);
+        LightBarCard.Visibility = VisibleIf(_ready && Caps.HasLightBar);
+        SleepTimerCard.Visibility = VisibleIf(_ready && HasTimer);
+        UpdateColorVisibility(ColorState);
+    }
+
+    internal void UpdateColorVisibility(LightingColorState colors)
+    {
+        VariantPanel.Visibility = VisibleIf(colors.CustomVariant.HasValue);
+        PerKeyPanel.Visibility = VisibleIf(colors.Painting);
+        ZoneEditPanel.Visibility = VisibleIf(colors.Zones);
+        ZoneFillAllButton.Visibility = VisibleIf(colors.Zones && ZoneCount > 1);
+        ColorEditorPanel.Visibility = VisibleIf(colors.KeyboardColor);
+        LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(colors.BarColor);
     }
 
     private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -226,6 +236,8 @@ public partial class LightingPage : UserControl
                     radio.Checked += (_, _) =>
                     {
                         if (!CanEdit || _keyboard.Effect == effect) return;
+                        // Saving a different per-key effect would skip the current color or matrix.
+                        if (_pendingEdit is KeyboardEdit.EffectColor or KeyboardEdit.Matrix) FlushKeyboardEdit();
                         _keyboard.Effect = effect;
                         Bind(ShowEffect);
                         _ = ApplyKeyboardAsync(showOsd: true);
@@ -251,7 +263,8 @@ public partial class LightingPage : UserControl
                 {
                     if (!CanEdit || _bar.Effect == effect) return;
                     _bar.Effect = effect;
-                    _bar.Color = _barColors.TryGetValue(effect, out int color) && color != 0 ? color & 0xFFFFFF : 0x0000FF;
+                    _bar.Color = _pendingBarColors.TryGetValue(effect, out var pending) ? pending.Color :
+                        _barColors.TryGetValue(effect, out int color) && color != 0 ? color & 0xFFFFFF : 0x0000FF;
                     UpdateBarPreview();
                     _ = ApplyBarAsync(showOsd: true);
                 };
@@ -264,6 +277,7 @@ public partial class LightingPage : UserControl
             Bind(ShowBar);
         }
         UpdateMemoryButtons();
+        UpdateEditorVisibility();
     }
 
     private RadioButton EffectButton(string group, object effect, VectorIconKind kind, string label)
@@ -336,9 +350,7 @@ public partial class LightingPage : UserControl
 
     private void ShowEffect()
     {
-        VariantPanel.Visibility = VisibleIf(HasVariant);
-        PerKeyPanel.Visibility = VisibleIf(Painting);
-        if (HasVariant)
+        if (ColorState.CustomVariant is bool custom)
         {
             if (_randomVariant is null || _customVariant is null)
             {
@@ -351,8 +363,8 @@ public partial class LightingPage : UserControl
             }
             _randomVariant.Content = AppServices.Loc["Lighting.Variant.Random"];
             _customVariant.Content = AppServices.Loc["Lighting.Variant.Custom"];
-            _randomVariant.IsChecked = !CustomVariant;
-            _customVariant.IsChecked = CustomVariant;
+            _randomVariant.IsChecked = !custom;
+            _customVariant.IsChecked = custom;
         }
         UpdateColorEditor();
         UpdateKeyboardPreview();
@@ -360,20 +372,24 @@ public partial class LightingPage : UserControl
 
     private void Variant_Changed(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || !HasVariant) return;
+        if (!CanEdit || ColorState.CustomVariant is null) return;
         bool custom = sender == _customVariant;
         switch (_keyboard.Effect)
         {
             case KeyboardEffect.Breathe: _keyboard.BreatheCustom = custom; break;
-            case KeyboardEffect.Blink: _keyboard.BlinkCustom = custom; break;
+            case KeyboardEffect.Blink:
+                // Random blink does not save the painted matrix.
+                if (!custom && _pendingEdit == KeyboardEdit.Matrix) FlushKeyboardEdit();
+                _keyboard.BlinkCustom = custom;
+                break;
             case KeyboardEffect.Ripple: _keyboard.RippleCustom = custom; break;
             case KeyboardEffect.FadeInOut: _keyboard.FadeCustom = custom; break;
         }
         Bind(ShowEffect);
-        ScheduleKeyboardApply();
+        ScheduleKeyboardApply(KeyboardEdit.EffectColor);
     }
 
-    private int SelectedColor => ZoneCount > 0 ? _keyboard.ZoneColors[_selectedZone] : Painting ? _paintColor : _keyboard.Effect switch
+    private int SelectedColor => ZoneCount > 0 ? _keyboard.ZoneColors[_selectedZone] : ColorState.Painting ? _paintColor : _keyboard.Effect switch
     {
         KeyboardEffect.Breathe => _keyboard.BreatheColor,
         KeyboardEffect.Blink => _keyboard.BlinkColor,
@@ -383,26 +399,14 @@ public partial class LightingPage : UserControl
         _ => _keyboard.DefaultColor,
     };
 
-    private bool SupportsColor => Caps.KeyboardBackend switch
-    {
-        KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone => _keyboard.Effect is KeyboardEffect.Custom or KeyboardEffect.Breathe,
-        KeyboardBackend.MultiZone => _keyboard.Effect != KeyboardEffect.Random,
-        KeyboardBackend.PerKey => Painting || _keyboard.Effect == KeyboardEffect.Fn || (HasVariant && CustomVariant),
-        _ => false,
-    };
-
     private void UpdateColorEditor()
     {
-        bool supported = HasKeyboard && SupportsColor;
-        ColorEditorPanel.Visibility = VisibleIf(HasKeyboard && !WhiteOnly);
-        if (!HasKeyboard || WhiteOnly) return;
+        var colors = ColorState;
+        UpdateColorVisibility(colors);
+        if (!colors.KeyboardColor) return;
         var loc = AppServices.Loc;
         ColorLabel.Text = ZoneCount > 1 ? string.Format(loc["Lighting.ZoneColorOf"], _selectedZone + 1) :
-            loc[Painting ? "Lighting.PaintColor" : "Lighting.Color"];
-        ColorEditorPanel.IsEnabled = ZoneEditPanel.IsEnabled = supported;
-        ColorEditorPanel.Opacity = supported ? 1.0 : 0.45;
-        ColorEditorPanel.ToolTip = supported ? null : loc["Lighting.ColorUnsupported"];
-        if (!supported) return;
+            loc[colors.Painting ? "Lighting.PaintColor" : "Lighting.Color"];
         if (_picker is null)
         {
             _picker = new InlineColorPicker();
@@ -414,14 +418,15 @@ public partial class LightingPage : UserControl
 
     private void KeyboardColorPicker_ColorChanged(object? sender, EventArgs e)
     {
-        if (!CanEdit || !SupportsColor || _picker is null) return;
+        var colors = ColorState;
+        if (!CanEdit || !colors.KeyboardColor || _picker is null) return;
         int rgb = _picker.SelectedRgb & 0xFFFFFF;
-        if (ZoneCount > 0)
+        if (colors.Zones)
         {
             _keyboard.ZoneColors[_selectedZone] = rgb;
             UpdateZoneSwatches();
         }
-        else if (Painting) _paintColor = rgb;
+        else if (colors.Painting) _paintColor = rgb;
         else switch (_keyboard.Effect)
             {
                 case KeyboardEffect.Breathe: _keyboard.BreatheColor = rgb; break;
@@ -430,7 +435,7 @@ public partial class LightingPage : UserControl
                 case KeyboardEffect.Fn: _keyboard.FnColor = rgb; break;
             }
         UpdateKeyboardPreview();
-        if (!Painting) ScheduleKeyboardApply();
+        if (!colors.Painting) ScheduleKeyboardApply(colors.Zones ? KeyboardEdit.General : KeyboardEdit.EffectColor);
     }
 
     private void UpdateKeyboardPreview()
@@ -442,14 +447,16 @@ public partial class LightingPage : UserControl
             KeyboardSummary.Text = string.Format(loc["Lighting.WhiteOnlySummary"], _keyboard.Brightness);
             return;
         }
+        var colors = ColorState;
+        int color = SelectedColor;
         KeyboardPreview.ZoneCount = PerKey ? 4 : Math.Max(1, ZoneCount);
         KeyboardPreview.ZoneColors = ZoneCount > 0 ? _keyboard.ZoneColors.ToArray() : null;
-        KeyboardPreview.SetPerKeyEditing(PerKey ? _keyboard.PerKeyColors : null, SelectedColor, Painting);
-        KeyboardPreview.UpdatePreview(_keyboard.Effect, SelectedColor, _keyboard.Brightness, _keyboard.Speed, PerKey, HasVariant && !CustomVariant);
-        string colorPart = ZoneCount > 1 ? string.Format(loc["Lighting.SummaryZones"], ZoneCount) :
-            Painting ? loc[_keyboard.Effect == KeyboardEffect.Blink ? "Lighting.Variant.Custom" : "Lighting.Effect.PerKey"] :
-            HasVariant && !CustomVariant ? loc["Lighting.Variant.Random"] :
-            SupportsColor ? AppEnvironment.HexColor(SelectedColor) : string.Empty;
+        KeyboardPreview.SetPerKeyEditing(PerKey ? _keyboard.PerKeyColors : null, color, colors.Painting);
+        KeyboardPreview.UpdatePreview(_keyboard.Effect, color, _keyboard.Brightness, _keyboard.Speed, PerKey, colors.CustomVariant == false);
+        string colorPart = colors.Zones && ZoneCount > 1 ? string.Format(loc["Lighting.SummaryZones"], ZoneCount) :
+            colors.Painting ? loc[_keyboard.Effect == KeyboardEffect.Blink ? "Lighting.Variant.Custom" : "Lighting.Effect.PerKey"] :
+            colors.CustomVariant == false ? loc["Lighting.Variant.Random"] :
+            colors.KeyboardColor ? AppEnvironment.HexColor(color) : string.Empty;
         string format = loc[string.IsNullOrEmpty(colorPart) ? "Lighting.ConfigSummaryNoColor" : "Lighting.ConfigSummary"];
         KeyboardSummary.Text = string.Format(format, EffectLabel(_keyboard.Effect), _keyboard.Brightness, _keyboard.Speed, colorPart);
     }
@@ -459,8 +466,6 @@ public partial class LightingPage : UserControl
         ZoneSwatchesPanel.Children.Clear();
         _zoneSwatches.Clear();
         int zones = ZoneCount;
-        ZoneEditPanel.Visibility = VisibleIf(zones > 0);
-        ZoneFillAllButton.Visibility = VisibleIf(zones > 1);
         if (zones == 0) return;
         _selectedZone = Math.Clamp(_selectedZone, 0, zones - 1);
         ZoneEditTitle.Text = string.Format(AppServices.Loc["Lighting.Zones"], zones);
@@ -479,6 +484,7 @@ public partial class LightingPage : UserControl
             };
             swatch.MouseLeftButtonDown += (_, e) =>
             {
+                if (!CanEdit || !ColorState.Zones) return;
                 _selectedZone = zone;
                 UpdateZoneSwatches();
                 UpdateColorEditor();
@@ -515,7 +521,7 @@ public partial class LightingPage : UserControl
 
     private void ZoneFillAllButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || !SupportsColor || ZoneCount == 0) return;
+        if (!CanEdit || !ColorState.Zones || ZoneCount <= 1) return;
         int color = SelectedColor;
         for (int i = 0; i < ZoneCount; i++) _keyboard.ZoneColors[i] = color;
         UpdateZoneSwatches();
@@ -525,11 +531,11 @@ public partial class LightingPage : UserControl
 
     private void FillKeys(int color, bool rowOnly)
     {
-        if (!CanEdit || !Painting) return;
+        if (!CanEdit || !ColorState.Painting) return;
         int start = rowOnly ? Math.Clamp(PerKeyRowCombo.SelectedIndex, 0, 5) * 20 : 0;
         Array.Fill(_keyboard.PerKeyColors, color, start, rowOnly ? 20 : 120);
         KeyboardPreview.InvalidateVisual();
-        ScheduleKeyboardApply();
+        ScheduleKeyboardApply(KeyboardEdit.Matrix);
     }
 
     private void PerKeyFillButton_Click(object sender, RoutedEventArgs e) => FillKeys(_paintColor, false);
@@ -553,21 +559,21 @@ public partial class LightingPage : UserControl
         _keyboard.Speed = (int)Math.Round(e.NewValue);
         SpeedValue.Text = _keyboard.Speed.ToString();
         UpdateKeyboardPreview();
-        ScheduleKeyboardApply(speedOnly: true);
+        ScheduleKeyboardApply(KeyboardEdit.Speed);
     }
 
-    private void ScheduleKeyboardApply(bool speedOnly = false)
+    private void ScheduleKeyboardApply(KeyboardEdit edit = KeyboardEdit.General)
     {
         if (!CanEdit) return;
         ++_keyboardRevision;
-        _speedOnly = speedOnly && (!_keyboardApplyTimer.IsEnabled || _speedOnly);
+        if (!_keyboardApplyTimer.IsEnabled || edit > _pendingEdit) _pendingEdit = edit;
         _keyboardApplyTimer.Stop();
         _keyboardApplyTimer.Start();
     }
 
     private void FlushKeyboardEdit()
     {
-        if (_keyboardApplyTimer.IsEnabled) _ = ApplyKeyboardAsync(speedOnly: _speedOnly);
+        if (_keyboardApplyTimer.IsEnabled) _ = ApplyKeyboardAsync(speedOnly: _pendingEdit == KeyboardEdit.Speed);
     }
 
     private async Task ApplyKeyboardAsync(bool showOsd = false, bool speedOnly = false, KeyboardState? lastLit = null)
@@ -685,7 +691,7 @@ public partial class LightingPage : UserControl
             };
             button.Click += (_, _) =>
             {
-                if (!CanEdit || _bar.Color == color) return;
+                if (!CanEdit || !ColorState.BarColor || _bar.Color == color) return;
                 _bar.Color = color;
                 UpdateBarPreview();
                 _ = ApplyBarAsync();
@@ -714,10 +720,13 @@ public partial class LightingPage : UserControl
 
     private void UpdateBarPreview()
     {
+        var colors = ColorState;
+        UpdateColorVisibility(colors);
         var loc = AppServices.Loc;
         LightBarColorPreview.Background = ColorBrush(_bar.Color);
         LightBarPreviewControl.UpdatePreview(_bar.Effect, _bar.Color, _bar.Brightness, _bar.Speed);
-        LightBarSummary.Text = string.Format(loc["Lighting.ConfigSummary"], loc[$"Lighting.LightBarEffect.{_bar.Effect}"],
+        string format = loc[colors.BarColor ? "Lighting.ConfigSummary" : "Lighting.ConfigSummaryNoColor"];
+        LightBarSummary.Text = string.Format(format, loc[$"Lighting.LightBarEffect.{_bar.Effect}"],
             _bar.Brightness, _bar.Speed, AppEnvironment.HexColor(_bar.Color));
     }
 
@@ -765,8 +774,12 @@ public partial class LightingPage : UserControl
         _lightBarApplyTimer.Stop();
         int visit = _visit, revision = ++_barRevision;
         var request = CloneBar(_bar);
+        // A quick round trip must pick up the latest draft, not a previous successful write.
+        _pendingBarColors[request.Effect] = (revision, request.Color);
         if (lastLit is not null) LightBarRestoreButton.IsEnabled = false;
         bool ok = await RunAsync(() => AppServices.Hardware.ApplyLightBarAndSave(request, lastLit));
+        if (_pendingBarColors.TryGetValue(request.Effect, out var pending) && pending.Revision == revision)
+            _pendingBarColors.Remove(request.Effect);
         if (visit != _visit) return;
         if (ok)
         {
