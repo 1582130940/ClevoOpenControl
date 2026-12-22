@@ -78,6 +78,9 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        OsdOpacitySlider.LostFocus += (_, _) => CommitOsdOpacity();
+        OsdOpacitySlider.PreviewMouseLeftButtonUp += (_, _) => CommitOsdOpacity();
+        OsdOpacitySlider.PreviewKeyUp += (_, _) => CommitOsdOpacity();
         _languages.Add(new LangOption { Code = "auto" });
         foreach (var language in AppServices.Loc.AvailableLanguages)
             _languages.Add(new LangOption { Code = language.Code, Display = language.DisplayName });
@@ -169,6 +172,7 @@ public partial class SettingsPage : UserControl
             AutoUpdateToggle.IsChecked = s.AutoUpdateCheck;
             UpdateIntervalCombo.SelectedItem = _updateIntervalOptions.First(o => o.Hours == updateHours);
             UpdateIntervalCombo.IsEnabled = s.AutoUpdateCheck;
+            UpdateIntervalCombo.ToolTip = s.AutoUpdateCheck ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"];
             RefreshUpdateStatus();
             CloseToTrayToggle.IsChecked = s.CloseToTray;
             TrayStatusToggle.IsChecked = s.TrayStatusEnabled;
@@ -238,11 +242,14 @@ public partial class SettingsPage : UserControl
         grid.Children.Add(namePanel);
 
         bool present = device is not null;
-        bool ok = present && device!.Status.Equals("OK", StringComparison.OrdinalIgnoreCase) &&
-                  !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase);
-        string statusText = ok ? loc["Settings.AcpiReady"]
-            : present ? loc["Settings.AcpiUnavailable"]
-            : loc["Settings.AcpiMissing"];
+        bool statusOk = present && device!.Status.Equals("OK", StringComparison.OrdinalIgnoreCase);
+        bool hasVersion = present && !string.IsNullOrWhiteSpace(device!.DriverVersion) &&
+                          !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase);
+        bool ok = statusOk && hasVersion;
+        string statusText = !present ? loc["Settings.AcpiMissing"]
+            : !statusOk ? loc["Settings.AcpiStatusBad"]
+            : !hasVersion ? loc["Settings.AcpiVersionUnknown"]
+            : loc["Settings.AcpiReady"];
         var glyph = new VectorIcon
         {
             Kind = ok ? VectorIconKind.CircleCheck : VectorIconKind.Warning,
@@ -264,10 +271,7 @@ public partial class SettingsPage : UserControl
         statusPanel.Children.Add(glyph);
         statusPanel.Children.Add(status);
 
-        string version = present && !string.IsNullOrWhiteSpace(device!.DriverVersion) &&
-                         !device.DriverVersion.Equals("unknown", StringComparison.OrdinalIgnoreCase)
-            ? $"v{device.DriverVersion}"
-            : loc["Common.NotAvailable"];
+        string version = hasVersion ? $"v{device!.DriverVersion}" : loc["Common.NotAvailable"];
         var versionText = new TextBlock
         {
             Text = version,
@@ -385,9 +389,12 @@ public partial class SettingsPage : UserControl
         finally { _loading = previous; }
     }
 
-    private void ShowResult(bool success, string title, string message)
+    private void ShowResult(bool success, string title, string message) =>
+        ShowResult(success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning, title, message);
+
+    private void ShowResult(Wpf.Ui.Controls.InfoBarSeverity severity, string title, string message)
     {
-        ResultBar.Severity = success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Severity = severity;
         ResultBar.Title = title;
         ResultBar.Message = message;
         ResultBar.ToolTip = null;
@@ -438,8 +445,13 @@ public partial class SettingsPage : UserControl
     {
         if (OsdOpacityValue is null) return;
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
+    }
+
+    private void CommitOsdOpacity()
+    {
         if (_loading) return;
-        int value = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        int value = Math.Clamp((int)Math.Round(OsdOpacitySlider.Value), 0, 100);
+        if (value == AppServices.Settings.Current.OsdOpacity) return;
         if (!SavePreference(s => s.OsdOpacity = value)) return;
         AppServices.Osd.OpacityPercent = value;
     }
@@ -452,19 +464,8 @@ public partial class SettingsPage : UserControl
         AppServices.Osd.DurationMs = value;
     }
 
-    private void OsdPreviewButton_Click(object sender, RoutedEventArgs e)
-    {
-        var loc = AppServices.Loc;
-        if (!AppServices.Settings.Current.OsdEnabled)
-        {
-            if (!SavePreference(s => s.OsdEnabled = true)) return;
-            AppServices.Osd.Enabled = true;
-            _loading = true;
-            OsdToggle.IsChecked = true;
-            _loading = false;
-        }
-        AppServices.Osd.Show(loc["Controls.Brightness"], "65%", OsdGlyphs.Brightness);
-    }
+    private void OsdPreviewButton_Click(object sender, RoutedEventArgs e) =>
+        AppServices.Osd.Preview(AppServices.Loc["Controls.Brightness"], "65%", OsdGlyphs.Brightness);
 
     private void StartupBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -493,6 +494,7 @@ public partial class SettingsPage : UserControl
         bool value = AutoUpdateToggle.IsChecked == true;
         if (!SavePreference(s => s.AutoUpdateCheck = value)) return;
         UpdateIntervalCombo.IsEnabled = value;
+        UpdateIntervalCombo.ToolTip = value ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"];
         if (value) AppServices.UpdateScheduler.Wake();
     }
 
@@ -518,20 +520,22 @@ public partial class SettingsPage : UserControl
             var result = await AppServices.UpdateScheduler.CheckAsync(manual: true);
             RefreshUpdateStatus();
             if (!result.Success)
-                ShowResult(false, loc["Settings.UpdateFailed"], result.Error ?? loc["Common.Failed"]);
+                ShowResult(false, loc["Settings.UpdateFailed"], loc["Common.Failed"]);
             else if (!result.HasRelease)
-                ShowResult(true, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
+                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
             else if (result.UpdateAvailable)
-                ShowResult(true, string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty),
+                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational,
+                    string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty),
                     result.ReleaseTitle ?? string.Empty);
             else
-                ShowResult(true, string.Format(loc["Settings.UpToDate"], result.CurrentVersion),
+                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Success,
+                    string.Format(loc["Settings.UpToDate"], result.CurrentVersion),
                     result.ReleaseTitle ?? string.Empty);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Manual update check failed", ex);
-            ShowResult(false, loc["Settings.UpdateFailed"], ex.Message);
+            ShowResult(false, loc["Settings.UpdateFailed"], loc["Common.Failed"]);
         }
         finally
         {
@@ -592,8 +596,9 @@ public partial class SettingsPage : UserControl
         }
         catch (Exception ex)
         {
+            AppEnvironment.Log("Auto start toggle failed", ex);
             AutoStartToggle.IsChecked = AppServices.Settings.Current.AutoStart;
-            ShowResult(false, AppServices.Loc["Settings.AutoStart"], ex.Message);
+            ShowResult(false, AppServices.Loc["Settings.AutoStart"], AppServices.Loc["Common.Failed"]);
         }
         finally { AutoStartToggle.IsEnabled = true; }
     }
@@ -608,7 +613,21 @@ public partial class SettingsPage : UserControl
 
     private void UpdateCcActions()
     {
-        CcShieldToggle.IsEnabled = ImportCcButton.IsEnabled = CleanCcButton.IsEnabled = !_ccBusy && CanManageCc;
+        bool enabled = !_ccBusy && CanManageCc;
+        CcShieldToggle.IsEnabled = ImportCcButton.IsEnabled = CleanCcButton.IsEnabled = enabled;
+        if (!CanManageCc)
+        {
+            string reason = AppServices.Loc["Settings.CcUnavailable"];
+            CcShieldToggle.ToolTip = reason;
+            ImportCcButton.ToolTip = reason;
+            CleanCcButton.ToolTip = reason;
+        }
+        else
+        {
+            CcShieldToggle.ToolTip = AppServices.Loc["Settings.CcShield.Desc"];
+            ImportCcButton.ToolTip = AppServices.Loc["Settings.ImportCc.Desc"];
+            CleanCcButton.ToolTip = AppServices.Loc["Settings.CleanCc.Desc"];
+        }
     }
 
     private void SetCcBusy(bool busy)
@@ -640,7 +659,7 @@ public partial class SettingsPage : UserControl
             ShowResult(ok, loc["Settings.CcShield"], ok ? loc["Settings.Saved"]
                 : string.Format(loc["Settings.ActionPartialDetails"], FormatFailureDetails(result.Errors)));
         }
-        catch (Exception ex) { ShowResult(false, loc["Settings.CcShield"], ex.Message); }
+        catch (Exception ex) { AppEnvironment.Log("CC shield failed", ex); ShowResult(false, loc["Settings.CcShield"], loc["Common.Failed"]); }
         finally { SetCcBusy(false); }
     }
 
@@ -651,7 +670,7 @@ public partial class SettingsPage : UserControl
         SetCcBusy(true);
         try
         {
-            if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportCc"], loc["Settings.ImportCc.Confirm"]) ||
+            if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportCc"], loc["Settings.ImportCc.Confirm"], loc["Settings.ImportCc.Action"], loc["Common.Cancel"]) ||
                 !IsLoaded || !CanManageCc) return;
             var (result, warnings) = await Task.Run(() =>
             {
@@ -672,7 +691,7 @@ public partial class SettingsPage : UserControl
         catch (Exception ex)
         {
             AppEnvironment.Log("CC import failed", ex);
-            if (IsLoaded) ShowResult(false, loc["Settings.ImportCc"], ex.Message);
+            if (IsLoaded) ShowResult(false, loc["Settings.ImportCc"], loc["Common.Failed"]);
         }
         finally { SetCcBusy(false); }
     }
@@ -685,7 +704,7 @@ public partial class SettingsPage : UserControl
         bool resumeGuard = false;
         try
         {
-            if (!await FluentDialog.ConfirmAsync(loc["Settings.CleanCc"], loc["Settings.CleanCc.Confirm"]) ||
+            if (!await FluentDialog.ConfirmAsync(loc["Settings.CleanCc"], loc["Settings.CleanCc.Confirm"], loc["Settings.CleanCc.Action"], loc["Common.Cancel"]) ||
                 !IsLoaded || !CanManageCc) return;
             resumeGuard = AppServices.CcGuard.IsRunning;
             AppServices.CcGuard.Stop();
@@ -708,7 +727,7 @@ public partial class SettingsPage : UserControl
         catch (Exception ex)
         {
             AppEnvironment.Log("CC cleanup failed", ex);
-            if (IsLoaded) ShowResult(false, loc["Settings.CleanCc"], ex.Message);
+            if (IsLoaded) ShowResult(false, loc["Settings.CleanCc"], loc["Common.Failed"]);
         }
         finally
         {
@@ -720,7 +739,7 @@ public partial class SettingsPage : UserControl
     private async Task AskRestart(string message)
     {
         var loc = AppServices.Loc;
-        if (await FluentDialog.ConfirmAsync(loc["Settings.RestartTitle"], message))
+        if (await FluentDialog.ConfirmAsync(loc["Settings.RestartTitle"], message, loc["Settings.RestartAction"], loc["Common.Cancel"]))
             RequestRestart();
     }
 
@@ -751,7 +770,7 @@ public partial class SettingsPage : UserControl
         catch (Exception ex)
         {
             AppEnvironment.Log("Setup helper launch failed", ex);
-            ShowResult(false, AppServices.Loc["Settings.RunSetupHelper"], ex.Message);
+            ShowResult(false, AppServices.Loc["Settings.RunSetupHelper"], AppServices.Loc["Common.Failed"]);
         }
     }
 
@@ -776,7 +795,7 @@ public partial class SettingsPage : UserControl
         var dialog = new SaveFileDialog
         {
             FileName = $"ClevoOpenControl-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
-            Filter = "ZIP archive (*.zip)|*.zip",
+            Filter = $"{loc["Common.ZipArchiveFileType"]} (*.zip)|*.zip",
             Title = loc["Settings.ExportDiagnostics"],
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
@@ -793,7 +812,7 @@ public partial class SettingsPage : UserControl
         catch (Exception ex)
         {
             AppEnvironment.Log("Diagnostic package export failed", ex);
-            if (IsLoaded) ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], ex.Message);
+            if (IsLoaded) ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], loc["Common.Failed"]);
         }
         finally { ExportDiagnosticsButton.IsEnabled = true; }
     }
@@ -820,6 +839,7 @@ public partial class SettingsPage : UserControl
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];
         AutoUpdateToggle.ToolTip = loc["Settings.AutoUpdate.Desc"];
         UpdateIntervalLabel.Text = loc["Settings.UpdateInterval"];
+        UpdateIntervalCombo.ToolTip = UpdateIntervalCombo.IsEnabled ? null : loc["Settings.UpdateIntervalAutoOnly"];
         CheckUpdateButton.Content = loc[CheckUpdateButton.IsEnabled ? "Settings.CheckUpdateNow" : "Common.Checking"];
         OpenUpdateButton.Content = loc["Settings.OpenRelease"];
         RefreshUpdateStatus();

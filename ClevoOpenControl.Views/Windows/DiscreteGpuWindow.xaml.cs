@@ -163,7 +163,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         {
             AppEnvironment.Log("GPU activity refresh failed", ex);
             if (!silent)
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, AppServices.Loc["Common.Failed"], ex.Message);
+                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, AppServices.Loc["Common.Failed"], string.Empty);
         }
         finally
         {
@@ -403,7 +403,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         if (_selected?.Activity is not { } activity || activity.IsPoweredOff || group.Processes.Count == 0) return;
         var loc = AppServices.Loc;
         if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmCloseApp.Title"],
-                string.Format(loc["Gpu.ConfirmCloseApp.Message"], group.DisplayName)))
+                string.Format(loc["Gpu.ConfirmCloseApp.Message"], group.DisplayName), loc["Gpu.Action.CloseApp"], loc["Common.Cancel"]))
             return;
         await CloseProcessesCoreAsync(group.Processes);
     }
@@ -415,7 +415,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         var selected = _groupItems.Where(i => i.IsSelected).SelectMany(i => i.Processes).ToList();
         if (selected.Count == 0) return;
         if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmCloseSelected.Title"],
-                string.Format(loc["Gpu.ConfirmCloseSelected.Message"], selected.Count)))
+                string.Format(loc["Gpu.ConfirmCloseSelected.Message"], selected.Count), loc["Gpu.Action.CloseSelected"], loc["Common.Cancel"]))
             return;
         await CloseProcessesCoreAsync(selected);
     }
@@ -426,7 +426,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         var loc = AppServices.Loc;
         var processes = activity.Processes;
         if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmClose.Title"],
-                string.Format(loc["Gpu.ConfirmClose.Message"], processes.Count)))
+                string.Format(loc["Gpu.ConfirmClose.Message"], processes.Count), loc["Gpu.Action.CloseAll"], loc["Common.Cancel"]))
             return;
         await CloseProcessesCoreAsync(processes);
     }
@@ -452,7 +452,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         catch (Exception ex)
         {
             AppEnvironment.Log("Close GPU apps failed", ex);
-            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Common.Failed"], ex.Message);
+            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Common.Failed"], string.Empty);
         }
         finally
         {
@@ -466,7 +466,7 @@ public partial class DiscreteGpuWindow : FluentWindow
     {
         if (_busy || _selected?.Activity is null || _blockReason != DiscreteGpuBlockReason.None) return;
         var loc = AppServices.Loc;
-        if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmRestart.Title"], loc["Gpu.ConfirmRestart.Message"]))
+        if (!await FluentDialog.ConfirmAsync(loc["Gpu.ConfirmRestart.Title"], loc["Gpu.ConfirmRestart.Message"], loc["Gpu.Action.Restart"], loc["Common.Cancel"]))
             return;
 
         _busy = true;
@@ -492,7 +492,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         catch (Exception ex)
         {
             AppEnvironment.Log("Discrete GPU restart UI failed", ex);
-            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], ex.Message);
+            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], loc["Common.Failed"]);
         }
         finally
         {
