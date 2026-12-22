@@ -57,7 +57,9 @@ HID checks. On RGB keyboards, a cached enable byte of 0 or 1 **and** a valid H:M
 of 5–43,200 seconds at linear offsets 548–551 are evidence of timer compatibility only.
 There is no live timer getter for `121/24`. Lighting edits check affected cache fields and
 attempt to restore their original bytes and replay prior commands on failure. Neither cache
-read-back nor command acceptance verifies physical light output.
+read-back nor command acceptance verifies physical light output. Only Static permits manual light-bar
+palette edits. Scan retains its separate protocol slot. Breathe is a firmware effect without a
+color argument; its seven-color preview does not send periodic HID commands.
 
 The Fn listener enables events with `0x46` after registration, including after resume. It keeps
 the `OutLog` fallback until direct events are ready and limits retries on reconnection.

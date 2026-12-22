@@ -307,7 +307,7 @@
   "Lighting.PerKey.Fill": "Fill all",
   "Lighting.PerKey.Clear": "Clear all",
   "Lighting.Color.Pick": "Click to pick a custom color",
-  "Lighting.LightBar.PaletteNote": "Firmware supports 7 preset colors only",
+  "Lighting.LightBar.PaletteNote": "Choose one of seven colors in Static mode",
   "Lighting.SleepTimer.Hours": "H",
   "Lighting.SleepTimer.Seconds": "S",
   "Lighting.SleepTimer.Invalid": "Enter a duration of at least 5 seconds (0–12 h, 0–59 m, 0–59 s).",
