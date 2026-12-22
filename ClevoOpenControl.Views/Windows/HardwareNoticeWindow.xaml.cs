@@ -1,4 +1,5 @@
 using System.Windows;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
@@ -15,6 +16,7 @@ public partial class HardwareNoticeWindow : FluentWindow
     public HardwareNoticeWindow(string title, string heading, string subtitle, string body, string detail)
     {
         InitializeComponent();
+        DialogPlacement.Prepare(this);
         Title = DialogTitleBar.Title = title;
         HeadingText.Text = heading;
         SubtitleText.Text = subtitle;

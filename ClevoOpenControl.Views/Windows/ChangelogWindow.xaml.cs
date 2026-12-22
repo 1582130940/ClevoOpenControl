@@ -32,11 +32,7 @@ public partial class ChangelogWindow : FluentWindow
 
     public void ShowForOwner(Window? owner)
     {
-        if (owner is { IsVisible: true })
-        {
-            Owner = owner;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
+        DialogPlacement.Prepare(this, owner);
         Show();
         Activate();
     }

@@ -20,10 +20,10 @@
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <FlowDocumentScrollViewer x:Name="ChangelogViewer" Grid.Row="1" IsToolBarVisible="False" IsSelectionEnabled="True"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                  Background="Transparent" Margin="0" Padding="20,2,8,4"
+                                  Background="Transparent" Margin="0" Padding="20,2,8,12"
                                   Focusable="False" FocusVisualStyle="{x:Null}" />
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
+            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

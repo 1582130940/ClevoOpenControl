@@ -25,7 +25,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <DockPanel Margin="0,0,0,12">
                     <Border Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
                         <controls:VectorIcon Kind="Warning" Width="24" Height="24"
@@ -33,11 +33,11 @@
                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
+                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>
-                </StackPanel>
+                </DockPanel>
 
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                     <StackPanel>
@@ -72,7 +72,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="SupportTitleText" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,2" />
+                            <TextBlock x:Name="SupportTitleText" Style="{StaticResource SectionTitleStyle}" TextWrapping="Wrap" Margin="0,0,0,2" />
                             <TextBlock x:Name="SupportText" Style="{StaticResource SubtleTextStyle}" />
                         </StackPanel>
                         <ui:Button x:Name="DonateButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
@@ -80,19 +80,23 @@
                     </Grid>
                 </Border>
 
-                <CheckBox x:Name="AgreeCheck" Margin="2,12,0,0" FontSize="12.5"
-                          Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                          Checked="AgreeCheck_Changed" Unchecked="AgreeCheck_Changed" />
+                <Grid Margin="2,12,0,0">
+                    <CheckBox x:Name="AgreeCheck" AutomationProperties.Name="{Binding Text, ElementName=AgreeText}"
+                              Checked="AgreeCheck_Changed" Unchecked="AgreeCheck_Changed" />
+                    <!-- Keep the label clickable, but measure it outside the checkbox's horizontal StackPanel. -->
+                    <TextBlock x:Name="AgreeText" Margin="26,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Style="{StaticResource SubtleTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                </Grid>
             </StackPanel>
         </ScrollViewer>
 
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
-                <ui:Button x:Name="DeclineButton" Style="{StaticResource AppButtonStyle}" Click="DeclineButton_Click" Margin="0,0,8,0" />
+            <WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
+                <ui:Button x:Name="DeclineButton" Style="{StaticResource AppButtonStyle}" Click="DeclineButton_Click" Margin="8,8,0,0" />
                 <ui:Button x:Name="AgreeButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                           Click="AgreeButton_Click" IsEnabled="False" />
-            </StackPanel>
+                           Click="AgreeButton_Click" IsEnabled="False" Margin="8,8,0,0" />
+            </WrapPanel>
         </Border>
     </Grid>
 </ui:FluentWindow>

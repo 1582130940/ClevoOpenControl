@@ -1,4 +1,5 @@
 using System.Windows;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
@@ -14,6 +15,7 @@ public partial class FirstRunNoticeWindow : FluentWindow
     public FirstRunNoticeWindow()
     {
         InitializeComponent();
+        DialogPlacement.Prepare(this);
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["FirstRun.Title"];
         HeadingText.Text = loc["FirstRun.Heading"];
@@ -26,7 +28,7 @@ public partial class FirstRunNoticeWindow : FluentWindow
         SupportTitleText.Text = loc["FirstRun.SupportTitle"];
         SupportText.Text = loc["FirstRun.SupportText"];
         DonateButton.Content = loc["FirstRun.DonateButton"];
-        AgreeCheck.Content = loc["FirstRun.AgreeCheck"];
+        AgreeText.Text = loc["FirstRun.AgreeCheck"];
         DeclineButton.Content = loc["FirstRun.DeclineButton"];
         AgreeButton.Content = loc["FirstRun.AgreeButton"];
     }

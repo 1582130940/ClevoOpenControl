@@ -23,6 +23,7 @@ public partial class ColorPickerWindow : FluentWindow
     public ColorPickerWindow(int initialRgb)
     {
         InitializeComponent();
+        DialogPlacement.Prepare(this);
         SelectedRgb = initialRgb & 0xFFFFFF;
         ApplyTexts();
         BuildPresets();

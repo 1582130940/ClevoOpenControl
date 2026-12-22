@@ -15,40 +15,43 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
-        <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="236" />
-                    <ColumnDefinition Width="18" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <controls:ColorSpectrum x:Name="Spectrum" Height="208" />
-                    <TextBlock x:Name="HueLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,10,0,4" />
-                    <controls:HueSlider x:Name="HueBar" Height="24" />
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                    <TextBlock x:Name="PreviewLabel" Style="{StaticResource MetricLabelStyle}" />
-                    <Border x:Name="PreviewSwatch" Height="58" Margin="0,4,0,8"
-                            CornerRadius="{DynamicResource ControlCornerRadius}"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                            Background="#0000FF" />
-                    <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
-                    <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
-                             Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
-                    <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,8" />
-                    <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
-                    <UniformGrid x:Name="PresetPanel" Columns="4" />
-                </StackPanel>
-            </Grid>
-        </Border>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
+            <Border Style="{StaticResource DialogCardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.4*" />
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="*" MinWidth="96" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <controls:ColorSpectrum x:Name="Spectrum" Height="208" />
+                        <TextBlock x:Name="HueLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,10,0,4" />
+                        <controls:HueSlider x:Name="HueBar" Height="24" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock x:Name="PreviewLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <Border x:Name="PreviewSwatch" Height="58" Margin="0,4,0,8"
+                                CornerRadius="{DynamicResource ControlCornerRadius}"
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                                Background="#0000FF" />
+                        <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
+                        <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
+                                 Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
+                        <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
+                        <UniformGrid x:Name="PresetPanel" Columns="4" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </ScrollViewer>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" Click="CancelButton_Click" />
-            <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Margin="8,0,0,0" Click="OkButton_Click" />
+            <ui:Button x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" MinWidth="72" Click="CancelButton_Click" />
+            <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72" Margin="8,0,0,0" Click="OkButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

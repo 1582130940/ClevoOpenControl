@@ -15,7 +15,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
@@ -26,8 +26,8 @@
             </ScrollViewer>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" />
-            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
+            <ui:Button x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" MinWidth="72" Margin="0,0,8,0" IsEnabled="False" />
+            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

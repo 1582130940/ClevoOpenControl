@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -67,8 +68,6 @@ public partial class DiscreteGpuWindow : FluentWindow
         };
         Loaded += async (_, _) =>
         {
-            double maxHeight = SystemParameters.WorkArea.Height - 40;
-            if (maxHeight > 320) MaxHeight = maxHeight;
             if (AutoRefreshToggle.IsChecked == true) _autoRefreshTimer.Start();
             // Render adapter power/display state immediately, then fill in the selected
             // adapter's process list (the slow GPU Engine / nvidia-smi portion) asynchronously.
@@ -97,11 +96,7 @@ public partial class DiscreteGpuWindow : FluentWindow
 
     public void ShowDialogForOwner(Window? owner)
     {
-        if (owner is { IsVisible: true })
-        {
-            Owner = owner;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
+        DialogPlacement.Prepare(this, owner);
         ShowDialog();
     }
 
@@ -185,15 +180,11 @@ public partial class DiscreteGpuWindow : FluentWindow
         var option = _selected;
         string deviceId = option.Activity.DeviceInstanceId;
         _busy = true;
-        UpdateButtons();
         try
         {
             if (option.Activity.PowerState == GpuPowerState.Active)
-            {
-                ProcessTitle.Text = AppServices.Loc["Common.Checking"];
-                NoProcessesText.Visibility = Visibility.Collapsed;
-                ProcessScroll.Visibility = Visibility.Collapsed;
-            }
+                UpdateProcessView(AppServices.Loc["Common.Checking"]);
+            UpdateButtons();
             var full = await AppServices.Hardware.DiscreteGpu.GetAdapterActivityAsync(deviceId, includeProcesses: true);
             if (_closing || _selected is null || !ReferenceEquals(_selected, option)) return;
             if (full is not null)
@@ -201,10 +192,12 @@ public partial class DiscreteGpuWindow : FluentWindow
                 option.Activity = full;
                 RenderSelected(AppServices.Hardware.DiscreteGpu);
             }
+            else UpdateProcessView(AppServices.Loc["Common.Failed"]);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("GPU process refresh failed", ex);
+            if (!_closing && ReferenceEquals(_selected, option)) UpdateProcessView(AppServices.Loc["Common.Failed"]);
         }
         finally
         {
@@ -260,12 +253,19 @@ public partial class DiscreteGpuWindow : FluentWindow
             };
             _groupItems.Add(group);
         }
-        ProcessTitle.Text = groups.Count > 0
-            ? $"{loc["Gpu.Manage.ProcessTitle"]} ({groups.Count})"
-            : loc["Gpu.Manage.ProcessTitle"];
         ProcessList.ItemsSource = null;
         ProcessList.ItemsSource = _groupItems;
-        bool hasProcesses = groups.Count > 0;
+        UpdateProcessView();
+    }
+
+    private void UpdateProcessView(string? status = null)
+    {
+        var loc = AppServices.Loc;
+        bool hasProcesses = status is null && _groupItems.Count > 0;
+        ProcessTitle.Text = hasProcesses
+            ? $"{loc["Gpu.Manage.ProcessTitle"]} ({_groupItems.Count})"
+            : loc["Gpu.Manage.ProcessTitle"];
+        NoProcessesText.Text = status ?? loc["Gpu.Manage.NoProcesses"];
         NoProcessesText.Visibility = hasProcesses ? Visibility.Collapsed : Visibility.Visible;
         ProcessScroll.Visibility = hasProcesses ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -304,7 +304,8 @@ public partial class DiscreteGpuWindow : FluentWindow
     {
         var loc = AppServices.Loc;
         var activity = _selected?.Activity;
-        bool hasProcesses = activity is { Processes.Count: > 0 } && !activity.IsPoweredOff;
+        bool hasProcesses = ProcessScroll.Visibility == Visibility.Visible &&
+            activity is { Processes.Count: > 0 } && !activity.IsPoweredOff;
         int selectedCount = hasProcesses
             ? _groupItems.Where(i => i.IsSelected).Sum(i => i.Processes.Count)
             : 0;
@@ -315,7 +316,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         RestartGpuButton.IsEnabled = !_busy && activity is not null && _blockReason == DiscreteGpuBlockReason.None;
         RefreshButton.IsEnabled = !_busy;
         CloseButton.IsEnabled = !_busy;
-        CloseAppsButton.ToolTip = hasProcesses ? null : loc["Gpu.Manage.NoProcesses"];
+        CloseAppsButton.ToolTip = hasProcesses ? null : NoProcessesText.Text;
         RestartGpuButton.ToolTip = _blockReason == DiscreteGpuBlockReason.None
             ? null
             : string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(_blockReason));
@@ -366,7 +367,7 @@ public partial class DiscreteGpuWindow : FluentWindow
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && !_busy && _groupItems.Count > 0)
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && !_busy && ProcessScroll.IsVisible)
         {
             foreach (var item in _groupItems) item.IsSelected = true;
             e.Handled = true;

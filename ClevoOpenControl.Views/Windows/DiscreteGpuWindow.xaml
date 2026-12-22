@@ -31,34 +31,42 @@
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <Grid x:Name="AdapterRow" Margin="0,0,0,8" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AdapterLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                            <ComboBox x:Name="AdapterCombo" Grid.Column="1" SelectionChanged="AdapterCombo_SelectionChanged" />
-                        </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <StackPanel x:Name="AdapterRow" Visibility="Collapsed">
+                            <DockPanel>
+                                <TextBlock x:Name="AdapterLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
+                                <ComboBox x:Name="AdapterCombo" SelectionChanged="AdapterCombo_SelectionChanged"
+                                          ToolTip="{Binding SelectedItem.Activity.Name, RelativeSource={RelativeSource Self}}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Activity.Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Activity.Name}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </DockPanel>
+                            <Border Style="{StaticResource SectionDividerStyle}" />
+                        </StackPanel>
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <DockPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
-                                <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" Margin="0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="False" Click="AutoRefreshToggle_Click"
+                                                 AutomationProperties.Name="{Binding Text, ElementName=AutoRefreshLabel}"
                                                  VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
                                 <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
                             </StackPanel>
                             <ui:Button x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
-                        <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                        <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" Margin="0,8,0,0" Visibility="Collapsed" />
                         <ScrollViewer x:Name="ProcessScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                      MaxHeight="260" Focusable="False" FocusVisualStyle="{x:Null}">
+                                      Margin="0,8,0,0" Visibility="Collapsed" MaxHeight="260" Focusable="False" FocusVisualStyle="{x:Null}">
                             <ItemsControl x:Name="ProcessList" Margin="0,0,10,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -94,7 +102,7 @@
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
                                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                               TextTrimming="CharacterEllipsis" />
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                                                     <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}"
                                                                TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding DetailText}" />
                                                 </StackPanel>
@@ -107,9 +115,8 @@
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
                                                            ToolTip="{Binding PidToolTip}" />
                                                 <ui:Button Grid.Column="4" Content="{Binding CloseLabel}" ToolTip="{Binding CloseToolTip}"
-                                                           Style="{StaticResource AppButtonStyle}" Click="CloseGroupButton_Click"
-                                                           Padding="8,0" MinHeight="26" FontSize="11.5"
-                                                           VerticalAlignment="Center" Margin="10,0,0,0" />
+                                                           Style="{StaticResource CompactAppButtonStyle}" Click="CloseGroupButton_Click"
+                                                           VerticalAlignment="Center" Margin="12,0,0,0" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -123,15 +130,15 @@
 
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
+            <WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
                 <ui:Button x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click"
-                           ToolTipService.ShowOnDisabled="True" Margin="0,0,8,0" />
+                           ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
                 <ui:Button x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click"
-                           ToolTipService.ShowOnDisabled="True" Margin="0,0,8,0" />
+                           ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
                 <ui:Button x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                           Click="RestartGpuButton_Click" ToolTipService.ShowOnDisabled="True" Margin="0,0,8,0" />
-                <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" />
-            </StackPanel>
+                           Click="RestartGpuButton_Click" ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
+                <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" MinWidth="72" Margin="8,8,0,0" />
+            </WrapPanel>
         </Border>
     </Grid>
 </ui:FluentWindow>

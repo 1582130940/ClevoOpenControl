@@ -25,7 +25,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <DockPanel Margin="0,0,0,12">
                     <Border x:Name="IconBadge" Width="44" Height="44" CornerRadius="{DynamicResource ControlCornerRadius}"
                             Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
                         <controls:VectorIcon Kind="Warning" Width="24" Height="24"
@@ -33,11 +33,11 @@
                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold"
+                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>
-                </StackPanel>
+                </DockPanel>
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -53,7 +53,7 @@
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
-                <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72"
                            Click="OkButton_Click" />
             </StackPanel>
         </Border>
