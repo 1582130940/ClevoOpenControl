@@ -35,7 +35,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
 | Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
 | Keyboard backlight / light bar | Clevo keyboard type and matching transport. Per-key RGB requires `048D:8910`; the light bar independently requires `048D:8911`. | Unknown keyboard types and missing HID collections expose no corresponding controls |
-| Internal display mode | `QueryDisplayConfig` active internal path + `EnumDisplaySettingsEx` | Resolution/refresh controls disabled when the internal panel is off or unavailable |
+| Internal display mode | `QueryDisplayConfig` embedded target + `EnumDisplaySettingsEx` on an exclusive active source | Read-only values can come from the panel signal. Inactive targets may expose a labeled preferred mode, never a writable GDI source |
 | Blue-light filter | GDI gamma ramps on active display devices | Driver-neutral across Intel/AMD/NVIDIA; rejecting displays skipped |
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
 | Fn hotkeys | ACPI bridge and DCHU. COC enumerates the event interface and checks registration before using it. | Falls back to `PowerBIOSServer_Out` notifications in `OutLog` when available |
