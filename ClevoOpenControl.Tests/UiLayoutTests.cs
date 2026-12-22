@@ -27,6 +27,7 @@ internal static class UiLayoutTests
             {
                 loc.ApplyPreference(language);
                 Limits();
+                ProcessorSwitches();
                 Settings();
             }
             Palette();
@@ -57,17 +58,25 @@ internal static class UiLayoutTests
         page.PlCard.Visibility = page.LivePowerSection.Visibility = page.GpuLimitCard.Visibility = Visibility.Visible;
         var blank = new DchuPowerProfile(new byte[13], null, null, null);
         page.ShowProfile(blank, (135, 150, 96, true));
+        page.ShowRegisterLimits(120, 140, 28, 0.002, 240);
         page.PkgPowerValue.Text = "22.64 W";
         page.GpuPowerValue.Text = "22.39 W";
         page.TotalPowerValue.Text = "45.03 W";
-        page.GpuRequestedLimitValue.Text = "N/A";
-        page.GpuCurrentLimitValue.Text = "175 W";
-        page.GpuDefaultLimitValue.Text = "150 W";
+        static GpuPowerLimitInfo Gpu(double? request) => new()
+        {
+            RequestedW = request,
+            EnforcedW = 175,
+            CurrentW = 175,
+            DefaultW = 150,
+            MinW = 5,
+            MaxW = 175
+        };
         Point Center(FrameworkElement element) => element.TranslatePoint(new Point(element.ActualWidth / 2, element.ActualHeight / 2), page);
         void Column(FrameworkElement title, params FrameworkElement[] values) =>
             Check(values.All(v => v.ActualWidth > 0 && Math.Abs(Center(title).X - Center(v).X) <= 1), title.Name + " shifted");
         foreach (int width in new[] { 480, 932, 992 })
         {
+            page.ApplyGpuLimitInfo(Gpu(null));
             Layout(page, width);
             Column(page.Pl1Label, page.DchuPl1Value, page.FwReportedPl1Value, page.LivePl1Value, page.Pl1Box);
             Column(page.Pl2Label, page.DchuPl2Value, page.FwReportedPl2Value, page.LivePl2Value, page.Pl2Box);
@@ -75,24 +84,125 @@ internal static class UiLayoutTests
             Column(page.PkgPowerLabel, page.PkgPowerValue);
             Column(page.GpuPowerLabel, page.GpuPowerValue);
             Column(page.TotalPowerLabel, page.TotalPowerValue);
-            Column(page.GpuRequestedLimitLabel, page.GpuRequestedLimitValue);
+            Check(page.Pl1Box.ActualHeight == page.Pl2Box.ActualHeight && page.Pl1Box.ActualHeight == page.Pl1TimeBox.ActualHeight &&
+                Math.Abs(page.Pl1Box.ActualWidth - page.Pl1TimeBox.ActualWidth) <= 1 && page.Pl1TimeBox.TextAlignment == TextAlignment.Center &&
+                Math.Abs(Center(page.Pl1Box).Y - Center(page.Pl1TimeBox).Y) <= 1, "Uneven PL editor row");
+            Check(page.LivePl2TimeValue.Text == "2 ms" && page.LivePl4Value.Text == "240 W" &&
+                Math.Abs(Center(page.LivePl2TimeRow).Y - Center(page.LivePl4Row).Y) <= 1 &&
+                Center(page.LivePl2TimeRow).Y > Center(page.LivePl1TimeValue).Y && Center(page.LivePl4Row).Y < Center(page.Pl1Box).Y &&
+                Math.Abs(Center(page.PlApplyButton).Y - Center(page.Pl1TimeBox).Y) <= 1,
+                "Save and the three PL inputs must form one row below the register readings");
+            Column(page.Pl1Label, page.LivePl4Value);
+            Column(page.Pl1TimeLabel, page.LivePl2TimeValue);
             Column(page.GpuCurrentLimitLabel, page.GpuCurrentLimitValue);
             Column(page.GpuDefaultLimitLabel, page.GpuDefaultLimitValue);
-            Check(page.Pl1Box.ActualHeight == page.Pl2Box.ActualHeight && page.Pl1Box.ActualHeight == page.Pl1TimeBox.ActualHeight &&
-                Math.Abs(Center(page.Pl1Box).Y - Center(page.Pl1TimeBox).Y) <= 1, "Uneven PL editor row");
+            Check(page.GpuRequestedLimitRow.Visibility == Visibility.Collapsed &&
+                Math.Abs((Center(page.GpuCurrentLimitValue).X + Center(page.GpuDefaultLimitValue).X) / 2 - Center(page.GpuLimitCard).X) <= 1,
+                "An absent GPU request left a gap");
+            page.ApplyGpuLimitInfo(Gpu(160));
+            Layout(page, width);
+            Column(page.GpuRequestedLimitLabel, page.GpuRequestedLimitValue);
+            Column(page.GpuLimitCard, page.GpuCurrentLimitLabel, page.GpuCurrentLimitValue);
+            Check(page.GpuRequestedLimitRow.Visibility == Visibility.Visible && page.GpuRequestedLimitValue.Text == "160 W" &&
+                page.GpuCurrentLimitValue.Text == "175 W" && page.GpuDefaultLimitValue.Text == "150 W" && page.GpuLimitBox.Text == "160",
+                "The driver request, enforced ceiling and default must stay distinct");
         }
-        Check(page.Pl1Hint.Text == "135" && page.Pl2Hint.Text == "150" && page.Pl1Hint.Visibility == Visibility.Visible &&
-            page.Pl1Box.Text == "" && page.Pl2Box.Text == "" && !page.PlApplyButton.IsEnabled, "Hints must not become drafts");
+        foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, 0, 4, 176 })
+        {
+            page.ApplyGpuLimitInfo(Gpu(invalid));
+            Check(page.GpuRequestedLimitRow.Visibility == Visibility.Collapsed && page.GpuRequestedLimitValue.Text == "" &&
+                page.GpuLimitBox.Text == "175" && !page.GpuApplyButton.IsEnabled, "Invalid GPU request became a reading or a draft");
+        }
+        page.GpuLimitBox.Text = "176";
+        Check(!page.GpuApplyButton.IsEnabled && Equals(page.GpuLimitBox.ToolTip, "5–175 W"), "Hidden GPU range lost validation or its tip");
+        page.GpuLimitBox.Text = "175";
+        Check(!page.GpuApplyButton.IsEnabled, "Editing back to the unchanged fallback became a write");
+        page.GpuLimitBox.Text = "150";
+        Check(page.GpuApplyButton.IsEnabled && page.GpuRequestedLimitRow.Visibility == Visibility.Collapsed,
+            "Editing a valid limit should not invent a driver request");
+        PlDrafts(page, blank);
+    }
+
+    private static void PlDrafts(PowerPage page, DchuPowerProfile blank)
+    {
+        Check(page.Pl1Hint.Text == "135" && page.Pl2Hint.Text == "150" && page.Pl1TimeHint.Text == "96" &&
+            page.Pl1Hint.Visibility == Visibility.Visible && page.Pl1TimeHint.Visibility == Visibility.Visible &&
+            page.Pl1Box.Text == "" && page.Pl2Box.Text == "" && page.Pl1TimeBox.Text == "" && !page.PlApplyButton.IsEnabled,
+            "Hints must not become drafts");
         page.Pl1Box.Text = "125";
         Layout(page, 932);
         Check(page.Pl1Hint.Visibility == Visibility.Collapsed && !page.PlApplyButton.IsEnabled, "Missing PL2 was filled silently");
         page.Pl2Box.Text = "145";
-        Check(page.PlApplyButton.IsEnabled, "Valid manual limits blocked");
+        Check(page.PlApplyButton.IsEnabled && page.TryPlInput(out _, out _, out var time, out _) && time is null,
+            "A watts-only edit must not save a reported time");
+        page.Pl1TimeBox.Text = "96";
+        page.ShowProfile(blank, (135, 150, 96, true), blank);
+        Layout(page, 932);
+        Check(page.Pl1TimeHint.Visibility == Visibility.Collapsed && page.TryPlInput(out _, out _, out time, out _) && time == 96,
+            "An explicitly typed supported time matching a hint must survive refresh");
+        foreach (string invalid in new[] { "0", "9", "97", "129", "96.0", "96 s", "-1" })
+        {
+            page.Pl1TimeBox.Text = invalid;
+            Check(!page.PlApplyButton.IsEnabled && page.PlApplyButton.ToolTip is string tip && tip.Contains("96"),
+                "An invalid PL time must block the whole edit and explain the supported values");
+        }
+        page.Pl1TimeBox.Clear();
         page.Pl1Box.Clear();
         Layout(page, 932);
-        Check(!page.PlApplyButton.IsEnabled && page.Pl1Hint.Visibility == Visibility.Visible, "Clearing PL1 lost its hint");
+        Check(!page.PlApplyButton.IsEnabled && page.Pl1Hint.Visibility == Visibility.Visible && page.Pl1TimeHint.Visibility == Visibility.Visible,
+            "Clearing a draft lost its hint");
+        page.ShowProfile(new(new byte[13], 125, 145, 28), (135, 150, 96, true));
+        Check(page.Pl1TimeBox.Text == "28" && !page.PlApplyButton.IsEnabled, "An unchanged saved time became a write");
+        page.Pl1TimeBox.Text = "96";
+        Check(page.PlApplyButton.IsEnabled && page.TryPlInput(out _, out _, out time, out _) && time == 96,
+            "A time-only edit should be possible");
+        page.Pl1TimeBox.Clear();
+        Check(!page.PlApplyButton.IsEnabled && page.Pl1TimeHint.Text == "28", "Blank time must preserve the saved value");
+        page.ShowProfile(new(new byte[13], 125, 145, 37.5f), (0, 0, 0, false));
+        Check(page.Pl1TimeBox.Text == "" && page.Pl1TimeHint.Text == "28", "A nonstandard saved time was rounded into a preset");
+        page.ShowRegisterLimits(120, 140, 32, 1, null);
+        page.Pl2Box.Text = "150";
+        Check(page.LivePl4Row.Visibility == Visibility.Collapsed && page.LivePl2TimeValue.Text == "1 s" && page.Pl1TimeHint.Text == "32" &&
+            page.TryPlInput(out _, out _, out time, out _) && time is null, "A register refresh changed a saved time or retained stale PL4");
+        page.Pl1Box.Text = "151";
+        Check(!page.PlApplyButton.IsEnabled, "PL1 above PL2 must still fail");
+        page.Pl2Box.Text = "331";
+        Check(!page.PlApplyButton.IsEnabled, "Hiding watt ranges must not remove validation");
         page.ShowProfile(null, (135, 150, 96, true));
-        Check(!page.Pl1Box.IsEnabled && !page.PlApplyButton.IsEnabled, "Report must not replace a missing rollback snapshot");
+        Check(!page.Pl1Box.IsEnabled && !page.Pl1TimeBox.IsEnabled && !page.PlApplyButton.IsEnabled,
+            "Report must not replace a missing rollback snapshot");
+    }
+
+    private static void ProcessorSwitches()
+    {
+        var page = new PowerPage();
+        var loc = AppServices.Loc;
+        int clicks = 0;
+        page.PStateToggle.Click += (_, _) => ++clicks;
+        page.CoreUnparkToggle.Click += (_, _) => ++clicks;
+        page.ApplyLanguage();
+        page.CpuFeatureCard.Visibility = page.PStateRow.Visibility = page.WindowsFeaturesCard.Visibility =
+            page.CoreUnparkRow.Visibility = Visibility.Visible;
+        var state = new ProcessorSwitchReading(Guid.NewGuid(), 5, 5, 100, 100, 4, 4);
+        page.ShowProcessorSwitches(state);
+        Check(page.PStateToggle.IsChecked == true && page.CoreUnparkToggle.IsChecked == false &&
+            !PowerPage.NextProcessorPreset(page.PStateToggle.IsChecked) && PowerPage.NextProcessorPreset(page.CoreUnparkToggle.IsChecked),
+            "An explicit click must invert an exact preset");
+        page.ShowProcessorSwitches(state with { MinAc = 100, MinDc = 100, UnparkAc = 100, UnparkDc = 100 });
+        Check(page.PStateToggle.IsChecked == false && page.CoreUnparkToggle.IsChecked == true, "Opposite presets were not shown");
+        page.ShowProcessorSwitches(state with { MinDc = 10, MaxDc = 80, UnparkDc = 30 });
+        Layout(page, 480);
+        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && page.CoreUnparkToggle is { IsEnabled: true, IsChecked: null } &&
+            page.PStateStatus.Text == loc.Format("Power.Policy.Mixed", "5–100%", "10–80%") &&
+            page.CoreUnparkStatus.Text == loc.Format("Power.Policy.Mixed", "4%", "30%"), "Mixed readings lost one power source");
+        page.ShowProcessorSwitches(state with { MinAc = 15, MinDc = 15, UnparkAc = 30, UnparkDc = 30 });
+        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && page.CoreUnparkToggle is { IsEnabled: true, IsChecked: null } &&
+            page.PStateStatus.Text == loc.Format("Power.Policy.Custom", "15–100%") &&
+            page.CoreUnparkStatus.Text == loc.Format("Power.Policy.Custom", "30%") && PowerPage.NextProcessorPreset(null),
+            "A custom pair is neither preset and only its first click should select On");
+        page.ShowProcessorSwitches(state with { MinDc = null, UnparkAc = null });
+        Check(!page.PStateToggle.IsEnabled && !page.CoreUnparkToggle.IsEnabled && clicks == 0,
+            "Incomplete readings must disable switches; rendering must never generate a click");
     }
 
     private static void Palette()

@@ -77,9 +77,23 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private const double TitleBarHeight = 48;
     private const double MinimumContentHeight = 560;
 
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (e.ChangedButton == MouseButton.Left && Keyboard.FocusedElement is TextBox editor &&
+            Window.GetWindow(editor) == this && !editor.IsMouseOver)
+        {
+            // Let the original click reach the new control. A bare panel does not take focus by itself.
+            if (!PageHost.Focus()) Keyboard.ClearFocus();
+        }
+    }
+
     public MainWindow()
     {
         InitializeComponent();
+        PageHost.Focusable = true;
+        PageHost.IsTabStop = false;
+        PageHost.FocusVisualStyle = null;
         // Keep the minimum size fitted to the current work area (small laptop panels may be
         // shorter than the default minimum); on normal desktops it stays at the XAML bounds.
         var workArea = SystemParameters.WorkArea;

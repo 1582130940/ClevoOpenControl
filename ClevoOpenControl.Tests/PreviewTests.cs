@@ -89,32 +89,33 @@ internal static class PreviewTests
         }
         foreach (string id in new[] { "PState", "CoreUnpark" })
         {
-            var choices = Named(page, id + "Choices");
-            string click = id + "Toggle_Click";
-            Check((string?)Named(page, id + "Status").Attribute("TextWrapping") == "Wrap" &&
-                  (string?)choices.Attribute("IsEnabled") == "False" && (string?)choices.Attribute("Grid.Column") == "1" &&
-                  (string?)Named(choices, id + "On").Attribute("Click") == click &&
-                  (string?)Named(choices, id + "Off").Attribute("Click") == click,
-                $"{id} needs a mixed AC/DC status and explicit choices, not a single on/off toggle");
+            var toggle = Named(page, id + "Toggle");
+            Check(toggle.Name.LocalName == "ToggleSwitch" && (string?)toggle.Attribute("Click") == id + "Toggle_Click" &&
+                (string?)toggle.Attribute("IsEnabled") == "False" && (string?)toggle.Attribute("Grid.Column") == "1" &&
+                toggle.Attribute("Checked") is null && toggle.Attribute("Unchecked") is null &&
+                (string?)Named(page, id + "Status").Attribute("TextWrapping") == "Wrap",
+                $"{id} must show the actual status and commit only on an explicit click");
         }
 
         Check(!template.Descendants().Any(e => e.Name.LocalName == "Button") &&
             new[] { "EppApplyButton", "MaxFreqApplyButton" }.All(name => (string?)Named(page, name).Attribute("Click") == "PolicyApply_Click"),
             "Use one Apply action per policy, not a per-class copy command");
+        var hint = page.Descendants().Single(e => (string?)e.Attribute(Xaml + "Key") == "LimitHint");
+        Check(hint.Descendants().Any(e => (string?)e.Attribute("Binding") == "{Binding IsKeyboardFocusWithin}" &&
+            (string?)e.Attribute("Value") == "False"), "Do not paint a gray value over the caret in an empty editor");
         var table = Named(page, "LimitTable");
         foreach (string name in new[] { "Pl1", "Pl2", "Pl1Time" })
         {
             var header = Named(table, name + "Label");
             var editor = Named(table, name + "Box");
-            var cell = name == "Pl1Time" ? editor : editor.Parent!;
+            var cell = editor.Parent!;
             var column = (string?)header.Attribute("Grid.Column");
             Check(column is not null && (string?)cell.Attribute("Grid.Column") == column &&
                 new[] { "Dchu", "FwReported", "Live" }.All(prefix =>
                     (string?)Named(table, prefix + name + "Value").Attribute("Grid.Column") == column),
                 $"{name} title, readings and editor must share one column");
-            if (name != "Pl1Time")
-                Check(Named(cell, name + "Hint").Name.LocalName == "TextBlock" && editor.Attribute("Text") is null,
-                    $"{name} placeholder cannot be an input value");
+            Check(editor.Name.LocalName == "TextBox" && Named(cell, name + "Hint").Name.LocalName == "TextBlock" &&
+                editor.Attribute("Text") is null, $"{name} placeholder cannot be an input value");
         }
 
         // Use the safe plan and class ceilings, not a Windows policy query or a page handler.
@@ -140,7 +141,7 @@ internal static class PreviewTests
         // Even if both plans are dynamic and both allow parking, their numeric values differ.
         var mixed = new ProcessorSwitchReading(rows[0].Scheme, 5, 10, 100, 80, 4, 30);
         Check(mixed is { DynamicMixed: true, Dynamic: null, UnparkMixed: true, Unpark: null },
-            "Different AC/DC readings must select the explicit choices, not an ordinary toggle");
+            "Mixed readings cannot select either preset");
         CheckMixed($"{mixed.MinAc}–{mixed.MaxAc}%", $"{mixed.MinDc}–{mixed.MaxDc}%");
         CheckMixed($"{mixed.UnparkAc}%", $"{mixed.UnparkDc}%");
 

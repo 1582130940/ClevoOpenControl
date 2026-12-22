@@ -11,7 +11,6 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
     private string _ac, _dc;
     public ProcessorPolicyReading Reading { get; }
     public string Caption { get; }
-    public string RangeLabel { get; }
     public string RangeTip { get; }
     public bool HasBattery { get; }
     public bool ShowDivider { get; }
@@ -47,14 +46,12 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
         }
         if (!row.Editable || row.Range is not { } range)
         {
-            RangeTip = RangeLabel = loc["Common.NotAvailable"];
+            RangeTip = loc["Common.NotAvailable"];
             return;
         }
         string unit = row.Kind == ProcessorPolicyKind.MaxFrequency ? " MHz" : string.Empty;
-        RangeLabel = $"{range.Min}–{range.Max}{unit}";
-        if (range.AllowUnlimited) RangeLabel = $"0 / {RangeLabel}";
-        RangeTip = $"{RangeLabel} · {loc.Format("Power.Policy.Step", range.Step)}";
-        if (range.Step > 1 && row.Kind == ProcessorPolicyKind.Epp) RangeLabel = RangeTip;
+        string unlimited = range.AllowUnlimited ? "0 / " : string.Empty;
+        RangeTip = $"{unlimited}{range.Min}–{range.Max}{unit} · {loc.Format("Power.Policy.Step", range.Step)}";
     }
 
     private static bool Parse(string text, out int value) =>

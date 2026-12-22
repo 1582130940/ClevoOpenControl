@@ -7,7 +7,6 @@ using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
-using Appearance = Wpf.Ui.Controls.ControlAppearance;
 
 namespace ClevoOpenControl.Views;
 
@@ -23,7 +22,8 @@ public partial class PowerPage : UserControl
     private ProcessorSwitchReading? _switches;
     private ProcessorPolicyEditor[] _editors = [];
     private int? _reportedPl1, _reportedPl2;
-    private double? _registerPl1, _registerPl2;
+    private float? _reportedPl1Time;
+    private double? _registerPl1, _registerPl2, _registerPl1Time;
     private bool? _hags;
     private GpuPowerLimitInfo? _gpuInfo;
     private bool _updatingGpu;
@@ -249,7 +249,8 @@ public partial class PowerPage : UserControl
         Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
         PlApplyButton.IsEnabled = PlRefreshButton.IsEnabled = false;
         _reportedPl1 = _reportedPl2 = null;
-        _registerPl1 = _registerPl2 = null;
+        _reportedPl1Time = null;
+        _registerPl1 = _registerPl2 = _registerPl1Time = null;
         UpdateLimitHints();
         string na = AppServices.Loc["Common.NotAvailable"];
         DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
@@ -286,39 +287,55 @@ public partial class PowerPage : UserControl
             Pl1Box.Text = profile?.Pl1?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             Pl2Box.Text = profile?.Pl2?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             // Nonstandard or absent times remain untouched on a watts-only edit.
-            int option = Array.FindIndex(HardwareService.PlTimeOptions, t => t == profile?.Pl1Time);
-            Pl1TimeBox.SelectedIndex = option + 1;
+            Pl1TimeBox.Text = SupportedTime(profile?.Pl1Time)?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         }
         _profile = profile;
         _reportedPl1 = reported.Pl1;
         _reportedPl2 = reported.Pl2;
+        _reportedPl1Time = reported.TimeSet ? reported.Time : null;
         UpdateLimitHints();
         Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = profile is not null;
         PlRefreshButton.IsEnabled = true;
         UpdatePlApplyState();
     }
 
+    private static int? SupportedTime(double? seconds) =>
+        seconds is double value && HardwareService.PlTimeOptions.Any(t => t == value) ? (int)value : null;
+
+    private static string PlRangeTip => AppServices.Loc.Format("Power.PlRange",
+        HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
+    private static string PlTimeTip => AppServices.Loc.Format("Power.PlTimeOptions", string.Join(", ", HardwareService.PlTimeOptions));
+
     // Hints never enter Text, the page-6 snapshot or the save request.
     private void UpdateLimitHints()
     {
         var loc = AppServices.Loc;
+        string wattsTip = $"{PlRangeTip} {loc["Power.PlOrder"]}";
         void Hint(TextBlock hint, TextBox box, int? reported, double? register)
         {
             bool firmware = reported is >= HardwareService.PowerLimitMinWatts and <= HardwareService.PowerLimitMaxWatts;
             double? watts = firmware ? reported : register;
             bool valid = watts is >= HardwareService.PowerLimitMinWatts and <= HardwareService.PowerLimitMaxWatts;
-            hint.Text = valid ? $"{watts:0.##}" : $"{HardwareService.PowerLimitMinWatts}–{HardwareService.PowerLimitMaxWatts}";
+            hint.Text = valid ? $"{watts:0.##}" : loc["Common.Dash"];
             string source = firmware ? FwReportedSectionTitle.Text : LiveCurrentTitle.Text;
-            box.ToolTip = valid ? loc.Format("Power.PlHint", source, hint.Text) : PlDesc.Text;
+            box.ToolTip = valid && box.Text.Length == 0 ? loc.Format("Power.PlHint", source, hint.Text) + "\n" + wattsTip : wattsTip;
         }
         Hint(Pl1Hint, Pl1Box, _reportedPl1, _registerPl1);
         Hint(Pl2Hint, Pl2Box, _reportedPl2, _registerPl2);
+
+        // A cleared time leaves the saved value intact; otherwise prefer a report over a live sample.
+        int? saved = SupportedTime(_profile?.Pl1Time), reportedTime = SupportedTime(_reportedPl1Time);
+        int? time = saved ?? reportedTime ?? SupportedTime(_registerPl1Time);
+        string timeSource = saved.HasValue ? DchuCurrentTitle.Text : reportedTime.HasValue ? FwReportedSectionTitle.Text : LiveCurrentTitle.Text;
+        Pl1TimeHint.Text = time?.ToString(CultureInfo.InvariantCulture) ?? loc["Common.Dash"];
+        Pl1TimeBox.ToolTip = time.HasValue && Pl1TimeBox.Text.Length == 0
+            ? loc.Format("Power.PlTimeHint", timeSource, Pl1TimeHint.Text) + "\n" + PlTimeTip : PlTimeTip;
     }
 
     private static bool ParseIndex(string text, out int value) =>
         int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    private bool TryPlInput(out int pl1, out int pl2, out float? time, out string? error)
+    internal bool TryPlInput(out int pl1, out int pl2, out float? time, out string? error)
     {
         pl1 = pl2 = 0;
         time = null;
@@ -328,22 +345,33 @@ public partial class PowerPage : UserControl
         else if (!ParseIndex(Pl1Box.Text, out pl1) || !ParseIndex(Pl2Box.Text, out pl2) ||
             pl1 is < HardwareService.PowerLimitMinWatts or > HardwareService.PowerLimitMaxWatts ||
             pl2 is < HardwareService.PowerLimitMinWatts or > HardwareService.PowerLimitMaxWatts)
-            error = string.Format(loc["Power.PlRange"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
+            error = PlRangeTip;
         else if (pl1 > pl2) error = loc["Power.PlOrder"];
         else
         {
-            if (Pl1TimeBox.SelectedItem is int selected && selected != _profile.Pl1Time) time = selected;
+            if (!string.IsNullOrWhiteSpace(Pl1TimeBox.Text))
+            {
+                if (!ParseIndex(Pl1TimeBox.Text, out int seconds) || !HardwareService.PlTimeOptions.Contains(seconds))
+                {
+                    error = PlTimeTip;
+                    return false;
+                }
+                if (seconds != _profile.Pl1Time) time = seconds;
+            }
             return pl1 != _profile.Pl1 || pl2 != _profile.Pl2 || time.HasValue;
         }
         return false;
     }
 
-    private void PlInput_TextChanged(object sender, TextChangedEventArgs e) => UpdatePlApplyState();
-    private void PlTime_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdatePlApplyState();
+    private void PlInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (PlApplyButton is null) return;
+        UpdateLimitHints();
+        UpdatePlApplyState();
+    }
 
     private void UpdatePlApplyState()
     {
-        if (PlApplyButton is null) return;
         PlApplyButton.IsEnabled = TryPlInput(out _, out _, out _, out var error);
         PlApplyButton.ToolTip = error;
     }
@@ -389,32 +417,34 @@ public partial class PowerPage : UserControl
                 return (ok, pl1, pl2, time1, time2, pl4Ok, pl4, telemetry, fallback);
             });
             if (!Current(generation) || request != _liveRequest) return;
-            string na = AppServices.Loc["Common.NotAvailable"];
-            double? pl1 = sample.ok ? sample.pl1 : null, pl2 = sample.ok ? sample.pl2 : null;
-            if (pl1 != _registerPl1 || pl2 != _registerPl2)
-            {
-                (_registerPl1, _registerPl2) = (pl1, pl2);
-                UpdateLimitHints();
-            }
-            LivePl1Value.Text = sample.ok ? $"{sample.pl1:0.##} W" : na;
-            LivePl2Value.Text = sample.ok ? $"{sample.pl2:0.##} W" : na;
-            LivePl1TimeValue.Text = sample.ok ? FormatWindow(sample.time1) : na;
-            LivePl2TimeValue.Text = sample.ok ? FormatWindow(sample.time2) : na;
-            LivePl4Row.Visibility = VisibleIf(sample.pl4Ok);
-            LivePl4Value.Text = sample.pl4Ok ? $"{sample.pl4:0.##} W" : na;
+            ShowRegisterLimits(sample.ok ? sample.pl1 : null, sample.ok ? sample.pl2 : null,
+                sample.ok ? sample.time1 : null, sample.ok ? sample.time2 : null, sample.pl4Ok ? sample.pl4 : null);
             ShowLivePower(sample.telemetry, sample.fallback);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Live power read failed", ex);
             if (!Current(generation) || request != _liveRequest) return;
-            _registerPl1 = _registerPl2 = null;
-            UpdateLimitHints();
-            LivePl1Value.Text = LivePl2Value.Text = LivePl1TimeValue.Text = LivePl2TimeValue.Text =
-                LivePl4Value.Text = AppServices.Loc["Common.NotAvailable"];
+            ShowRegisterLimits(null, null, null, null, null);
             ShowLivePower(AppServices.Telemetry?.Current);
         }
         finally { if (request == _liveRequest) _liveBusy = false; }
+    }
+
+    internal void ShowRegisterLimits(double? pl1, double? pl2, double? time1, double? time2, double? pl4)
+    {
+        if (pl1 != _registerPl1 || pl2 != _registerPl2 || time1 != _registerPl1Time)
+        {
+            (_registerPl1, _registerPl2, _registerPl1Time) = (pl1, pl2, time1);
+            UpdateLimitHints();
+        }
+        LivePl1Value.Text = FormatWatts(pl1);
+        LivePl2Value.Text = FormatWatts(pl2);
+        LivePl1TimeValue.Text = FormatWindow(time1 ?? 0);
+        LivePl2TimeRow.Visibility = VisibleIf(time2 is > 0 and <= 128);
+        LivePl2TimeValue.Text = FormatWindow(time2 ?? 0);
+        LivePl4Row.Visibility = VisibleIf(pl4 is > 0 && double.IsFinite(pl4.Value));
+        LivePl4Value.Text = FormatWatts(pl4);
     }
 
     internal void ShowLivePower(TelemetrySnapshot? sample, double? cpuFallback = null)
@@ -432,23 +462,22 @@ public partial class PowerPage : UserControl
     private static string FormatWindow(double seconds) => !double.IsFinite(seconds) || seconds <= 0 || seconds > 128
         ? AppServices.Loc["Common.NotAvailable"] : seconds < 1 ? $"{seconds * 1000:0.##} ms" : $"{seconds:0.##} s";
 
-    private void ShowProcessorSwitches(ProcessorSwitchReading? state)
+    internal void ShowProcessorSwitches(ProcessorSwitchReading? state)
     {
         var loc = AppServices.Loc;
-        string Status(bool known, bool mixed, string ac, string dc) => !known ? loc["Common.NotAvailable"]
-            : mixed ? loc.Format("Power.Policy.Mixed", ac, dc) : loc.Format("Power.Policy.Both", ac);
+        string Status(bool known, bool mixed, bool? preset, string ac, string dc) => !known ? loc["Common.NotAvailable"]
+            : mixed ? loc.Format("Power.Policy.Mixed", ac, dc)
+            : loc.Format(preset.HasValue ? "Power.Policy.Both" : "Power.Policy.Custom", ac);
         static string Range(int? min, int? max) => min == max ? $"{min}%" : $"{min}–{max}%";
 
         _switches = state;
-        PStateChoices.IsEnabled = state?.CanChangeDynamic == true;
-        PStateOn.Appearance = state?.DynamicPreset == true ? Appearance.Primary : Appearance.Secondary;
-        PStateOff.Appearance = state?.DynamicPreset == false ? Appearance.Primary : Appearance.Secondary;
-        PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true,
+        PStateToggle.IsEnabled = state?.CanChangeDynamic == true;
+        PStateToggle.IsChecked = state?.DynamicPreset;
+        PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true, state?.DynamicPreset,
             Range(state?.MinAc, state?.MaxAc), Range(state?.MinDc, state?.MaxDc));
-        CoreUnparkChoices.IsEnabled = state?.CanChangeUnpark == true;
-        CoreUnparkOn.Appearance = state?.UnparkPreset == true ? Appearance.Primary : Appearance.Secondary;
-        CoreUnparkOff.Appearance = state?.UnparkPreset == false ? Appearance.Primary : Appearance.Secondary;
-        CoreUnparkStatus.Text = Status(state?.CanChangeUnpark == true, state?.UnparkMixed == true,
+        CoreUnparkToggle.IsEnabled = state?.CanChangeUnpark == true;
+        CoreUnparkToggle.IsChecked = state?.UnparkPreset;
+        CoreUnparkStatus.Text = Status(state?.CanChangeUnpark == true, state?.UnparkMixed == true, state?.UnparkPreset,
             $"{state?.UnparkAc}%", $"{state?.UnparkDc}%");
     }
 
@@ -552,11 +581,15 @@ public partial class PowerPage : UserControl
         if (result is not null) await RefreshPoliciesAsync(result.Value.Success ? changes : []);
     }
 
+    // Only Click requests a change. WPF can toggle null to false; for a mixed or
+    // custom baseline the first click selects On. Keep showing the verified state until re-read.
+    internal static bool NextProcessorPreset(bool? preset) => preset != true;
+
     private async void PStateToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_switches is not { CanChangeDynamic: true } expected) return;
-        bool enabled = sender == PStateOn;
-        if (expected.DynamicPreset == enabled) return;
+        PStateToggle.IsChecked = expected.DynamicPreset;
+        bool enabled = NextProcessorPreset(expected.DynamicPreset);
         if (await WriteAsync(() => AppServices.Hardware.ApplyPStates(enabled, expected), PStateTitle.Text) is not null)
             await RefreshPoliciesAsync([]);
     }
@@ -564,8 +597,8 @@ public partial class PowerPage : UserControl
     private async void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_switches is not { CanChangeUnpark: true } expected) return;
-        bool enabled = sender == CoreUnparkOn;
-        if (expected.UnparkPreset == enabled) return;
+        CoreUnparkToggle.IsChecked = expected.UnparkPreset;
+        bool enabled = NextProcessorPreset(expected.UnparkPreset);
         if (await WriteAsync(() => WindowsProcessorPolicyService.ApplyCoreUnpark(enabled, expected), CoreUnparkTitle.Text) is not null)
             await RefreshPoliciesAsync([]);
     }
@@ -623,7 +656,12 @@ public partial class PowerPage : UserControl
         ApplyGpuLimitInfo(found);
     }
 
-    private void ApplyGpuLimitInfo(GpuPowerLimitInfo? info)
+    // CurrentW can fall back to an enforced or default limit; it is not evidence of a driver request.
+    private static double? RequestedLimit(GpuPowerLimitInfo? info) =>
+        info?.RequestedW is double watts && double.IsFinite(watts) && watts > 0 && watts >= info.MinW && watts <= info.MaxW
+            ? watts : null;
+
+    internal void ApplyGpuLimitInfo(GpuPowerLimitInfo? info)
     {
         GpuLimitCard.IsEnabled = true;
         _gpuInfo = info;
@@ -634,15 +672,16 @@ public partial class PowerPage : UserControl
             GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = editable;
             GpuDefaultButton.IsEnabled = editable && info!.DefaultW >= info.MinW && info.DefaultW <= info.MaxW;
             GpuApplyButton.IsEnabled = false;
-            GpuRequestedLimitValue.Text = FormatWatts(info?.RequestedW);
+            double? requested = RequestedLimit(info);
+            GpuRequestedLimitRow.Visibility = VisibleIf(requested.HasValue);
+            GpuRequestedLimitValue.Text = requested.HasValue ? FormatWatts(requested) : string.Empty;
             GpuCurrentLimitValue.Text = FormatWatts(info?.EnforcedW);
             GpuDefaultLimitValue.Text = FormatWatts(info?.DefaultW);
-            GpuLimitRange.Text = info is null ? string.Empty : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
-            GpuLimitBox.ToolTip = GpuLimitRange.Text;
+            GpuLimitSlider.ToolTip = GpuLimitBox.ToolTip = info is null ? null : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
             if (info is null) { GpuLimitBox.Text = string.Empty; return; }
             GpuLimitSlider.Minimum = info.MinW;
             GpuLimitSlider.Maximum = info.MaxW;
-            double value = info.RequestedW ?? info.CurrentW;
+            double value = requested ?? info.CurrentW;
             GpuLimitSlider.Value = value;
             GpuLimitBox.Text = $"{value:0.##}";
         }
@@ -663,7 +702,7 @@ public partial class PowerPage : UserControl
     {
         if (_updatingGpu || GpuApplyButton is null) return;
         bool valid = TryGpuInput(out var watts);
-        GpuApplyButton.IsEnabled = valid && watts != Math.Round(_gpuInfo!.RequestedW ?? _gpuInfo.CurrentW, 2);
+        GpuApplyButton.IsEnabled = valid && watts != Math.Round(RequestedLimit(_gpuInfo) ?? _gpuInfo!.CurrentW, 2);
         if (!valid) return;
         _updatingGpu = true;
         try { GpuLimitSlider.Value = watts; }
@@ -699,7 +738,6 @@ public partial class PowerPage : UserControl
         UnsupportedText.Text = loc["Fan.PowerUnsupported"];
         PlRefreshButton.Content = PolicyRefreshButton.Content = GpuRefreshButton.Content = loc["Common.Refresh"];
         PlTitle.Text = loc[LimitTable.Visibility == Visibility.Visible ? "Power.Title" : "Power.LivePowerSection"];
-        PlDesc.Text = string.Format(loc["Power.PlDesc"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
         DchuCurrentTitle.ToolTip = loc[intel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"];
@@ -716,11 +754,10 @@ public partial class PowerPage : UserControl
         GpuPowerLabel.Text = loc["Power.GpuPower"];
         TotalPowerLabel.Text = loc["Power.TotalPower"];
         PlSourceLabel.Text = loc["Power.PlSource"];
-        PlEditLabel.Text = loc["Power.PlEdit"];
         Pl1Label.Text = loc["Power.LivePl1"] + " (W)";
         Pl2Label.Text = loc["Power.LivePl2"] + " (W)";
         Pl1TimeLabel.Text = loc["Power.LivePl1Time"] + " (s)";
-        Pl1TimeBox.ItemsSource = new object[] { loc["Power.PlKeep"] }.Concat(HardwareService.PlTimeOptions.Cast<object>());
+        UpdateLimitHints();
         PlApplyButton.Content = loc["Controls.Pl.Apply"];
         CpuFeatureTitle.Text = loc["Power.CpuFeatures"];
         PStateTitle.Text = loc[intel ? "Power.PState" : "Power.PState.Generic"];
@@ -731,8 +768,7 @@ public partial class PowerPage : UserControl
         MaxFreqDesc.Text = loc["Power.MaxFreqDesc"];
         CoreUnparkTitle.Text = loc["Power.CoreUnpark"];
         CoreUnparkDesc.Text = loc["Power.CoreUnparkDesc"];
-        PStateOn.Content = CoreUnparkOn.Content = loc["Osd.On"];
-        PStateOff.Content = CoreUnparkOff.Content = loc["Osd.Off"];
+        ShowProcessorSwitches(_switches);
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
         GpuRequestedLimitLabel.Text = loc["Power.GpuRequestedLimit"];
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];

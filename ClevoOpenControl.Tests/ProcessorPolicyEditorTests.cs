@@ -20,6 +20,13 @@ internal static class ProcessorPolicyEditorTests
         ProcessorPolicyChange[] Changes(ProcessorPolicyKind kind) => ProcessorPolicyEditor.Changes(rows, kind);
         Check(Changes(frequency).Length == 0 && Changes(epp).Length == 0 && !partial.Reading.Editable &&
             partial.Ac == "40" && partial.Dc == loc["Common.NotAvailable"], "Read-only or unchanged input became a write");
+        Check(p.RangeTip == $"0 / 100–4900 MHz · {loc.Format("Power.Policy.Step", 100)}" &&
+            efficiency.RangeTip == $"0–100 · {loc.Format("Power.Policy.Step", 5)}" && partial.RangeTip == loc["Common.NotAvailable"],
+            "Per-class tips must retain the limits, step and optional unlimited value");
+        efficiency.Ac = "26";
+        Check(Changes(epp).Length == 0 && efficiency.Ac == "26" && efficiency.AcPosition == 5,
+            "Removing range labels must not round or apply an off-step EPP draft");
+        efficiency.Ac = "25";
         p.Ac = "4800";
         efficiency.DcPosition = 12;
         Check(Changes(frequency).SequenceEqual([new ProcessorPolicyChange(p.Reading, 4800, 3200)]) &&

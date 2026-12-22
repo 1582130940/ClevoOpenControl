@@ -19,30 +19,59 @@
         </Style>
         <Style x:Key="LimitBox" TargetType="TextBox" BasedOn="{StaticResource NumericBoxStyle}">
             <Setter Property="Width" Value="Auto" />
+            <Setter Property="MaxWidth" Value="80" />
             <Setter Property="Height" Value="30" />
         </Style>
         <Style x:Key="LimitHint" TargetType="TextBlock" BasedOn="{StaticResource PowerLabel}">
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
             <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding Text}" Value="">
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Text}" Value="" />
+                        <Condition Binding="{Binding IsKeyboardFocusWithin}" Value="False" />
+                    </MultiDataTrigger.Conditions>
                     <Setter Property="Visibility" Value="Visible" />
-                </DataTrigger>
+                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="ChoiceButton" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource CompactAppButtonStyle}">
-            <Setter Property="MinWidth" Value="44" />
+        <!-- WPF UI draws null as Off. Only a known non-preset gets the centered mark. -->
+        <Style x:Key="ProcessorSwitch" TargetType="ui:ToggleSwitch" BasedOn="{StaticResource {x:Type ui:ToggleSwitch}}">
+            <Style.Triggers>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsEnabled" Value="True" />
+                        <Condition Property="IsChecked" Value="{x:Null}" />
+                    </MultiTrigger.Conditions>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ui:ToggleSwitch">
+                                <Grid Width="40" Height="32" Background="Transparent">
+                                    <Border x:Name="Track" Height="20" CornerRadius="10" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrongFillColorDefaultBrush}"
+                                            Background="{DynamicResource ControlFillColorDefaultBrush}">
+                                        <Border Width="12" Height="3" CornerRadius="1.5" Background="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </Border>
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Track" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </MultiTrigger>
+            </Style.Triggers>
         </Style>
         <DataTemplate x:Key="PolicyRowTemplate">
             <StackPanel Margin="0,6,0,0">
                 <Border Style="{StaticResource SectionDividerStyle}" Margin="0,1,0,7"
                         Visibility="{Binding ShowDivider, Converter={StaticResource BoolToVis}}" />
-                <DockPanel Margin="0,0,0,3" ToolTip="{Binding RangeTip}">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding RangeLabel}" Style="{StaticResource CaptionTextStyle}"
-                               VerticalAlignment="Center" Margin="6,0,0,0" />
-                    <TextBlock Text="{Binding Caption}" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
-                </DockPanel>
+                <TextBlock Text="{Binding Caption}" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap"
+                           Margin="0,0,0,3" ToolTip="{Binding RangeTip}" />
                 <Grid IsEnabled="{Binding Reading.Editable}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -57,16 +86,16 @@
                     <Slider Grid.Column="1" Margin="8,0,8,4" VerticalAlignment="Center" Minimum="0" Maximum="{Binding LastPosition}"
                             TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="10"
                             Value="{Binding AcPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            AutomationProperties.Name="{Binding AcLabel}" ToolTip="{Binding Ac}" />
+                            AutomationProperties.Name="{Binding AcLabel}" ToolTip="{Binding RangeTip}" />
                     <TextBox Grid.Column="2" Text="{Binding Ac, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NumericBoxStyle}"
-                             AutomationProperties.Name="{Binding AcLabel}" ToolTip="{Binding AcLabel}" Margin="0,0,0,4" />
+                             AutomationProperties.Name="{Binding AcLabel}" ToolTip="{Binding RangeTip}" Margin="0,0,0,4" />
                     <TextBlock Grid.Row="1" Text="{Binding DcLabel}" Visibility="{Binding HasBattery, Converter={StaticResource BoolToVis}}" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                     <Slider Grid.Row="1" Grid.Column="1" Visibility="{Binding HasBattery, Converter={StaticResource BoolToVis}}" Margin="8,0" VerticalAlignment="Center" Minimum="0" Maximum="{Binding LastPosition}"
                             TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="10"
                             Value="{Binding DcPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            AutomationProperties.Name="{Binding DcLabel}" ToolTip="{Binding Dc}" />
+                            AutomationProperties.Name="{Binding DcLabel}" ToolTip="{Binding RangeTip}" />
                     <TextBox Grid.Row="1" Grid.Column="2" Visibility="{Binding HasBattery, Converter={StaticResource BoolToVis}}" Text="{Binding Dc, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource NumericBoxStyle}"
-                             AutomationProperties.Name="{Binding DcLabel}" ToolTip="{Binding DcLabel}" />
+                             AutomationProperties.Name="{Binding DcLabel}" ToolTip="{Binding RangeTip}" />
                 </Grid>
             </StackPanel>
         </DataTemplate>
@@ -94,7 +123,7 @@
                                     <ColumnDefinition Width="1.6*" MinWidth="116" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="1.2*" MinWidth="84" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -120,18 +149,22 @@
                                 <TextBlock x:Name="LivePl1Value" Grid.Row="3" Grid.Column="1" Style="{StaticResource PowerValue}" />
                                 <TextBlock x:Name="LivePl2Value" Grid.Row="3" Grid.Column="2" Style="{StaticResource PowerValue}" />
                                 <TextBlock x:Name="LivePl1TimeValue" Grid.Row="3" Grid.Column="3" Style="{StaticResource PowerValue}" />
-                                <WrapPanel Grid.Row="4" Grid.ColumnSpan="4" Margin="0,3,0,0">
-                                    <StackPanel Orientation="Horizontal" x:Name="LivePl2TimeRow" Margin="0,0,18,0">
-                                        <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl2TimeValue" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" x:Name="LivePl4Row">
-                                        <TextBlock x:Name="LivePl4Label" Style="{StaticResource MetricLabelStyle}" />
-                                        <TextBlock x:Name="LivePl4Value" Style="{StaticResource MetricValueStyle}" Margin="6,0,0,0" />
-                                    </StackPanel>
-                                </WrapPanel>
+                                <!-- Register-only readings: neither DCHU source has a second time window or PL4. -->
+                                <Grid x:Name="LivePl4Row" Grid.Row="4" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,3,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.6*" MinWidth="116" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LivePl4Label" Style="{StaticResource MetricLabelStyle}" />
+                                    <TextBlock x:Name="LivePl4Value" Grid.Column="1" Style="{StaticResource PowerValue}" />
+                                </Grid>
+                                <Grid x:Name="LivePl2TimeRow" Grid.Row="4" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,3,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource PowerLabel}" />
+                                    <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource PowerValue}" />
+                                </Grid>
                                 <Border Grid.Row="5" Grid.ColumnSpan="4" Style="{StaticResource SectionDividerStyle}" VerticalAlignment="Top" Margin="0,7,0,0" />
-                                <TextBlock x:Name="PlEditLabel" Grid.Row="5" Margin="0,15,0,0" Style="{StaticResource MetricLabelStyle}" />
+                                <DockPanel x:Name="LimitActions" Grid.Row="5" LastChildFill="False" Margin="0,15,4,0">
+                                    <ui:Button x:Name="PlApplyButton" Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary" VerticalAlignment="Center"
+                                               ToolTipService.ShowOnDisabled="True" IsEnabled="False" Click="PlApplyButton_Click" />
+                                </DockPanel>
                                 <Grid Grid.Row="5" Grid.Column="1" Margin="4,15,4,0">
                                     <TextBox x:Name="Pl1Box" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LimitBox}" IsEnabled="False" TextChanged="PlInput_TextChanged"
                                              AutomationProperties.LabeledBy="{Binding ElementName=Pl1Label}" />
@@ -142,15 +175,12 @@
                                              AutomationProperties.LabeledBy="{Binding ElementName=Pl2Label}" />
                                     <TextBlock x:Name="Pl2Hint" Style="{StaticResource LimitHint}" DataContext="{Binding ElementName=Pl2Box}" />
                                 </Grid>
-                                <ComboBox x:Name="Pl1TimeBox" Grid.Row="5" Grid.Column="3" Margin="4,15,4,0" MinHeight="30" Height="30"
-                                          Padding="20,0" HorizontalContentAlignment="Center" IsEnabled="False"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=Pl1TimeLabel}" SelectionChanged="PlTime_SelectionChanged" />
+                                <Grid Grid.Row="5" Grid.Column="3" Margin="4,15,4,0">
+                                    <TextBox x:Name="Pl1TimeBox" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LimitBox}" IsEnabled="False" TextChanged="PlInput_TextChanged"
+                                             AutomationProperties.LabeledBy="{Binding ElementName=Pl1TimeLabel}" />
+                                    <TextBlock x:Name="Pl1TimeHint" Style="{StaticResource LimitHint}" DataContext="{Binding ElementName=Pl1TimeBox}" />
+                                </Grid>
                             </Grid>
-                            <DockPanel x:Name="LimitActions" Margin="0,8,0,0">
-                                <ui:Button x:Name="PlApplyButton" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary"
-                                           ToolTipService.ShowOnDisabled="True" IsEnabled="False" Click="PlApplyButton_Click" />
-                                <TextBlock x:Name="PlDesc" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                            </DockPanel>
                             <StackPanel x:Name="LivePowerSection" Visibility="Collapsed">
                                 <Border Style="{StaticResource SectionDividerStyle}" Visibility="{Binding Visibility, ElementName=LivePowerSectionTitle}" />
                                 <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0,0,0,5" />
@@ -180,15 +210,14 @@
                             </DockPanel>
                             <Grid x:Name="PStateRow" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="PStateTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="PStateDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     <TextBlock x:Name="PStateStatus" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
-                                <StackPanel x:Name="PStateChoices" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="False">
-                                    <ui:Button x:Name="PStateOn" Style="{StaticResource ChoiceButton}" CornerRadius="4,0,0,4" Click="PStateToggle_Click" />
-                                    <ui:Button x:Name="PStateOff" Style="{StaticResource ChoiceButton}" CornerRadius="0,4,4,0" Click="PStateToggle_Click" />
-                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="PStateToggle" Grid.Column="1" Style="{StaticResource ProcessorSwitch}" VerticalAlignment="Center" IsEnabled="False" IsChecked="{x:Null}"
+                                                 Click="PStateToggle_Click" FocusVisualStyle="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=PStateTitle}"
+                                                 AutomationProperties.HelpText="{Binding Text, ElementName=PStateStatus}" />
                             </Grid>
                             <Border x:Name="CpuFeatureFirstDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                             <StackPanel x:Name="EppRow" Visibility="Collapsed">
@@ -233,15 +262,14 @@
                             <Border x:Name="WindowsFeaturesDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                             <Grid x:Name="CoreUnparkRow" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="CoreUnparkTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="CoreUnparkDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                     <TextBlock x:Name="CoreUnparkStatus" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
-                                <StackPanel x:Name="CoreUnparkChoices" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="False">
-                                    <ui:Button x:Name="CoreUnparkOn" Style="{StaticResource ChoiceButton}" CornerRadius="4,0,0,4" Click="CoreUnparkToggle_Click" />
-                                    <ui:Button x:Name="CoreUnparkOff" Style="{StaticResource ChoiceButton}" CornerRadius="0,4,4,0" Click="CoreUnparkToggle_Click" />
-                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="CoreUnparkToggle" Grid.Column="1" Style="{StaticResource ProcessorSwitch}" VerticalAlignment="Center" IsEnabled="False" IsChecked="{x:Null}"
+                                                 Click="CoreUnparkToggle_Click" FocusVisualStyle="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=CoreUnparkTitle}"
+                                                 AutomationProperties.HelpText="{Binding Text, ElementName=CoreUnparkStatus}" />
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -252,8 +280,8 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
                                 <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <UniformGrid Columns="3" Margin="0,0,0,8">
-                                <StackPanel>
+                            <UniformGrid Rows="1" Margin="0,0,0,8">
+                                <StackPanel x:Name="GpuRequestedLimitRow" Visibility="Collapsed">
                                     <TextBlock x:Name="GpuRequestedLimitLabel" Style="{StaticResource PowerLabel}" />
                                     <TextBlock x:Name="GpuRequestedLimitValue" Style="{StaticResource PowerReading}" />
                                 </StackPanel>
@@ -269,17 +297,16 @@
                             <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
                             <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <Slider x:Name="GpuLimitSlider" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged" />
-                                <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" TextChanged="GpuLimitBox_TextChanged" />
+                                <Slider x:Name="GpuLimitSlider" SmallChange="1" LargeChange="5" VerticalAlignment="Center" ValueChanged="GpuLimitSlider_ValueChanged"
+                                        ToolTipService.ShowOnDisabled="True" AutomationProperties.LabeledBy="{Binding ElementName=GpuLimitTitle}" />
+                                <TextBox x:Name="GpuLimitBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" TextChanged="GpuLimitBox_TextChanged"
+                                         ToolTipService.ShowOnDisabled="True" AutomationProperties.LabeledBy="{Binding ElementName=GpuLimitTitle}" />
                                 <TextBlock Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
                             </Grid>
-                            <DockPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource CompactAppButtonStyle}" Click="GpuDefaultButton_Click" Margin="0,0,8,0" />
-                                    <ui:Button x:Name="GpuApplyButton" Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" />
-                                </StackPanel>
-                                <TextBlock x:Name="GpuLimitRange" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
+                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                                <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource CompactAppButtonStyle}" Click="GpuDefaultButton_Click" Margin="0,0,8,0" />
+                                <ui:Button x:Name="GpuApplyButton" Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </controls:AdaptiveCardPanel>
