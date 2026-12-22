@@ -163,34 +163,63 @@ internal static class UiCapabilityTests
                 "An enabled preference implied that unconfirmed Custom was running");
             AppServices.Settings.Current.ActiveFanControl = false;
             page.ShowCooling(snapshot);
-            Check(page.ActiveFanToggle.IsChecked == false && string.IsNullOrEmpty(page.ActiveFanHeader.Notice),
+            Check(page.ActiveFanToggle.IsChecked == false && page.ActiveFanToggle.IsEnabled && !Shown(page.ApplyFanMode) &&
+                string.IsNullOrEmpty(page.ActiveFanHeader.Notice),
                 "An intentionally disabled controller retained a warning");
         }
         finally { AppServices.Settings.Current.ActiveFanControl = enabled; }
-        Check(Shown(page.VerifyCustom) && Shown(page.FanCurveHint) && page.FanPointsItems.IsEnabled &&
+        page.ShowCooling(snapshot);
+        Layout(page, 480);
+        Check(Shown(page.ApplyFanMode) == enabled && Shown(page.FanCurveHint) && page.FanPointsItems.IsEnabled &&
             Equals(page.FanApplyButton.Content, AppServices.Loc["Fan.Curve.SaveSoftware"]) && !Shown(page.FanOffsetLegend),
             "Cached Custom must expose local edits and a retry, never a firmware write");
         Check(Grid.GetRow(page.FanPointsPanel) == 1, "Narrow chart covered the point editor");
+        var ticks = page.FanCurveCanvas.Children.OfType<TextBlock>().Where(t => t.Text.EndsWith("°C")).OrderBy(Canvas.GetLeft).ToList();
+        Check(ticks.Count >= 2 && ticks.Zip(ticks.Skip(1)).All(pair =>
+            Canvas.GetLeft(pair.First) + pair.First.DesiredSize.Width < Canvas.GetLeft(pair.Second)), "Narrow chart labels overlapped");
         page.ShowCooling(snapshot with { SavedOnly = false });
         Layout(page, 992);
-        Check(!Shown(page.VerifyCustom) && Grid.GetRow(page.FanPointsPanel) == 0 &&
+        Check(!Shown(page.ApplyFanMode) && Grid.GetRow(page.FanPointsPanel) == 0 &&
             Equals(page.FanApplyButton.Content, AppServices.Loc["Controls.Fan.Apply"]), "Confirmed table editor did not recover");
         try
         {
             AppServices.MarkCustomPending(power);
             page.ShowCooling(snapshot with { SavedOnly = false });
             Layout(page, 932);
-            Check(Shown(page.VerifyCustom) && page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.CurvePending"] &&
-                AppServices.FanSelectionNotice(power, FanMode.Custom, true, false) == AppServices.Loc["Fan.Mode.Unconfirmed"] &&
+            Check(Shown(page.ApplyFanMode) && page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.CurvePending"] &&
+                AppServices.FanSelectionNotice(power, FanMode.Custom, true, false) == AppServices.Loc["Fan.Mode.SavedOnly"] &&
                 AppServices.FanSelectionNotice(PowerMode.Quiet, FanMode.Custom, false, false) is null,
                 "A late Custom readback masked an unapplied profile or leaked to another power mode");
             Check(AppServices.TrySyncFanController(FanMode.Auto) && AppServices.PendingCustomMode is null,
                 "An automatic fan selection kept a stale retry");
             page.ShowCooling(snapshot with { Fan = null, SavedOnly = false });
-            Check(!Shown(page.VerifyCustom) && !page.FanModeCombo.IsEnabled && page.FanModeHeader.Notice == AppServices.Loc["Common.Unknown"],
+            Check(!Shown(page.ApplyFanMode) && !page.FanModeCombo.IsEnabled && page.FanModeHeader.Notice == AppServices.Loc["Common.Unknown"],
                 "An unknown fan mode enabled a retry or an unsafe selection");
         }
         finally { AppServices.ClearPendingCustom(); }
+        var flags = (caps.HasFanOffsetControl, caps.HasNoiselessMode, caps.HasTurboFanSwitch);
+        try
+        {
+            caps.HasFanOffsetControl = caps.HasNoiselessMode = caps.HasTurboFanSwitch = true;
+            page.ShowCooling(snapshot);
+            Layout(page, 992);
+            Check(Shown(page.FanOffsetCard) && page.FanOffsetCard.Parent == page.FanModeCard.Parent &&
+                page.TurboFanCard.Parent == page.NoiselessCard.Parent && page.TurboFanCard.Parent != page.FanOffsetCard.Parent,
+                "Moving hints must not reorder offset and Turbo");
+            page.ShowFanReadings(new() { ReportedMask = 1, Fan1Duty = 46, Fan2Duty = 65 });
+            Check(page.FanReadingsText.Text.Contains("46%") && !page.FanReadingsText.Text.Contains("65%") &&
+                !page.FanReadingsText.Text.Contains("RPM"), "Missing channels became live readings");
+            page.ShowCooling(snapshot with { SavedOnly = false, SoftwareRunning = true });
+            Check(!Shown(page.ApplyFanMode) && !Shown(page.FanCurveHint) && string.IsNullOrEmpty(page.FanModeHeader.Notice) &&
+                page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.SoftwareRunning"] &&
+                Equals(page.FanApplyButton.Content, AppServices.Loc["Common.Apply"]), "Running software curve was mistaken for an EC table");
+            page.ShowCooling(snapshot with { Fan = FanMode.Max });
+            Check(Shown(page.ApplyFanMode) && !Shown(page.FanOffsetCard) &&
+                page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.Desc"], "Saved Max inherited the previous running state");
+            page.ShowCooling(snapshot with { Fan = FanMode.Auto, SavedOnly = false });
+            Check(!Shown(page.ApplyFanMode) && !Shown(page.FanOffsetCard), "Automatic mode exposed Custom actions");
+        }
+        finally { (caps.HasFanOffsetControl, caps.HasNoiselessMode, caps.HasTurboFanSwitch) = flags; }
         var classic = new FanLayout(new()
         {
             HasFanControl = true,

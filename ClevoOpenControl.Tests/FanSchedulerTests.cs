@@ -57,6 +57,10 @@ internal static class FanSchedulerTests
                 .Where(slot => (mask & (1 << slot)) != 0).Select(slot => expected[slot]).ToArray());
         }
 
+        Expect(FanSchedulerRules.Create(Layout(3), curves, null)!.Evaluate(Sample(), false, 0, 10), 30, 44);
+        Expect(FanSchedulerRules.Create(Layout(3), curves, null)!.Evaluate(Sample(), false, 0, 95), 100, 100);
+        Expect(FanSchedulerRules.Create(Layout(3), curves, null)!.Evaluate(Sample(), false, 0, -5), 20, 34);
+
         // A partial firmware mask is not the list of channels that receive manual packets.
         if (FanSchedulerRules.Create(Layout(0b0101, 1), curves, null) is not null ||
             FanSchedulerRules.Create(Layout(0b1101, 0b0101), curves, null) is not null)

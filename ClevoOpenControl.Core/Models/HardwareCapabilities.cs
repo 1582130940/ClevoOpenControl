@@ -177,6 +177,7 @@ public sealed class TelemetrySnapshot
     public string CpuName { get; set; } = "—";
     public double? CpuUsagePercent { get; set; }
     public double? CpuFrequencyMhz { get; set; }
+    public FanStatus? FanReadings { get; internal set; }
     public int? CpuFanRpm { get; set; }
     public int? SystemFanRpm { get; set; }
     public double? CpuTemperatureC { get; set; }
@@ -245,6 +246,10 @@ public sealed class DiskTelemetry
 
 public sealed class FanStatus
 {
+    internal int Generation { get; init; }
+    internal bool FromDchu { get; init; }
+    public int ReportedMask { get; init; }
+    public bool HasRpm { get; init; }
     public int Fan1Rpm { get; set; }
     public int Fan2Rpm { get; set; }
     public int Fan3Rpm { get; set; }
@@ -257,6 +262,7 @@ public sealed class FanStatus
     public double? GpuTemperatureC { get; set; }
     public double? Gpu2TemperatureC { get; set; }
     public double? SysTemperatureC { get; set; }
+    public int GetDuty(int index) => index switch { 0 => Fan1Duty, 1 => Fan2Duty, 2 => Fan3Duty, 3 => Fan4Duty, _ => -1 };
     public int GetRpm(int index) => index switch { 0 => Fan1Rpm, 1 => Fan2Rpm, 2 => Fan3Rpm, 3 => Fan4Rpm, _ => 0 };
 }
 

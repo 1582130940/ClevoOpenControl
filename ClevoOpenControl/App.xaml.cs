@@ -804,6 +804,7 @@ public partial class App : Application
             {
                 if (_suspended) return;
                 _suspended = true;
+                hw.CancelSoftwareCurve();
                 _powerGeneration++;
                 _acceptedBeforeSuspend = hw.AcceptedPowerMode;
                 _powerModeBeforeSuspend = null;
@@ -846,6 +847,11 @@ public partial class App : Application
                     }
                     try { RestoreStateAfterResume(savedPower, accepted, savedFan, controllerWasActive); }
                     catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (!_exitRequested && !_suspended && generation == _powerGeneration)
+                            _mainWindow?.RefreshFanSelection();
+                    }));
                 }
             });
         }

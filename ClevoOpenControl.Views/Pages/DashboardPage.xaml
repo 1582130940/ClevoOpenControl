@@ -26,7 +26,7 @@
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Cpu" />
                             <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,0,0,8" />
+                        <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
@@ -55,7 +55,7 @@
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
                             <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                        <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
@@ -169,7 +169,11 @@
                         <TextBlock x:Name="FanRuleNotice" Style="{StaticResource CaptionTextStyle}"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,8" Visibility="Collapsed" />
-                        <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
+                        <DockPanel>
+                            <ui:Button x:Name="ApplyFanMode" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}"
+                                       Margin="8,0,0,0" Visibility="Collapsed" Click="ApplyFanMode_Click" />
+                            <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
+                        </DockPanel>
                     </StackPanel>
                 </Border>
 
@@ -234,11 +238,11 @@
                             <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="GpuCurrentModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextWrapping="Wrap" />
                             <TextBlock Grid.Row="1" x:Name="GpuIntegratedLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="GpuIntegratedValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="GpuIntegratedValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextWrapping="Wrap" />
                             <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextWrapping="Wrap" />
                             </Grid>
                             <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed">
                             <Border Style="{StaticResource SectionDividerStyle}" />

@@ -15,6 +15,9 @@ public sealed class FanController : IDisposable
     private FanSchedulerRules? _rules;
     private FanLayout _layout;
     private int _generation;
+    private PowerMode _power;
+    private bool _software;
+    private int _missedDutyChecks;
     private int[]? _lastWritten;
     private bool _releaseNeeded;
     private int _releaseCalls;
@@ -40,17 +43,17 @@ public sealed class FanController : IDisposable
     }
 
     // Activation succeeds only after the complete first duty write and timer start.
-    public bool TryActivate(IReadOnlyDictionary<int, FanCurve> curves) =>
-        _hardware.TakeControl(() => TryActivateCore(curves, false));
+    public bool TryActivate(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software = false) =>
+        _hardware.TakeControl(() => TryActivateCore(curves, power, software, false));
 
     // The first tick can run before disk I/O finishes. Keep sampling while the
     // preference is pending; never hold the sampling gate across the save.
-    public bool TryEnable(IReadOnlyDictionary<int, FanCurve> curves) => _hardware.TakeControl(() =>
+    public bool TryEnable(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software = false) => _hardware.TakeControl(() =>
     {
         _enabling = true;
         try
         {
-            return EnableAndSave(() => TryActivateCore(curves, true),
+            return EnableAndSave(() => TryActivateCore(curves, power, software, true),
                 () => _active && _settings.Update(s => s.ActiveFanControl = true) && _active, TryDeactivate);
         }
         finally { _enabling = false; }
@@ -67,7 +70,7 @@ public sealed class FanController : IDisposable
         }
     }
 
-    private bool TryActivateCore(IReadOnlyDictionary<int, FanCurve> curves, bool enabling)
+    private bool TryActivateCore(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software, bool enabling)
     {
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0 || !_gate.Wait(3000)) return false;
         bool wasActive = _active;
@@ -76,8 +79,11 @@ public sealed class FanController : IDisposable
             if (!CanRun(enabling)) return StopWithError("active control disabled, stopped or invalidated");
             _generation = _hardware.FanControlGeneration;
             _layout = _hardware.FanLayout;
-            if (_layout.IsIncomplete || _layout.ManualMask == 0 || !_hardware.TryReadLiveFanMode(out var mode) || mode != FanMode.Custom)
-                return StopWithError("no manual channels or Custom mode not confirmed");
+            _power = power;
+            _software = software;
+            _missedDutyChecks = 0;
+            if (!_layout.CanSchedule || !_hardware.ScheduleStillSelected(power, _generation, software))
+                return StopWithError("no complete layout or valid Custom session");
             var live = _layout.IsLegacy ? _hardware.ReadFanCurves() : null;
             _rules = FanSchedulerRules.Create(_layout, curves, live);
             if (_rules is null) return StopWithError("invalid curves or missing EC endpoints");
@@ -131,7 +137,7 @@ public sealed class FanController : IDisposable
         var rules = _rules!;
         long started = Environment.TickCount64;
         if (!initial && !rules.HasFreshSample(started)) return StopWithError("previous sample expired");
-        if (!_hardware.TryGetFanStatus(out var status)) return MissingSampleLocked(rules);
+        if (!_hardware.TryGetFanStatus(out var status, allowWmi: !_software)) return MissingSampleLocked(rules);
 
         // Keep the hotter CPU reading when a direct processor sensor is available. EC package 12
         // supplies all four temperatures, including GPU2 and SYS, without waking a sleeping GPU.
@@ -156,25 +162,35 @@ public sealed class FanController : IDisposable
             status.GpuTemperatureC = FanSchedulerRules.Temperature(gpu);
 
         // Check the mode even when the rounded duties have not changed (tray / Fn keys).
-        if (!_hardware.TryReadLiveFanMode(out var mode)) return StopWithError("fan mode unavailable");
-        if (mode != FanMode.Custom || !CanRun(initial && enabling) || !ScheduleMatchesHardware())
+        if (!_hardware.ScheduleStillSelected(_power, _generation, _software) ||
+            !CanRun(initial && enabling) || !ScheduleMatchesHardware())
             return StopWithError("mode, layout or ownership changed");
         long now = Environment.TickCount64;
         if (!FanSchedulerRules.IsFresh(started, now) || (!initial && !rules.HasFreshSample(now)))
             return StopWithError("sensor read expired");
-        var duties = rules.Evaluate(status, sleeping, started);
+        // Only the C1-only compatibility path applies the local offset. A confirmed
+        // firmware curve already has its own independent 121/14 offset.
+        var settings = _settings.Current;
+        int offset = _software && caps.HasFanOffsetControl && settings.FanOffsetEnabled ? settings.FanOffsetPercent : 0;
+        var duties = rules.Evaluate(status, sleeping, started, offset);
         if (duties is null) return MissingSampleLocked(rules);
         LastCpuTemperatureC = cpu;
         LastGpuTemperatureC = sleeping ? null : FanSchedulerRules.Temperature(
             (_layout.ManualMask & 6) == 4 ? status.Gpu2TemperatureC : status.GpuTemperatureC);
 
+        if (_software && _lastWritten is not null)
+        {
+            // A stale target must not keep a lost C1 override alive indefinitely.
+            _missedDutyChecks = FanDutyFeedback.Matches(_layout.ManualMask, _lastWritten, status) ? 0 : _missedDutyChecks + 1;
+            if (_missedDutyChecks >= 2) return StopWithError("software fan duty no longer matches feedback");
+        }
         if (_lastWritten is not null && duties.AsSpan().SequenceEqual(_lastWritten)) return true;
         if (!CanRun(initial && enabling) || !FanSchedulerRules.IsFresh(started, Environment.TickCount64))
             return StopWithError("write cancelled or sample expired");
         _releaseNeeded = true;
         _releaseCalls = 0;
-        if (!_hardware.ApplyScheduledFanDuties(duties, _layout.ManualMask, _generation))
-            return StopWithError("scheduled duty write rejected");
+        if (!_hardware.ApplyScheduledFanDuties(duties, _layout.ManualMask, _generation, _power, _software, initial))
+            return StopWithError("scheduled duty write or feedback rejected");
         if (!CanRun(initial && enabling) || !ScheduleMatchesHardware() || !rules.HasFreshSample(Environment.TickCount64))
             return StopWithError("write superseded or sample expired");
         _lastWritten = duties;

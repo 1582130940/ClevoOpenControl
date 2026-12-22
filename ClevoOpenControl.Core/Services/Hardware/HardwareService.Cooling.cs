@@ -53,6 +53,7 @@ public sealed partial class HardwareService
             if (Capabilities.HasTurboFanSwitch &&
                 DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
         }
+        _softwareSession = null;
         bool accepted = ChangePowerMode(value,
             offset => DchuProtocol.TryReadApp(1, offset, 1, out var bytes) ? bytes[0] : null,
             (offset, data) => DchuProtocol.WriteAppByte(1, offset, data),
@@ -102,13 +103,14 @@ public sealed partial class HardwareService
                     result = FanModeResult.ProfileChanged;
                     return false;
                 }
-                result = SetFanModeForPowerModeCore(powerMode, fanMode);
+                result = SetFanModeForPowerModeCore(powerMode, fanMode, explicitRequest: !restoringCustom);
                 return result is FanModeResult.Applied or FanModeResult.Unconfirmed;
             }
         }
         if (fanMode is FanMode.Max or FanMode.MaxQ)
         {
-            if (!TakeControl(Apply) && result == FanModeResult.Applied) result = FanModeResult.ActivationFailed;
+            if (!TakeControl(Apply) && result is (FanModeResult.Applied or FanModeResult.Unconfirmed))
+                result = FanModeResult.ActivationFailed;
         }
         else Apply();
         return FanAutoRestorePending ? FanModeResult.RestorePending : result;
@@ -118,16 +120,21 @@ public sealed partial class HardwareService
         () => DchuProtocol.WriteAppLinearByte(address, value),
         () => DchuProtocol.TryReadAppLinear(address, 1, out var data) ? data[0] : null, Thread.Sleep);
 
-    private FanModeResult SetFanModeForPowerModeCore(PowerMode powerMode, FanMode fanMode)
+    private FanModeResult SetFanModeForPowerModeCore(PowerMode powerMode, FanMode fanMode, bool explicitRequest = false)
     {
         if (!IsFanModeAllowed(powerMode, fanMode)) return FanModeResult.Rejected;
-        var result = SetFanModeCore(fanMode);
+        var result = SetFanModeCore(fanMode, out int zeroReports);
         if (result is not (FanModeResult.Applied or FanModeResult.Unconfirmed)) return result;
         if (!AppEnvironment.IsSafeMode && !StoreFanByte(FanSlotAddress(powerMode), (byte)FanRulesNative.ModeSlotValue((int)fanMode)))
             result = FanModeResult.SlotNotSaved;
         else if (!_settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode)))
             result = FanModeResult.PreferenceNotSaved;
-        else return result;
+        else
+        {
+            if (explicitRequest)
+                _softwareSession = SoftwareFanSession.Start(fanMode, result, zeroReports, powerMode, FanLayout, _fanControlGeneration);
+            return result;
+        }
 
         if (_manualFanOverride) RestoreFirmwareFanAutoCore();
         AppEnvironment.Log($"Fan mode {fanMode} for {powerMode}: {result}, releasePending={FanAutoRestorePending}");
@@ -171,18 +178,52 @@ public sealed partial class HardwareService
     /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
     public bool TryReadLiveFanMode(out FanMode mode)
     {
-        var live = ReadFanModeBitmap(out _);
+        var live = ReadFanModeBitmap(out _, out _);
         mode = live.GetValueOrDefault();
         return live.HasValue;
     }
 
-    private FanMode? ReadFanModeBitmap(out byte? bits)
+    private FanMode? ReadFanModeBitmap(out byte? bits, out bool zeroReport)
     {
         bits = null;
+        zeroReport = false;
         if (AppEnvironment.IsSafeMode) return _mockFanMode;
         if (!DchuProtocol.TryGetBuffer(13, out var info)) return null;
         bits = info[14];
+        zeroReport = SoftwareFanSession.IsZeroReport(info, FanLayout.ManualMask);
         return DecodeFanModeBits(info[14]);
+    }
+
+    private volatile SoftwareFanSession? _softwareSession;
+    public bool UsingSoftwareCurve => _softwareSession is not null && _manualFanOverrideFromCustom && !FanAutoRestorePending;
+
+    public bool CanStartSoftwareCurve(PowerMode power)
+    {
+        lock (_hardwareWriteGate)
+            return _softwareSession is { } session && session.Power == power && SoftwareSessionMatches(session);
+    }
+
+    private bool SoftwareSessionMatches(SoftwareFanSession session) =>
+        !FanAutoRestorePending && (!_manualFanOverride || _manualFanOverrideFromCustom) &&
+        TryGetPowerMode(out var power) && power == session.Power &&
+        DchuProtocol.TryGetBuffer(13, out var info) && DchuProtocol.TryReadApp(4, 5, 1, out var mode) &&
+        DchuProtocol.TryReadAppLinear(FanSlotAddress(power), 1, out var slot) &&
+        session.Matches(power, FanLayout, _fanControlGeneration, info, mode[0], slot[0]);
+
+    internal bool ScheduleStillSelected(PowerMode power, int generation, bool software)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (generation != _fanControlGeneration || FanAutoRestorePending) return false;
+            if (software) return _softwareSession is { } session && session.Power == power && SoftwareSessionMatches(session);
+            return TryGetPowerMode(out var profile) && profile == power && TryReadLiveFanMode(out var mode) && mode == FanMode.Custom;
+        }
+    }
+
+    // Suspend invalidates even an unused compatibility request. A cached selection cannot renew it.
+    public void CancelSoftwareCurve()
+    {
+        lock (_hardwareWriteGate) _softwareSession = null;
     }
 
     public FanMode GetFanMode() => TryGetFanMode(out var mode) ? mode : FanMode.Auto;
@@ -197,9 +238,15 @@ public sealed partial class HardwareService
         if (forced >= 0 && _manualFanOverride && !_manualFanOverrideFromCustom && !FanAutoRestorePending)
         {
             mode = (FanMode)forced;
+            savedOnly = _fullDutyUnverified;
             return true;
         }
         if (TryReadLiveFanMode(out mode)) return true;
+        if (UsingSoftwareCurve && _softwareSession is { } session && CanStartSoftwareCurve(session.Power))
+        {
+            mode = FanMode.Custom;
+            return true;
+        }
         if (!DchuProtocol.TryReadApp(4, 5, 1, out var data) || !Enum.IsDefined((FanMode)data[0])) return false;
         mode = (FanMode)data[0];
         savedOnly = true;
@@ -209,16 +256,17 @@ public sealed partial class HardwareService
     /// <summary>
     /// Sets the EC fan mode. Always releases any C1 manual override first, then sends
     /// cmd121/sub1 (EC D7) and verifies the live cmd13[14] bitmap when the firmware exposes it.
-    /// Firmware builds that ignore D7 (cmd13[14] stays 0x00 and duty does not move, e.g. some
-    /// X58/XMG EC images) still get a working Max/MaxQ through a direct 100% C1 duty override.
+    /// If D7 is unavailable, Max/MaxQ can request 100% through C1. Check the physical
+    /// channels rather than treating successful transmission as a measured fan response.
     /// </summary>
     public bool SetFanMode(FanMode mode)
     {
-        lock (_hardwareWriteGate) { return SetFanModeCore(mode) is FanModeResult.Applied or FanModeResult.Unconfirmed; }
+        lock (_hardwareWriteGate) { return SetFanModeCore(mode, out _) is FanModeResult.Applied or FanModeResult.Unconfirmed; }
     }
 
-    private FanModeResult SetFanModeCore(FanMode mode)
+    private FanModeResult SetFanModeCore(FanMode mode, out int zeroReports)
     {
+        zeroReports = 0;
         if (AppEnvironment.IsSafeMode) { _mockFanMode = mode; return FanModeResult.Applied; }
         if (!Enum.IsDefined(typeof(FanMode), mode)) return FanModeResult.Rejected;
         if (!Capabilities.HasFanControl) return FanModeResult.Rejected;
@@ -234,10 +282,19 @@ public sealed partial class HardwareService
         if ((FanLayout.ManualMask != 0 || _manualFanOverride || FanAutoRestorePending) &&
             !RestoreFirmwareFanAutoCore()) return FanModeResult.RestorePending;
 
+        _softwareSession = null;
+        int zeros = 0;
         byte? bits = null;
+        FanMode? Read()
+        {
+            var observed = ReadFanModeBitmap(out bits, out bool zero);
+            if (zero) zeros++;
+            return observed;
+        }
         var result = FanModeConfirmation.Request(mode,
-            () => DchuProtocol.SetSubCommand(121, 1, (uint)mode), () => ReadFanModeBitmap(out bits),
+            () => DchuProtocol.SetSubCommand(121, 1, (uint)mode), Read,
             () => DchuProtocol.TryPrimeRead(), Thread.Sleep, out var live);
+        zeroReports = zeros;
         if (result != FanModeResult.Applied)
             AppEnvironment.Log($"Fan mode {mode}: {result}, D7={bits?.ToString("X2") ?? "unreadable"}, live={live?.ToString() ?? "unknown"}");
 
@@ -246,10 +303,23 @@ public sealed partial class HardwareService
         bool fallback = mode is FanMode.Max or FanMode.MaxQ && result != FanModeResult.Applied;
         if (fallback)
         {
-            if (!ApplyManualFanDuty(100)) return FanModeResult.Rejected;
-            _forcedFanMode = (int)mode;
-            result = FanModeResult.Applied;
-            AppEnvironment.Log($"Fan mode {mode}: using 100% manual duty fallback");
+            // Give 121/1 time to settle before the independent manual command. Do not let
+            // a late mode transition silently undo the one-shot full-speed override.
+            Thread.Sleep(120);
+            if (TryReadLiveFanMode(out var current) && current == mode)
+            {
+                fallback = false;
+                result = FanModeResult.Applied;
+            }
+            else
+            {
+                result = ForceFullDuty(mode);
+                if (result == FanModeResult.DutyUnconfirmed)
+                {
+                    if (_manualFanOverride) RestoreFirmwareFanAutoCore();
+                    return result;
+                }
+            }
         }
         if (result == FanModeResult.Rejected) return result;
         if (StoreFanByte(4 * 256 + 5, (byte)mode)) return result;
@@ -258,6 +328,55 @@ public sealed partial class HardwareService
         return FanModeResult.ModeNotSaved;
     }
 
+    private FanModeResult ForceFullDuty(FanMode mode)
+    {
+        var layout = FanLayout;
+        if (layout.ManualMask == 0 || !TryGetPowerMode(out var power)) return FanModeResult.DutyUnconfirmed;
+        int[] duties = FanLayout.Slots(layout.ManualMask).Select(_ => 100).ToArray();
+        bool StillSelected() => FanLayout == layout && !FanAutoRestorePending &&
+            TryGetPowerMode(out var actual) && power == actual;
+        if (!ApplyManualFanDutiesCore(duties, false)) return FanModeResult.DutyUnconfirmed;
+        bool Repeat() => StillSelected() && _manualFanOverride && !_manualFanOverrideFromCustom &&
+            ApplyManualFanDutiesCore(duties, false);
+        var feedback = VerifyDuties(layout.ManualMask, duties, Repeat);
+        if (feedback == DutyReport.Mismatch || !StillSelected()) return FanModeResult.DutyUnconfirmed;
+        // No readback is not a negative acknowledgement. Keep a complete Max request
+        // pending, never a partial transmission or an unverified software schedule.
+        _fullDutyUnverified = feedback == DutyReport.Unavailable;
+        _forcedFanMode = (int)mode;
+        return _fullDutyUnverified ? FanModeResult.Unconfirmed : FanModeResult.Applied;
+    }
+
+    private DutyReport VerifyDuties(int mask, int[] duties, Func<bool>? repeatMax)
+    {
+        FanStatus? Read() => TryGetFanStatus(out var status, allowWmi: false) ? status : null;
+        var report = FanDutyFeedback.Verify(mask, duties, Read, Thread.Sleep, repeatMax, out var last);
+        string actual = last is null ? "unavailable" : string.Join(",", FanLayout.Slots(mask)
+            .Select(i => $"{i + 1}:{last.GetDuty(i)}%/{last.GetRpm(i)}rpm"));
+        AppEnvironment.Log($"Fan duty: mask={mask:X}, target={string.Join(",", duties)}, feedback={actual}, result={report}");
+        return report;
+    }
+
+    public bool IsCurrentFanSample(FanStatus? sample) => sample is not null && sample.Generation == FanControlGeneration;
+
+    public event EventHandler? FullDutyStatusChanged;
+
+    internal void ObserveFullDuty(FanStatus? sample)
+    {
+        if (_forcedFanMode < 0 || sample is not { FromDchu: true }) return;
+        lock (_hardwareWriteGate)
+        {
+            if (!IsCurrentFanSample(sample) || _forcedFanMode < 0 || !_manualFanOverride ||
+                _manualFanOverrideFromCustom || FanAutoRestorePending || _manualFanMask != FanLayout.ManualMask) return;
+            bool unverified = !FanDutyFeedback.AtFullDuty(_manualFanMask, sample);
+            if (_fullDutyUnverified == unverified) return;
+            _fullDutyUnverified = unverified;
+        }
+        FullDutyStatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private volatile bool _fullDutyUnverified;
+    public bool FullDutyUnverified => _fullDutyUnverified && _forcedFanMode >= 0 && _manualFanOverride && !FanAutoRestorePending;
     private volatile int _forcedFanMode = -1;
     public FanLayout FanLayout => new(Capabilities);
 
@@ -285,13 +404,15 @@ public sealed partial class HardwareService
         lock (_hardwareWriteGate) { return ApplyManualFanDutiesCore(duties, fromCustomScheduler); }
     }
 
-    internal bool ApplyScheduledFanDuties(int[] duties, int mask, int generation)
+    internal bool ApplyScheduledFanDuties(int[] duties, int mask, int generation, PowerMode power, bool software, bool initial)
     {
         lock (_hardwareWriteGate)
         {
             // A mode switch/release may have completed while this tick was sampling sensors.
-            if (generation != _fanControlGeneration || mask != FanLayout.ManualMask) return false;
-            return ApplyManualFanDutiesCore(duties, fromCustomScheduler: true);
+            if (mask != FanLayout.ManualMask || !ScheduleStillSelected(power, generation, software)) return false;
+            if (!ApplyManualFanDutiesCore(duties, fromCustomScheduler: true)) return false;
+            if (!software || !initial) return true;
+            return VerifyDuties(mask, duties, null) == DutyReport.Matched && ScheduleStillSelected(power, generation, software);
         }
     }
 
@@ -329,6 +450,7 @@ public sealed partial class HardwareService
     private bool RestoreFirmwareFanAutoCore(bool invalidateScheduler = true)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        _softwareSession = null;
         if (invalidateScheduler) _fanControlGeneration++;
         int mask = _manualFanMask | FanLayout.ManualMask;
         return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload, payload.Length), Thread.Sleep);
@@ -344,6 +466,7 @@ public sealed partial class HardwareService
             if (attempt != 0) wait(25 * attempt);
             if (!release(payload)) continue;
             _forcedFanMode = -1;
+            _fullDutyUnverified = false;
             _manualFanMask = 0;
             _manualFanOverride = false;
             _manualFanOverrideFromCustom = false;
@@ -380,16 +503,17 @@ public sealed partial class HardwareService
     }
 
     /// <summary>Sets the CC fan speed offset (0..100 %) and stores it in the active power-mode slot.</summary>
-    public bool SetFanOffset(int percent)
+    public bool SetFanOffset(int percent, PowerMode expectedPower)
     {
-        lock (_hardwareWriteGate) { return SetFanOffsetCore(percent); }
+        lock (_hardwareWriteGate) { return SetFanOffsetCore(percent, expectedPower); }
     }
 
-    private bool SetFanOffsetCore(int percent)
+    private bool SetFanOffsetCore(int percent, PowerMode expectedPower)
     {
         percent = Math.Clamp(percent, 0, 100);
         if (AppEnvironment.IsSafeMode) return true;
-        if (!Capabilities.HasFanOffsetControl || !TryGetPowerMode(out var mode)) return false;
+        if (!Capabilities.HasFanOffsetControl || FanAutoRestorePending || !TryGetPowerMode(out var mode) ||
+            mode != expectedPower || !TryReadLiveFanMode(out var fan) || fan != FanMode.Custom) return false;
         uint raw = (uint)FanRulesNative.PercentToRaw(percent);
         if (!DchuProtocol.SetSubCommand(121, 14, raw))
         {
@@ -527,12 +651,14 @@ public sealed partial class HardwareService
     }
 
     /// <summary>Distinguish transport/decode failures from a successful sample of stopped fans.</summary>
-    public bool TryGetFanStatus(out FanStatus status)
+    public bool TryGetFanStatus(out FanStatus status, bool allowWmi = true)
     {
         if (AppEnvironment.IsSafeMode)
         {
             status = new FanStatus
             {
+                ReportedMask = FanLayout.ManualMask,
+                HasRpm = true,
                 Fan1Rpm = 1850,
                 Fan2Rpm = 1720,
                 Fan3Rpm = 0,
@@ -545,8 +671,12 @@ public sealed partial class HardwareService
             };
             return true;
         }
-        if ((!DchuProtocol.TryGetBuffer(12, out var b) &&
-             (!Capabilities.HasClevoWmi || !ClevoWmiService.TryReadFanTelemetry(out b))) ||
+        int generation = FanControlGeneration;
+        int reportedMask = FanLayout.ManualMask;
+        bool hasRpm = true;
+        bool fromDchu = DchuProtocol.TryGetBuffer(12, out var b);
+        if ((!fromDchu &&
+             (!allowWmi || !Capabilities.HasClevoWmi || !ClevoWmiService.TryReadFanTelemetry(out b, out reportedMask, out hasRpm))) ||
             !FanTelemetryNative.TryDecodeFanStatus(b, out var t))
         {
             status = new FanStatus();
@@ -555,6 +685,10 @@ public sealed partial class HardwareService
         static double? Temp(int value) => value < 0 ? null : value;
         status = new FanStatus
         {
+            Generation = generation,
+            FromDchu = fromDchu,
+            ReportedMask = reportedMask,
+            HasRpm = hasRpm,
             Fan1Rpm = t.Fan1Rpm,
             Fan2Rpm = t.Fan2Rpm,
             Fan3Rpm = t.Fan3Rpm,

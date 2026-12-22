@@ -79,12 +79,20 @@ COC checks fan slots separately from curve tables. Modern tables use package pai
 (read) and 41/43 (write). Classic tables use commands 13/14; only the two middle points and
 the R2 slope are written. An incomplete table preserves saved curves and blocks edits and
 active control. It is not a software-only layout. With manual slots but no table protocol,
-software curves run only under active control in Custom mode. Writing tables and starting
-active control require a live Custom indication from buffer 13 byte 14, not page 4's saved mode.
-A missing bitmap after a Custom request triggers bounded polling, not a blind resend. A verified
-saved selection can still be pending. With a complete layout, edits can be saved locally;
-**Recheck and apply** checks the profile and live Custom mode again before applying curves.
-The tray does not present a cached selection as the live fan mode.
+software curves run only under active control in Custom mode. Firmware table writes always
+require live Custom mode on buffer 13 byte 14. Page 4 offset 5 alone cannot authorize control.
+
+On controllers that return a valid fan layout but consistently report zero for the mode,
+an explicit Custom request can start a software curve via the independent manual channel.
+The request must succeed, repeated packets must identify the same physical channels, and
+both the selection and per-profile slot must match. Starting requires fresh temperatures
+and matching duty feedback for every channel. No firmware table is written. A mode or
+layout change, suspend, or loss of control invalidates the session. Startup cannot recreate
+it from saved values. The software offset is added once to the target, capped at 100%.
+
+Max can fall back to a full-duty request. A partial transfer or persistent mismatch triggers
+release; a complete transfer without a sample remains unverified. Duty and measured RPM
+are separate readings. The tray does not display a saved mode as a verified current mode.
 
 Active cooling requires a curve per controlled slot, fresh temperatures and a successful
 first set of duty commands. A complete classic table can still omit a detected SYS fan: its
@@ -173,13 +181,13 @@ policy, not a direct HWP register value. A frequency cap requires a detected tur
 that class; nominal frequency alone does not enable it. Where available, 0 means no plan limit.
 
 If AC and battery ranges or core parking percentages differ, **Mixed** shows both readings
-instead of selecting a preset. Identical custom values also leave both buttons unselected.
-Choosing On or Off changes both power sources. Dynamic
+instead of selecting a preset. A dash on a switch indicates mixed or custom values. Its first
+click selects On. Both switches change both power sources. Dynamic
 processor state sets `PROCTHROTTLEMIN`/`PROCTHROTTLEMAX` to 5–100% or 100–100% in the active
 plan. Core unparking sets the minimum active share to 100% or 4% across all plans.
 
-COC accepts PL1 ≤ PL2 in the software range 1–330 W and the listed PL1 time options from
-1 to 128 seconds. DCHU page 6 offsets 33, 37 and 41 hold saved values; offset 32 is the
+COC accepts PL1 ≤ PL2 in the software range 1–330 W. The PL1 time field accepts supported
+integer seconds from 1 to 128. A blank time preserves the original four bytes. DCHU page 6 offsets 33, 37 and 41 hold saved values; offset 32 is the
 saved flag. COC checks the original block before writing, then reads back the saved profile.
 If only the local preference save fails, the verified DCHU change remains. Buffer 18 reports
 platform values, not BIOS defaults. A placeholder never supplies a missing field or rollback

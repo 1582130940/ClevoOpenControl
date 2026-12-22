@@ -161,7 +161,7 @@ public sealed class TelemetryService : IDisposable
                 }
                 snap.MemoryTemperatureC = memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
-            ApplyFanStatus(snap, caps, _cachedFans);
+            ApplyFanStatus(snap, caps, _hardware.IsCurrentFanSample(_cachedFans) ? _cachedFans : null);
             if (_disposed || Paused) return;
             Volatile.Write(ref _current, snap);
             Updated?.Invoke(this, snap);
@@ -189,7 +189,7 @@ public sealed class TelemetryService : IDisposable
                 snap.GpuTemperatureC = gpu.TempC;
                 snap.GpuPowerW = gpu.PowerW;
             }
-            ApplyFanStatus(snap, caps, _cachedFans);
+            ApplyFanStatus(snap, caps, _hardware.IsCurrentFanSample(_cachedFans) ? _cachedFans : null);
             if (_disposed) return null;
             // This partial sample is for the tray alone. Do not replace a full foreground
             // snapshot or publish an update to history and page subscribers.
@@ -199,22 +199,38 @@ public sealed class TelemetryService : IDisposable
         finally { _gate.Release(); }
     }
 
+    private int _fanGeneration = -1;
+    private int _fanMask;
+
     private void PollFanStatus(HardwareCapabilities caps)
     {
-        if (!caps.HasFanControl || Environment.TickCount64 < _nextFanPollMs) return;
-        _cachedFans = _hardware.TryGetFanStatus(out var fans) ? fans : null;
-        _nextFanPollMs = Environment.TickCount64 + 5000;
+        int generation = _hardware.FanControlGeneration;
+        int mask = caps.HasFanControl ? caps.FanChannelMask : 0;
+        if (mask == 0)
+        {
+            _cachedFans = null;
+            _fanMask = 0;
+            return;
+        }
+        if (mask == _fanMask && generation == _fanGeneration && Environment.TickCount64 < _nextFanPollMs) return;
+        _fanMask = mask;
+        _fanGeneration = generation;
+        _cachedFans = _hardware.TryGetFanStatus(out var fans) && _hardware.IsCurrentFanSample(fans) ? fans : null;
+        _hardware.ObserveFullDuty(_cachedFans);
+        _nextFanPollMs = Environment.TickCount64 + (_hardware.HasManualFanOverride ? 1000 : 5000);
     }
 
     internal static void ApplyFanStatus(TelemetrySnapshot snap, HardwareCapabilities caps, FanStatus? fans)
     {
         if (!caps.HasFanControl) fans = null;
-        snap.CpuFanRpm = caps.HasCpuFan ? fans?.Fan1Rpm : null;
-        snap.SystemFanRpm = caps.HasSystemFan ? fans?.Fan4Rpm : null;
+        snap.FanReadings = fans;
+        int? Rpm(int slot) => fans is { HasRpm: true } && (fans.ReportedMask & (1 << slot)) != 0 ? fans.GetRpm(slot) : null;
+        snap.CpuFanRpm = caps.HasCpuFan ? Rpm(0) : null;
+        snap.SystemFanRpm = caps.HasSystemFan ? Rpm(3) : null;
         if (IsSleeping(snap.GpuPowerState)) return;
         // A sparse EC mask may expose only the second physical GPU fan (slot 3).
         bool useGpu2 = (caps.FanChannelMask & 0x06) == 0x04;
-        if (caps.HasGpuFan) snap.GpuFanRpm = useGpu2 ? fans?.Fan3Rpm : fans?.Fan2Rpm;
+        if (caps.HasGpuFan) snap.GpuFanRpm = Rpm(useGpu2 ? 2 : 1);
         if (caps.HasGpuTemperature) snap.GpuTemperatureC ??= useGpu2 ? fans?.Gpu2TemperatureC : fans?.GpuTemperatureC;
     }
 

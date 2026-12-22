@@ -104,6 +104,8 @@ public partial class DashboardPage : UserControl
         _gpuActivityTimer.Tick += async (_, _) => await RefreshGpuActivityAsync();
         Loaded += (_, _) =>
         {
+            AppServices.Hardware.FullDutyStatusChanged += OnFanStatusChanged;
+            if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanStatusChanged;
             _window = Window.GetWindow(this);
             if (_window is not null)
             {
@@ -129,10 +131,20 @@ public partial class DashboardPage : UserControl
                 _window.Activated -= OnWindowStateChanged;
                 _window.Deactivated -= OnWindowStateChanged;
             }
+            AppServices.Hardware.FullDutyStatusChanged -= OnFanStatusChanged;
+            if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanStatusChanged;
             _window = null;
             StopPollingTimers();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         };
+    }
+
+    private void OnFanStatusChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshFanSelection);
+
+    public void RefreshFanSelection()
+    {
+        if (IsLoaded && !_loading && FanModeCombo.IsEnabled && !FanModeCombo.IsDropDownOpen &&
+            AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e) => UpdatePollingState();
@@ -563,7 +575,7 @@ public partial class DashboardPage : UserControl
     private async void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PowerModeCombo.SelectedItem is not PowerModeOption option) return;
-        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
+        ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
         var mode = option.Mode;
         bool ok = false;
         try
@@ -581,7 +593,7 @@ public partial class DashboardPage : UserControl
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Dashboard power mode change failed", ex); }
-        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
+        finally { ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!ok) WarnFanChange();
         if (AppServices.Hardware.TryGetPowerMode(out var actual)) RefreshPowerModeFromHardware(actual);
         else
@@ -623,6 +635,14 @@ public partial class DashboardPage : UserControl
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = known ? options.FirstOrDefault(o => o.Mode == current) : null;
             FanModeCombo.IsEnabled = known && _powerMode.HasValue;
+            var hw = AppServices.Hardware;
+            bool allowApply = AppServices.CanApplySelection(_powerMode, _displayedFan, savedOnly,
+                _powerMode is { } selected && AppServices.CanUseFanProfile(selected), hw.Capabilities.HasFanTurbo);
+            if (_displayedFan == FanMode.Custom && savedOnly && !AppServices.Settings.Current.ActiveFanControl) allowApply = false;
+            ApplyFanMode.Visibility = allowApply && (!hw.HasManualFanOverride || hw.FullDutyUnverified) && !hw.FanAutoRestorePending &&
+                AppServices.FanController?.IsActive != true ? Visibility.Visible : Visibility.Collapsed;
+            FanRuleDesc.Text = loc[hw.UsingSoftwareCurve && AppServices.FanController?.IsActive == true
+                ? "Fan.Mode.SoftwareRunning" : "Controls.FanRule.Desc"];
             FanRuleNotice.Text = AppServices.FanSelectionNotice(_powerMode, _displayedFan, savedOnly, hasOverlay) ?? string.Empty;
             FanRuleNotice.Visibility = FanRuleNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -631,16 +651,26 @@ public partial class DashboardPage : UserControl
 
     private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || FanModeCombo.SelectedItem is not FanOption option || _powerMode is not { } power) return;
-        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
-        var previous = _displayedFan;
+        if (!_loading && FanModeCombo.SelectedItem is FanOption option) await SelectFanModeAsync(option.Mode);
+    }
+
+    private async void ApplyFanMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_loading && ApplyFanMode.Visibility == Visibility.Visible && _displayedFan is { } fan)
+            await SelectFanModeAsync(fan);
+    }
+
+    private async Task SelectFanModeAsync(FanMode requested)
+    {
+        if (_powerMode is not { } power || _displayedFan is not { } previous || !FanModeCombo.IsEnabled) return;
+        ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
         var result = FanModeResult.Rejected;
-        try { result = await Task.Run(() => AppServices.ChangeFanMode(power, option.Mode, previous)); }
+        try { result = await Task.Run(() => AppServices.ChangeFanMode(power, requested, previous)); }
         catch (Exception ex) { AppEnvironment.Log("Dashboard fan mode change failed", ex); }
-        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
+        finally { ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!IsLoaded) return;
-        if (result == FanModeResult.Applied)
-            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
+        if (result is FanModeResult.Applied or FanModeResult.SoftwareControl)
+            AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{requested}"], OsdGlyphs.FanMode);
         else if (result != FanModeResult.Unconfirmed) FluentDialog.Warn(AppServices.FanChangeMessage(result));
         _powerMode = AppServices.Hardware.TryGetPowerMode(out var actual) ? actual : null;
         ReloadPowerModeOptions();
@@ -739,7 +769,6 @@ public partial class DashboardPage : UserControl
                 : loc["Gpu.Activity.TitleIntegrated"];
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         GpuActivityStatus.Text = status;
-        GpuActivityStatus.ToolTip = status;
         GpuActivityDot.SetResourceReference(Border.BackgroundProperty, dotBrush);
         GpuActivityPanel.Visibility = Visibility.Visible;
     }
@@ -784,7 +813,6 @@ public partial class DashboardPage : UserControl
         bool hasIntegrated = cap.HasIntegratedGpu && !string.IsNullOrWhiteSpace(cap.IntegratedGpuName);
         GpuIntegratedLabel.Text = loc["Controls.Gpu.IntegratedGpu"];
         GpuIntegratedValue.Text = hasIntegrated ? cap.IntegratedGpuName : loc["Controls.Gpu.StatusAbsent"];
-        GpuIntegratedValue.ToolTip = GpuIntegratedValue.Text;
         SetRowVisible(GpuIntegratedLabel, hasIntegrated);
 
         bool hasDiscrete = cap.HasDiscreteGpu && !string.IsNullOrWhiteSpace(cap.DiscreteGpuName);
@@ -795,7 +823,6 @@ public partial class DashboardPage : UserControl
                 ? loc["Controls.Gpu.StatusActive"]
                 : loc["Controls.Gpu.StatusAvailable"];
         GpuDiscreteValue.Text = hasDiscrete ? $"{cap.DiscreteGpuName} · {discreteState}" : loc["Controls.Gpu.StatusAbsent"];
-        GpuDiscreteValue.ToolTip = GpuDiscreteValue.Text;
         SetRowVisible(GpuDiscreteLabel, hasDiscrete);
 
         // Keep the status block from leaving an empty row box when adapters are absent.
@@ -1277,14 +1304,12 @@ public partial class DashboardPage : UserControl
         {
             string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
             GpuNameText.Text = $"{loc[stateKey]} · {gpuName}";
-            GpuNameText.ToolTip = s.GpuPowerState == GpuPowerState.D3Sleep
-                ? $"{GpuNameText.Text}\n{loc["Gpu.State.PollingPausedTip"]}"
-                : GpuNameText.Text;
+            GpuNameText.ToolTip = s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null;
         }
         else
         {
             GpuNameText.Text = gpuName;
-            GpuNameText.ToolTip = gpuName;
+            GpuNameText.ToolTip = null;
         }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
@@ -1486,6 +1511,7 @@ public partial class DashboardPage : UserControl
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
         PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
+        ApplyFanMode.Content = loc["Common.Apply"];
         FanRuleTitle.Text = loc["Controls.FanRule"];
         FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
         ReloadPowerModeOptions();

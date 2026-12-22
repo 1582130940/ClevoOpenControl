@@ -1,3 +1,9 @@
+## 0.0.5.23
+- Apply saved Custom and Max fan selections directly. Check per-fan duty and show RPM. On supported controllers without mode feedback, active control can run a software curve.
+- Keep fan offset under Custom. List Quiet, Entertainment and Performance in the same order on the dashboard and in the tray.
+- Use switches for processor state and core parking. Type PL1 time in seconds, compare register readings and show the GPU request only when available.
+- Leave text fields by clicking outside. Separate lighting summaries from controls, remove duplicate model tips and preserve reported board names.
+
 ## 0.0.5.22
 - Distinguish saved fan modes from live firmware confirmation and active control. Recheck Custom mode in Cooling to apply locally saved curves.
 - Show a single processor group when Windows reports one core class. Keep sensor readings available without power limit controls.

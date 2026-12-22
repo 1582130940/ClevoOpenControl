@@ -96,7 +96,7 @@ internal static class TelemetryTests
             HasDiscreteGpu = true,
             HasNpu = true,
         };
-        var fans = new FanStatus { Fan1Rpm = 0, Fan2Rpm = 1200, Fan4Rpm = 900, GpuTemperatureC = 68 };
+        var fans = new FanStatus { ReportedMask = 15, HasRpm = true, Fan1Rpm = 0, Fan2Rpm = 1200, Fan4Rpm = 900, GpuTemperatureC = 68 };
         var previous = new TelemetrySnapshot
         {
             GpuName = "dGPU",
@@ -142,6 +142,10 @@ internal static class TelemetryTests
         fans.Fan3Rpm = 710;
         awake.GpuTemperatureC = 54;
         TelemetryService.ApplyFanStatus(awake, caps, fans);
+        var sparse = TelemetryService.NewSnapshot(previous, GpuPowerState.Active);
+        TelemetryService.ApplyFanStatus(sparse, caps, new() { ReportedMask = 1, HasRpm = true, Fan1Rpm = 1000 });
+        if (sparse.CpuFanRpm != 1000 || sparse.GpuFanRpm.HasValue || sparse.SystemFanRpm.HasValue)
+            throw new Exception("A missing channel became a stopped fan");
         if (awake.GpuFanRpm != 710 || awake.GpuTemperatureC != 54)
             throw new Exception("Sparse fan masks or vendor temperature precedence were lost");
     }

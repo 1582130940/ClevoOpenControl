@@ -124,8 +124,10 @@ public static class ClevoWmiService
     }
 
     /// <summary>Reads fan telemetry through Fan1Info/Fan2Info/GetFan12RPM (read-only).</summary>
-    public static bool TryReadFanTelemetry(out byte[] buffer)
+    public static bool TryReadFanTelemetry(out byte[] buffer, out int reportedMask, out bool hasRpm)
     {
+        reportedMask = 0;
+        hasRpm = false;
         buffer = new byte[256];
         if (AppEnvironment.IsSafeMode || !IsAvailable()) return false;
         // WMI does not expose a multi-field snapshot; holding the gate across the three calls
@@ -133,8 +135,8 @@ public static class ClevoWmiService
         lock (Gate)
         {
             if (!TryInvoke("Fan1Info", null, out var f1)) return false;
-            TryInvoke("Fan2Info", null, out var f2);
-            TryInvoke("GetFan12RPM", null, out var rpms);
+            reportedMask = TryInvoke("Fan2Info", null, out var f2) ? 3 : 1;
+            hasRpm = TryInvoke("GetFan12RPM", null, out var rpms);
             // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
             buffer[16] = (byte)(f1 & 0xFF);
             buffer[19] = (byte)(f2 & 0xFF);

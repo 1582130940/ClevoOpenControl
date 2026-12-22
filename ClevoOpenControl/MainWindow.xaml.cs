@@ -472,6 +472,10 @@ public partial class MainWindow : FluentWindow, IShellWindow
                     RefreshContentHeight();
                 }
             }
+            else if (ReferenceEquals(PageHost.Content, _coolingPage))
+            {
+                _coolingPage?.ShowFanReadings(snapshot.FanReadings);
+            }
             else if (ReferenceEquals(PageHost.Content, _temperaturePage))
             {
                 _temperaturePage?.UpdateTelemetry(snapshot);
@@ -573,6 +577,12 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshSystemState); return; }
         _dashboardPage?.RefreshSystemState();
+    }
+
+    internal void RefreshFanSelection()
+    {
+        if (PageHost.Content is DashboardPage dashboard) dashboard.RefreshFanSelection();
+        else if (PageHost.Content is CoolingPage cooling) cooling.RefreshFanSelection();
     }
 
     public void OnPowerModeChangedExternally(PowerMode mode)
