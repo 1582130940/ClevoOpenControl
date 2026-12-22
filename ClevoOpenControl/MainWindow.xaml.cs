@@ -149,11 +149,12 @@ public partial class MainWindow : FluentWindow, IShellWindow
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? AppServices.Loc["Common.Unknown"] : caps.Model;
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
-        NavPower.Visibility = (caps.HasPowerControls || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl) ? Visibility.Visible : Visibility.Collapsed;
+        NavPower.Visibility = (caps.HasPowerControls || caps.HasPowerReadings || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl)
+            ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;
         bool hasTemperatures = caps.HasCpuTemperature || caps.HasGpuTemperature || caps.HasPchTemperature ||
                                caps.HasMemoryTemperature || caps.HasDiskTemperature ||
-                               caps.HasDiscreteGpu || caps.HasIntegratedGpu;
+                               caps.HasDiscreteGpu || caps.HasIntegratedGpu || (caps.HasFanControl && (caps.HasCpuFan || caps.HasGpuFan));
         NavTemperature.Visibility = hasTemperatures ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
     }

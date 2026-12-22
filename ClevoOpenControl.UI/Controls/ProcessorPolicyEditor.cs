@@ -13,6 +13,8 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
     public string Caption { get; }
     public string RangeLabel { get; }
     public string RangeTip { get; }
+    public bool HasBattery { get; }
+    public bool ShowDivider { get; }
     public string AcLabel { get; }
     public string DcLabel { get; }
     public string Ac { get => _ac; set => SetText(ref _ac, value, nameof(Ac), nameof(AcPosition)); }
@@ -23,7 +25,8 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ProcessorPolicyEditor(ProcessorPolicyReading row, ProcessorCoreClassInfo? cls,
-        ILocalizationService loc, ProcessorPolicyEditor? draft = null)
+        ILocalizationService loc, ProcessorPolicyEditor? draft = null, bool singleClass = false,
+        bool hasBattery = true, bool showDivider = false)
     {
         Reading = row;
         if (draft?.Reading != row) draft = null;
@@ -31,16 +34,16 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
         _dc = draft?.Dc ?? row.Dc?.ToString(CultureInfo.InvariantCulture) ?? loc["Common.NotAvailable"];
         AcLabel = loc["PowerModeWindows.Ac"];
         DcLabel = loc["PowerModeWindows.Dc"];
-        Caption = loc.Format("Power.Policy.Class", row.EfficiencyClass);
+        HasBattery = hasBattery;
+        ShowDivider = showDivider;
+        Caption = singleClass || cls is null ? loc["Power.Policy.Processor"] : loc.Format("Power.Policy.Class", row.EfficiencyClass);
         if (cls is { CoreCount: > 0 })
         {
-            string maximum = cls.MaxMhz > 0 ? cls.MaxMhz.ToString(CultureInfo.InvariantCulture) : loc["Common.Dash"];
-            if (cls.IsPerformanceClass || cls.IsEfficiencyClass)
-                Caption = loc.Format(cls.IsPerformanceClass ? "Power.MaxFreq.Performance" : "Power.MaxFreq.Efficiency",
-                    cls.CoreCount, maximum);
-            else if (cls.MaxMhz > 0)
-                Caption = loc.Format("Power.MaxFreq.Class", cls.EfficiencyClass, cls.CoreCount, maximum);
-            else Caption += $" × {cls.CoreCount}";
+            string cores = singleClass ? loc.Format("Power.Policy.Cores", cls.CoreCount)
+                : cls.IsPerformanceClass ? loc.Format("Power.MaxFreq.Performance", cls.CoreCount)
+                : cls.IsEfficiencyClass ? loc.Format("Power.MaxFreq.Efficiency", cls.CoreCount)
+                : loc.Format("Power.MaxFreq.Class", cls.EfficiencyClass, cls.CoreCount);
+            Caption = cls.MaxMhz > 0 ? loc.Format("Power.Policy.Ceiling", cores, cls.MaxMhz) : cores;
         }
         if (!row.Editable || row.Range is not { } range)
         {
@@ -51,7 +54,7 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
         RangeLabel = $"{range.Min}–{range.Max}{unit}";
         if (range.AllowUnlimited) RangeLabel = $"0 / {RangeLabel}";
         RangeTip = $"{RangeLabel} · {loc.Format("Power.Policy.Step", range.Step)}";
-        if (range.Step > 1) RangeLabel = RangeTip;
+        if (range.Step > 1 && row.Kind == ProcessorPolicyKind.Epp) RangeLabel = RangeTip;
     }
 
     private static bool Parse(string text, out int value) =>
@@ -90,7 +93,8 @@ public sealed class ProcessorPolicyEditor : INotifyPropertyChanged
         {
             var row = editor.Reading;
             if (row.Kind != kind || !row.Editable) continue;
-            if (!Parse(editor.Ac, out int ac) || !Parse(editor.Dc, out int dc) || !row.Accepts(ac, dc)) return [];
+            int dc = row.Dc!.Value;
+            if (!Parse(editor.Ac, out int ac) || (editor.HasBattery && !Parse(editor.Dc, out dc)) || !row.Accepts(ac, dc)) return [];
             if (ac != row.Ac || dc != row.Dc) changes.Add(new(row, ac, dc));
         }
         return changes.ToArray();

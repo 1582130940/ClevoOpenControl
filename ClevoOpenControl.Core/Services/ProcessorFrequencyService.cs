@@ -18,8 +18,6 @@ public static class ProcessorFrequencyService
     {
         public int EfficiencyClass;
         public int CoreCount;
-        public ushort Group;
-        public ulong Mask;
         public int CpuIndex = -1;
     }
 
@@ -34,55 +32,43 @@ public static class ProcessorFrequencyService
         if (AppEnvironment.IsSafeMode) return SafeModeClasses();
 
         var topology = ReadTopology();
-        if (topology.Count == 0)
-            topology[0] = new TopologyAccumulator
-            {
-                EfficiencyClass = 0,
-                CoreCount = Math.Max(1, Environment.ProcessorCount),
-                Mask = 0,
-                CpuIndex = -1,
-            };
+        // Environment.ProcessorCount counts logical processors, not physical cores.
+        // A missing topology still permits the base Windows EPP policy, never a guessed class.
+        if (topology.Count == 0) return [];
 
         var nominalByCpu = ReadNominalFrequencies();
         bool intel = CpuIdentity.IsIntel;
         int performanceTurbo = 0, efficiencyTurbo = 0;
         if (intel && msr is not null) msr.TryReadTurboRatioLimits(out performanceTurbo, out efficiencyTurbo);
 
-        var ordered = topology.Values.OrderBy(t => t.EfficiencyClass).ToList();
-        bool hybrid = ordered.Count > 1;
-        var classes = new List<ProcessorCoreClassInfo>(ordered.Count);
-        for (int i = 0; i < ordered.Count; i++)
+        return DescribeClasses(topology.Values.Select(t => (t.EfficiencyClass, t.CoreCount,
+            nominalByCpu.GetValueOrDefault(t.CpuIndex))), intel, performanceTurbo, efficiencyTurbo);
+    }
+
+    internal static List<ProcessorCoreClassInfo> DescribeClasses(
+        IEnumerable<(int Id, int Cores, int Nominal)> topology, bool intel, int performanceTurbo, int efficiencyTurbo)
+    {
+        var ordered = topology.OrderByDescending(t => t.Id).ToArray();
+        var classes = new List<ProcessorCoreClassInfo>(ordered.Length);
+        bool hybrid = intel && ordered.Length > 1;
+        foreach (var t in ordered)
         {
-            var t = ordered[i];
-            bool isPerformance = hybrid && i == ordered.Count - 1;
-            bool isEfficiency = hybrid && i == 0;
-            int nominal = NominalForClass(t, nominalByCpu);
-            int max = 0;
-            if (intel)
-            {
-                if (!hybrid) max = performanceTurbo;
-                else if (isPerformance) max = performanceTurbo;
-                else if (isEfficiency) max = efficiencyTurbo;
-            }
-            // Never substitute the nominal/base clock for the real turbo ceiling: applying
-            // a cap at the nominal frequency would aggressively throttle the CPU. Unknown
-            // maximums stay 0 and HasMaxFrequencyControl stays false.
-            if (max > 0 && nominal > 0 && max < nominal) max = nominal;
+            bool performance = hybrid && t.Id == ordered[0].Id;
+            bool efficiency = hybrid && t.Id == ordered[^1].Id;
+            int ceiling = 0;
+            if (intel && (ordered.Length == 1 || performance)) ceiling = performanceTurbo;
+            else if (efficiency) ceiling = efficiencyTurbo;
             classes.Add(new ProcessorCoreClassInfo
             {
-                EfficiencyClass = t.EfficiencyClass,
-                CoreCount = t.CoreCount,
-                NominalMhz = nominal,
-                MaxMhz = max,
-                IsPerformanceClass = isPerformance,
-                IsEfficiencyClass = isEfficiency,
+                EfficiencyClass = t.Id,
+                CoreCount = t.Cores,
+                NominalMhz = t.Nominal,
+                MaxMhz = Math.Max(0, ceiling),
+                IsPerformanceClass = performance,
+                IsEfficiencyClass = efficiency,
             });
         }
-
-        return classes
-            .OrderByDescending(c => c.IsPerformanceClass)
-            .ThenByDescending(c => c.EfficiencyClass)
-            .ToList();
+        return classes;
     }
 
     private static SortedDictionary<int, TopologyAccumulator> ReadTopology()
@@ -102,36 +88,33 @@ public static class ProcessorFrequencyService
                 {
                     int relationship = Marshal.ReadInt32(buffer, offset);
                     int size = Marshal.ReadInt32(buffer, offset + 4);
-                    if (size <= 0 || offset + size > length) break;
-                    if (relationship == 0 && size >= 48)
+                    if (size < 8 || size > length - offset || (relationship == 0 && size < 48)) return [];
+                    if (relationship == 0)
                     {
                         int efficiencyClass = Marshal.ReadByte(buffer, offset + 9);
                         int groupCount = (ushort)Marshal.ReadInt16(buffer, offset + 30);
-                        ulong mask = groupCount > 0 ? (ulong)Marshal.ReadInt64(buffer, offset + 32) : 0;
-                        ushort group = groupCount > 0 ? (ushort)Marshal.ReadInt16(buffer, offset + 40) : (ushort)0;
+                        if (groupCount != 1) return [];
+                        ulong mask = (ulong)Marshal.ReadInt64(buffer, offset + 32);
+                        if (mask == 0) return [];
+                        ushort group = (ushort)Marshal.ReadInt16(buffer, offset + 40);
                         if (!result.TryGetValue(efficiencyClass, out var acc))
                         {
                             acc = new TopologyAccumulator
                             {
                                 EfficiencyClass = efficiencyClass,
-                                Group = group,
-                                Mask = mask,
+                                CpuIndex = group == 0 ? BitOperations.TrailingZeroCount(mask) : -1,
                             };
-                            if (mask != 0)
-                            {
-                                int bit = BitOperations.TrailingZeroCount(mask);
-                                acc.CpuIndex = group == 0 ? bit : -1;
-                            }
                             result[efficiencyClass] = acc;
                         }
                         acc.CoreCount++;
                     }
                     offset += size;
                 }
+                if (offset != length) return [];
             }
             finally { Marshal.FreeHGlobal(buffer); }
         }
-        catch { }
+        catch { return []; }
         return result;
     }
 
@@ -155,13 +138,6 @@ public static class ProcessorFrequencyService
         }
         catch { }
         return result;
-    }
-
-    private static int NominalForClass(TopologyAccumulator topology, Dictionary<int, int> nominalByCpu)
-    {
-        if (topology.CpuIndex >= 0 && nominalByCpu.TryGetValue(topology.CpuIndex, out var nominal) && nominal > 0)
-            return nominal;
-        return nominalByCpu.Count > 0 ? nominalByCpu.Values.Max() : 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]

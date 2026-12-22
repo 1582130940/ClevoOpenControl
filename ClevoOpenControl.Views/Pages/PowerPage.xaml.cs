@@ -94,26 +94,16 @@ public partial class PowerPage : UserControl
         _trendRangeInitializing = true;
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
-        PlCard.Visibility = VisibleIf(cap.HasPl1Pl2);
-        LivePowerSection.Visibility = VisibleIf(cap.HasCpuPower || cap.HasGpuPower);
-        PkgPowerRow.Visibility = VisibleIf(cap.HasCpuPower);
-        GpuPowerRow.Visibility = VisibleIf(cap.HasGpuPower);
-        TotalPowerRow.Visibility = VisibleIf(cap.HasCpuPower && cap.HasGpuPower);
-        PowerTrendCard.Visibility = VisibleIf(cap.HasPowerControls);
+        ShowPowerChannels(cap);
         CpuFeatureCard.Visibility = VisibleIf(cap.HasPStateControl || cap.HasEppControl || cap.HasMaxFrequencyControl);
         PStateRow.Visibility = VisibleIf(cap.HasPStateControl);
         EppRow.Visibility = VisibleIf(cap.HasEppControl);
         MaxFreqSection.Visibility = VisibleIf(cap.HasMaxFrequencyControl);
-        CpuFeatureFirstDivider.Visibility = VisibleIf(cap.HasPStateControl && (cap.HasEppControl || cap.HasMaxFrequencyControl));
-        FrequencyDivider.Visibility = VisibleIf(cap.HasEppControl && cap.HasMaxFrequencyControl);
         CoreUnparkRow.Visibility = VisibleIf(cap.HasCoreUnparkControl);
         PowerPanel.Visibility = Visibility.Visible;
         UnsupportedCard.Visibility = Visibility.Collapsed;
-        if (cap.HasPl1Pl2)
-        {
-            _ = RefreshProfileAsync(keepDraft: false);
-            _ = RefreshLivePowerAsync();
-        }
+        if (cap.HasPl1Pl2) _ = RefreshProfileAsync(keepDraft: false);
+        _ = RefreshLivePowerAsync();
         _ = RefreshPoliciesAsync();
         _ = RefreshGpuAsync();
         UpdatePowerTrend();
@@ -185,12 +175,32 @@ public partial class PowerPage : UserControl
         UpdatePowerTrend();
     }
 
+    private IReadOnlyList<TrendSeries> _powerSeries = [];
+
+    internal void ShowPowerChannels(HardwareCapabilities caps)
+    {
+        bool cpu = caps.HasCpuPower;
+        bool gpu = caps.HasGpuPower && caps.HasDiscreteGpu;
+        PlCard.Visibility = VisibleIf(caps.HasPl1Pl2 || caps.HasPowerReadings);
+        PlRefreshButton.Visibility = LimitTable.Visibility = LimitActions.Visibility = VisibleIf(caps.HasPl1Pl2);
+        PlTitle.Text = AppServices.Loc[caps.HasPl1Pl2 ? "Power.Title" : "Power.LivePowerSection"];
+        LivePowerSectionTitle.Visibility = VisibleIf(caps.HasPl1Pl2);
+        LivePowerSection.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings);
+        PkgPowerRow.Visibility = VisibleIf(cpu);
+        GpuPowerRow.Visibility = VisibleIf(gpu);
+        TotalPowerRow.Visibility = VisibleIf(cpu && gpu);
+        PowerTrendCpuItem.Visibility = VisibleIf(cpu);
+        PowerTrendGpuItem.Visibility = VisibleIf(gpu);
+        var series = TrendUi.PowerSeries(AppServices.Loc);
+        _powerSeries = cpu && gpu ? series : cpu ? [series[0]] : gpu ? [series[1]] : [];
+    }
+
     private void UpdatePowerTrend()
     {
-        if (!IsLoaded || PowerTrendBody.Visibility != Visibility.Visible) return;
+        if (!IsLoaded || _powerSeries.Count == 0 || PowerTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
-        PowerTrendChart.SetData(points, TrendUi.PowerSeries(AppServices.Loc), range);
+        PowerTrendChart.SetData(points, _powerSeries, range);
     }
 
     private void ShowPreferenceWarning(string detail)
@@ -356,7 +366,13 @@ public partial class PowerPage : UserControl
 
     private async Task RefreshLivePowerAsync()
     {
-        if (!IsLoaded || !AppServices.Hardware.Capabilities.HasPl1Pl2) return;
+        if (!IsLoaded) return;
+        var capabilities = AppServices.Hardware.Capabilities;
+        if (!capabilities.HasPl1Pl2)
+        {
+            if (capabilities.HasPowerReadings) ShowLivePower(AppServices.Telemetry?.Current);
+            return;
+        }
         int generation = _generation, request = ++_liveRequest;
         _liveBusy = true;
         var hardware = AppServices.Hardware;
@@ -366,9 +382,11 @@ public partial class PowerPage : UserControl
             {
                 bool ok = hardware.TryReadLivePl1Pl2(out var pl1, out var pl2, out var time1, out var time2);
                 bool pl4Ok = hardware.TryReadLivePl4(out var pl4);
-                double? cpuW = AppServices.Telemetry?.Current.CpuPowerW;
-                if (!cpuW.HasValue && hardware.TryReadCpuPower(out var packageW)) cpuW = packageW;
-                return (ok, pl1, pl2, time1, time2, pl4Ok, pl4, cpuW);
+                var telemetry = AppServices.Telemetry?.Current;
+                var caps = hardware.Capabilities;
+                double? fallback = caps.HasCpuPower && telemetry?.CpuPowerW is null && hardware.TryReadCpuPower(out var packageW)
+                    ? packageW : null;
+                return (ok, pl1, pl2, time1, time2, pl4Ok, pl4, telemetry, fallback);
             });
             if (!Current(generation) || request != _liveRequest) return;
             string na = AppServices.Loc["Common.NotAvailable"];
@@ -384,10 +402,7 @@ public partial class PowerPage : UserControl
             LivePl2TimeValue.Text = sample.ok ? FormatWindow(sample.time2) : na;
             LivePl4Row.Visibility = VisibleIf(sample.pl4Ok);
             LivePl4Value.Text = sample.pl4Ok ? $"{sample.pl4:0.##} W" : na;
-            double? gpuW = hardware.Capabilities.HasGpuPower ? AppServices.Telemetry?.Current.GpuPowerW : null;
-            PkgPowerValue.Text = FormatWatts(sample.cpuW);
-            GpuPowerValue.Text = FormatWatts(gpuW);
-            TotalPowerValue.Text = FormatWatts(sample.cpuW + gpuW);
+            ShowLivePower(sample.telemetry, sample.fallback);
         }
         catch (Exception ex)
         {
@@ -396,9 +411,19 @@ public partial class PowerPage : UserControl
             _registerPl1 = _registerPl2 = null;
             UpdateLimitHints();
             LivePl1Value.Text = LivePl2Value.Text = LivePl1TimeValue.Text = LivePl2TimeValue.Text =
-                LivePl4Value.Text = PkgPowerValue.Text = GpuPowerValue.Text = TotalPowerValue.Text = AppServices.Loc["Common.NotAvailable"];
+                LivePl4Value.Text = AppServices.Loc["Common.NotAvailable"];
+            ShowLivePower(AppServices.Telemetry?.Current);
         }
         finally { if (request == _liveRequest) _liveBusy = false; }
+    }
+
+    internal void ShowLivePower(TelemetrySnapshot? sample, double? cpuFallback = null)
+    {
+        double? cpu = sample?.CpuPowerW ?? cpuFallback;
+        double? gpu = sample?.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled ? null : sample?.GpuPowerW;
+        PkgPowerValue.Text = FormatWatts(cpu);
+        GpuPowerValue.Text = FormatWatts(gpu);
+        TotalPowerValue.Text = FormatWatts(cpu >= 0 && gpu >= 0 ? cpu + gpu : null);
     }
 
     private static string FormatWatts(double? watts) => watts is double w && double.IsFinite(w) && w >= 0
@@ -456,8 +481,9 @@ public partial class PowerPage : UserControl
             WindowsFeaturesCard.Visibility = VisibleIf(windows);
             HagsRow.Visibility = VisibleIf(data.hagsSupported);
             WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && cap.HasCoreUnparkControl);
-            UnsupportedCard.Visibility = VisibleIf(!windows && !cap.HasPowerControls);
-            PowerPanel.Visibility = VisibleIf(windows || cap.HasPowerControls);
+            bool available = windows || cap.HasPowerControls || cap.HasPowerReadings;
+            UnsupportedCard.Visibility = VisibleIf(!available);
+            PowerPanel.Visibility = VisibleIf(available);
             ShowPolicyEditors(data.policies, cap, applied);
         }
         catch (Exception ex)
@@ -475,17 +501,24 @@ public partial class PowerPage : UserControl
         }
     }
 
-    private void ShowPolicyEditors(IReadOnlyList<ProcessorPolicyReading> policies, HardwareCapabilities caps,
+    internal void ShowPolicyEditors(IReadOnlyList<ProcessorPolicyReading> policies, HardwareCapabilities caps,
         IReadOnlyList<ProcessorPolicyChange>? applied)
     {
+        bool epp = caps.HasEppControl;
+        bool frequency = caps.HasMaxFrequencyControl;
+        CpuFeatureFirstDivider.Visibility = VisibleIf(caps.HasPStateControl && (epp || frequency));
+        FrequencyDivider.Visibility = VisibleIf(epp && frequency);
         var previous = _editors;
         foreach (var editor in previous) editor.PropertyChanged -= PolicyChanged;
-        _editors = policies.Select(row =>
+        var sections = new HashSet<ProcessorPolicyKind>();
+        _editors = policies.Where(row => row.Kind == ProcessorPolicyKind.Epp ||
+            caps.ProcessorClasses.Any(c => c.EfficiencyClass == row.EfficiencyClass && c.MaxMhz > 0)).Select(row =>
         {
             var draft = applied is null || applied.Any(change => change.Original == row)
                 ? null : previous.FirstOrDefault(editor => editor.Reading == row);
             var cls = caps.ProcessorClasses.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
-            return new ProcessorPolicyEditor(row, cls, AppServices.Loc, draft);
+            return new ProcessorPolicyEditor(row, cls, AppServices.Loc, draft,
+                singleClass: caps.ProcessorClasses.Count <= 1, hasBattery: caps.HasBattery, showDivider: !sections.Add(row.Kind));
         }).ToArray();
         foreach (var editor in _editors) editor.PropertyChanged += PolicyChanged;
         EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp);
@@ -665,7 +698,7 @@ public partial class PowerPage : UserControl
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.PowerUnsupported"];
         PlRefreshButton.Content = PolicyRefreshButton.Content = GpuRefreshButton.Content = loc["Common.Refresh"];
-        PlTitle.Text = loc["Power.Title"];
+        PlTitle.Text = loc[LimitTable.Visibility == Visibility.Visible ? "Power.Title" : "Power.LivePowerSection"];
         PlDesc.Text = string.Format(loc["Power.PlDesc"], HardwareService.PowerLimitMinWatts, HardwareService.PowerLimitMaxWatts);
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
