@@ -122,6 +122,7 @@ These previews use simulated devices and readings. Available controls vary by mo
   Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
   1–330 W with PL1 ≤ PL2. Keep the saved PL1 time or select a preset from 1 to 128 seconds. PL2 time and PL4 are read-only.
+  Gray hints in empty PL fields show a firmware or register reading, or the allowed range. They are not saved.
   NVIDIA power limits use the range reported by the driver. Requested and enforced limits can differ.
   Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
@@ -145,7 +146,7 @@ These previews use simulated devices and readings. Available controls vary by mo
   appears only with a valid cached switch and duration. This indicates compatibility, not a live timer reading.
   Per-key effects include Blink, Key ripple and FadeInOut. Previews reflect the selected settings
   and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette
-  and R/G/B/HEX inputs, and disables itself when the current effect does not support custom colors. Per-key row
+  and R/G/B/HEX inputs. It hides in random color mode and returns with the last custom color. Per-key row
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
   Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
   zone count.
@@ -172,7 +173,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   OSD card, startup behavior, minimize to tray on close, tray hover status tooltip, auto-start task, Control Center shield, import and cleanup
   of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
   24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
-  retention and a log folder shortcut. Secondary hints are shown as tooltips instead of always-visible paragraphs.
+  retention and shortcuts to the installation and log folders. Turning off automatic checks leaves **Check now**
+  and **Open release page** available.
 - **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
@@ -203,7 +205,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   normal or maximized state.
 - **Processor policies** — use the sliders or numeric inputs for each core class to set EPP and maximum frequency
   separately on AC and battery in the active Windows plan. Lower EPP favors performance. Where offered, 0 MHz means
-  no plan limit. **Sync available classes** checks the range and step of every editable class. No MSRs are written.
+  no plan limit. **Apply** saves only the edited core classes in that section. Each class keeps its own values,
+  limits and step. No MSRs are written.
   If dynamic processor state or core unparking differs by power source, **Mixed** shows both values. Choosing On
   or Off changes both: dynamic state sets the active plan to 5–100% or 100–100%; unparking sets the minimum
   unparked share in all plans to 100% or 4%.

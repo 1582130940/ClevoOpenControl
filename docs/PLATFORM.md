@@ -160,12 +160,14 @@ identity, pending restart or in-use package prevents removal. No Windows Update 
 The active Windows plan supplies AC and battery values for EPP (`PERFEPP`) and maximum
 frequency (`PROCFREQMAX`) by processor class. Both values and the setting range must be
 readable to edit a class. Each class has separate AC and battery sliders and numeric inputs.
-Sliders follow the Windows step; synchronization checks all editable classes. EPP is a Windows
+Each section validates all edited classes against their own ranges and steps before applying
+the changes in one transaction. Unedited classes retain their values. EPP is a Windows
 policy, not a direct HWP register value. A frequency cap requires a detected turbo ceiling for
 that class; nominal frequency alone does not enable it. Where available, 0 means no plan limit.
 
 If AC and battery ranges or core parking percentages differ, **Mixed** shows both readings
-rather than a single switch position. Choosing On or Off changes both power sources. Dynamic
+instead of selecting a preset. Identical custom values also leave both buttons unselected.
+Choosing On or Off changes both power sources. Dynamic
 processor state sets `PROCTHROTTLEMIN`/`PROCTHROTTLEMAX` to 5–100% or 100–100% in the active
 plan. Core unparking sets the minimum active share to 100% or 4% across all plans.
 
@@ -173,7 +175,8 @@ COC accepts PL1 ≤ PL2 in the software range 1–330 W and the listed PL1 time 
 1 to 128 seconds. DCHU page 6 offsets 33, 37 and 41 hold saved values; offset 32 is the
 saved flag. COC checks the original block before writing, then reads back the saved profile.
 If only the local preference save fails, the verified DCHU change remains. Buffer 18 reports
-platform values, not BIOS defaults. Intel MSR `0x610` (PL1/PL2 and timing) and `0x601` (PL4)
+platform values, not BIOS defaults. A placeholder never supplies a missing field or rollback
+snapshot. Intel MSR `0x610` (PL1/PL2 and timing) and `0x601` (PL4)
 are read-only register samples. None of these sources measures actual power consumption or
 proves which limit the platform enforces.
 
