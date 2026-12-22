@@ -30,6 +30,7 @@ public partial class LightingPage : UserControl
     private KeyboardEdit _pendingEdit;
     private bool _reading, _ready, _binding;
     private int _visit, _keyboardRevision, _barRevision;
+    private int? _keyboardOffRevision, _barOffRevision;
 
     // Editable UI drafts never alias settings or a request already on the worker thread.
     private KeyboardState _keyboard = new();
@@ -120,9 +121,14 @@ public partial class LightingPage : UserControl
         if (visit != _visit || !IsLoaded) return;
         _reading = false;
         if (snapshot is null) { ShowFailure(); return; }
+        ShowSnapshot(snapshot);
+    }
 
-        _lastLitKeyboard = snapshot.LastLitKeyboard;
-        _lastLitBar = snapshot.LastLitLightBar;
+    internal void ShowSnapshot(LightingHardwareSnapshot snapshot)
+    {
+        _keyboardOffRevision = _barOffRevision = null;
+        _lastLitKeyboard = snapshot.LastLitKeyboard is { Enabled: true, Brightness: > 0 } ? snapshot.LastLitKeyboard : null;
+        _lastLitBar = snapshot.LastLitLightBar is { Brightness: > 0 } ? snapshot.LastLitLightBar : null;
         KeyboardCard.IsEnabled = LightBarCard.IsEnabled = SleepTimerCard.IsEnabled = SleepApplyButton.IsEnabled = true;
         var state = snapshot.Keyboard;
         if (HasKeyboard)
@@ -154,14 +160,23 @@ public partial class LightingPage : UserControl
         LightBarCard.Visibility = VisibleIf(_ready && Caps.HasLightBar);
         SleepTimerCard.Visibility = VisibleIf(_ready && HasTimer);
         UpdateColorVisibility(ColorState);
+        UpdateOffButtons();
+        UpdateMemoryButtons();
+    }
+
+    // Use the live drafts, not the last successful write. Dragging to zero is not a
+    // Turn off command and must never replace either restore slot.
+    private void UpdateOffButtons()
+    {
+        KeyboardOffButton.IsEnabled = _ready && HasKeyboard && _keyboard is { Enabled: true, Brightness: > 0 };
+        LightBarOffButton.IsEnabled = _ready && Caps.HasLightBar && _bar.Brightness > 0;
     }
 
     internal void UpdateColorVisibility(LightingColorState colors)
     {
         VariantPanel.Visibility = VisibleIf(colors.CustomVariant.HasValue);
         PerKeyPanel.Visibility = VisibleIf(colors.Painting);
-        ZoneEditPanel.Visibility = VisibleIf(colors.Zones);
-        ZoneFillAllButton.Visibility = VisibleIf(colors.Zones && ZoneCount > 1);
+        ZoneEditPanel.Visibility = ZoneFillAllButton.Visibility = VisibleIf(colors.ZoneSelector);
         ColorEditorPanel.Visibility = VisibleIf(colors.KeyboardColor);
         LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(colors.BarColor);
     }
@@ -276,13 +291,12 @@ public partial class LightingPage : UserControl
             if (LightBarPalettePanel.Children.Count == 0) BuildBarPalette();
             Bind(ShowBar);
         }
-        UpdateMemoryButtons();
         UpdateEditorVisibility();
     }
 
     private RadioButton EffectButton(string group, object effect, VectorIconKind kind, string label)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var panel = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
         var icon = new VectorIcon
         {
             Kind = kind,
@@ -297,8 +311,8 @@ public partial class LightingPage : UserControl
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 110,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
         });
         return new RadioButton
         {
@@ -306,7 +320,7 @@ public partial class LightingPage : UserControl
             Tag = effect,
             GroupName = group,
             Style = (Style)FindResource("ModeButtonStyle"),
-            Margin = new Thickness(0, 0, 6, 6),
+            Margin = new Thickness(3, 0, 3, 6),
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
     }
@@ -334,6 +348,12 @@ public partial class LightingPage : UserControl
         LightBarEffect.Scan => VectorIconKind.Scan,
         _ => VectorIconKind.Palette,
     };
+
+    internal void ShowAppliedKeyboard()
+    {
+        _keyboard = _appliedKeyboard.Clone();
+        Bind(ShowKeyboard);
+    }
 
     private void ShowKeyboard()
     {
@@ -440,6 +460,7 @@ public partial class LightingPage : UserControl
 
     private void UpdateKeyboardPreview()
     {
+        UpdateOffButtons();
         var loc = AppServices.Loc;
         if (WhiteOnly)
         {
@@ -457,6 +478,11 @@ public partial class LightingPage : UserControl
             colors.Painting ? loc[_keyboard.Effect == KeyboardEffect.Blink ? "Lighting.Variant.Custom" : "Lighting.Effect.PerKey"] :
             colors.CustomVariant == false ? loc["Lighting.Variant.Random"] :
             colors.KeyboardColor ? AppEnvironment.HexColor(color) : string.Empty;
+        if (!HasEffects)
+        {
+            KeyboardSummary.Text = $"{loc["Lighting.Brightness"]} {_keyboard.Brightness} · {colorPart}";
+            return;
+        }
         string format = loc[string.IsNullOrEmpty(colorPart) ? "Lighting.ConfigSummaryNoColor" : "Lighting.ConfigSummary"];
         KeyboardSummary.Text = string.Format(format, EffectLabel(_keyboard.Effect), _keyboard.Brightness, _keyboard.Speed, colorPart);
     }
@@ -468,6 +494,7 @@ public partial class LightingPage : UserControl
         int zones = ZoneCount;
         if (zones == 0) return;
         _selectedZone = Math.Clamp(_selectedZone, 0, zones - 1);
+        if (zones == 1) return; // The color picker already edits the only zone.
         ZoneEditTitle.Text = string.Format(AppServices.Loc["Lighting.Zones"], zones);
         var radius = TryFindResource("ControlCornerRadius") is CornerRadius r ? r : new CornerRadius(4);
         for (int i = 0; i < zones; i++)
@@ -564,7 +591,7 @@ public partial class LightingPage : UserControl
 
     private void ScheduleKeyboardApply(KeyboardEdit edit = KeyboardEdit.General)
     {
-        if (!CanEdit) return;
+        if (!CanEdit || !IsLoaded) return;
         ++_keyboardRevision;
         if (!_keyboardApplyTimer.IsEnabled || edit > _pendingEdit) _pendingEdit = edit;
         _keyboardApplyTimer.Stop();
@@ -582,7 +609,11 @@ public partial class LightingPage : UserControl
         int visit = _visit, revision = ++_keyboardRevision;
         var request = _keyboard.Clone();
         var hardware = AppServices.Hardware;
-        if (lastLit is not null) KeyboardRestoreButton.IsEnabled = false;
+        if (lastLit is not null)
+        {
+            _keyboardOffRevision = revision;
+            UpdateMemoryButtons();
+        }
         bool ok = await RunAsync(() => speedOnly
             ? hardware.ApplyKeyboardSpeedAndSave(request.Speed)
             : hardware.ApplyKeyboardAndSave(request, lastLit));
@@ -593,15 +624,15 @@ public partial class LightingPage : UserControl
             else _appliedKeyboard = request;
             if (lastLit is not null) _lastLitKeyboard = lastLit;
         }
-        if (lastLit is not null) UpdateMemoryButtons();
+        if (_keyboardOffRevision == revision)
+        {
+            _keyboardOffRevision = null;
+            UpdateMemoryButtons();
+        }
         // A newer draft may already be waiting for its debounce. Do not repaint it with
         // an older failure, confirmation or restore, or display its predecessor's OSD.
         if (revision != _keyboardRevision) return;
-        if (!ok || speedOnly)
-        {
-            _keyboard = _appliedKeyboard.Clone();
-            Bind(ShowKeyboard);
-        }
+        if (!ok || speedOnly) ShowAppliedKeyboard();
         if (!ok) ShowFailure();
         else if (showOsd) Notify("Lighting.Title", Legacy ? "Lighting.Legacy.Applied" :
             PerKey && request.Effect == KeyboardEffect.Custom ? "Lighting.Effect.PerKey" : $"Lighting.Effect.{request.Effect}");
@@ -609,7 +640,7 @@ public partial class LightingPage : UserControl
 
     private void KeyboardOffButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || !_keyboard.Enabled) return;
+        if (!CanEdit || !KeyboardOffButton.IsEnabled || !_keyboard.Enabled || _keyboard.Brightness <= 0) return;
         var lastLit = _keyboard.Clone();
         _keyboard.Enabled = false;
         _keyboard.Brightness = 0;
@@ -619,7 +650,7 @@ public partial class LightingPage : UserControl
 
     private void KeyboardRestoreButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || _lastLitKeyboard is null) return;
+        if (!CanEdit || !KeyboardRestoreButton.IsEnabled || _lastLitKeyboard is null) return;
         _keyboard = NormalizeKeyboard(_lastLitKeyboard.Clone());
         Bind(ShowKeyboard);
         _ = ApplyKeyboardAsync();
@@ -643,8 +674,7 @@ public partial class LightingPage : UserControl
             if (HasTimer) ShowTimer(defaults.SleepTimerEnabled, defaults.SleepTimerSeconds);
             UpdateMemoryButtons();
         }
-        _keyboard = _appliedKeyboard.Clone();
-        Bind(ShowKeyboard);
+        ShowAppliedKeyboard();
         if (defaults is null) ShowFailure();
         else Notify("Lighting.Title", "Lighting.Reset");
     }
@@ -708,6 +738,12 @@ public partial class LightingPage : UserControl
         Color = bar.Color & 0xFFFFFF,
     };
 
+    internal void ShowAppliedBar()
+    {
+        _bar = CloneBar(_appliedBar);
+        Bind(ShowBar);
+    }
+
     private void ShowBar()
     {
         foreach (RadioButton radio in LightBarEffectPanel.Children) radio.IsChecked = Equals(radio.Tag, _bar.Effect);
@@ -720,6 +756,7 @@ public partial class LightingPage : UserControl
 
     private void UpdateBarPreview()
     {
+        UpdateOffButtons();
         var colors = ColorState;
         UpdateColorVisibility(colors);
         var loc = AppServices.Loc;
@@ -758,8 +795,9 @@ public partial class LightingPage : UserControl
 
     private void ScheduleBarApply()
     {
-        ++_barRevision;
         UpdateBarPreview();
+        if (!IsLoaded) return;
+        ++_barRevision;
         _lightBarApplyTimer.Stop();
         _lightBarApplyTimer.Start();
     }
@@ -776,7 +814,11 @@ public partial class LightingPage : UserControl
         var request = CloneBar(_bar);
         // A quick round trip must pick up the latest draft, not a previous successful write.
         _pendingBarColors[request.Effect] = (revision, request.Color);
-        if (lastLit is not null) LightBarRestoreButton.IsEnabled = false;
+        if (lastLit is not null)
+        {
+            _barOffRevision = revision;
+            UpdateMemoryButtons();
+        }
         bool ok = await RunAsync(() => AppServices.Hardware.ApplyLightBarAndSave(request, lastLit));
         if (_pendingBarColors.TryGetValue(request.Effect, out var pending) && pending.Revision == revision)
             _pendingBarColors.Remove(request.Effect);
@@ -787,12 +829,15 @@ public partial class LightingPage : UserControl
             _barColors[request.Effect] = request.Color;
             if (lastLit is not null) _lastLitBar = lastLit;
         }
-        if (lastLit is not null) UpdateMemoryButtons();
+        if (_barOffRevision == revision)
+        {
+            _barOffRevision = null;
+            UpdateMemoryButtons();
+        }
         if (revision != _barRevision) return;
         if (!ok)
         {
-            _bar = CloneBar(_appliedBar);
-            Bind(ShowBar);
+            ShowAppliedBar();
             ShowFailure();
         }
         else if (showOsd) Notify("Lighting.LightBar", $"Lighting.LightBarEffect.{request.Effect}");
@@ -800,7 +845,7 @@ public partial class LightingPage : UserControl
 
     private void LightBarOffButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || _bar.Brightness == 0) return;
+        if (!CanEdit || !LightBarOffButton.IsEnabled || _bar.Brightness <= 0) return;
         var lastLit = CloneBar(_bar);
         _bar.Brightness = 0;
         Bind(ShowBar);
@@ -809,9 +854,8 @@ public partial class LightingPage : UserControl
 
     private void LightBarRestoreButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit || _lastLitBar is null) return;
+        if (!CanEdit || !LightBarRestoreButton.IsEnabled || _lastLitBar is null) return;
         _bar = CloneBar(_lastLitBar);
-        _bar.Brightness = Math.Max(1, _bar.Brightness);
         Bind(ShowBar);
         _ = ApplyBarAsync();
     }
@@ -840,8 +884,7 @@ public partial class LightingPage : UserControl
             _lastLitBar = null;
             UpdateMemoryButtons();
         }
-        _bar = CloneBar(_appliedBar);
-        Bind(ShowBar);
+        ShowAppliedBar();
         if (!ok) ShowFailure();
         else Notify("Lighting.LightBar", "Lighting.Reset");
     }
@@ -849,9 +892,10 @@ public partial class LightingPage : UserControl
     private void UpdateMemoryButtons()
     {
         var loc = AppServices.Loc;
-        KeyboardRestoreButton.IsEnabled = _lastLitKeyboard is not null;
+        // Completing one channel (or an older off command) must not unlock a pending restore on the other.
+        KeyboardRestoreButton.IsEnabled = _ready && HasKeyboard && _keyboardOffRevision is null && _lastLitKeyboard is not null;
         KeyboardRestoreButton.ToolTip = loc[_lastLitKeyboard is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"];
-        LightBarRestoreButton.IsEnabled = _lastLitBar is not null;
+        LightBarRestoreButton.IsEnabled = _ready && Caps.HasLightBar && _barOffRevision is null && _lastLitBar is not null;
         LightBarRestoreButton.ToolTip = loc[_lastLitBar is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"];
     }
 

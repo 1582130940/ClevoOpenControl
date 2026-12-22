@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -10,6 +11,8 @@ public partial class TemperaturePage : UserControl
     private TelemetrySnapshot _snapshot = new();
     private string _rowSignature = string.Empty;
     private bool _trendRangeInitializing;
+    private (bool Cpu, bool Gpu, bool CpuFan, bool GpuFan)? _trendChannels;
+    private readonly List<TrendSeries> _trendSeries = [];
     private int _corePairs = 2;
     private readonly List<TextBlock> _coreValues = [];
     private readonly List<TextBlock> _memoryValues = [];
@@ -44,9 +47,7 @@ public partial class TemperaturePage : UserControl
     private void ConfigureTrendChart()
     {
         if (TemperatureTrendChart is null) return;
-        TemperatureTrendChart.LeftUnit = "°C";
         TemperatureTrendChart.RightUnit = " RPM";
-        TemperatureTrendChart.LeftZeroBased = false;
         TemperatureTrendChart.RightZeroBased = true;
         TemperatureTrendChart.LeftFixedMin = null;
         TemperatureTrendChart.LeftFixedMax = null;
@@ -63,13 +64,46 @@ public partial class TemperaturePage : UserControl
         UpdateTrend();
     }
 
+    private void UpdateTrendChannels(bool cpu, bool gpu, bool cpuFan, bool gpuFan)
+    {
+        if (_trendChannels is { } previous && previous == (cpu, gpu, cpuFan, gpuFan)) return;
+        _trendChannels = (cpu, gpu, cpuFan, gpuFan);
+        _trendSeries.Clear();
+        bool fansOnly = !cpu && !gpu;
+        TemperatureTrendChart.LeftUnit = fansOnly ? " RPM" : "°C";
+        TemperatureTrendChart.LeftZeroBased = fansOnly;
+
+        // Filter the actual chart (including hover values and axes) and its key together.
+        var series = TrendUi.TemperatureSeries(AppServices.Loc);
+        Channel(cpu, TrendCpuTempItem, TrendCpuTempLegend, series[0]);
+        Channel(gpu, TrendGpuTempItem, TrendGpuTempLegend, series[1]);
+        Channel(cpuFan, TrendCpuFanItem, TrendCpuFanLegend, series[2]);
+        Channel(gpuFan, TrendGpuFanItem, TrendGpuFanLegend, series[3]);
+        TemperatureTrendCard.Visibility = VisibleIf(_trendSeries.Count != 0);
+        UpdateTrend();
+
+        void Channel(bool show, FrameworkElement item, TextBlock label, TrendSeries source)
+        {
+            item.Visibility = VisibleIf(show);
+            label.Text = source.Name;
+            if (!show) return;
+            // TrendChart always draws its left scale. Do not show a vacant °C axis for RPM alone.
+            _trendSeries.Add(fansOnly ? new TrendSeries
+            {
+                Name = source.Name,
+                Color = source.Color,
+                Value = source.Value,
+                FormatValue = source.FormatValue,
+            } : source);
+        }
+    }
+
     private void UpdateTrend()
     {
-        if (TemperatureTrendChart is null) return;
-        if (TemperatureTrendBody.Visibility != Visibility.Visible) return;
+        if (!IsLoaded || _trendSeries.Count == 0 || TemperatureTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(TemperatureTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
-        TemperatureTrendChart.SetData(points, TrendUi.TemperatureSeries(AppServices.Loc), range);
+        TemperatureTrendChart.SetData(points, _trendSeries, range);
     }
 
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
@@ -118,8 +152,10 @@ public partial class TemperaturePage : UserControl
         UpdateValues(snapshot);
     }
 
+    // No devices and one device with a blank locator/model need different fallback labels.
     private static string BuildSignature(TelemetrySnapshot s) =>
-        $"{s.CpuCoreTemperaturesC.Count}#{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#{string.Join("|", s.Disks.Select(d => d.Model))}";
+        $"{s.CpuCoreTemperaturesC.Count}#{s.MemoryModules.Count}#{s.Disks.Count}#" +
+        $"{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#{string.Join("|", s.Disks.Select(d => d.Model))}";
 
     private void CpuCard_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -136,7 +172,7 @@ public partial class TemperaturePage : UserControl
 
     private static int ChooseCorePairs(double cardWidth, int coreCount)
     {
-        if (coreCount <= 1) return 1;
+        if (coreCount <= 1 || cardWidth < 340) return 1;
         int pairs = cardWidth >= 780 ? 4 : cardWidth >= 560 ? 3 : 2;
         return Math.Clamp(pairs, 1, coreCount);
     }
@@ -170,7 +206,7 @@ public partial class TemperaturePage : UserControl
         ConfigurePairColumns(CpuCorePanel, _corePairs);
         int coreRows = coreCount == 0 ? 0 : (coreCount + _corePairs - 1) / _corePairs;
         for (int r = 0; r < coreRows; r++)
-            CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 26 });
         for (int i = 0; i < coreCount; i++)
         {
             int row = i / _corePairs;
@@ -180,15 +216,9 @@ public partial class TemperaturePage : UserControl
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),
                 Style = (Style)FindResource("MetricLabelStyle"),
-                Margin = new Thickness(0, 2, 0, 2),
-                MinHeight = 22,
+                TextWrapping = TextWrapping.Wrap,
             };
-            var value = new TextBlock
-            {
-                Style = (Style)FindResource("MetricValueStyle"),
-                Margin = new Thickness(8, 2, 0, 2),
-                MinHeight = 22,
-            };
+            var value = new TextBlock { Style = (Style)FindResource("MetricValueStyle") };
             Grid.SetRow(label, row);
             Grid.SetColumn(label, col);
             Grid.SetRow(value, row);
@@ -259,13 +289,50 @@ public partial class TemperaturePage : UserControl
         values.Add(value);
     }
 
+    private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+    private static bool HasReading(double? value) => value.HasValue && double.IsFinite(value.Value);
+
+    internal static string CleanModelName(string? name)
+    {
+        string value = name?.Trim() ?? string.Empty;
+        return value.ToUpperInvariant() switch
+        {
+            "—" or "-" or "N/A" or "NONE" or "UNKNOWN" or "NOT APPLICABLE" or "NOT AVAILABLE" or "NOT SPECIFIED" or
+            "TO BE FILLED BY O.E.M." or "TO BE FILLED BY O.E.M" or "TO BE FILLED BY OEM" or "DEFAULT STRING" or
+            "BASE BOARD PRODUCT NAME" or "BASEBOARD PRODUCT NAME" or "SYSTEM PRODUCT NAME" => string.Empty,
+            _ => value,
+        };
+    }
+
+    private static void ShowModel(TextBlock caption, string text, string? note = null)
+    {
+        caption.Text = text;
+        caption.Visibility = VisibleIf(text.Length != 0);
+        caption.ToolTip = text.Length == 0 ? null : note is null ? text : $"{text}\n{note}";
+    }
+
     private void UpdateValues(TelemetrySnapshot s)
     {
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
-        GpuCard.Visibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu ? Visibility.Visible : Visibility.Collapsed;
-        MemoryCard.Visibility = caps.HasMemoryTemperature ? Visibility.Visible : Visibility.Collapsed;
-        BoardCard.Visibility = caps.HasPchTemperature ? Visibility.Visible : Visibility.Collapsed;
+        bool hasGpu = caps.HasDiscreteGpu || caps.HasIntegratedGpu;
+        bool paused = caps.HasDiscreteGpu && s.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+        // GPU sensor enhancement can provide live values even when the initial probe could not.
+        bool gpuTemp = hasGpu && (caps.HasGpuTemperature || HasReading(s.GpuTemperatureC));
+        bool vramTemp = caps.HasDiscreteGpu && !paused && HasReading(s.GpuMemoryTemperatureC);
+        CpuCard.Visibility = VisibleIf(caps.HasCpuTemperature);
+        CpuCoreDivider.Visibility = VisibleIf(caps.HasCpuTemperature && _coreValues.Count > 0);
+        GpuCard.Visibility = VisibleIf(gpuTemp || vramTemp || paused);
+        GpuCoreTempRow.Visibility = VisibleIf(gpuTemp || paused);
+        GpuMemoryTempRow.Visibility = VisibleIf(vramTemp);
+        MemoryCard.Visibility = VisibleIf(caps.HasMemoryTemperature);
+        StorageCard.Visibility = VisibleIf(caps.HasDiskTemperature);
+        BoardCard.Visibility = VisibleIf(caps.HasPchTemperature);
+        // A two-column CPU card prevents AdaptiveCardPanel's single-span column clamp.
+        CardsGrid.MaxColumns = Math.Clamp(CardsGrid.Children.Cast<UIElement>()
+            .Where(card => card.Visibility == Visibility.Visible).Sum(card => AdaptiveCardPanel.GetSpan(card)), 1, 4);
+        UpdateTrendChannels(caps.HasCpuTemperature, gpuTemp, caps.HasFanControl && caps.HasCpuFan,
+            hasGpu && caps.HasFanControl && caps.HasGpuFan);
 
         CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
         for (int i = 0; i < _coreValues.Count; i++)
@@ -274,41 +341,40 @@ public partial class TemperaturePage : UserControl
             _coreValues[i].Text = FormatTemp(temp, loc);
         }
 
-        GpuCoreTempValue.Text = FormatTemp(s.GpuTemperatureC, loc);
-        GpuMemoryTempValue.Text = FormatTemp(s.GpuMemoryTemperatureC, loc);
-        GpuMemoryTempRow.Visibility = s.GpuMemoryTemperatureC.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        GpuCoreTempValue.Text = FormatTemp(paused ? null : s.GpuTemperatureC, loc);
+        GpuMemoryTempValue.Text = FormatTemp(vramTemp ? s.GpuMemoryTemperatureC : null, loc);
 
+        // The fallback row describes the aggregate, never a specific DIMM or disk.
         for (int i = 0; i < _memoryValues.Count; i++)
-        {
-            double? temp = i < s.MemoryModules.Count ? s.MemoryModules[i].TemperatureC : null;
-            _memoryValues[i].Text = FormatTemp(temp, loc);
-        }
-
+            _memoryValues[i].Text = FormatTemp(s.MemoryModules.Count == 0 ? s.MemoryTemperatureC : s.MemoryModules[i].TemperatureC, loc);
         for (int i = 0; i < _diskValues.Count; i++)
-        {
-            double? temp = i < s.Disks.Count ? s.Disks[i].TemperatureC : null;
-            _diskValues[i].Text = FormatTemp(temp, loc);
-        }
+            _diskValues[i].Text = FormatTemp(s.Disks.Count == 0 ? s.DiskTemperatureC : s.Disks[i].TemperatureC, loc);
 
         BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
         var missingReasons = DiagnosticsService.GetSensorUnavailableReasons(caps, s);
+        if (!hasGpu || gpuTemp || vramTemp || paused) missingReasons.Remove(loc["Sensor.Reason.Gpu"]);
         SensorHintBar.Title = loc["Sensor.Hint.Title"];
         SensorHintBar.Message = string.Join(loc["Common.ListSeparator"], missingReasons);
         SensorHintBar.IsOpen = missingReasons.Count > 0;
 
-        CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
-        string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
-        if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
+        bool safe = AppEnvironment.IsSafeMode || caps.IsSafeMode;
+        // BoardName is the already-probed baseboard product. Neither the notebook model nor
+        // the vendor alone identifies a board, and a name is not evidence of a PCH sensor.
+        string board = caps.HasPchTemperature ? CleanModelName(caps.BoardName) : string.Empty;
+        ShowModel(BoardNameText, safe && board.Length != 0 ? SafeModeData.BoardName : board);
+        string cpu = CleanModelName(s.CpuName);
+        if (cpu.Length == 0) cpu = CleanModelName(caps.CpuName);
+        ShowModel(CpuNameText, safe ? SafeModeData.CpuName : cpu);
+        string gpu = CleanModelName(s.GpuName);
+        if (gpu.Length == 0) gpu = CleanModelName(caps.GpuName);
+        if (safe) gpu = caps.HasDiscreteGpu ? SafeModeData.GpuName : SafeModeData.IntegratedGpuName;
+        if (paused)
         {
-            string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
-            GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
-            GpuNameText.ToolTip = loc["Gpu.State.PollingPausedTip"];
+            string state = loc[s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled"];
+            gpu = gpu.Length == 0 ? state : $"{gpu} · {state}";
         }
-        else
-        {
-            GpuNameText.Text = gpuName;
-            GpuNameText.ToolTip = null;
-        }
+        GpuNameText.TextWrapping = paused ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        ShowModel(GpuNameText, hasGpu ? gpu : string.Empty, paused ? loc["Gpu.State.PollingPausedTip"] : null);
     }
 
     private static string FormatTemp(double? temp, LocalizationService loc)
@@ -335,10 +401,7 @@ public partial class TemperaturePage : UserControl
         BoardTempLabel.Text = loc["Temperature.MainboardTemp"];
         TemperatureTrendTitle.Text = loc["Trend.TitleTemperature"];
         TemperatureTrendToggleLabel.Text = loc["Trend.Show"];
-        TrendCpuTempLegend.Text = loc["Trend.CpuTemp"];
-        TrendGpuTempLegend.Text = loc["Trend.GpuTemp"];
-        TrendCpuFanLegend.Text = loc["Trend.CpuFan"];
-        TrendGpuFanLegend.Text = loc["Trend.GpuFan"];
+        _trendChannels = null;
         TemperatureTrendHint.Text = loc["Trend.DragHint"];
         TemperatureTrendResetButton.Content = loc["Trend.ResetZoom"];
         TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;
@@ -350,6 +413,5 @@ public partial class TemperaturePage : UserControl
         _rowSignature = string.Empty;
         RebuildRows(_snapshot);
         UpdateValues(_snapshot);
-        UpdateTrend();
     }
 }

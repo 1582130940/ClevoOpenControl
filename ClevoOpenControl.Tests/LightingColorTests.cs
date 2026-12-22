@@ -64,7 +64,8 @@ internal static class LightingColorTests
                 bool zones = effect is KeyboardEffect.Custom or KeyboardEffect.Breathe || (backend == KeyboardBackend.MultiZone &&
                     effect is KeyboardEffect.Wave or KeyboardEffect.Scan or KeyboardEffect.Ripple or KeyboardEffect.Snake);
                 var state = State();
-                Check(state.Zones == zones && state.KeyboardColor == zones && !state.Painting && state.CustomVariant is null,
+                Check(state.Zones == zones && state.ZoneSelector == (zones && backend != KeyboardBackend.LegacySingleZone) &&
+                      state.KeyboardColor == zones && !state.Painting && state.CustomVariant is null,
                     $"Wrong zone controls for {backend}/{effect}");
             }
         }
@@ -79,7 +80,7 @@ internal static class LightingColorTests
         caps.HasKeyboardLed = true;
         caps.KeyboardBackend = KeyboardBackend.WhiteOnly;
         Check(State() is { KeyboardColor: false, Zones: false, Painting: false, BarColor: true }, "White-only and bar must be independent");
-        Check(default(LightingColorState) is { CustomVariant: null, KeyboardColor: false, Zones: false, Painting: false, BarColor: false },
+        Check(default(LightingColorState) is { CustomVariant: null, KeyboardColor: false, Zones: false, ZoneSelector: false, Painting: false, BarColor: false },
             "Editors must collapse between visits");
     }
 
@@ -91,7 +92,9 @@ internal static class LightingColorTests
         var page = XDocument.Load(stream);
         XName name = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name";
         XElement Named(string id) => page.Descendants().Single(e => (string?)e.Attribute(name) == id);
-        foreach (string id in new[] { "ColorEditorPanel", "ZoneEditPanel", "PerKeyPanel", "VariantPanel", "LightBarColorHeader", "LightBarPalettePanel" })
+        foreach (string id in new[] { "KeyboardOffButton", "KeyboardRestoreButton", "LightBarOffButton", "LightBarRestoreButton" })
+            Check((string?)Named(id).Attribute("IsEnabled") == "False", $"{id} must not be active before the snapshot");
+        foreach (string id in new[] { "SpeedPanel", "EffectTitleHeader", "EffectPanel", "ColorEditorPanel", "ZoneEditPanel", "PerKeyPanel", "VariantPanel", "LightBarColorHeader", "LightBarPalettePanel" })
             Check((string?)Named(id).Attribute("Visibility") == "Collapsed", $"{id} must start collapsed");
         Check(Named("KeyboardColorPickerHost").Parent == Named("ColorEditorPanel") &&
               Named("VariantPanel").Parent == Named("ColorEditorPanel").Parent &&
