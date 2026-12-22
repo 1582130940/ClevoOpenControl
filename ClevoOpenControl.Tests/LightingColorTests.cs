@@ -9,6 +9,7 @@ internal static class LightingColorTests
     internal static void Run()
     {
         EditorsStartCollapsed();
+        BarBreathCyclesThroughPalette();
         var caps = new HardwareCapabilities
         {
             HasKeyboardLed = true,
@@ -73,15 +74,35 @@ internal static class LightingColorTests
         Check(State().Zones && keyboard.ZoneColors[0] == 0x112233 && !State().BarColor, "Zone colors or absent light bar");
         caps.HasLightBar = true;
         Check(State(LightBarEffect.Random) is { Zones: true, BarColor: false }, "A random bar hid the keyboard editor");
+        Check(State(LightBarEffect.Scan) is { Zones: true, BarColor: false }, "Scan must not expose a color editor");
+        Check(State(LightBarEffect.Static).BarColor, "Static light-bar palette must remain editable");
         caps.HasKeyboardLed = false;
         foreach (var bar in Enum.GetValues<LightBarEffect>())
-            Check(!State(bar).KeyboardColor && State(bar).BarColor == (bar is LightBarEffect.Static or LightBarEffect.Scan),
+            Check(!State(bar).KeyboardColor && State(bar).BarColor == (bar == LightBarEffect.Static),
                 $"Wrong bar-only palette for {bar}");
         caps.HasKeyboardLed = true;
         caps.KeyboardBackend = KeyboardBackend.WhiteOnly;
         Check(State() is { KeyboardColor: false, Zones: false, Painting: false, BarColor: true }, "White-only and bar must be independent");
         Check(default(LightingColorState) is { CustomVariant: null, KeyboardColor: false, Zones: false, ZoneSelector: false, Painting: false, BarColor: false },
             "Editors must collapse between visits");
+    }
+
+    private static void BarBreathCyclesThroughPalette()
+    {
+        int[] expected = [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF];
+        Check(LightBarPalette.Colors.SequenceEqual(expected), "The picker must follow firmware palette ID order");
+        for (int i = 0; i <= expected.Length; i++)
+        {
+            var peak = LightBarPalette.Breathe(i * LightBarPalette.BreathPeriod);
+            var fading = LightBarPalette.Breathe((i + 0.25) * LightBarPalette.BreathPeriod);
+            var dark = LightBarPalette.Breathe((i + 0.5) * LightBarPalette.BreathPeriod);
+            var rising = LightBarPalette.Breathe((i + 0.75) * LightBarPalette.BreathPeriod);
+            Check(peak.Rgb == expected[i % expected.Length] && fading.Rgb == peak.Rgb &&
+                rising.Rgb == expected[(i + 1) % expected.Length], $"Wrong breath color or wrap at pulse {i}");
+            Check(peak.Intensity > 0.99 && dark.Intensity < 0.01 &&
+                fading.Intensity is > 0.49 and < 0.51 && rising.Intensity is > 0.49 and < 0.51,
+                $"Breath must fade out and back in around the color change at pulse {i}");
+        }
     }
 
     // Inspect the embedded markup without constructing a page or starting a preview.
@@ -92,7 +113,7 @@ internal static class LightingColorTests
         var page = XDocument.Load(stream);
         XName name = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name";
         XElement Named(string id) => page.Descendants().Single(e => (string?)e.Attribute(name) == id);
-        foreach (string id in new[] { "KeyboardOffButton", "KeyboardRestoreButton", "LightBarOffButton", "LightBarRestoreButton" })
+        foreach (string id in new[] { "KeyboardOffButton", "KeyboardRestoreButton", "LightBarOffButton", "LightBarRestoreButton", "LightBarColorHeader", "LightBarPalettePanel" })
             Check((string?)Named(id).Attribute("IsEnabled") == "False", $"{id} must not be active before the snapshot");
         foreach (string id in new[] { "SpeedPanel", "EffectTitleHeader", "EffectPanel", "ColorEditorPanel", "ZoneEditPanel", "PerKeyPanel", "VariantPanel", "LightBarColorHeader", "LightBarPalettePanel" })
             Check((string?)Named(id).Attribute("Visibility") == "Collapsed", $"{id} must start collapsed");

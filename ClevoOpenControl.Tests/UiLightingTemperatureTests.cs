@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -60,6 +62,11 @@ internal static class UiLightingTemperatureTests
         state.Brightness = 3;
         state.LightBarEffect = LightBarEffect.Random;
         state.LightBarBrightness = 0;
+        state.LightBarColorsByEffect[LightBarEffect.Static] = 0xFFFF00;
+        state.LightBarColorsByEffect[LightBarEffect.Scan] = 0xFF0000;
+        state.LightBarColorsByEffect[LightBarEffect.Breathe] = 0x00FF00;
+        Check(!Shown(page.LightBarColorHeader) && !Shown(page.LightBarPalettePanel) && !page.LightBarPalettePanel.IsEnabled,
+            "A detected bar must wait for its snapshot before showing the palette");
         void Bind() => page.ShowSnapshot(new LightingHardwareSnapshot(settings));
         void CheckSections(int width)
         {
@@ -118,8 +125,9 @@ internal static class UiLightingTemperatureTests
             Gap(page.LightBarPresetCombo, page.LightBarBrightnessLabel);
             Gap(page.LightBarBrightnessSlider, page.LightBarEffectTitle);
             Gap(page.LightBarSpeedSlider, page.LightBarEffectTitle);
-            if (Shown(page.LightBarColorHeader)) Gap(page.LightBarEffectPanel, page.LightBarColorHeader);
-            Gap(Shown(page.LightBarPalettePanel) ? page.LightBarPalettePanel : page.LightBarEffectPanel, page.LightBarRestoreButton);
+            CheckBarPalette();
+            Gap(page.LightBarEffectPanel, page.LightBarColorHeader);
+            Gap(page.LightBarPalettePanel, page.LightBarRestoreButton);
 
             bool adjacent = Shown(page.KeyboardCard) && Math.Abs(Top(page.KeyboardCard) - Top(page.LightBarCard)) <= 1;
             if (width >= 1280 && Shown(page.KeyboardCard)) Check(adjacent, "Wide lighting cards should be side by side");
@@ -135,6 +143,23 @@ internal static class UiLightingTemperatureTests
                 Check(Math.Abs(page.LightBarPreviewControl.ActualHeight - page.LightBarPreviewControl.MinHeight) <= 1,
                     "A stacked or standalone bar retained keyboard preview space");
             }
+        }
+        void CheckBarPalette()
+        {
+            var preview = page.LightBarPreviewControl;
+            bool editable = preview.PreviewEffect == LightBarEffect.Static;
+            foreach (Panel panel in new Panel[] { page.LightBarColorHeader, page.LightBarPalettePanel })
+            {
+                Check(Shown(panel) && panel.ActualHeight > 0 && panel.IsEnabled == editable &&
+                    panel.IsHitTestVisible == editable && (editable ? panel.Opacity == 1 : panel.Opacity is > 0 and < 1) &&
+                    (KeyboardNavigation.GetTabNavigation(panel) != KeyboardNavigationMode.None) == editable,
+                    $"Wrong light-bar palette layout or input for {preview.PreviewEffect}");
+            }
+            Check(page.LightBarPalettePanel.Children.Count == 7 && page.LightBarPalettePanel.Children.Cast<Button>().All(
+                button => button.IsEnabled == editable && button.IsHitTestVisible == editable),
+                $"Wrong light-bar swatch count or enabled state for {preview.PreviewEffect}");
+            Check(page.LightBarSummary.Text.Contains(AppEnvironment.HexColor(preview.ColorRgb)) == editable,
+                $"Only Static should advertise a selectable color in the summary: {preview.PreviewEffect}");
         }
         InlineColorPicker CheckPalette(bool editable)
         {
@@ -174,8 +199,28 @@ internal static class UiLightingTemperatureTests
         CheckSections(992);
         var picker = CheckPalette(false);
         double paletteHeight = page.ColorEditorPanel.ActualHeight;
-        Check(Shown(page.VariantPanel) && picker.SelectedRgb == state.BreatheColor && !Shown(page.LightBarColorHeader) &&
-            !Shown(page.LightBarPalettePanel), "Random breathe must show the inactive keyboard palette only");
+        Check(Shown(page.VariantPanel) && picker.SelectedRgb == state.BreatheColor,
+            "Random keyboard breathe must retain the inactive keyboard palette");
+
+        // The detached bar changes only its draft. Keep the same space and static selection
+        // through every effect, including Scan which has a separate firmware color slot.
+        double barPaletteHeight = page.LightBarColorHeader.ActualHeight + page.LightBarPalettePanel.ActualHeight;
+        foreach (var effect in Enum.GetValues<LightBarEffect>().Append(LightBarEffect.Static))
+        {
+            page.LightBarEffectPanel.Children.OfType<RadioButton>().Single(b => Equals(b.Tag, effect)).IsChecked = true;
+            Layout(page, 992);
+            CheckBarPalette();
+            Check(page.LightBarPreviewControl.PreviewEffect == effect &&
+                Math.Abs(page.LightBarColorHeader.ActualHeight + page.LightBarPalettePanel.ActualHeight - barPaletteHeight) <= 1 &&
+                page.LightBarColorPreview.Background is SolidColorBrush { Color: { R: 255, G: 255, B: 0 } },
+                $"Bar effect {effect} resized the palette or lost the static swatch");
+            if (effect is LightBarEffect.Static or LightBarEffect.Scan)
+                Check(page.LightBarPreviewControl.ColorRgb == state.LightBarColorsByEffect[effect],
+                    $"Wrong remembered preview color for {effect}");
+        }
+        page.ShowAppliedBar();
+        CheckBarPalette();
+        Check(page.LightBarPreviewControl.PreviewEffect == LightBarEffect.Random, "A bar rollback did not restore the palette state");
 
         // Detached variant changes update only the draft. Even a synthetic TextChanged while disabled
         // must not replace its color when custom editing resumes.
@@ -218,7 +263,8 @@ internal static class UiLightingTemperatureTests
         Bind();
         Levels(0, 0);
         Check(page.KeyboardRestoreButton.IsEnabled && page.LightBarRestoreButton.IsEnabled && Shown(page.PerKeyPanel) &&
-            Shown(page.ColorEditorPanel) && Shown(page.LightBarPalettePanel), "Off must retain restore slots and custom editors");
+            Shown(page.ColorEditorPanel) && Shown(page.LightBarPalettePanel) && !page.LightBarPalettePanel.IsEnabled,
+            "Off must retain restore slots and the disabled Scan palette");
         page.BrightnessSlider.Value = 2;
         page.ShowAppliedKeyboard();
         Levels(0, 0);
@@ -266,7 +312,8 @@ internal static class UiLightingTemperatureTests
         Bind();
         CheckSections(1280);
         Check(Shown(page.ZoneEditPanel) && page.ZoneSwatchesPanel.Children.Count == 6 && Shown(page.ZoneFillAllButton) &&
-            !Shown(page.LightBarCard) && !page.LightBarOffButton.IsEnabled, "Six-zone keyboard without a bar");
+            !Shown(page.LightBarCard) && !Shown(page.LightBarColorHeader) && !Shown(page.LightBarPalettePanel) &&
+            !page.LightBarOffButton.IsEnabled, "Six-zone keyboard without a bar");
         caps.KeyboardBackend = KeyboardBackend.PerKey;
         caps.HasPerKeyCustomColors = false;
         caps.HasLightBar = true;

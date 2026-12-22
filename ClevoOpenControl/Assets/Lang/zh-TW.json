@@ -307,7 +307,7 @@
   "Lighting.PerKey.Fill": "全部填滿",
   "Lighting.PerKey.Clear": "全部清除",
   "Lighting.Color.Pick": "點擊選擇自訂顏色",
-  "Lighting.LightBar.PaletteNote": "光條韌體僅支援 7 種預設顏色",
+  "Lighting.LightBar.PaletteNote": "僅靜態模式可選擇 7 種預設顏色",
   "Lighting.SleepTimer.Hours": "時",
   "Lighting.SleepTimer.Seconds": "秒",
   "Lighting.SleepTimer.Invalid": "請輸入至少 5 秒的時長（0–12 時，0–59 分，0–59 秒）。",

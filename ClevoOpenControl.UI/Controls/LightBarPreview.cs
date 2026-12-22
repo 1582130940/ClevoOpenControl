@@ -7,6 +7,22 @@ using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
+/// <summary>The seven swatches in light-bar palette ID order, shared by the picker and preview.</summary>
+public static class LightBarPalette
+{
+    public static ReadOnlySpan<int> Colors => [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF];
+
+    // Preview timing only. Breathe has no HID color parameter. Start at a visible peak and
+    // change the whole strip to the next swatch at the dark point between pulses.
+    internal const double BreathPeriod = 2 * Math.PI / 2.4;
+    internal static (int Rgb, double Intensity) Breathe(double time)
+    {
+        double cycle = time / BreathPeriod + 0.5;
+        double step = Math.Floor(cycle);
+        return (Colors[(int)(step % Colors.Length)], 0.5 - 0.5 * Math.Cos((cycle - step) * 2 * Math.PI));
+    }
+}
+
 /// <summary>
 /// Segmented light-bar illustration modeled after the Control Center LightStripArtwork:
 /// 12 rounded LED segments inside a dark recess and a machined metal housing (400x28 viewBox).
@@ -124,7 +140,8 @@ public sealed class LightBarPreview : FrameworkElement
         double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
-        _phase += dt;
+        // Apply speed to elapsed time, not to past pulses: dragging the slider won't skip colors.
+        _phase += dt * (0.65 + 0.35 * Speed);
         InvalidateVisual();
     }
 
@@ -170,6 +187,7 @@ public sealed class LightBarPreview : FrameworkElement
 
     public void UpdatePreview(LightBarEffect effect, int colorRgb, int brightness, int speed)
     {
+        if (effect == LightBarEffect.Breathe && PreviewEffect != effect) _phase = 0;
         PreviewEffect = effect;
         ColorRgb = colorRgb;
         Brightness = Math.Clamp(brightness, 0, 4);
@@ -177,9 +195,6 @@ public sealed class LightBarPreview : FrameworkElement
         UpdateAnimationState();
         InvalidateVisual();
     }
-
-    private static double Map(double v, double inMin, double inMax, double outMin, double outMax) =>
-        outMin + (v - inMin) / (inMax - inMin) * (outMax - outMin);
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -206,14 +221,19 @@ public sealed class LightBarPreview : FrameworkElement
         // LED recess.
         dc.DrawRoundedRectangle(UiRenderCache.Brush(recessColor), null, R(5, 6, 390, 12), 5 * scale, 5 * scale);
 
-        double time = _phase * (0.65 + 0.35 * Speed);
+        double time = _phase;
         double brightness = Brightness <= 0 ? 0 : 0.25 + 0.75 * (Brightness / 4.0);
-        Color baseColor = ColorFromRgb(ColorRgb);
+        bool breathing = PreviewEffect == LightBarEffect.Breathe;
+        var (rgb, pulse) = breathing
+            ? LightBarPalette.Breathe(SystemParameters.ClientAreaAnimation ? time : 0)
+            : (ColorRgb, 1.0);
+        Color baseColor = ColorFromRgb(rgb);
         const double segmentWidth = 386.0 / SegmentCount;
         for (int i = 0; i < SegmentCount; i++)
         {
             double xNorm = i / (double)(SegmentCount - 1);
-            Color color = Evaluate(i, xNorm, time, baseColor, out double intensity);
+            double intensity = pulse;
+            Color color = breathing ? baseColor : Evaluate(i, xNorm, time, baseColor, out intensity);
             intensity = Math.Clamp(intensity, 0, 1) * brightness;
             var rect = R(7 + i * segmentWidth, 7, segmentWidth - 3, 10);
             if (intensity > 0.04)
@@ -224,7 +244,7 @@ public sealed class LightBarPreview : FrameworkElement
             }
             Color fill = Brightness <= 0
                 ? emptySegment
-                : Blend(segmentBase, color, 0.20 + 0.80 * intensity);
+                : Blend(segmentBase, color, breathing ? intensity : 0.20 + 0.80 * intensity);
             dc.DrawRoundedRectangle(UiRenderCache.Brush(fill), null, rect, 4 * scale, 4 * scale);
             if (intensity > 0.12)
             {
@@ -239,9 +259,6 @@ public sealed class LightBarPreview : FrameworkElement
     {
         switch (PreviewEffect)
         {
-            case LightBarEffect.Breathe:
-                intensity = 0.35 + 0.65 * (0.5 + 0.5 * Math.Sin(time * 2.4));
-                return baseColor;
             case LightBarEffect.Wave:
                 {
                     double wave = 0.5 + 0.5 * Math.Sin(xNorm * 9 - time * 3.2);

@@ -15,8 +15,8 @@ public readonly struct LightingColorState
 
     public LightingColorState(HardwareCapabilities caps, KeyboardState keyboard, LightBarEffect barEffect)
     {
-        // Only static and scan send a firmware palette command.
-        BarColor = caps.HasLightBar && barEffect is LightBarEffect.Static or LightBarEffect.Scan;
+        // Scan still has a firmware color slot, but only Static exposes manual swatch selection.
+        BarColor = caps.HasLightBar && barEffect == LightBarEffect.Static;
         if (!caps.HasKeyboardLed) return;
 
         var effect = keyboard.Effect;

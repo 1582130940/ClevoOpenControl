@@ -12,7 +12,6 @@ namespace ClevoOpenControl.Views;
 
 public partial class LightingPage : UserControl
 {
-    private static readonly int[] LightBarPalette = [0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF];
     private static readonly (string Key, LightBarEffect Effect, int Brightness, int Speed, int Color)[] LightBarPresets =
     [
         ("Night", LightBarEffect.Static, 1, 2, 0x0000FF),
@@ -191,7 +190,8 @@ public partial class LightingPage : UserControl
         // Hardware determines whether the palette takes space; the effect only gates editing.
         ColorEditorPanel.Visibility = VisibleIf(_ready && HasKeyboard && (PerKey || ZoneCount > 0));
         ColorEditorPanel.IsEnabled = colors.KeyboardColor;
-        LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(colors.BarColor);
+        LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(_ready && Caps.HasLightBar);
+        LightBarColorHeader.IsEnabled = LightBarPalettePanel.IsEnabled = colors.BarColor;
     }
 
     private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -291,10 +291,9 @@ public partial class LightingPage : UserControl
                 {
                     if (!CanEdit || _bar.Effect == effect) return;
                     _bar.Effect = effect;
-                    _bar.Color = _pendingBarColors.TryGetValue(effect, out var pending) ? pending.Color :
-                        _barColors.TryGetValue(effect, out int color) && color != 0 ? color & 0xFFFFFF : 0x0000FF;
+                    _bar.Color = RememberedBarColor(effect);
                     UpdateBarPreview();
-                    _ = ApplyBarAsync(showOsd: true);
+                    if (IsLoaded) _ = ApplyBarAsync(showOsd: true);
                 };
                 LightBarEffectPanel.Children.Add(radio);
             }
@@ -723,9 +722,13 @@ public partial class LightingPage : UserControl
         if (!ok) ShowFailure();
     }
 
+    private int RememberedBarColor(LightBarEffect effect) =>
+        _pendingBarColors.TryGetValue(effect, out var pending) ? pending.Color :
+        _barColors.TryGetValue(effect, out int color) && color != 0 ? color & 0xFFFFFF : 0x0000FF;
+
     private void BuildBarPalette()
     {
-        foreach (int color in LightBarPalette)
+        foreach (int color in LightBarPalette.Colors)
         {
             var button = new Button
             {
@@ -735,7 +738,7 @@ public partial class LightingPage : UserControl
             };
             button.Click += (_, _) =>
             {
-                if (!CanEdit || !ColorState.BarColor || _bar.Color == color) return;
+                if (!CanEdit || !ColorState.BarColor || !button.IsEnabled || _bar.Color == color) return;
                 _bar.Color = color;
                 UpdateBarPreview();
                 _ = ApplyBarAsync();
@@ -774,7 +777,8 @@ public partial class LightingPage : UserControl
         var colors = ColorState;
         UpdateColorVisibility(colors);
         var loc = AppServices.Loc;
-        LightBarColorPreview.Background = ColorBrush(_bar.Color);
+        // Disabled swatches show the retained Static selection, not an animation's app-only RGB.
+        LightBarColorPreview.Background = ColorBrush(colors.BarColor ? _bar.Color : RememberedBarColor(LightBarEffect.Static));
         LightBarPreviewControl.UpdatePreview(_bar.Effect, _bar.Color, _bar.Brightness, _bar.Speed);
         string format = loc[colors.BarColor ? "Lighting.ConfigSummary" : "Lighting.ConfigSummaryNoColor"];
         LightBarSummary.Text = string.Format(format, loc[$"Lighting.LightBarEffect.{_bar.Effect}"],

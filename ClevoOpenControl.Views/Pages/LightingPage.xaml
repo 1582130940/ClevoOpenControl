@@ -6,6 +6,15 @@
     <UserControl.Resources>
         <Thickness x:Key="LightingGroupGap">0,16,0,0</Thickness>
         <Thickness x:Key="LightingHeadingGap">0,16,0,8</Thickness>
+        <Style x:Key="LightingPaletteStyle" TargetType="Panel">
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
@@ -103,18 +112,8 @@
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" IsEnabled="False" Margin="{StaticResource LightingGroupGap}">
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
-                                        <Style.Triggers>
-                                            <Trigger Property="IsEnabled" Value="False">
-                                                <Setter Property="Opacity" Value="0.4" />
-                                                <Setter Property="IsHitTestVisible" Value="False" />
-                                                <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
-                                            </Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
+                            <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" IsEnabled="False" Margin="{StaticResource LightingGroupGap}"
+                                        Style="{StaticResource LightingPaletteStyle}">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                     <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
@@ -198,14 +197,15 @@
                             </StackPanel>
                             <UniformGrid x:Name="LightBarEffectPanel" Columns="3" Margin="-3,0,-3,0" />
 
-                            <DockPanel x:Name="LightBarColorHeader" Visibility="Collapsed" Margin="{StaticResource LightingHeadingGap}">
+                            <DockPanel x:Name="LightBarColorHeader" Visibility="Collapsed" IsEnabled="False"
+                                       Style="{StaticResource LightingPaletteStyle}" Margin="{StaticResource LightingHeadingGap}">
                                 <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                 <TextBlock x:Name="LightBarColorLabel" Style="{StaticResource SubSectionTitleStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}"
                                         BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                                 <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" />
+                            <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource LightingPaletteStyle}" />
                             <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
                                 <ui:Button x:Name="LightBarOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,0" />
                                 <ui:Button x:Name="LightBarRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True" />

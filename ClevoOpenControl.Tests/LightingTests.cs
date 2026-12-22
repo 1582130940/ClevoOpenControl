@@ -14,6 +14,7 @@ internal static class LightingTests
         MissingDataKeepsFallbacks();
         ZoneLayoutsAreDistinct();
         WhiteAndBarOnlyReads();
+        LightBarColorCommands();
         WritesAreScopedToSuccessfulOperations();
         Check(DchuProtocol.LoadedPath is null, "Lighting tests must not load a DCHU transport");
     }
@@ -195,6 +196,25 @@ internal static class LightingTests
         page[108] = 0;
         HardwareService.ReadLightingPages(state, caps, null, true, n => n == 2 ? page : NoRead(n));
         Check(state.Brightness == 5 && state.LightBarColor == 0xFF0000, "A bar-only snapshot must not overwrite keyboard fields");
+    }
+
+    // A read-only Scan picker is a UI policy, not a change to the firmware plan.
+    private static void LightBarColorCommands()
+    {
+        byte[] existing = new byte[19];
+        existing[3] = 1;
+        existing[4] = 7;
+        foreach (var effect in Enum.GetValues<LightBarEffect>())
+        {
+            int mode = HardwareService.MapLightBarEffect(effect);
+            var plan = LightingRulesNative.BuildLightBarPlan(mode, 3, 2, 4, existing);
+            bool sendsColor = effect is LightBarEffect.Static or LightBarEffect.Scan;
+            Check(plan.Commands.Length == (sendsColor ? 4 : 3) && plan.Commands[0] is [1, 2] &&
+                plan.Commands[1] is [var command] && command == mode + 5 && plan.Commands[^1] is [2, 4] &&
+                (!sendsColor || plan.Commands[2] is [3, 4]), $"Unexpected color command plan for {effect}");
+            Check(plan.State[3] == (effect == LightBarEffect.Static ? 4 : 1) &&
+                plan.State[4] == (effect == LightBarEffect.Scan ? 4 : 7), $"Wrong persisted color slots for {effect}");
+        }
     }
 
     private static void WritesAreScopedToSuccessfulOperations()
