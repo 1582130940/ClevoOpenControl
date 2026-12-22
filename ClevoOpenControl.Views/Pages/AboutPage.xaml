@@ -125,8 +125,7 @@
                                 </ui:Button.Icon>
                             </ui:Button>
                         </WrapPanel>
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,6,0,8" />
-                        <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>
@@ -146,9 +145,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
                         <StackPanel Grid.Row="0" Grid.Column="0">
                             <TextBlock x:Name="Faq1Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
@@ -159,12 +156,12 @@
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq2A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="0">
+                        <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,12,0,0">
                             <TextBlock x:Name="Faq3Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq3A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="2">
+                        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
                             <TextBlock x:Name="Faq4Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq4A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />

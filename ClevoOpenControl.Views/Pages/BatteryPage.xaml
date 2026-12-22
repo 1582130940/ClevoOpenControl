@@ -126,7 +126,6 @@
                                 <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
-                        <Border x:Name="BatteryIdentityDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                         <Grid x:Name="BatteryIdentityRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
@@ -192,23 +191,25 @@
                                     <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,10">
+                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,10"
+                                         KeyboardNavigation.TabNavigation="Continue">
                                 <StackPanel>
                                     <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbCustomDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    <controls:AdaptiveCardPanel x:Name="CustomPanel" MaxColumns="2" MinColumnWidth="90" Spacing="8" MaxWidth="240" Margin="0,8,0,0"
+                                                                IsEnabled="{Binding IsChecked, ElementName=RbCustom}"
+                                                                IsHitTestVisible="{Binding IsEnabled, RelativeSource={RelativeSource Self}}">
+                                        <StackPanel>
+                                            <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CustomStartCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CustomStopCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                                        </StackPanel>
+                                    </controls:AdaptiveCardPanel>
                                 </StackPanel>
                             </RadioButton>
-                        </UniformGrid>
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" Visibility="{Binding Visibility, ElementName=CustomPanel}" />
-                        <UniformGrid x:Name="CustomPanel" Columns="2" MaxWidth="320" Visibility="Collapsed">
-                            <StackPanel Margin="0,0,4,0" VerticalAlignment="Bottom">
-                                <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                <ComboBox x:Name="CustomStartCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
-                            </StackPanel>
-                            <StackPanel Margin="4,0,0,0" VerticalAlignment="Bottom">
-                                <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                <ComboBox x:Name="CustomStopCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
-                            </StackPanel>
                         </UniformGrid>
                     </StackPanel>
                 </StackPanel>
@@ -234,8 +235,7 @@
                         <ComboBox x:Name="BatteryTrendRangeCombo" Visibility="{Binding Visibility, ElementName=BatteryTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
                         <ui:ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
                     </Grid>
-                    <StackPanel x:Name="BatteryTrendBody">
-                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
+                    <StackPanel x:Name="BatteryTrendBody" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
                             <WrapPanel VerticalAlignment="Center">

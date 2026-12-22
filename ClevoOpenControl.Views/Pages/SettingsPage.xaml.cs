@@ -207,8 +207,6 @@ public partial class SettingsPage : UserControl
         {
             var device = caps.AcpiDevices.FirstOrDefault(d =>
                 string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
-            if (AcpiDevicePanel.Children.Count > 0)
-                AcpiDevicePanel.Children.Add(new Border { Style = (Style)FindResource("OptionDividerStyle") });
             AcpiDevicePanel.Children.Add(BuildAcpiDeviceRow(deviceId, device, loc));
             AcpiSection.Visibility = Visibility.Visible;
         }
@@ -216,7 +214,7 @@ public partial class SettingsPage : UserControl
 
     private UIElement BuildAcpiDeviceRow(string deviceId, AcpiBridgeDevice? device, LocalizationService loc)
     {
-        var grid = new Grid();
+        var grid = new Grid { Margin = AcpiDevicePanel.Children.Count == 0 ? default : new Thickness(0, 8, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 

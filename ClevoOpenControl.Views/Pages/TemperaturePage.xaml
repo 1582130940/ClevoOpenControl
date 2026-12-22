@@ -25,7 +25,6 @@
                                 <TextBlock x:Name="CpuPackageLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="CpuPackageValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
-                            <Border x:Name="CpuCoreDivider" Visibility="Collapsed" Style="{StaticResource SectionDividerStyle}" Margin="0,4" />
                             <Grid x:Name="CpuCorePanel" />
                         </StackPanel>
                     </Border>
@@ -115,8 +114,7 @@
                                   Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
                         <ui:ToggleSwitch x:Name="TemperatureTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
                     </Grid>
-                    <StackPanel x:Name="TemperatureTrendBody">
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
+                    <StackPanel x:Name="TemperatureTrendBody" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
                             <WrapPanel VerticalAlignment="Center">

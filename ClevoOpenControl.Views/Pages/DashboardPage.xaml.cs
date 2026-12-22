@@ -954,20 +954,6 @@ public partial class DashboardPage : UserControl
 
         SystemCard.Visibility = SystemTogglePanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SystemTogglePanel.Children.Count == 1) Grid.SetColumnSpan(SystemTogglePanel.Children[0], 3);
-        // Add the rules after laying out the switches: child indices determine the two-column grid.
-        for (int i = 1; i < SystemTogglePanel.RowDefinitions.Count; i++)
-        {
-            var line = new Border
-            {
-                Style = (Style)FindResource("SectionDividerStyle"),
-                Margin = default,
-                VerticalAlignment = VerticalAlignment.Top,
-                IsHitTestVisible = false
-            };
-            Grid.SetRow(line, i);
-            Grid.SetColumnSpan(line, 3);
-            SystemTogglePanel.Children.Add(line);
-        }
 
         // Caps/Num/Scroll Lock are status-only indicators on their own full-width row.
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
@@ -1116,8 +1102,6 @@ public partial class DashboardPage : UserControl
         bool hasVolume = VolumePanel.Visibility == Visibility.Visible;
         bool hasBrightness = BrightnessPanel.Visibility == Visibility.Visible;
         bool hasBlue = BlueLightPanel.Visibility == Visibility.Visible;
-        BrightnessDivider.Visibility = hasBrightness && hasBlue ? Visibility.Visible : Visibility.Collapsed;
-        VolumeDivider.Visibility = hasVolume && (hasBlue || hasBrightness) ? Visibility.Visible : Visibility.Collapsed;
         DisplayCard.Visibility = hasBrightness || hasVolume || hasBlue
             ? Visibility.Visible : Visibility.Collapsed;
         UpdateDashboardLayout(ActualWidth, force: true);

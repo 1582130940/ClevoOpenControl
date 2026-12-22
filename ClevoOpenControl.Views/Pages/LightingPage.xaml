@@ -3,6 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+    <UserControl.Resources>
+        <Thickness x:Key="LightingGroupGap">0,16,0,0</Thickness>
+        <Thickness x:Key="LightingHeadingGap">0,16,0,8</Thickness>
+        <Thickness x:Key="LightingActionGap">0,16,0,-8</Thickness>
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
@@ -16,165 +21,188 @@
 
                 <!-- Keyboard -->
                 <Border x:Name="KeyboardCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,8" MinHeight="24">
-                            <Border Style="{StaticResource PillStyle}" DockPanel.Dock="Right"><TextBlock x:Name="BackendText" Style="{StaticResource CaptionTextStyle}" /></Border>
-                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
-                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Keyboard" />
-                                <TextBlock x:Name="KeyboardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </DockPanel>
-
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
-                            <controls:KeyboardLightingPreview x:Name="KeyboardPreview" />
-                        </Border>
-                        <TextBlock x:Name="KeyboardSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="BrightnessPanel" Grid.Column="0">
-                                <DockPanel>
-                                    <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
-                                    <TextBlock x:Name="BrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
-                                </DockPanel>
-                                <Slider x:Name="BrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" />
-                            </StackPanel>
-                            <StackPanel x:Name="SpeedPanel" Grid.Column="2" Visibility="Collapsed">
-                                <DockPanel>
-                                    <TextBlock x:Name="SpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
-                                    <TextBlock x:Name="SpeedLabel" Style="{StaticResource MetricLabelStyle}" />
-                                </DockPanel>
-                                <Slider x:Name="SpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SpeedSlider_ValueChanged" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" Visibility="{Binding Visibility, ElementName=EffectTitleHeader}" />
-                        <StackPanel x:Name="EffectTitleHeader" Visibility="Collapsed" Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
-                            <TextBlock x:Name="EffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <UniformGrid x:Name="EffectPanel" Columns="4" Margin="-3,0,-3,0" Visibility="Collapsed" />
-
-                        <WrapPanel x:Name="VariantPanel" Margin="0,2,0,0" Visibility="Collapsed" />
-                        <Border x:Name="ZoneEditPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
-                                CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
-                                    <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Layers" />
-                                    <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" SharedSizeGroup="LightingOverview" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,8" MinHeight="24">
+                                <Border Style="{StaticResource PillStyle}" DockPanel.Dock="Right"><TextBlock x:Name="BackendText" Style="{StaticResource CaptionTextStyle}" /></Border>
+                                <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                    <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Keyboard" />
+                                    <TextBlock x:Name="KeyboardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <WrapPanel x:Name="ZoneSwatchesPanel" />
-                                <ui:Button x:Name="ZoneFillAllButton" Style="{StaticResource AppButtonStyle}" Click="ZoneFillAllButton_Click" Margin="0,4,0,0" />
+                            </DockPanel>
+                            <Border Grid.Row="1" CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
+                                <controls:KeyboardLightingPreview x:Name="KeyboardPreview" />
+                            </Border>
+                            <TextBlock x:Name="KeyboardSummary" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <Border Grid.Row="3" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
+                        </Grid>
+                        <StackPanel Grid.Row="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel x:Name="BrightnessPanel" Grid.Column="0">
+                                    <DockPanel>
+                                        <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
+                                        <TextBlock x:Name="BrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
+                                    </DockPanel>
+                                    <Slider x:Name="BrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="SpeedPanel" Grid.Column="2" Visibility="Collapsed">
+                                    <DockPanel>
+                                        <TextBlock x:Name="SpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
+                                        <TextBlock x:Name="SpeedLabel" Style="{StaticResource MetricLabelStyle}" />
+                                    </DockPanel>
+                                    <Slider x:Name="SpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SpeedSlider_ValueChanged" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="EffectTitleHeader" Visibility="Collapsed" Orientation="Horizontal" Margin="{StaticResource LightingHeadingGap}" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
+                                <TextBlock x:Name="EffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                        </Border>
-                        <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="0,8,0,0" Padding="10,8"
-                                CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
-                            <StackPanel>
-                                <TextBlock x:Name="PerKeyHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
-                                <WrapPanel Margin="0,8,0,0">
-                                    <ui:Button x:Name="PerKeyFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyFillButton_Click" Margin="0,0,8,6" />
-                                    <ui:Button x:Name="PerKeyClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyClearButton_Click" Margin="0,0,8,6" />
-                                    <WrapPanel>
-                                        <ComboBox x:Name="PerKeyRowCombo" MinWidth="92" Margin="0,0,8,6" />
-                                        <ui:Button x:Name="PerKeyRowFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowFillButton_Click" Margin="0,0,8,6" />
-                                        <ui:Button x:Name="PerKeyRowClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowClearButton_Click" Margin="0,0,0,6" />
+                            <UniformGrid x:Name="EffectPanel" Columns="4" Margin="-3,0,-3,0" Visibility="Collapsed" />
+
+                            <WrapPanel x:Name="VariantPanel" Margin="0,6,0,0" Visibility="Collapsed" />
+                            <Border x:Name="ZoneEditPanel" Visibility="Collapsed" Margin="{StaticResource LightingGroupGap}" Padding="12,10"
+                                    CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                        <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Layers" />
+                                        <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <WrapPanel x:Name="ZoneSwatchesPanel" />
+                                    <ui:Button x:Name="ZoneFillAllButton" Style="{StaticResource AppButtonStyle}" Click="ZoneFillAllButton_Click" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="{StaticResource LightingGroupGap}" Padding="12,10"
+                                    CornerRadius="{DynamicResource ControlCornerRadius}" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock x:Name="PerKeyHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,10,0,-6">
+                                        <ui:Button x:Name="PerKeyFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyFillButton_Click" Margin="0,0,8,6" />
+                                        <ui:Button x:Name="PerKeyClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyClearButton_Click" Margin="0,0,8,6" />
+                                        <WrapPanel>
+                                            <ComboBox x:Name="PerKeyRowCombo" MinWidth="92" Margin="0,0,8,6" />
+                                            <ui:Button x:Name="PerKeyRowFillButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowFillButton_Click" Margin="0,0,8,6" />
+                                            <ui:Button x:Name="PerKeyRowClearButton" Style="{StaticResource AppButtonStyle}" Click="PerKeyRowClearButton_Click" Margin="0,0,0,6" />
+                                        </WrapPanel>
                                     </WrapPanel>
-                                </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" Margin="{StaticResource LightingGroupGap}">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                    <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
+                                    <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <ContentControl x:Name="KeyboardColorPickerHost" HorizontalContentAlignment="Stretch" Focusable="False" />
                             </StackPanel>
-                        </Border>
-                        <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
-                                <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
-                                <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <ContentControl x:Name="KeyboardColorPickerHost" HorizontalContentAlignment="Stretch" Focusable="False" />
+                            <WrapPanel Margin="{StaticResource LightingActionGap}">
+                                <ui:Button x:Name="KeyboardOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,8" />
+                                <ui:Button x:Name="KeyboardRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,8" ToolTipService.ShowOnDisabled="True" />
+                                <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,0,8" />
+                            </WrapPanel>
                         </StackPanel>
-                        <Border Style="{StaticResource SectionDividerStyle}" />
-                        <WrapPanel Margin="0,0,0,-6">
-                            <ui:Button x:Name="KeyboardOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="KeyboardRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
-                            <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,0,6" />
-                        </WrapPanel>
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <!-- Light bar -->
                 <Border x:Name="LightBarCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="24" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Lightbulb" />
-                            <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Border CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
-                            <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" />
-                        </Border>
-                        <TextBlock x:Name="LightBarSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
-                                    <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Bookmark" />
-                                    <TextBlock x:Name="LightBarPresetTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" SharedSizeGroup="LightingOverview" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="24" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Lightbulb" />
+                                <TextBlock x:Name="LightBarTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Border Grid.Row="1" CornerRadius="{DynamicResource PopupCornerRadius}" Background="Transparent" ClipToBounds="True" Margin="0,0,0,8">
+                                <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="Auto" MinHeight="62" />
+                            </Border>
+                            <TextBlock x:Name="LightBarSummary" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                            <Border Grid.Row="3" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
+                            <Grid Grid.Row="4" Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                        <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Bookmark" />
+                                        <TextBlock x:Name="LightBarPresetTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <ComboBox x:Name="LightBarPresetCombo" />
                                 </StackPanel>
-                                <ComboBox x:Name="LightBarPresetCombo" />
-                            </StackPanel>
-                            <ui:Button x:Name="LightBarPresetApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="LightBarPresetApplyButton_Click" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+                                <ui:Button x:Name="LightBarPresetApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="LightBarPresetApplyButton_Click" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+                            </Grid>
                         </Grid>
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
-                            <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        <StackPanel Grid.Row="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <DockPanel>
+                                        <TextBlock x:Name="LightBarBrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
+                                        <TextBlock x:Name="LightBarBrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
+                                    </DockPanel>
+                                    <Slider x:Name="LightBarBrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarBrightnessSlider_ValueChanged" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <DockPanel>
+                                        <TextBlock x:Name="LightBarSpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
+                                        <TextBlock x:Name="LightBarSpeedLabel" Style="{StaticResource MetricLabelStyle}" />
+                                    </DockPanel>
+                                    <Slider x:Name="LightBarSpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarSpeedSlider_ValueChanged" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Margin="{StaticResource LightingHeadingGap}" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
+                                <TextBlock x:Name="LightBarEffectTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <UniformGrid x:Name="LightBarEffectPanel" Columns="3" Margin="-3,0,-3,0" />
+
+                            <DockPanel x:Name="LightBarColorHeader" Visibility="Collapsed" Margin="{StaticResource LightingHeadingGap}">
+                                <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
+                                <TextBlock x:Name="LightBarColorLabel" Style="{StaticResource SubSectionTitleStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}"
+                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
+                                <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" />
+                            <WrapPanel Margin="{StaticResource LightingActionGap}">
+                                <ui:Button x:Name="LightBarOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,8" />
+                                <ui:Button x:Name="LightBarRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,8" ToolTipService.ShowOnDisabled="True" />
+                                <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,0,8" />
+                            </WrapPanel>
                         </StackPanel>
-                        <UniformGrid x:Name="LightBarEffectPanel" Columns="3" Margin="-3,0,-3,0" />
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <DockPanel>
-                                    <TextBlock x:Name="LightBarBrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
-                                    <TextBlock x:Name="LightBarBrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
-                                </DockPanel>
-                                <Slider x:Name="LightBarBrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarBrightnessSlider_ValueChanged" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <DockPanel>
-                                    <TextBlock x:Name="LightBarSpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
-                                    <TextBlock x:Name="LightBarSpeedLabel" Style="{StaticResource MetricLabelStyle}" />
-                                </DockPanel>
-                                <Slider x:Name="LightBarSpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarSpeedSlider_ValueChanged" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" Visibility="{Binding Visibility, ElementName=LightBarColorHeader}" />
-                        <DockPanel x:Name="LightBarColorHeader" Visibility="Collapsed" Margin="0,0,0,8">
-                            <TextBlock x:Name="LightBarColorLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Border x:Name="LightBarColorPreview" Width="26" Height="26" CornerRadius="{DynamicResource ControlCornerRadius}"
-                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
-                            <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        </DockPanel>
-                        <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" />
-                        <Border Style="{StaticResource SectionDividerStyle}" />
-                        <WrapPanel Margin="0,0,0,-6">
-                            <ui:Button x:Name="LightBarOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,6" />
-                            <ui:Button x:Name="LightBarRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,6" ToolTipService.ShowOnDisabled="True" />
-                            <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,0,6" />
-                        </WrapPanel>
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <!-- Keyboard sleep timer -->

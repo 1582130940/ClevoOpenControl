@@ -68,6 +68,7 @@ public partial class LightingPage : UserControl
     public LightingPage()
     {
         InitializeComponent();
+        LightingPanel.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateOverviewAlignment(); };
         _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
         _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
         KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
@@ -159,9 +160,19 @@ public partial class LightingPage : UserControl
         KeyboardCard.Visibility = VisibleIf(_ready && HasKeyboard);
         LightBarCard.Visibility = VisibleIf(_ready && Caps.HasLightBar);
         SleepTimerCard.Visibility = VisibleIf(_ready && HasTimer);
+        UpdateOverviewAlignment();
         UpdateColorVisibility(ColorState);
         UpdateOffButtons();
         UpdateMemoryButtons();
+    }
+
+    private void UpdateOverviewAlignment()
+    {
+        // Only adjacent cards share the space above the sliders, including the light-bar preset.
+        bool adjacent = KeyboardCard.Visibility == Visibility.Visible && LightBarCard.Visibility == Visibility.Visible &&
+            AdaptiveCardPanel.ComputeColumnCount(LightingPanel.ActualWidth, LightingPanel.Spacing,
+                LightingPanel.MinColumnWidth, LightingPanel.MaxColumns) > 1;
+        Grid.SetIsSharedSizeScope(LightingPanel, adjacent);
     }
 
     // Use the live drafts, not the last successful write. Dragging to zero is not a

@@ -62,19 +62,65 @@ internal static class UiLightingTemperatureTests
         void CheckSections(int width)
         {
             Layout(page, width);
-            // Only count card-level dividers; the keyboard picker owns its own internal divider.
             var style = (Style)page.FindResource("SectionDividerStyle");
-            void CheckCard(Border card, TextBlock summary, FrameworkElement firstControl, int expected)
+            double Top(FrameworkElement item) => item.TranslatePoint(new Point(), page.LightingPanel).Y;
+            double Bottom(FrameworkElement item) => Top(item) + item.ActualHeight;
+            void Gap(FrameworkElement before, FrameworkElement after) =>
+                Check(Top(after) - Bottom(before) >= 12, $"{before.Name} and {after.Name} overlap or lack group spacing at {width}");
+            IEnumerable<Border> Dividers(DependencyObject root)
             {
-                if (!Shown(card)) return;
-                var lines = ((Panel)card.Child).Children.OfType<Border>().Where(b => Shown(b) && b.Style == style).ToArray();
-                double Top(FrameworkElement item) => item.TranslatePoint(new Point(), card).Y;
-                Check(lines.Length == expected && lines[0].ActualWidth > 0 && lines[0].ActualHeight > 0 &&
-                    Top(summary) + summary.ActualHeight <= Top(lines[0]) && Top(lines[0]) + lines[0].ActualHeight <= Top(firstControl),
-                    $"{card.Name}: missing summary divider or orphaned section divider");
+                if (root is Border border && border.Style == style) yield return border;
+                foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+                    foreach (var divider in Dividers(child)) yield return divider;
             }
-            CheckCard(page.KeyboardCard, page.KeyboardSummary, page.BrightnessPanel, Shown(page.EffectPanel) ? 3 : 2);
-            CheckCard(page.LightBarCard, page.LightBarSummary, page.LightBarPresetTitle, Shown(page.LightBarPalettePanel) ? 4 : 3);
+            void CheckCard(Border card, TextBlock summary, FrameworkElement firstControl)
+            {
+                var children = ((Panel)summary.Parent).Children;
+                var boundary = Dividers(card).SingleOrDefault();
+                Check(boundary is not null && Shown(boundary) && boundary.ActualWidth > 0 && boundary.ActualHeight > 0 &&
+                    children.IndexOf(boundary) == children.IndexOf(summary) + 1 &&
+                    Bottom(summary) <= Top(boundary) && Bottom(boundary) <= Top(firstControl),
+                    $"{card.Name}: only the summary and controls should be separated");
+            }
+            if (Shown(page.KeyboardCard))
+            {
+                CheckCard(page.KeyboardCard, page.KeyboardSummary, page.BrightnessPanel);
+                FrameworkElement previous = page.BrightnessSlider;
+                if (Shown(page.EffectPanel))
+                {
+                    Gap(page.BrightnessSlider, page.EffectTitle);
+                    Gap(page.SpeedSlider, page.EffectTitle);
+                    previous = Shown(page.VariantPanel) ? page.VariantPanel : page.EffectPanel;
+                }
+                foreach (var editor in new FrameworkElement[] { page.ZoneEditPanel, page.PerKeyPanel, page.ColorEditorPanel }.Where(Shown))
+                {
+                    Gap(previous, editor);
+                    previous = editor;
+                }
+                Gap(previous, page.KeyboardOffButton);
+            }
+            if (!Shown(page.LightBarCard)) return;
+            CheckCard(page.LightBarCard, page.LightBarSummary, page.LightBarPresetTitle);
+            Gap(page.LightBarPresetCombo, page.LightBarBrightnessLabel);
+            Gap(page.LightBarBrightnessSlider, page.LightBarEffectTitle);
+            Gap(page.LightBarSpeedSlider, page.LightBarEffectTitle);
+            if (Shown(page.LightBarColorHeader)) Gap(page.LightBarEffectPanel, page.LightBarColorHeader);
+            Gap(Shown(page.LightBarPalettePanel) ? page.LightBarPalettePanel : page.LightBarEffectPanel, page.LightBarRestoreButton);
+
+            bool adjacent = Shown(page.KeyboardCard) && Math.Abs(Top(page.KeyboardCard) - Top(page.LightBarCard)) <= 1;
+            if (width >= 1280 && Shown(page.KeyboardCard)) Check(adjacent, "Wide lighting cards should be side by side");
+            if (adjacent)
+            {
+                Check(Math.Abs(Top(page.BrightnessLabel) - Top(page.LightBarBrightnessLabel)) <= 1 &&
+                    (!Shown(page.EffectPanel) || (Math.Abs(Top(page.SpeedLabel) - Top(page.LightBarSpeedLabel)) <= 1 &&
+                        Math.Abs(Top(page.EffectTitle) - Top(page.LightBarEffectTitle)) <= 1)),
+                    $"Lighting controls do not align across the cards at {width}");
+            }
+            else
+            {
+                Check(Math.Abs(page.LightBarPreviewControl.ActualHeight - page.LightBarPreviewControl.MinHeight) <= 1,
+                    "A stacked or standalone bar retained keyboard preview space");
+            }
         }
         void Levels(int keyboard, int bar)
         {
@@ -98,6 +144,8 @@ internal static class UiLightingTemperatureTests
         Levels(3, 4);
         page.ShowAppliedBar();
         Levels(3, 0);
+        CheckSections(1280);
+        CheckSections(800);
         CheckSections(992);
         Check(Shown(page.VariantPanel) && !Shown(page.ColorEditorPanel) && !Shown(page.LightBarColorHeader) &&
             !Shown(page.LightBarPalettePanel), "Rebinding a random variant exposed a palette");
@@ -124,6 +172,7 @@ internal static class UiLightingTemperatureTests
         Levels(3, 2);
         Check(page.KeyboardSummary.Text.Split(AppServices.Loc["Lighting.Effect.PerKey"]).Length == 2,
             "The per-key effect name must appear only once in the summary");
+        CheckSections(1580);
         CheckSections(480);
 
         caps.KeyboardBackend = KeyboardBackend.WhiteOnly;
@@ -134,7 +183,7 @@ internal static class UiLightingTemperatureTests
             Levels(maximum, 2);
             page.BrightnessSlider.Value = 0;
             Levels(0, 2);
-            CheckSections(992);
+            CheckSections(1280);
             Check(!Shown(page.SpeedPanel) && !Shown(page.EffectPanel) && !Shown(page.PerKeyPanel) && !Shown(page.ColorEditorPanel) &&
                 !Shown(page.SleepTimerCard) && Grid.GetColumnSpan(page.BrightnessPanel) == 3, "White keyboard has RGB controls");
         }
@@ -143,12 +192,15 @@ internal static class UiLightingTemperatureTests
         caps.KeyboardBackend = KeyboardBackend.LegacySingleZone;
         Bind();
         CheckSections(480);
+        CheckSections(1280);
         Check(Shown(page.ColorEditorPanel) && !Shown(page.ZoneEditPanel) && !Shown(page.SpeedPanel), "Single-zone editor");
-        caps.HasLightBar = false;
         caps.KeyboardBackend = KeyboardBackend.MultiZone;
         caps.MultiZoneCount = 6;
         Bind();
-        CheckSections(992);
+        CheckSections(1280);
+        caps.HasLightBar = false;
+        Bind();
+        CheckSections(1280);
         Check(Shown(page.ZoneEditPanel) && page.ZoneSwatchesPanel.Children.Count == 6 && Shown(page.ZoneFillAllButton) &&
             !Shown(page.LightBarCard) && !page.LightBarOffButton.IsEnabled, "Six-zone keyboard without a bar");
         caps.KeyboardBackend = KeyboardBackend.PerKey;
@@ -156,6 +208,7 @@ internal static class UiLightingTemperatureTests
         caps.HasLightBar = true;
         state.LightBarEffect = LightBarEffect.Random;
         Bind();
+        CheckSections(1280);
         CheckSections(480);
         Check(!Shown(page.KeyboardCard) && !Shown(page.SleepTimerCard) && !page.KeyboardOffButton.IsEnabled &&
             page.LightBarOffButton.IsEnabled, "Unconfirmed per-key hardware must not hide the bar");
@@ -185,7 +238,7 @@ internal static class UiLightingTemperatureTests
             DiskTemperatureC = 37,
         };
         page.UpdateTelemetry(s);
-        Check(!Shown(page.BoardCard) && !Shown(page.CpuCoreDivider) && !Shown(page.GpuCard) &&
+        Check(!Shown(page.BoardCard) && page.CpuCorePanel.Children.Count == 0 && !Shown(page.GpuCard) &&
             !Shown(page.TrendGpuTempItem) && !Shown(page.TrendGpuFanItem), "Absent GPU or PCH sensor took space");
         static TextBlock Cell(Panel panel, int index) => (TextBlock)((Grid)panel.Children[0]).Children[index];
         Check(Cell(page.MemoryRowsPanel, 1).Text == "43 °C" && Cell(page.DiskRowsPanel, 1).Text == "37 °C", "Aggregate readings lost");
@@ -201,7 +254,11 @@ internal static class UiLightingTemperatureTests
         foreach (var caption in new[] { page.CpuNameText, page.GpuNameText, page.BoardNameText })
             Check(Shown(caption) && caption.TextWrapping == TextWrapping.Wrap && caption.ToolTip is null,
                 $"{caption.Name} should show the full model without a duplicate tooltip");
-        Check(Shown(page.GpuMemoryTempRow) && Shown(page.CpuCoreDivider) && Shown(page.TrendGpuFanItem) &&
+        var dividerStyle = (Style)page.FindResource("SectionDividerStyle");
+        Check(!((Panel)page.CpuCard.Child).Children.OfType<Border>().Any(b => b.Style == dividerStyle) &&
+            !page.TemperatureTrendBody.Children.OfType<Border>().Any(b => b.Style == dividerStyle),
+            "The package, core rows and trend legend should use spacing rather than rules");
+        Check(Shown(page.GpuMemoryTempRow) && page.CpuCorePanel.Children.Count > 0 && Shown(page.TrendGpuFanItem) &&
             Cell(page.MemoryRowsPanel, 0).Text == AppServices.Loc.Format("Temperature.MemoryModule", 1) &&
             Cell(page.DiskRowsPanel, 1).Text == AppServices.Loc["Common.NotAvailable"], "Device rows must not borrow aggregate values");
         foreach (string product in new[] { "X123-AB", "Default String", "To Be Filled By O.E.M.", "Unknown", "—" })

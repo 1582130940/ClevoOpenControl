@@ -231,8 +231,7 @@
                             <ui:Button x:Name="GpuApplyButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                    Appearance="Primary" Click="GpuApplyButton_Click" />
                             </Grid>
-                            <Border Style="{StaticResource SectionDividerStyle}" Visibility="{Binding Visibility, ElementName=GpuStatusGrid}" />
-                            <Grid x:Name="GpuStatusGrid" Visibility="Collapsed">
+                            <Grid x:Name="GpuStatusGrid" Visibility="Collapsed" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                             <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
@@ -244,8 +243,7 @@
                             <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextWrapping="Wrap" />
                             </Grid>
-                            <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource SectionDividerStyle}" />
+                            <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed" Margin="0,8,0,0">
                             <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
@@ -263,11 +261,11 @@
                             </Border>
                             <Border x:Name="DisplayCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                                 <StackPanel Grid.IsSharedSizeScope="True">
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Audio" />
                                         <TextBlock x:Name="DisplayTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <StackPanel x:Name="BlueLightPanel">
+                                    <StackPanel x:Name="BlueLightPanel" Margin="0,8,0,0">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="130"/>
@@ -280,8 +278,7 @@
                                             <TextBlock x:Name="BlueLightValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
-                                    <Border x:Name="BrightnessDivider" Style="{StaticResource OptionDividerStyle}" Visibility="Collapsed" />
-                                    <StackPanel x:Name="BrightnessPanel">
+                                    <StackPanel x:Name="BrightnessPanel" Margin="0,8,0,0">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="130"/>
@@ -294,8 +291,7 @@
                                             <TextBlock x:Name="BrightnessValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
-                                    <Border x:Name="VolumeDivider" Style="{StaticResource OptionDividerStyle}" Visibility="Collapsed" />
-                                    <Grid x:Name="VolumePanel">
+                                    <Grid x:Name="VolumePanel" Margin="0,8,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="130"/>
                                             <ColumnDefinition Width="*"/>

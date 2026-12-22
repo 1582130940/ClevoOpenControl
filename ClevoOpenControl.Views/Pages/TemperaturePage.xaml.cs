@@ -327,7 +327,6 @@ public partial class TemperaturePage : UserControl
         bool gpuTemp = hasGpu && (caps.HasGpuTemperature || HasReading(s.GpuTemperatureC));
         bool vramTemp = caps.HasDiscreteGpu && !paused && HasReading(s.GpuMemoryTemperatureC);
         CpuCard.Visibility = VisibleIf(caps.HasCpuTemperature);
-        CpuCoreDivider.Visibility = VisibleIf(caps.HasCpuTemperature && _coreValues.Count > 0);
         GpuCard.Visibility = VisibleIf(gpuTemp || vramTemp || paused);
         GpuCoreTempRow.Visibility = VisibleIf(gpuTemp || paused);
         GpuMemoryTempRow.Visibility = VisibleIf(vramTemp);

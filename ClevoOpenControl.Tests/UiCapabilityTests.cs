@@ -28,6 +28,17 @@ internal static class UiCapabilityTests
             foreach (string code in new[] { "zh-TW", "zh-CN", "en" })
             {
                 loc.ApplyPreference(code);
+                var misc = new MiscPage();
+                misc.ApplyLanguage();
+                Layout(misc, 932);
+                double Top(FrameworkElement item) => item.TranslatePoint(new Point(), misc).Y;
+                var version = (TextBlock)misc.EcVersionLabel.Parent;
+                double above = Top(misc.FirmwareDivider) - Top(version) - version.ActualHeight;
+                double below = Top(misc.MappingTitle) - Top(misc.FirmwareDivider) - misc.FirmwareDivider.ActualHeight;
+                Check(above >= 10 && Math.Abs(above - below) <= 1 && misc.FirmwareTitle.FontSize == misc.MappingTitle.FontSize &&
+                    version.FontSize == misc.RemapNote.FontSize &&
+                    Math.Abs((Top(version) - Top(misc.FirmwareTitle)) - (Top(misc.RemapNote) - Top(misc.MappingTitle))) <= 1,
+                    "The refresh button changed the firmware title-to-value spacing");
                 Processor(caps);
                 Cooling(caps);
                 Display(caps);
@@ -110,30 +121,52 @@ internal static class UiCapabilityTests
             page.RenderBattery(new() { DeviceName = "Battery", UniqueId = "Example" });
             page.RenderChargeInfo(new() { IsReadOnly = true, StartPercent = 60, StopPercent = 80 });
             Layout(page, 480);
-            Check(!Shown(page.BatteryGauge) && !Shown(page.LevelBar) && Shown(page.BatteryIdentityDivider) &&
+            Check(!Shown(page.BatteryGauge) && !Shown(page.LevelBar) && Shown(page.BatteryIdentityRow) && Shown(page.BatterySerialRow) &&
                 Grid.GetColumnSpan(page.BatteryIdentityRow.Children[1]) == 3 && Grid.GetColumn(page.BatterySerialRow.Children[1]) == 0 &&
                 !Shown(page.ChargeApplyButton) && Shown(page.ChargeUnavailableText) && !Shown(page.ChargeOptionsPanel),
                 "Read-only charge, unknown percentage or sparse identity was not laid out correctly");
             caps.HasBatteryChargeMode = true;
             caps.HasReadOnlyChargeThresholds = false;
             page.RenderBattery(new() { Percent = 50 });
+            page.ChargeOptionsPanel.IsEnabled = false;
             page.RenderChargeInfo(new()
             {
                 Enabled = true,
                 StartPercent = 55,
                 StopPercent = 100,
-                AllowedStarts = [55, 70],
-                AllowedStops = [80, 100]
+                AllowedStarts = [55, 60, 70],
+                AllowedStops = [80, 90, 100]
             });
+            page.ChargeOptionsPanel.IsEnabled = true;
+            Rect ThresholdBounds(ComboBox combo)
+            {
+                var bounds = new Rect(combo.TranslatePoint(new Point(), page.RbCustom), combo.RenderSize);
+                Check(page.RbCustom.IsAncestorOf(combo) && new Rect(new Point(), page.RbCustom.RenderSize).Contains(bounds) &&
+                    bounds.Width >= 90 && bounds.Height > 0 && combo.IsEnabled && combo.IsHitTestVisible && combo.Focusable && combo.IsTabStop,
+                    "Charge threshold is outside Custom, clipped or inaccessible");
+                return bounds;
+            }
             Layout(page, 480);
-            Check(Shown(page.BatteryGauge) && !Shown(page.BatteryIdentityDivider) && Shown(page.CustomPanel) &&
-                page.CustomStartCombo.ActualWidth >= 90 && page.CustomStopCombo.ActualWidth >= 90 && page.CustomStopCombo.IsEnabled,
-                "Narrow charge thresholds are clipped or disabled");
+            Check(Shown(page.BatteryGauge) && !Shown(page.BatteryIdentityRow) && !Shown(page.BatterySerialRow) &&
+                page.RbCustom.IsChecked == true && Equals(page.CustomStartCombo.SelectedItem, 55) && Equals(page.CustomStopCombo.SelectedItem, 100),
+                "Custom charge readback was overwritten");
+            Check(ThresholdBounds(page.CustomStartCombo).Bottom <= ThresholdBounds(page.CustomStopCombo).Top,
+                "Narrow thresholds must stack inside Custom");
+            page.CustomStartCombo.SelectedItem = 60;
+            page.CustomStopCombo.SelectedItem = 90;
             page.RbMaximum.IsChecked = true;
             Layout(page, 480);
-            Check(!Shown(page.CustomPanel), "Inactive custom thresholds still take space");
+            Check(Shown(page.CustomPanel) && !page.CustomPanel.IsHitTestVisible && !page.CustomStartCombo.IsEnabled &&
+                !page.CustomStopCombo.IsEnabled && page.RbCustom.IsEnabled, "Inactive thresholds must leave the Custom button selectable");
+            page.RbRecommended.IsChecked = true;
             page.RbCustom.IsChecked = true;
-            Check(Shown(page.CustomPanel) && Equals(page.CustomStopCombo.SelectedItem, 100), "Charge draft did not survive selection");
+            Layout(page, 992);
+            Check(ThresholdBounds(page.CustomStartCombo).Right <= ThresholdBounds(page.CustomStopCombo).Left &&
+                Equals(page.CustomStartCombo.SelectedItem, 60) && Equals(page.CustomStopCombo.SelectedItem, 90),
+                "Charge draft did not survive mode changes and wide layout");
+            page.RenderChargeInfo(new() { AllowedStarts = [55] });
+            Check(!page.RbCustom.IsEnabled && !page.RbRecommended.IsEnabled && !page.CustomStartCombo.IsEnabled,
+                "Missing stop thresholds left charge editors enabled");
             page.RenderChargeInfo(null);
             Layout(page, 480);
             Check(!Shown(page.ChargeApplyButton) && !Shown(page.ChargeOptionsPanel), "Failed charge read retained editable options");

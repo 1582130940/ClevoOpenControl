@@ -144,8 +144,6 @@ public partial class BatteryPage : UserControl
         }
         if (!IsLoaded || request.IsCancellationRequested || _requests.IsBusy) return;
         ChargeOptionsPanel.IsEnabled = true;
-        // RbCustom inherits the disabled state while the request is in flight.
-        UpdateCustomPanelState();
         UpdateChargeApplyState();
     }
 
@@ -236,7 +234,6 @@ public partial class BatteryPage : UserControl
             BatteryHealthRow.Visibility = Visibility.Collapsed;
             BatteryCycleRow.Visibility = Visibility.Collapsed;
             BatteryElectricalRow.Visibility = Visibility.Collapsed;
-            BatteryIdentityDivider.Visibility = Visibility.Collapsed;
             BatteryIdentityRow.Visibility = Visibility.Collapsed;
             BatterySerialRow.Visibility = Visibility.Collapsed;
             return;
@@ -299,8 +296,6 @@ public partial class BatteryPage : UserControl
         BatterySerialValue.Text = hasSerial ? info.SerialNumber!.Trim() : loc["Common.Dash"];
         BatteryUniqueIdValue.Text = hasUniqueId ? info.UniqueId!.Trim() : loc["Common.Dash"];
         SetDetailRow(BatterySerialRow, hasSerial, hasUniqueId);
-        BatteryIdentityDivider.Visibility = hasManufacturer || hasDeviceName || hasSerial || hasUniqueId
-            ? Visibility.Visible : Visibility.Collapsed;
 
         string? chemistryText = FormatBatteryChemistry(info, loc);
         bool hasChemistry = chemistryText is not null;
@@ -440,21 +435,12 @@ public partial class BatteryPage : UserControl
             RbCustom.IsEnabled = starts.Count > 0 && stops.Count > 0;
             var hasRecommended = starts.Contains(70) && stops.Contains(80);
             RbRecommended.IsEnabled = hasRecommended;
-            UpdateCustomPanelState();
         }
         finally
         {
             _loading = false;
             UpdateChargeApplyState();
         }
-    }
-
-    private void UpdateCustomPanelState()
-    {
-        if (CustomPanel is null) return;
-        bool enabled = RbCustom.IsChecked == true && RbCustom.IsEnabled;
-        CustomPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        CustomPanel.IsEnabled = enabled;
     }
 
     private void UpdateChargeApplyState()
@@ -490,13 +476,13 @@ public partial class BatteryPage : UserControl
 
     private void ChargeMode_Checked(object sender, RoutedEventArgs e)
     {
-        UpdateCustomPanelState();
-        if (!_loading) UpdateChargeApplyState();
+        // The embedded ComboBox template's drop-down toggle also raises Checked.
+        if (!_loading && ReferenceEquals(e.OriginalSource, sender)) UpdateChargeApplyState();
     }
 
     private void CustomThreshold_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || RbCustom.IsChecked != true || !CustomPanel.IsEnabled) return;
         if (CustomStartCombo.SelectedItem is int start && CustomStopCombo.SelectedItem is int stop && start >= stop)
         {
             // Keep stop above start if the user picks an invalid pair.
