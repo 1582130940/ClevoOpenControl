@@ -1,3 +1,8 @@
+## 0.0.5.27
+- Improved keyboard focus visuals, accessibility labels, and disabled-control hints across pages and dialogs.
+- Importing fan curves now loads them into the editor for review before writing to hardware; exporting saves the currently displayed curve.
+- Previewing OSD no longer implicitly enables it, opacity saves after interaction finishes, and ACPI device errors are distinguished from unknown driver versions.
+
 ## 0.0.5.26
 - Refined typography with regular weight for numeric inputs and metadata, crisp ClearType rendering, and slightly enlarged default window sizes.
 - Removed trailing ellipses from fan curve import/export buttons.
@@ -439,7 +444,7 @@
 - Added the localized setup helper, memory and NPU telemetry, per-key RGB, color picker, Fn page and system info.
 
 ## 0.0.0.8
-- Switched to GPLv3, fixed hardware protocols, added PawnIO CPU telemetry and import cleanup.
+- Switched to GPLv3, fixed hardware protocols, added PawnIO CPU telemetry, import and cleanup.
 
 ## 0.0.0.7
 - Improved capability probing, keyboard and light bar previews, GPU state and Control Center shield.

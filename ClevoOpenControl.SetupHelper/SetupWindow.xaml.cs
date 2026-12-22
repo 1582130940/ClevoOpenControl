@@ -3,6 +3,8 @@
 
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
+using ClevoOpenControl.Controls;
 
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
 
@@ -11,6 +13,7 @@ namespace ClevoOpenControl.SetupHelper;
 public partial class SetupWindow : FluentWindow
 {
     private readonly SetupOptions _options;
+    private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private bool _running;
     private int _exitCode;
     private string _lastLog = string.Empty;
@@ -20,6 +23,13 @@ public partial class SetupWindow : FluentWindow
     {
         _options = options;
         InitializeComponent();
+        DialogPlacement.Prepare(this);
+        _copyResetTimer.Tick += (_, _) =>
+        {
+            _copyResetTimer.Stop();
+            CopyLogButton.Content = SetupText.T("CopyLog");
+        };
+        Closed += (_, _) => _copyResetTimer.Stop();
         ApplyTexts();
         Loaded += async (_, _) => await RunAsync();
     }
@@ -38,6 +48,7 @@ public partial class SetupWindow : FluentWindow
         AcpiTitle.Text = SetupText.T("AcpiTitle");
         RerunButton.Content = SetupText.T("Rerun");
         CloseButton.Content = SetupText.T("Close");
+        DialogTitleBar.CloseDisabledToolTip = SetupText.T("ClosingBlocked");
         CopyLogButton.Content = SetupText.T("CopyLog");
         SetInfo(AdminBar, true,
             SetupEngine.IsAdministrator() ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning,
@@ -59,8 +70,12 @@ public partial class SetupWindow : FluentWindow
         _running = true;
         _exitCode = 0;
         _rebootRequired = false;
+        _copyResetTimer.Stop();
+        CopyLogButton.Content = SetupText.T("CopyLog");
         RerunButton.IsEnabled = false;
         CloseButton.IsEnabled = false;
+        CloseButton.ToolTip = SetupText.T("ClosingBlocked");
+        DialogTitleBar.CloseEnabled = false;
         ActivityBar.Visibility = Visibility.Visible;
         ActivityBar.IsIndeterminate = true;
         SetStatus(ComponentGlyph, ComponentStatusText, null, SetupText.T("Ready"));
@@ -87,6 +102,8 @@ public partial class SetupWindow : FluentWindow
             ActivityBar.Visibility = Visibility.Collapsed;
             RerunButton.IsEnabled = true;
             CloseButton.IsEnabled = true;
+            CloseButton.ToolTip = null;
+            DialogTitleBar.CloseEnabled = true;
             if (_exitCode == 0 && _rebootRequired)
             {
                 SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
@@ -151,12 +168,19 @@ public partial class SetupWindow : FluentWindow
 
     private void CopyLogButton_Click(object sender, RoutedEventArgs e)
     {
+        string text = LogBox.Text;
+        if (string.IsNullOrEmpty(text)) return;
         try
         {
-            if (!string.IsNullOrEmpty(LogBox.Text)) Clipboard.SetText(LogBox.Text);
-            CopyLogButton.Content = SetupText.T("Copied");
+            Clipboard.SetText(text);
         }
-        catch { }
+        catch
+        {
+            return;
+        }
+        CopyLogButton.Content = SetupText.T("Copied");
+        _copyResetTimer.Stop();
+        _copyResetTimer.Start();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
