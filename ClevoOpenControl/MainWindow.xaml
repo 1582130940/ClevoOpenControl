@@ -45,11 +45,11 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                 <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
                         Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
-                        Click="CcWarningButton_Click" FocusVisualStyle="{x:Null}" />
+                        Click="CcWarningButton_Click" />
                 <Button x:Name="ModelPill" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center"
                         Background="{DynamicResource ControlFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                        Cursor="Hand" Click="ModelPill_Click" FocusVisualStyle="{x:Null}"
+                        Cursor="Hand" Click="ModelPill_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}"
                         AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
@@ -67,9 +67,6 @@
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
                                 </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
-                                </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Button.Template>
@@ -77,16 +74,16 @@
                                VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
                 </Button>
                 <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
-                        Click="ThemeButton_Click" FocusVisualStyle="{x:Null}" />
+                        Click="ThemeButton_Click" />
             </StackPanel>
 
             <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
                 <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE921;"
-                        Click="MinimizeButton_Click" FocusVisualStyle="{x:Null}" />
+                        Click="MinimizeButton_Click" />
                 <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE922;"
-                        Click="MaximizeButton_Click" FocusVisualStyle="{x:Null}" />
+                        Click="MaximizeButton_Click" />
                 <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
-                        Click="CloseButton_Click" FocusVisualStyle="{x:Null}" />
+                        Click="CloseButton_Click" />
             </StackPanel>
 
         </Grid>

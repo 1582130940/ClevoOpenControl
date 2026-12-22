@@ -183,7 +183,7 @@
                                     <controls:CardHeaderControl x:Name="FanOffsetHeader" IconKind="Sliders" VerticalAlignment="Center" />
                                     <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
                                                      ToolTipService.ShowOnDisabled="True"
-                                                     Click="FanOffsetToggle_Click" FocusVisualStyle="{x:Null}" />
+                                                     Click="FanOffsetToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                                 </Grid>
                                 <Grid x:Name="FanOffsetEditor" Margin="0,8,0,0" IsEnabled="False">
                                     <Grid.ColumnDefinitions>
@@ -211,7 +211,7 @@
                                 <controls:CardHeaderControl x:Name="ActiveFanHeader" IconKind="Activity" VerticalAlignment="Center" />
                                 <ui:ToggleSwitch x:Name="ActiveFanToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
                                                  ToolTipService.ShowOnDisabled="True"
-                                                 Click="ActiveFanToggle_Click" FocusVisualStyle="{x:Null}" />
+                                                 Click="ActiveFanToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                             </Grid>
                         </Border>
                     </StackPanel>
@@ -228,7 +228,7 @@
                                                          Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
                                                          Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
                                     <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center"
-                                                     Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                                                     Click="NoiselessToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" ToolTipService.ShowOnDisabled="True" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -244,7 +244,7 @@
                                                          Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
                                                          Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
                                     <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center"
-                                                     Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                                                     Click="TurboFanToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" ToolTipService.ShowOnDisabled="True" />
                                 </StackPanel>
                             </Grid>
                         </Border>

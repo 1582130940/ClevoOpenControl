@@ -115,7 +115,7 @@
                         <TextBlock x:Name="TemperatureTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <ComboBox x:Name="TemperatureTrendRangeCombo" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
                                   Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
-                        <ui:ToggleSwitch x:Name="TemperatureTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
+                        <ui:ToggleSwitch x:Name="TemperatureTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                     </Grid>
                     <StackPanel x:Name="TemperatureTrendBody" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">

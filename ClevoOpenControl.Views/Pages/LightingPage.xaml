@@ -240,7 +240,7 @@
                             </DockPanel>
                             <ui:ToggleSwitch x:Name="SleepToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=SleepTitle}"
-                                             FocusVisualStyle="{x:Null}" />
+                                             FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <TextBlock x:Name="SleepNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>

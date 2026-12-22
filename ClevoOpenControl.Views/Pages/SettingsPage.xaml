@@ -43,14 +43,14 @@
                             <TextBlock x:Name="VramClockLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="VramClockEffectiveToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=VramClockLabel}"
-                                             Click="VramClockEffectiveToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="VramClockEffectiveToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <Grid x:Name="GpuSensorEnhancementRow" Visibility="Collapsed" MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="GpuSensorEnhancementLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="GpuSensorEnhancementToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=GpuSensorEnhancementLabel}"
-                                             Click="GpuSensorEnhancementToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="GpuSensorEnhancementToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -73,21 +73,21 @@
                             <TextBlock x:Name="CloseToTrayLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="CloseToTrayToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=CloseToTrayLabel}"
-                                             Click="CloseToTrayToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="CloseToTrayToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="TrayStatusLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="TrayStatusToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=TrayStatusLabel}"
-                                             Click="TrayStatusToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="TrayStatusToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoStartLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=AutoStartLabel}"
-                                             Click="AutoStartToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="AutoStartToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -104,7 +104,7 @@
                             <TextBlock x:Name="AutoUpdateLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ui:ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=AutoUpdateLabel}"
-                                             Click="AutoUpdateToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="AutoUpdateToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
@@ -137,7 +137,7 @@
                                 <ui:Button x:Name="OsdPreviewButton" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
                                 <ui:ToggleSwitch x:Name="OsdToggle" VerticalAlignment="Center"
                                                  AutomationProperties.LabeledBy="{Binding ElementName=OsdEnableLabel}"
-                                                 Click="OsdToggle_Click" FocusVisualStyle="{x:Null}" />
+                                                 Click="OsdToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                             </StackPanel>
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
@@ -174,7 +174,7 @@
                             <ui:ToggleSwitch x:Name="CcShieldToggle" Grid.Column="1" VerticalAlignment="Center"
                                              AutomationProperties.LabeledBy="{Binding ElementName=CcShieldLabel}"
                                              ToolTipService.ShowOnDisabled="True"
-                                             Click="CcShieldToggle_Click" FocusVisualStyle="{x:Null}" />
+                                             Click="CcShieldToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                         </Grid>
                         <UniformGrid Rows="1" HorizontalAlignment="Left">
                             <ui:Button x:Name="ImportCcButton" Style="{StaticResource AppButtonStyle}" IsEnabled="False"

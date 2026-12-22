@@ -242,7 +242,7 @@
                                     <TextBlock x:Name="PStateStatus" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <ui:ToggleSwitch x:Name="PStateToggle" Grid.Column="1" Style="{StaticResource ProcessorSwitch}" VerticalAlignment="Center" IsEnabled="False" IsChecked="{x:Null}"
-                                                 Click="PStateToggle_Click" FocusVisualStyle="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=PStateTitle}"
+                                                 Click="PStateToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" AutomationProperties.LabeledBy="{Binding ElementName=PStateTitle}"
                                                  AutomationProperties.HelpText="{Binding Text, ElementName=PStateStatus}" />
                             </Grid>
                             <Border x:Name="CpuFeatureFirstDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
@@ -283,7 +283,7 @@
                                     <TextBlock x:Name="HagsLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
-                                <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}"
+                                <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}"
                                                  AutomationProperties.LabeledBy="{Binding ElementName=HagsLabel}"
                                                  AutomationProperties.HelpText="{Binding Text, ElementName=HagsDesc}" />
                             </Grid>
@@ -302,7 +302,7 @@
                                                 </StackPanel>
                                                 <ui:ToggleSwitch x:Name="CoreUnparkToggle" Grid.Column="1" Style="{StaticResource ProcessorSwitch}" VerticalAlignment="Center"
                                                                  IsEnabled="{Binding Reading.Editable, FallbackValue=False}" IsChecked="{Binding Reading.Preset, Mode=OneWay}"
-                                                                 Click="CoreUnparkToggle_Click" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Caption}"
+                                                                 Click="CoreUnparkToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" AutomationProperties.Name="{Binding Caption}"
                                                                  AutomationProperties.HelpText="{Binding Status}" />
                                             </Grid>
                                         </DataTemplate>
@@ -366,7 +366,7 @@
                             <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <ComboBox x:Name="PowerTrendRangeCombo" Visibility="{Binding Visibility, ElementName=PowerTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
                                       AutomationProperties.LabeledBy="{Binding ElementName=PowerTrendToggleLabel}" />
-                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}"
+                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}"
                                              AutomationProperties.LabeledBy="{Binding ElementName=PowerTrendToggleLabel}" />
                         </Grid>
                         <StackPanel x:Name="PowerTrendBody" Margin="0,8,0,0">

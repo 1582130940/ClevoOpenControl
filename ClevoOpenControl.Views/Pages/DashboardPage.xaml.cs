@@ -1049,7 +1049,7 @@ public partial class DashboardPage : UserControl
         {
             IsChecked = initial,
             VerticalAlignment = VerticalAlignment.Center,
-            FocusVisualStyle = null,
+            FocusVisualStyle = TryFindResource("AppFocusVisualStyle") as Style,
             OnContent = string.Empty,
             OffContent = string.Empty,
         };

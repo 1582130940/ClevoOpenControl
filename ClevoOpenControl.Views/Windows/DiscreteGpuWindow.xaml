@@ -62,7 +62,7 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="False" Click="AutoRefreshToggle_Click"
                                                  AutomationProperties.Name="{Binding Text, ElementName=AutoRefreshLabel}"
-                                                 VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
+                                                 VerticalAlignment="Center" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                                 <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
                             </StackPanel>
                             <ui:Button x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />

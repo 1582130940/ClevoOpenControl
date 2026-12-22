@@ -370,7 +370,7 @@
                                         </TextBlock>
                                         <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center"
                                                          AutomationProperties.LabeledBy="{Binding ElementName=VolumeLabel}"
-                                                         Click="MuteToggle_Click" FocusVisualStyle="{x:Null}" />
+                                                         Click="MuteToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
