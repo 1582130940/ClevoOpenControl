@@ -79,8 +79,8 @@ public partial class SystemInfoWindow : FluentWindow
             Add("SysInfo.BoardSerial", boardSerial);
         Add("SysInfo.Uuid", info.Uuid);
 
-        // Only show a board row when it adds information not already covered by model/manufacturer.
-        string boardProduct = Clean(info.BoardProduct);
+        // A generic BIOS may deliberately expose an OEM placeholder. Preserve its actual product string.
+        string boardProduct = info.BoardProduct?.Trim() ?? string.Empty;
         string boardManufacturer = Clean(info.BoardManufacturer);
         bool boardProductDiffers = boardProduct.Length > 0 && !boardProduct.Equals(model, StringComparison.OrdinalIgnoreCase);
         bool boardVendorDiffers = boardManufacturer.Length > 0 && !boardManufacturer.Equals(manufacturer, StringComparison.OrdinalIgnoreCase);
@@ -89,7 +89,7 @@ public partial class SystemInfoWindow : FluentWindow
             var parts = new List<string>();
             if (boardVendorDiffers) parts.Add(boardManufacturer);
             if (boardProductDiffers) parts.Add(boardProduct);
-            Add("SysInfo.Board", string.Join(" / ", parts));
+            entries.Add((loc["SysInfo.Board"], string.Join(" / ", parts)));
         }
 
         Add("SysInfo.Os", FormatOsVersion(info, loc));

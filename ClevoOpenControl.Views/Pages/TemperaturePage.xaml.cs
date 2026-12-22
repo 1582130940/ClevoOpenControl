@@ -292,7 +292,14 @@ public partial class TemperaturePage : UserControl
     private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     private static bool HasReading(double? value) => value.HasValue && double.IsFinite(value.Value);
 
-    internal static string CleanModelName(string? name)
+    // A nonblank baseboard product is firmware data, even when the OEM left a placeholder.
+    internal static string BoardCaption(string? product, bool safeMode)
+    {
+        if (string.IsNullOrWhiteSpace(product)) return string.Empty;
+        return safeMode ? SafeModeData.BoardName : product.Trim();
+    }
+
+    private static string CleanModelName(string? name)
     {
         string value = name?.Trim() ?? string.Empty;
         return value.ToUpperInvariant() switch
@@ -304,11 +311,10 @@ public partial class TemperaturePage : UserControl
         };
     }
 
-    private static void ShowModel(TextBlock caption, string text, string? note = null)
+    private static void ShowModel(TextBlock caption, string text)
     {
         caption.Text = text;
         caption.Visibility = VisibleIf(text.Length != 0);
-        caption.ToolTip = text.Length == 0 ? null : note is null ? text : $"{text}\n{note}";
     }
 
     private void UpdateValues(TelemetrySnapshot s)
@@ -360,8 +366,7 @@ public partial class TemperaturePage : UserControl
         bool safe = AppEnvironment.IsSafeMode || caps.IsSafeMode;
         // BoardName is the already-probed baseboard product. Neither the notebook model nor
         // the vendor alone identifies a board, and a name is not evidence of a PCH sensor.
-        string board = caps.HasPchTemperature ? CleanModelName(caps.BoardName) : string.Empty;
-        ShowModel(BoardNameText, safe && board.Length != 0 ? SafeModeData.BoardName : board);
+        ShowModel(BoardNameText, caps.HasPchTemperature ? BoardCaption(caps.BoardName, safe) : string.Empty);
         string cpu = CleanModelName(s.CpuName);
         if (cpu.Length == 0) cpu = CleanModelName(caps.CpuName);
         ShowModel(CpuNameText, safe ? SafeModeData.CpuName : cpu);
@@ -373,8 +378,8 @@ public partial class TemperaturePage : UserControl
             string state = loc[s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled"];
             gpu = gpu.Length == 0 ? state : $"{gpu} · {state}";
         }
-        GpuNameText.TextWrapping = paused ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        ShowModel(GpuNameText, hasGpu ? gpu : string.Empty, paused ? loc["Gpu.State.PollingPausedTip"] : null);
+        ShowModel(GpuNameText, hasGpu ? gpu : string.Empty);
+        GpuNameText.ToolTip = paused && s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null;
     }
 
     private static string FormatTemp(double? temp, LocalizationService loc)

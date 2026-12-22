@@ -59,6 +59,23 @@ internal static class UiLightingTemperatureTests
         state.LightBarEffect = LightBarEffect.Random;
         state.LightBarBrightness = 0;
         void Bind() => page.ShowSnapshot(new LightingHardwareSnapshot(settings));
+        void CheckSections(int width)
+        {
+            Layout(page, width);
+            // Only count card-level dividers; the keyboard picker owns its own internal divider.
+            var style = (Style)page.FindResource("SectionDividerStyle");
+            void CheckCard(Border card, TextBlock summary, FrameworkElement firstControl, int expected)
+            {
+                if (!Shown(card)) return;
+                var lines = ((Panel)card.Child).Children.OfType<Border>().Where(b => Shown(b) && b.Style == style).ToArray();
+                double Top(FrameworkElement item) => item.TranslatePoint(new Point(), card).Y;
+                Check(lines.Length == expected && lines[0].ActualWidth > 0 && lines[0].ActualHeight > 0 &&
+                    Top(summary) + summary.ActualHeight <= Top(lines[0]) && Top(lines[0]) + lines[0].ActualHeight <= Top(firstControl),
+                    $"{card.Name}: missing summary divider or orphaned section divider");
+            }
+            CheckCard(page.KeyboardCard, page.KeyboardSummary, page.BrightnessPanel, Shown(page.EffectPanel) ? 3 : 2);
+            CheckCard(page.LightBarCard, page.LightBarSummary, page.LightBarPresetTitle, Shown(page.LightBarPalettePanel) ? 4 : 3);
+        }
         void Levels(int keyboard, int bar)
         {
             Check(page.KeyboardOffButton.IsEnabled == (keyboard > 0) && page.LightBarOffButton.IsEnabled == (bar > 0) &&
@@ -81,9 +98,13 @@ internal static class UiLightingTemperatureTests
         Levels(3, 4);
         page.ShowAppliedBar();
         Levels(3, 0);
-        Layout(page, 992);
+        CheckSections(992);
         Check(Shown(page.VariantPanel) && !Shown(page.ColorEditorPanel) && !Shown(page.LightBarColorHeader) &&
             !Shown(page.LightBarPalettePanel), "Rebinding a random variant exposed a palette");
+        state.BreatheCustom = true;
+        Bind();
+        CheckSections(480);
+        Check(Shown(page.VariantPanel) && Shown(page.ColorEditorPanel) && !Shown(page.PerKeyPanel), "Custom breathe editor");
 
         settings.LastLitKeyboard = state.Clone();
         settings.LastLitLightBar = new LightBarSnapshot { Brightness = 2 };
@@ -101,7 +122,9 @@ internal static class UiLightingTemperatureTests
         state.LightBarBrightness = 2;
         Bind();
         Levels(3, 2);
-        Layout(page, 480);
+        Check(page.KeyboardSummary.Text.Split(AppServices.Loc["Lighting.Effect.PerKey"]).Length == 2,
+            "The per-key effect name must appear only once in the summary");
+        CheckSections(480);
 
         caps.KeyboardBackend = KeyboardBackend.WhiteOnly;
         foreach (int maximum in new[] { 2, 5 })
@@ -111,6 +134,7 @@ internal static class UiLightingTemperatureTests
             Levels(maximum, 2);
             page.BrightnessSlider.Value = 0;
             Levels(0, 2);
+            CheckSections(992);
             Check(!Shown(page.SpeedPanel) && !Shown(page.EffectPanel) && !Shown(page.PerKeyPanel) && !Shown(page.ColorEditorPanel) &&
                 !Shown(page.SleepTimerCard) && Grid.GetColumnSpan(page.BrightnessPanel) == 3, "White keyboard has RGB controls");
         }
@@ -118,19 +142,27 @@ internal static class UiLightingTemperatureTests
         caps.HasLegacyRgbEffects = false;
         caps.KeyboardBackend = KeyboardBackend.LegacySingleZone;
         Bind();
+        CheckSections(480);
         Check(Shown(page.ColorEditorPanel) && !Shown(page.ZoneEditPanel) && !Shown(page.SpeedPanel), "Single-zone editor");
         caps.HasLightBar = false;
         caps.KeyboardBackend = KeyboardBackend.MultiZone;
         caps.MultiZoneCount = 6;
         Bind();
+        CheckSections(992);
         Check(Shown(page.ZoneEditPanel) && page.ZoneSwatchesPanel.Children.Count == 6 && Shown(page.ZoneFillAllButton) &&
             !Shown(page.LightBarCard) && !page.LightBarOffButton.IsEnabled, "Six-zone keyboard without a bar");
         caps.KeyboardBackend = KeyboardBackend.PerKey;
         caps.HasPerKeyCustomColors = false;
         caps.HasLightBar = true;
+        state.LightBarEffect = LightBarEffect.Random;
         Bind();
+        CheckSections(480);
         Check(!Shown(page.KeyboardCard) && !Shown(page.SleepTimerCard) && !page.KeyboardOffButton.IsEnabled &&
             page.LightBarOffButton.IsEnabled, "Unconfirmed per-key hardware must not hide the bar");
+        caps.HasLightBar = false;
+        Bind();
+        Layout(page, 480);
+        Check(page.LightingPanel.DesiredSize.Height == 0, "Inactive lighting sections must not reserve space");
     }
 
     private static void Temperatures(HardwareCapabilities caps)
@@ -163,24 +195,40 @@ internal static class UiLightingTemperatureTests
         s.MemoryModules = [new()];
         s.Disks = [new()];
         page.UpdateTelemetry(s);
-        Check(Shown(page.BoardCard) && page.BoardNameText.Text == SafeModeData.BoardName && Equals(page.BoardNameText.ToolTip, SafeModeData.BoardName) &&
+        Check(Shown(page.BoardCard) && page.BoardNameText.Text == SafeModeData.BoardName &&
             page.CpuNameText.Text == SafeModeData.CpuName && page.GpuNameText.Text == SafeModeData.GpuName &&
             page.BoardTempValue.Text == AppServices.Loc["Common.NotAvailable"], "Unsafe model or invented PCH reading");
+        foreach (var caption in new[] { page.CpuNameText, page.GpuNameText, page.BoardNameText })
+            Check(Shown(caption) && caption.TextWrapping == TextWrapping.Wrap && caption.ToolTip is null,
+                $"{caption.Name} should show the full model without a duplicate tooltip");
         Check(Shown(page.GpuMemoryTempRow) && Shown(page.CpuCoreDivider) && Shown(page.TrendGpuFanItem) &&
             Cell(page.MemoryRowsPanel, 0).Text == AppServices.Loc.Format("Temperature.MemoryModule", 1) &&
             Cell(page.DiskRowsPanel, 1).Text == AppServices.Loc["Common.NotAvailable"], "Device rows must not borrow aggregate values");
-        foreach (string missing in new[] { "", "—", " unknown ", "Default string", "To Be Filled By O.E.M." })
+        foreach (string product in new[] { "X123-AB", "Default String", "To Be Filled By O.E.M.", "Unknown", "—" })
+        {
+            caps.BoardName = $"  {product}  ";
+            Check(TemperaturePage.BoardCaption(caps.BoardName, safeMode: false) == product, "Firmware product was replaced or hidden");
+            page.UpdateTelemetry(s);
+            Check(Shown(page.BoardNameText) && page.BoardNameText.Text == SafeModeData.BoardName && page.BoardNameText.ToolTip is null,
+                "Reported board product was not masked");
+        }
+        foreach (string missing in new[] { "", "  " })
         {
             caps.BoardName = missing;
             page.UpdateTelemetry(s);
-            Check(!Shown(page.BoardNameText) && page.BoardNameText.ToolTip is null && Shown(page.BoardCard), "Fake board identity");
+            Check(!Shown(page.BoardNameText) && page.BoardNameText.Text.Length == 0 && Shown(page.BoardCard),
+                "Missing board product must not use the vendor or notebook model, or hide the PCH sensor");
         }
-        Check(TemperaturePage.CleanModelName("  X123-AB  ") == "X123-AB", "Lost a valid board product");
         s.GpuPowerState = GpuPowerState.D3Sleep;
         s.Disks[0].Model = new string('W', 140);
         page.UpdateTelemetry(s);
         Check(!Shown(page.GpuMemoryTempRow) && page.GpuNameText.Text.Contains(AppServices.Loc["Gpu.State.D3"]) &&
+            Equals(page.GpuNameText.ToolTip, AppServices.Loc["Gpu.State.PollingPausedTip"]) &&
             Equals(Cell(page.DiskRowsPanel, 0).ToolTip, s.Disks[0].Model), "Sleep state or long drive label lost");
+        s.GpuPowerState = GpuPowerState.Disabled;
+        page.UpdateTelemetry(s);
+        Check(page.GpuNameText.Text.Contains(AppServices.Loc["Gpu.State.Disabled"]) && page.GpuNameText.ToolTip is null,
+            "Disabled GPU retained a sleep tooltip");
         foreach (int width in new[] { 480, 932, 1580 })
         {
             Layout(page, width);

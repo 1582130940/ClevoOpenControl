@@ -29,7 +29,7 @@
                             <controls:KeyboardLightingPreview x:Name="KeyboardPreview" />
                         </Border>
                         <TextBlock x:Name="KeyboardSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -116,6 +116,7 @@
                             <controls:LightBarPreview x:Name="LightBarPreviewControl" Height="62" />
                         </Border>
                         <TextBlock x:Name="LightBarSummary" Style="{StaticResource CaptionTextStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,0,0,8" />
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

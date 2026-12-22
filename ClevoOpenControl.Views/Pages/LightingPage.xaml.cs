@@ -475,7 +475,7 @@ public partial class LightingPage : UserControl
         KeyboardPreview.SetPerKeyEditing(PerKey ? _keyboard.PerKeyColors : null, color, colors.Painting);
         KeyboardPreview.UpdatePreview(_keyboard.Effect, color, _keyboard.Brightness, _keyboard.Speed, PerKey, colors.CustomVariant == false);
         string colorPart = colors.Zones && ZoneCount > 1 ? string.Format(loc["Lighting.SummaryZones"], ZoneCount) :
-            colors.Painting ? loc[_keyboard.Effect == KeyboardEffect.Blink ? "Lighting.Variant.Custom" : "Lighting.Effect.PerKey"] :
+            colors.Painting ? (_keyboard.Effect == KeyboardEffect.Blink ? loc["Lighting.Variant.Custom"] : string.Empty) :
             colors.CustomVariant == false ? loc["Lighting.Variant.Random"] :
             colors.KeyboardColor ? AppEnvironment.HexColor(color) : string.Empty;
         if (!HasEffects)
