@@ -60,6 +60,7 @@ no logs or user data. Both original driver packages ship unchanged, regardless o
   packages older than the current binding qualify. Windows can refuse removal; setup does not force it,
   uninstall devices or disable Windows Update.
 - Applies the selected elevated logon task preference once per install or upgrade.
+- Records an installation ID for the next profile check. Setup does not reset fan mode or apply power policies.
 - Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`; in-place updates keep settings and trend history.
 
 The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
