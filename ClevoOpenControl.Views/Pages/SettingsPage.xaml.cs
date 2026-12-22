@@ -364,7 +364,7 @@ public partial class SettingsPage : UserControl
             UpdateStatusText.Text = loc["Settings.UpdateNeverChecked"];
             UpdateStatusText.ToolTip = null;
         }
-        OpenUpdateButton.IsEnabled = hasUpdate;
+        OpenUpdateButton.ToolTip = ReleasePageUrl;
     }
 
     private void SyncThemeSelection()
@@ -530,17 +530,15 @@ public partial class SettingsPage : UserControl
         finally
         {
             CheckUpdateButton.IsEnabled = true;
-            CheckUpdateButton.Content = loc["Settings.CheckUpdate"];
+            CheckUpdateButton.Content = loc["Settings.CheckUpdateNow"];
         }
     }
 
-    private void OpenUpdateButton_Click(object sender, RoutedEventArgs e)
-    {
-        string url = AppServices.Settings.Current.LastKnownUpdateUrl;
-        if (string.IsNullOrWhiteSpace(url)) url = AppServices.Updates.Cached?.ReleaseUrl ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(url)) url = AppEnvironment.ReleaseUrl;
-        AppEnvironment.OpenUrl(url);
-    }
+    private static string ReleasePageUrl => AppEnvironment.ResolveReleaseUrl(
+        AppServices.Settings.Current.LastKnownUpdateUrl, AppServices.Updates.Cached?.ReleaseUrl);
+
+    private void OpenUpdateButton_Click(object sender, RoutedEventArgs e) =>
+        AppEnvironment.OpenUrl(ReleasePageUrl);
 
     private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -714,13 +712,16 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private void OpenInstallButton_Click(object sender, RoutedEventArgs e) =>
-        AppEnvironment.OpenFolder(AppEnvironment.BaseDirectory);
+    private void OpenInstallButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!AppEnvironment.OpenFolder(AppEnvironment.InstallDirectory))
+            ShowResult(false, AppServices.Loc["Common.Failed"], AppEnvironment.InstallDirectory);
+    }
 
     private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
     {
-        try { Directory.CreateDirectory(AppEnvironment.LogDir); } catch { }
-        AppEnvironment.OpenFolder(AppEnvironment.LogDir);
+        if (!AppEnvironment.OpenFolder(AppEnvironment.LogDir, createIfMissing: true))
+            ShowResult(false, AppServices.Loc["Common.Failed"], AppEnvironment.LogDir);
     }
 
     private async void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
@@ -773,7 +774,7 @@ public partial class SettingsPage : UserControl
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];
         AutoUpdateToggle.ToolTip = loc["Settings.AutoUpdate.Desc"];
         UpdateIntervalLabel.Text = loc["Settings.UpdateInterval"];
-        CheckUpdateButton.Content = loc["Settings.CheckUpdateNow"];
+        CheckUpdateButton.Content = loc[CheckUpdateButton.IsEnabled ? "Settings.CheckUpdateNow" : "Common.Checking"];
         OpenUpdateButton.Content = loc["Settings.OpenRelease"];
         RefreshUpdateStatus();
         OsdTitle.Text = loc["Settings.Osd"];
@@ -800,6 +801,7 @@ public partial class SettingsPage : UserControl
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
+        OpenInstallButton.ToolTip = AppEnvironment.InstallDirectory;
         LogsTitle.Text = loc["Settings.Logs"];
         LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
