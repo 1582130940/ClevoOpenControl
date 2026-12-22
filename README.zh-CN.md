@@ -36,7 +36,7 @@ Clevo Open Control 是面向 Clevo 笔记本的开源控制面板，使用 .NET 
 | **电池** | **设置** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="电池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="设置" /> |
 | **浅色主题** | **托盘菜单 · OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/tray-zh-CN.png" width="57%" alt="托盘菜单" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
+| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/tray-zh-CN.png" width="48%" alt="托盘菜单" /> <img src="docs/screenshots/osd-zh-CN.png" width="48%" alt="OSD" /> |
 
 ## 目录
 

@@ -1,3 +1,7 @@
+## 0.0.5.26
+- Refined typography with regular weight for numeric inputs and metadata, crisp ClearType rendering, and slightly enlarged default window sizes.
+- Removed trailing ellipses from fan curve import/export buttons.
+
 ## 0.0.5.25
 - Preserved window size on language switch, separated GPU activity from adapter details, and kept readable internal display info visible when read-only.
 - Reordered fan curves above live fan readings and live power above power limit editors; separated Control Center profile import from cleanup.
