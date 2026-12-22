@@ -308,14 +308,14 @@ scripts\                      环境与构建脚本
 | [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | 原生内核编译工具链 |
 | [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent 控件、主题与弹窗 |
-| [NAudio.Wasapi](https://github.com/naudio/NAudio) | 22.0.0 | MIT | 音量与静音控制 |
+| [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | 音量与静音控制 |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 自启动任务 |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查询与回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 与只读 AMD 17h–1Ah 遥测 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 可选 GPU 传感器增强 |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 图标字体 |
-| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | 矢量线条图标 |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | 矢量线条图标，包含源自 Feather 的图标 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 是原样分发的厂商或上游

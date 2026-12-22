@@ -4,6 +4,8 @@
 - Cycle through seven colors in the Breathe preview. Keep the light bar palette visible and enable it only for Static.
 - Place the fan curve above live RPM and duty for up to four fans. Show live power before current limits and the editor.
 - Split Control Center import and cleanup, link directly to the bundled drivers and fix scrolling in long release notes.
+- Skip the file lock scan that could delay the installer window during an upgrade. Keep the normal COC exit and fan control handoff.
+- Update audio endpoint handling for volume and mute controls and release microphone devices after use.
 
 ## 0.0.5.24
 - Set core unparking independently for supported CPU classes. Remember verified 100% and 0% choices across updates and repairs.

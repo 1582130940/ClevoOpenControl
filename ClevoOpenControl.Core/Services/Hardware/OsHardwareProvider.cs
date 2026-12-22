@@ -294,7 +294,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
+            using var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
             return devices.Count > 0;
         }
         catch { return false; }
@@ -307,16 +307,19 @@ public sealed partial class OsHardwareProvider : IDisposable
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
-            if (devices.Count == 0) return false;
+            using var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
+            int count = devices.Count;
+            if (count == 0) return false;
             bool anyUnmuted = false;
-            foreach (var device in devices)
+            for (int i = 0; i < count; i++)
             {
+                using var device = devices[i];
                 try { if (!device.AudioEndpointVolume.Mute) anyUnmuted = true; } catch { }
             }
             bool target = anyUnmuted;
-            foreach (var device in devices)
+            for (int i = 0; i < count; i++)
             {
+                using var device = devices[i];
                 try { device.AudioEndpointVolume.Mute = target; } catch { }
             }
             muted = target;

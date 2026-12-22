@@ -21,7 +21,7 @@
     <InternalsVisibleTo Include="ClevoOpenControl.Tests" />
     <InternalsVisibleTo Include="ClevoOpenControl" />
     <PackageReference Include="System.Management" Version="11.0.1" />
-    <PackageReference Include="NAudio.Wasapi" Version="22.0.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <PackageReference Include="TaskScheduler" Version="2.12.2" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>

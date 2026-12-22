@@ -29,6 +29,7 @@
   <ItemGroup>
     <None Include="../drivers/DCHU/InsydeDCHU.dll" Link="DCHU/InsydeDCHU.dll"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../NOTICE.md" Link="NOTICE.md" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Assets\Lang\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\Changelog\*.md" CopyToOutputDirectory="PreserveNewest" Link="Changelog\%(Filename)%(Extension)" />
     <None Update="Assets\PawnIO\IntelPCHThermal.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelPCHThermal.bin" />
