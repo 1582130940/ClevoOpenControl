@@ -14,6 +14,7 @@
     <EmbeddedResource Include="..\drivers\AcpiBridge1\AcpiBridge1.Inf" LogicalName="AcpiBridge1.inf" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
+    <ProjectReference Include="..\ClevoOpenControl.Views\ClevoOpenControl.Views.csproj" />
     <!-- Read default visibility as XML, without constructing pages or running their handlers. -->
     <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\LightingPage.xaml" LogicalName="Preview.Lighting.xaml" />
     <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\DashboardPage.xaml" LogicalName="Preview.Dashboard.xaml" />
