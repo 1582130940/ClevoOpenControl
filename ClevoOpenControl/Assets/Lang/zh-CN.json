@@ -423,7 +423,7 @@
   "Power.Write.Restored": "{0}：更改失败，已恢复原值。",
   "Power.Write.Stale": "{0}：设置已变更，请刷新后再保存。",
   "Power.Write.NotWritten": "{0}：无法确认原设置或请求范围，未写入。",
-  "Power.StatusTitle": "当前功耗",
+  "Power.StatusTitle": "当前功耗限制",
   "Power.Title": "设置功耗限制",
   "Power.PlSource": "来源",
   "Power.PlTimeOptions": "可用秒数：{0}。留空不修改已保存的时间。",

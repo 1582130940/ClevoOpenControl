@@ -184,7 +184,6 @@ public partial class PowerPage : UserControl
         PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || caps.HasPowerReadings);
         PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
         LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings);
-        LivePowerCard.Margin = caps.HasPl1Pl2 ? new Thickness(0, 12, 0, 0) : default;
         PkgPowerRow.Visibility = VisibleIf(cpu);
         GpuPowerRow.Visibility = VisibleIf(gpu);
         TotalPowerRow.Visibility = VisibleIf(cpu && gpu);

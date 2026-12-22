@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -30,6 +31,7 @@ public partial class CoolingPage : UserControl
     private bool _softwareRunning;
     private bool _handedBack;
     private FanLayout _layout;
+    private AdaptiveCardPanel? _fanReadingsPanel;
     private Dictionary<int, FanCurve> _fanCurves = new();
     private int _selectedSlot;
     private int _missingCurves;
@@ -217,8 +219,25 @@ public partial class CoolingPage : UserControl
                 sample.HasRpm ? $"{sample.GetRpm(i)} RPM" : null, $"{sample.GetDuty(i)}%"))
             .ToArray();
         if (FanReadings.ItemsSource is FanReading[] previous && readings.SequenceEqual(previous)) return;
+        bool countChanged = readings.Length != FanReadings.Items.Count;
         FanReadings.ItemsSource = readings;
         FanReadingsCard.Visibility = readings.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (countChanged) UpdateFanReadingColumns();
+    }
+
+    private void FanReadingsPanel_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        _fanReadingsPanel = (AdaptiveCardPanel)sender;
+        UpdateFanReadingColumns();
+    }
+
+    // The reported slots can change without a resize. Keep four readings in pairs until all four fit.
+    private void UpdateFanReadingColumns()
+    {
+        if (_fanReadingsPanel is not { } panel) return;
+        int fit = AdaptiveCardPanel.ComputeColumnCount(panel.ActualWidth, panel.Spacing, panel.MinColumnWidth, 4);
+        panel.MaxColumns = FanReadings.Items.Count == 4 && fit < 4 ? 2 : 4;
     }
 
     private void ShowFanSelection()

@@ -101,20 +101,37 @@ internal static class UiCapabilityTests
         page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
         Check(page.EppRows.Items.Cast<ProcessorPolicyEditor>().Single().Caption == loc["Power.Policy.Processor"],
             "An unreadable topology must not invent a physical count");
+        void CheckPowerStack(params Border[] cards)
+        {
+            Layout(page, 932);
+            double gap = (double)page.FindResource("CardSpacing"), top = 0;
+            foreach (var card in cards)
+            {
+                Check(Shown(card) && card.ActualHeight > 0 && Math.Abs(card.TranslatePoint(new Point(), page.PowerGroup).Y - top) <= 1,
+                    $"Unexpected order or gap before {card.Name}");
+                top += card.ActualHeight + gap;
+            }
+            Check(Math.Abs(page.PowerGroup.ActualHeight - (top - gap)) <= 1, "Hidden power cards left trailing space");
+        }
         page.ShowPowerChannels(new() { HasCpuPower = true });
         page.ShowLivePower(new() { CpuPowerW = 21 });
+        CheckPowerStack(page.LivePowerCard);
         Check(Shown(page.LivePowerCard) && !Shown(page.PowerStatusCard) && !Shown(page.PlCard) &&
             Shown(page.PowerTrendCpuItem) && !Shown(page.PowerTrendGpuItem) &&
             page.PkgPowerValue.Text == "21 W", "A machine without PL controls lost its live power or showed limit inputs");
         page.ShowPowerChannels(new() { HasPl1Pl2 = true, HasDiscreteGpu = true, HasCpuPower = true, HasGpuPower = true });
         page.ShowLivePower(new() { CpuPowerW = 15, GpuPowerW = 42, GpuPowerState = GpuPowerState.D3Sleep });
-        Check(Shown(page.PowerStatusCard) && Shown(page.LivePowerCard) && Shown(page.PlCard) && Shown(page.TotalPowerRow) &&
-            page.TotalPowerValue.Text == loc["Common.NotAvailable"] && page.GpuPowerValue.Text == loc["Common.NotAvailable"],
-            "An asleep GPU contributed stale power to the total");
+        CheckPowerStack(page.LivePowerCard, page.PowerStatusCard, page.PlCard);
+        Check(Shown(page.TotalPowerRow) && page.TotalPowerValue.Text == loc["Common.NotAvailable"] &&
+            page.GpuPowerValue.Text == loc["Common.NotAvailable"], "An asleep GPU contributed stale power to the total");
+        page.ShowPowerChannels(new() { HasPl1Pl2 = true });
+        CheckPowerStack(page.PowerStatusCard, page.PlCard);
+        Check(!Shown(page.LivePowerCard) && !Shown(page.PowerTrendCard), "PL-only layout retained live power");
+        page.ShowPowerChannels(new() { HasDiscreteGpu = true, HasGpuPower = true });
+        CheckPowerStack(page.LivePowerCard);
+        Check(Shown(page.GpuPowerRow) && !Shown(page.PkgPowerRow) && !Shown(page.TotalPowerRow), "GPU-only layout retained CPU rows");
         page.ShowPowerChannels(new() { HasGpuPower = true });
         Check(!Shown(page.PowerTrendCard) && !Shown(page.PowerGroup), "Power chart without eligible sensors");
-        page.ShowPowerChannels(new() { HasPl1Pl2 = true });
-        Check(Shown(page.PowerStatusCard) && !Shown(page.LivePowerCard) && Shown(page.PlCard), "PL-only layout lost its editor");
     }
 
     private static void Battery(HardwareCapabilities caps)
@@ -254,6 +271,53 @@ internal static class UiCapabilityTests
                 "An unknown fan mode enabled a retry or an unsafe selection");
         }
         finally { AppServices.ClearPendingCustom(); }
+        var fan1 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan1"], "3322 RPM", "54%");
+        var fan2 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan2"], "1849 RPM", "29%");
+        var fan3 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan3"], "0 RPM", "0%");
+        var fan4 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan4"], "5100 RPM", "100%");
+        FanStatus Sample(int mask, bool rpm = true) => new()
+        {
+            Generation = AppServices.Hardware.FanControlGeneration,
+            ReportedMask = mask,
+            HasRpm = rpm,
+            Fan1Rpm = 3322,
+            Fan1Duty = 54,
+            Fan2Rpm = 1849,
+            Fan2Duty = 29,
+            Fan3Rpm = 0,
+            Fan3Duty = 0,
+            Fan4Rpm = 5100,
+            Fan4Duty = 100
+        };
+        double Top(FrameworkElement item) => item.TranslatePoint(new Point(), page.CoolingPanel).Y;
+        double gap = (double)page.FindResource("CardSpacing");
+        void Readings(int width, int columns, params CoolingPage.FanReading[] expected)
+        {
+            Layout(page, width);
+            var list = page.FanReadings;
+            Check(Shown(page.FanCard) && Shown(page.FanReadingsCard) && Math.Abs(Top(page.FanCard)) <= 1 &&
+                Math.Abs(Top(page.FanReadingsCard) - page.FanCard.ActualHeight - gap) <= 1 &&
+                Math.Abs(Top(page.FanGroups) - Top(page.FanReadingsCard) - page.FanReadingsCard.ActualHeight - gap) <= 1,
+                "Expected the curve, live fans and switches in order with one gap each");
+            Check(list.Items.Cast<CoolingPage.FanReading>().SequenceEqual(expected), "Fan slots, RPM or duties do not match the sample");
+            var cells = new Rect[expected.Length];
+            for (int i = 0; i < expected.Length; ++i)
+            {
+                var item = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(i);
+                var value = expected[i];
+                Check(System.Windows.Media.VisualTreeHelper.GetChild(item, 0) is Grid row &&
+                    row.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual([value.Name, value.Rpm ?? "", value.Duty]),
+                    $"The rendered fan values do not match {value.Name}");
+                var cell = cells[i] = new Rect(item.TranslatePoint(new Point(), list), item.RenderSize);
+                int col = i % columns;
+                Check(cell.Width > 0 && cell.Height > 0 && Math.Abs(cell.Width - cells[0].Width) <= 1 &&
+                    Math.Abs(cell.Top - cells[i - col].Top) <= 1 && Math.Abs(cell.Left - cells[col].Left) <= 1 &&
+                    (col == 0 ? Math.Abs(cell.Left) <= 1 : cell.Left > cells[i - 1].Right) &&
+                    (col != columns - 1 || Math.Abs(cell.Right - list.ActualWidth) <= 1) &&
+                    (i < columns || cell.Top > cells[i - columns].Bottom),
+                    $"Expected {columns} equal fan columns at width {width}, item {i}");
+            }
+        }
         var flags = (caps.HasFanOffsetControl, caps.HasNoiselessMode, caps.HasTurboFanSwitch);
         try
         {
@@ -263,15 +327,43 @@ internal static class UiCapabilityTests
             Check(Shown(page.FanOffsetCard) && page.FanOffsetCard.Parent == page.FanModeCard.Parent &&
                 page.TurboFanCard.Parent == page.NoiselessCard.Parent && page.TurboFanCard.Parent != page.FanOffsetCard.Parent,
                 "Moving hints must not reorder offset and Turbo");
-            page.ShowFanReadings(new() { ReportedMask = 1, Fan1Duty = 46, Fan2Duty = 65 });
-            Check(Shown(page.FanReadingsCard) && page.FanReadings.Items.Cast<CoolingPage.FanReading>().Single() is
-            { Duty: "46%", Rpm: null }, "Missing channels or RPM became live readings");
-            page.ShowFanReadings(new() { ReportedMask = 3, HasRpm = true, Fan1Rpm = 3322, Fan1Duty = 54, Fan2Rpm = 1849, Fan2Duty = 29 });
-            Layout(page, 480);
-            Check(page.FanReadings.Items.Cast<CoolingPage.FanReading>().ToArray() is
-                [{ Rpm: "3322 RPM", Duty: "54%" }, { Rpm: "1849 RPM", Duty: "29%" }], "RPM and duty were not paired by slot");
+            void ShowSlots(int mask)
+            {
+                var slots = new FanLayout(new()
+                {
+                    HasFanControl = true,
+                    FanChannelMask = mask,
+                    FanCurveChannelMask = mask,
+                    FanCurvePointCount = FanCurve.PointCount
+                });
+                page.ShowCooling(snapshot with { Layout = slots, Curves = new AppSettings().SnapshotFanCurves(power, slots) });
+            }
+            ShowSlots(0b1110);
+            page.ShowFanReadings(Sample(0b1111));
+            Readings(932, 3, fan2, fan3, fan4);
+            Check(page.FanSelectorCombo.SelectedValue is 1 && page.FanSelectorCombo.Items.Cast<KeyValuePair<int, string>>()
+                .Select(pair => pair.Key).SequenceEqual([1, 2, 3]), "A missing CPU fan renumbered the curve selector");
+            ShowSlots(0b1111);
+            page.ShowFanReadings(Sample(0b1000, rpm: false));
+            Readings(992, 1, fan4 with { Rpm = null });
+            page.ShowFanReadings(Sample(0b1010));
+            Readings(480, 1, fan2, fan4);
+            Readings(932, 2, fan2, fan4);
+            page.ShowFanReadings(Sample(0b1101));
+            Readings(932, 3, fan1, fan3, fan4);
+            var full = Sample(0b1111);
+            page.ShowFanReadings(full);
+            Readings(932, 2, fan1, fan2, fan3, fan4);
+            Readings(480, 1, fan1, fan2, fan3, fan4);
+            Readings(1380, 4, fan1, fan2, fan3, fan4);
+            Readings(992, 2, fan1, fan2, fan3, fan4);
+            full.Fan2Duty = 101;
+            page.ShowFanReadings(full);
+            Readings(992, 3, fan1, fan3, fan4);
             page.ShowFanReadings(null);
-            Check(!Shown(page.FanReadingsCard), "An empty fan readout kept a blank card");
+            Layout(page, 992);
+            Check(!Shown(page.FanReadingsCard) && page.FanReadings.Items.Count == 0 &&
+                Math.Abs(Top(page.FanGroups) - page.FanCard.ActualHeight - gap) <= 1, "An empty fan readout left a gap");
             page.ShowCooling(snapshot with { SavedOnly = false, SoftwareRunning = true });
             Check(page.ActiveFanToggle.IsChecked == true && !Shown(page.FanCurveHint) && string.IsNullOrEmpty(page.FanModeHeader.Notice) &&
                 page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.SoftwareRunning"] &&
@@ -299,11 +391,23 @@ internal static class UiCapabilityTests
         });
         var live = new Dictionary<int, FanCurve> { [0] = new(FanCurve.CreateLegacyDefaultPoints()) };
         page.ShowCooling(snapshot with { Layout = classic, Curves = live, SavedOnly = false });
-        Layout(page, 992);
+        // SYS can report live speed even when the classic curve table covers only CPU.
+        page.ShowFanReadings(Sample(0b1111));
+        Readings(992, 2, fan1, fan4);
         Check(page.FanPointsItems.Items.Count == 4 && !Shown(page.FanSmoothButton) && !Shown(page.ActiveFanCard) &&
             page.FanCurveCanvas.Height < 300, "Classic layout exposed unsupported controls or a ten-point blank area");
         var extra = new Dictionary<int, FanCurve>(live) { [3] = new() };
         Check(FanSchedulerRules.Create(classic, extra, live) is null, "An unrelated SYS draft bypassed a partial classic layout");
+        var incomplete = new FanLayout(new() { HasFanControl = true, FanChannelMask = 8, FanTableReadIncomplete = true });
+        page.ShowCooling(snapshot with { Layout = incomplete, Curves = [] });
+        page.ShowFanReadings(Sample(0b1111));
+        Layout(page, 480);
+        Check(!Shown(page.FanCard) && !Shown(page.ActiveFanCard) && !Shown(page.FanOffsetCard) &&
+            Shown(page.FanReadingsCard) && Math.Abs(Top(page.FanReadingsCard)) <= 1 &&
+            page.FanReadings.Items.Cast<CoolingPage.FanReading>().Single() == fan4,
+            "Missing curve support must not hide or renumber a confirmed SYS reading");
+        page.ShowFanReadings(new() { Generation = ~AppServices.Hardware.FanControlGeneration, ReportedMask = 8, Fan4Duty = 42 });
+        Check(!Shown(page.FanReadingsCard), "An obsolete generation supplied a fan reading");
     }
 
     private static void Display(HardwareCapabilities caps)

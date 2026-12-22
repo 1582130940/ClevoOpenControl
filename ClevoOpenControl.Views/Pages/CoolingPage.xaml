@@ -23,11 +23,114 @@
             </Border>
 
             <StackPanel x:Name="CoolingPanel">
+                <Border x:Name="FanCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartSpline" />
+                                <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="128" Padding="8,0,24,0" Margin="8,0,0,0"
+                                      DisplayMemberPath="Value" SelectedValuePath="Key" VerticalAlignment="Center"
+                                      SelectionChanged="FanSelectorCombo_SelectionChanged" />
+                        </Grid>
+                        <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                        <StackPanel x:Name="FanOffsetLegend" Orientation="Horizontal" Margin="0,0,0,6" Visibility="Collapsed">
+                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18"
+                                  Stroke="{DynamicResource AccentFillColorDefaultBrush}" />
+                            <TextBlock x:Name="FanBaseLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18" Margin="16,2,6,0"
+                                  Stroke="{DynamicResource SystemFillColorCautionBrush}" StrokeDashArray="3 2" />
+                            <TextBlock x:Name="FanOffsetLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Grid x:Name="FanChartLayout" MaxWidth="960" SizeChanged="FanChartLayout_SizeChanged">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="FanChartGap" Width="14" />
+                                <ColumnDefinition x:Name="FanEditorColumn" Width="236" />
+                            </Grid.ColumnDefinitions>
+                            <Canvas x:Name="FanCurveCanvas" Grid.Column="0" Height="384" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
+                            <StackPanel x:Name="FanPointsPanel" Grid.Column="2" HorizontalAlignment="Center">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition Width="66" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="66" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="66" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="FanTempHeader" Grid.Column="1" Style="{StaticResource MetricLabelStyle}"
+                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
+                                    <TextBlock x:Name="FanDutyHeader" Grid.Column="3" Style="{StaticResource MetricLabelStyle}"
+                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
+                                    <TextBlock x:Name="FanActualHeader" Grid.Column="5" Style="{StaticResource MetricLabelStyle}"
+                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
+                                </Grid>
+                                <ItemsControl x:Name="FanPointsItems">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Height="36">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="22" />
+                                                    <ColumnDefinition Width="66" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="66" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="66" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetricLabelStyle}"
+                                                           FontSize="13" HorizontalAlignment="Stretch" TextAlignment="Center" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="1" Style="{StaticResource FanCurveNumericBoxStyle}"
+                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsReadOnly="{Binding IsReadOnly}"
+                                                         Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" />
+                                                <TextBox Grid.Column="3" Style="{StaticResource FanCurveNumericBoxStyle}"
+                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsReadOnly="{Binding IsReadOnly}"
+                                                         Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" />
+                                                <TextBlock Grid.Column="5" Text="{Binding EffectiveDuty}" FontSize="15" FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding OffsetActive}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+                        <WrapPanel Margin="0,12,0,-8">
+                            <ui:Button x:Name="FanApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,8" />
+                            <ui:Button x:Name="FanResetButton" Style="{StaticResource AppButtonStyle}" Click="FanResetButton_Click" Margin="0,0,8,8" />
+                            <ui:Button x:Name="FanSmoothButton" Style="{StaticResource AppButtonStyle}" Click="FanSmoothButton_Click" Margin="0,0,8,8" />
+                            <ui:Button x:Name="FanImportButton" Style="{StaticResource AppButtonStyle}" Click="FanImportButton_Click" Margin="0,0,8,8" />
+                            <ui:Button x:Name="FanExportButton" Style="{StaticResource AppButtonStyle}" Click="FanExportButton_Click" Margin="0,0,0,8" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
                 <Border x:Name="FanReadingsCard" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}" Visibility="Collapsed">
                     <ItemsControl x:Name="FanReadings">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <controls:AdaptiveCardPanel MinColumnWidth="260" MaxColumns="2" StretchRows="True" Spacing="16" />
+                                <controls:AdaptiveCardPanel MinColumnWidth="260" MaxColumns="4" StretchRows="True" Spacing="16"
+                                                            SizeChanged="FanReadingsPanel_SizeChanged" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
@@ -135,114 +238,11 @@
                         </Border>
                     </StackPanel>
                 </controls:AdaptiveCardPanel>
-                <Border x:Name="FanRepairCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}"
-                        Padding="14,12">
+                <Border x:Name="FanRepairCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" Padding="14,12">
                     <StackPanel>
                         <TextBlock x:Name="FanRepairText" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}" />
                         <ui:Button x:Name="FanRepairButton" Click="FanRepairButton_Click" Style="{StaticResource AppButtonStyle}"
                                    HorizontalAlignment="Left" Margin="0,8,0,0" />
-                    </StackPanel>
-                </Border>
-                <Border x:Name="FanCard" Visibility="Collapsed" Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
-                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartSpline" />
-                                <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="128" Padding="8,0,24,0" Margin="8,0,0,0"
-                                      DisplayMemberPath="Value" SelectedValuePath="Key" VerticalAlignment="Center"
-                                      SelectionChanged="FanSelectorCombo_SelectionChanged" />
-                        </Grid>
-                        <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
-                        <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
-                        <StackPanel x:Name="FanOffsetLegend" Orientation="Horizontal" Margin="0,0,0,6" Visibility="Collapsed">
-                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18"
-                                  Stroke="{DynamicResource AccentFillColorDefaultBrush}" />
-                            <TextBlock x:Name="FanBaseLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18" Margin="16,2,6,0"
-                                  Stroke="{DynamicResource SystemFillColorCautionBrush}" StrokeDashArray="3 2" />
-                            <TextBlock x:Name="FanOffsetLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                        </StackPanel>
-
-                        <Grid x:Name="FanChartLayout" MaxWidth="960" SizeChanged="FanChartLayout_SizeChanged">
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition x:Name="FanChartGap" Width="14" />
-                                <ColumnDefinition x:Name="FanEditorColumn" Width="236" />
-                            </Grid.ColumnDefinitions>
-                            <Canvas x:Name="FanCurveCanvas" Grid.Column="0" Height="384" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
-                            <StackPanel x:Name="FanPointsPanel" Grid.Column="2" HorizontalAlignment="Center">
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="22" />
-                                        <ColumnDefinition Width="66" />
-                                        <ColumnDefinition Width="8" />
-                                        <ColumnDefinition Width="66" />
-                                        <ColumnDefinition Width="8" />
-                                        <ColumnDefinition Width="66" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="FanTempHeader" Grid.Column="1" Style="{StaticResource MetricLabelStyle}"
-                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
-                                    <TextBlock x:Name="FanDutyHeader" Grid.Column="3" Style="{StaticResource MetricLabelStyle}"
-                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
-                                    <TextBlock x:Name="FanActualHeader" Grid.Column="5" Style="{StaticResource MetricLabelStyle}"
-                                               HorizontalAlignment="Stretch" TextAlignment="Center" />
-                                </Grid>
-                                <ItemsControl x:Name="FanPointsItems">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Height="36">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="22" />
-                                                    <ColumnDefinition Width="66" />
-                                                    <ColumnDefinition Width="8" />
-                                                    <ColumnDefinition Width="66" />
-                                                    <ColumnDefinition Width="8" />
-                                                    <ColumnDefinition Width="66" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetricLabelStyle}"
-                                                           FontSize="13" HorizontalAlignment="Stretch" TextAlignment="Center" VerticalAlignment="Center" />
-                                                <TextBox Grid.Column="1" Style="{StaticResource FanCurveNumericBoxStyle}"
-                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                         IsReadOnly="{Binding IsReadOnly}"
-                                                         Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" />
-                                                <TextBox Grid.Column="3" Style="{StaticResource FanCurveNumericBoxStyle}"
-                                                         Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                         IsReadOnly="{Binding IsReadOnly}"
-                                                         Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" />
-                                                <TextBlock Grid.Column="5" Text="{Binding EffectiveDuty}" FontSize="15" FontWeight="SemiBold"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding OffsetActive}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Grid>
-                        <WrapPanel Margin="0,12,0,-8">
-                            <ui:Button x:Name="FanApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,8" />
-                            <ui:Button x:Name="FanResetButton" Style="{StaticResource AppButtonStyle}" Click="FanResetButton_Click" Margin="0,0,8,8" />
-                            <ui:Button x:Name="FanSmoothButton" Style="{StaticResource AppButtonStyle}" Click="FanSmoothButton_Click" Margin="0,0,8,8" />
-                            <ui:Button x:Name="FanImportButton" Style="{StaticResource AppButtonStyle}" Click="FanImportButton_Click" Margin="0,0,8,8" />
-                            <ui:Button x:Name="FanExportButton" Style="{StaticResource AppButtonStyle}" Click="FanExportButton_Click" Margin="0,0,0,8" />
-                        </WrapPanel>
                     </StackPanel>
                 </Border>
             </StackPanel>

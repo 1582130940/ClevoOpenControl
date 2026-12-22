@@ -61,9 +61,11 @@ internal static class UiLayoutTests
         var blank = new DchuPowerProfile(new byte[13], null, null, null);
         page.ShowProfile(blank, (135, 150, 96, true));
         page.ShowRegisterLimits(120, 140, 28, 0.002, 240);
-        page.PkgPowerValue.Text = "22.64 W";
-        page.GpuPowerValue.Text = "22.39 W";
-        page.TotalPowerValue.Text = "45.03 W";
+        page.ShowLivePower(new() { CpuPowerW = 22.64, GpuPowerW = 22.39, GpuPowerState = GpuPowerState.Active });
+        Check(page.PkgPowerValue.Text == $"{22.64:0.##} W" && page.GpuPowerValue.Text == $"{22.39:0.##} W" &&
+            page.TotalPowerValue.Text == $"{45.03:0.##} W", "Live watts lost a reading, sum or unit");
+        Check(page.GpuLimitBox.Parent is Grid input && input.ColumnDefinitions.Count == 2 &&
+            !input.Children.OfType<TextBlock>().Any(t => t.Text.Trim() == "W"), "The GPU input retained a standalone watt suffix");
         static GpuPowerLimitInfo Gpu(double? request) => new()
         {
             RequestedW = request,
@@ -97,9 +99,9 @@ internal static class UiLayoutTests
             Check(page.LivePl2TimeValue.Text == "2 ms" && page.LivePl4Value.Text == "240 W" &&
                 Center(page.LivePl4Row).Y - Center(page.LivePl2TimeRow).Y >= page.LivePl2TimeValue.ActualHeight - 1 &&
                 Center(page.LivePl2TimeRow).Y > Center(page.LivePl1TimeValue).Y &&
-                Center(page.LivePl4Row).Y < Center(page.LivePowerSectionTitle).Y && Center(page.TotalPowerValue).Y < Center(page.PlTitle).Y &&
+                Center(page.TotalPowerValue).Y < Center(page.PowerStatusTitle).Y && Center(page.LivePl4Row).Y < Center(page.PlTitle).Y &&
                 Center(page.PlApplyButton).X > Center(page.Pl1TimeBox).X && Math.Abs(Center(page.PlApplyButton).Y - Center(page.Pl1TimeBox).Y) <= 1,
-                "Expected readings, live watts, then independent PL inputs with Save on the right");
+                "Expected live watts, current limits, then independent PL inputs with Save on the right");
             var divider = page.RegisterOnlyDivider;
             Check(divider.Visibility == Visibility.Visible && Math.Abs(divider.ActualWidth - page.LimitTable.ActualWidth) <= 1 &&
                 Math.Abs(Center(divider).Y - Center(page.LivePl1Value).Y - (Center(page.LivePl2TimeValue).Y - Center(divider).Y)) <= 1 &&
@@ -116,6 +118,9 @@ internal static class UiLayoutTests
             Layout(page, width);
             Column(page.GpuRequestedLimitLabel, page.GpuRequestedLimitValue);
             Column(page.GpuLimitCard, page.GpuCurrentLimitLabel, page.GpuCurrentLimitValue);
+            Check(new[] { page.PkgPowerValue, page.GpuPowerValue, page.TotalPowerValue, page.GpuRequestedLimitValue,
+                    page.GpuCurrentLimitValue, page.GpuDefaultLimitValue }.All(value => value.FontSize == page.DchuPl1Value.FontSize),
+                "Live and GPU readings must use the ordinary power value size");
             Check(page.GpuRequestedLimitRow.Visibility == Visibility.Visible && page.GpuRequestedLimitValue.Text == "160 W" &&
                 page.GpuCurrentLimitValue.Text == "175 W" && page.GpuDefaultLimitValue.Text == "150 W" && page.GpuLimitBox.Text == "160",
                 "The driver request, enforced ceiling and default must stay distinct");
