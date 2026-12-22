@@ -228,6 +228,10 @@ internal static class UiCapabilityTests
         Check(Shown(dashboard.PowerModeCard) && dashboard.PowerModeCombo.Items.Count == 2 &&
             dashboard.PowerModeCombo.SelectedItem is null && Shown(dashboard.FanRuleCard) &&
             Shown(dashboard.MainboardCard) && !Shown(dashboard.BatteryDivider), "Unlisted mode or extra battery divider");
+        caps.PowerModeMask = 12;
+        dashboard.OnNavigatedTo();
+        Check(dashboard.PowerModeCombo.Items.Cast<PowerModeOption>().Select(x => x.Mode)
+            .SequenceEqual([PowerMode.Quiet, PowerMode.Entertainment, PowerMode.Performance]), "Dashboard mode order");
         var settings = new SettingsPage();
         caps.AcpiQueryFailed = true;
         settings.ApplyLanguage();

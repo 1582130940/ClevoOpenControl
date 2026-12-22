@@ -231,18 +231,15 @@ public sealed partial class HardwareService
         return Os.TryToggleMicrophoneMute(out muted);
     }
 
-    /// <summary>Modes the firmware declares in the live capability packet, in FnKey cycle order.</summary>
+    /// <summary>UI order is independent of FnKey cycling and the EC mode byte.</summary>
     public IReadOnlyList<PowerMode> GetAvailablePowerModes()
     {
-        // FnKey cycles Quiet -> Performance -> Entertainment -> Power Saving and skips modes the
-        // firmware does not declare in the capability mask; the Rust core owns the ordering.
         var caps = Capabilities;
-        if (!caps.CanSwitchPowerMode) return [];
-        int[] modes = PowerRulesNative.AvailablePowerModes(caps.PowerModeMask);
-        var available = new List<PowerMode>(modes.Length);
-        foreach (int mode in modes) available.Add((PowerMode)mode);
-        return available;
+        return caps.CanSwitchPowerMode ? DisplayPowerModes(caps.PowerModeMask) : [];
     }
+
+    internal static PowerMode[] DisplayPowerModes(int mask) => PowerRulesNative.AvailablePowerModes(mask)
+        .Select(value => (PowerMode)value).Order().ToArray();
 
     /// <summary>Cycles the EC power mode in FnKey order (Quiet, Performance, Entertainment, Power Saving).</summary>
     public bool CyclePowerMode(out PowerMode mode)

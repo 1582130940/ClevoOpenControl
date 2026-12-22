@@ -71,7 +71,7 @@ internal static class TrayMenuTests
         menu.PowerModeRequested += (_, mode) => requests.Add(mode);
         menu.ShowRequested += (_, _) => show++;
         menu.ExitRequested += (_, _) => exit++;
-        var modes = PowerRulesNative.AvailablePowerModes(12).Select(value => (PowerMode)value);
+        var modes = HardwareService.DisplayPowerModes(12);
         menu.Populate(loc, SafeModeData.Model, AppEnvironment.VersionOnly, modes);
         void Layout()
         {
@@ -83,9 +83,9 @@ internal static class TrayMenuTests
         }
         Layout();
         var rows = menu.ModePanel.Children.Cast<Button>().ToArray();
-        var names = new[] { loc["Mode.Quiet"], loc["Mode.Performance"], loc["Mode.Entertainment"] };
+        var names = new[] { loc["Mode.Quiet"], loc["Mode.Entertainment"], loc["Mode.Performance"] };
         Check(menu.ModeGroup.Visibility == Visibility.Visible && rows.Select(AutomationProperties.GetName).SequenceEqual(names),
-            "Tray must retain the firmware order without adding a fallback row");
+            "Tray and dashboard must share the display order without adding a fallback row");
         Check(AutomationProperties.GetName(menu.ShowRow) == loc["Tray.Show"] && AutomationProperties.GetName(menu.ExitRow) == loc["Tray.Exit"],
             "Window commands need localized accessible names");
         Check(menu.HeaderTitle.Text == loc["App.Name"] && menu.HeaderTitle.ActualWidth > menu.HeaderModel.ActualWidth &&
@@ -93,7 +93,7 @@ internal static class TrayMenuTests
         double height = menu.ActualHeight;
         menu.SetCurrentMode(PowerMode.Performance, loc);
         Layout();
-        Check(AutomationProperties.GetItemStatus(rows[1]) == loc["Tray.CurrentMode"] && menu.ActualHeight == height,
+        Check(AutomationProperties.GetItemStatus(rows[2]) == loc["Tray.CurrentMode"] && menu.ActualHeight == height,
             "Readback must mark the correct row without shifting the menu");
         foreach (var unknown in new PowerMode?[] { null, PowerMode.PowerSaving })
         {
@@ -108,7 +108,7 @@ internal static class TrayMenuTests
             menu.NavigationTarget(Key.Down, menu.ExitRow) == rows[0] && menu.NavigationTarget(Key.Enter, rows[0]) is null,
             "Navigation must skip dividers and leave activation to the button");
         Check(requests.Count == 0 && show == 0 && exit == 0, "Reading and navigation must never execute a command");
-        rows[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        rows[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         menu.Populate(loc, string.Empty, AppEnvironment.VersionOnly, []);
         Layout();
         Check(menu.ModeGroup.Visibility == Visibility.Collapsed && menu.ActualHeight < height &&
