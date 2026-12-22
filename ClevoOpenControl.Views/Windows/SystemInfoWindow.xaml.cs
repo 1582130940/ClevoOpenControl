@@ -99,39 +99,44 @@ public partial class SystemInfoWindow : FluentWindow
         var sb = new StringBuilder();
         foreach (var (label, value) in entries)
         {
-            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SysInfoLabel" });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var l = new TextBlock
-            {
-                Text = label,
-                FontSize = 12.5,
-                MaxWidth = 140,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 0, 12, 0),
-            };
-            l.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            var v = new TextBlock
-            {
-                Text = value,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                TextWrapping = TextWrapping.Wrap,
-                VerticalAlignment = VerticalAlignment.Top,
-            };
-            v.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            Grid.SetColumn(v, 1);
-            row.Children.Add(l);
-            row.Children.Add(v);
-            RowsPanel.Children.Add(row);
+            RowsPanel.Children.Add(CreateRow(label, value));
             sb.AppendLine($"{label}: {value}");
         }
         _formattedText = sb.ToString();
         CopyButton.IsEnabled = _formattedText.Length > 0;
     }
 
-    private static string FormatOsVersion(SystemInfoSnapshot info, LocalizationService loc)
+    internal static Grid CreateRow(string label, string value)
+    {
+        var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SysInfoLabel" });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var l = new TextBlock
+        {
+            Text = label,
+            FontSize = 12.5,
+            MaxWidth = 140,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        l.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var v = new TextBlock
+        {
+            Text = value,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Normal,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        v.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        Grid.SetColumn(v, 1);
+        row.Children.Add(l);
+        row.Children.Add(v);
+        return row;
+    }
+
+    internal static string FormatOsVersion(SystemInfoSnapshot info, LocalizationService loc)
     {
         if (string.IsNullOrWhiteSpace(info.OsProduct))
             return info.OsVersion;

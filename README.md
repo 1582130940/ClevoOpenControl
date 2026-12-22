@@ -115,8 +115,9 @@ These previews use simulated devices and readings. Available controls vary by mo
   no writable table, software curves run only with active control in Custom mode. An incomplete table is different:
   COC keeps saved curves and blocks editing and active control until it can read the table. Fan offset, Turbo and
   Noiseless depend on firmware support. If Max or MAX-Q cannot be confirmed, COC can request full duty via `0xC1`.
-  To use an already selected **Custom** or **Max** mode marked as saved, choose **Apply** beside the mode.
-  On machines that consistently return a zero mode bitmap, selecting Custom with active control enabled can
+  Selecting a fan mode sends the request immediately. If a mode is shown only as saved, select it again to retry.
+  Turning on active control or fan offset switches to **Custom**. The active control switch shows whether the
+  scheduler is running. Where the firmware consistently returns a zero mode bitmap, active control can
   run a software curve instead of writing the firmware table. **Software curve running** appears only after
   duty feedback matches on every controlled fan. Check the RPM and duty readings above the mode selector.
   A successful command is not a measured RPM. If release fails, check the fans and retry Auto in Cooling.
@@ -152,7 +153,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   appears only with a valid cached switch and duration. This indicates compatibility, not a live timer reading.
   Per-key effects include Blink, Key ripple and FadeInOut. Previews reflect the selected settings
   and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette
-  and R/G/B/HEX inputs. It hides in random color mode and returns with the last custom color. Per-key row
+  and R/G/B/HEX inputs. It stays visible but disabled when the effect does not support color editing.
+  Switching back to Custom restores the previous color. Per-key row
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
   Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
   zone count.
@@ -179,8 +181,9 @@ These previews use simulated devices and readings. Available controls vary by mo
   OSD card, startup behavior, minimize to tray on close, tray hover status tooltip, auto-start task, Control Center shield, import and cleanup
   of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
   24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
-  retention and shortcuts to the installation and log folders. Turning off automatic checks leaves **Check now**
-  and **Open release page** available.
+  retention and shortcuts to the app and log folders. **Open app folder** opens the directory containing
+  `ClevoOpenControl.exe`. The bundled drivers are in its `drivers` subfolder. Turning off automatic checks
+  leaves **Check now** and **Open release page** available.
 - **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
@@ -202,6 +205,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   temperature samples expire, COC stops active control and tries to return control to firmware.
 - **Updates and resume** — COC retains manual fan control across an update only after verifying a recovery task.
   If startup fails, the task tries to release control unless a later takeover succeeds, including a manual one.
+  Only a fresh profile without an existing fan selection initializes **Automatic**. An upgrade or repair keeps
+  your fan selections and curves. A pending handoff can resume an active software curve after fresh checks.
   On resume COC checks the live fan mode. The cached power profile alone cannot trigger a power-mode change.
 - **Dashboard and telemetry** — only supported and readable metrics are shown; hidden rows take no space. When a
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
@@ -217,8 +222,13 @@ These previews use simulated devices and readings. Available controls vary by mo
   a detected turbo ceiling, not a live clock. If the ceiling is unknown, the frequency editor for that class
   is hidden; EPP can still be available.
   If dynamic processor state or core unparking differs by power source, **Mixed** shows both values.
-  A dash on the switch means mixed or custom settings. The first click selects On. Each switch affects both sources: dynamic state sets the active plan to 5–100% or 100–100%; unparking sets the minimum
-  unparked share in all plans to 100% or 4%.
+  A dash means mixed or custom settings. The first click selects On. Dynamic state sets the active plan to
+  5–100% or 100–100% on both power sources. **Unpark CPU cores** changes both sources in all plans for the
+  selected class. On keeps 100% of logical processors unparked. Off sets the minimum to 0%, letting Windows
+  park processors as needed. On supported hybrid CPUs the two classes have independent switches. Existing
+  intermediate percentages are preserved until you change them. COC remembers each verified switch choice
+  separately. On the same hardware, the first eligible startup after an update or repair restores changed
+  values for those classes only. Ordinary launches and page refreshes do not override Windows settings.
 - **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
   last lit state for Restore. At zero brightness, **Turn off** is disabled separately for the keyboard and light bar.
   If a lighting edit fails, COC tries to restore the affected cache fields and replay

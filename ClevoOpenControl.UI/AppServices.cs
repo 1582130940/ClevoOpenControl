@@ -69,22 +69,21 @@ public static class AppServices
     public static PowerMode? PendingCustomMode => Volatile.Read(ref _pendingCustom) is >= 0 and var mode
         ? (PowerMode)mode : null;
 
-    public static string? FanSelectionNotice(PowerMode? power, FanMode? mode, bool savedOnly, bool hasOverlay)
+    public static string? FanSelectionNotice(PowerMode? power, FanMode? mode, bool savedOnly, bool hasOverlay,
+        bool handedBack = false)
     {
         if (!power.HasValue || !mode.HasValue) return Loc["Common.Unknown"];
+        if (Hardware.FanAutoRestorePending) return Loc["Fan.RestoreFailed"];
         if (mode is FanMode.Max or FanMode.MaxQ && Hardware.FullDutyUnverified) return Loc["Fan.Mode.FullDutyPending"];
-        if (savedOnly) return Loc["Fan.Mode.SavedOnly"];
+        if (savedOnly && !(mode == FanMode.Auto && handedBack)) return Loc["Fan.Mode.SavedOnly"];
         if (mode == FanMode.Custom && PendingCustomMode == power) return Loc["Fan.Mode.CurvePending"];
         return hasOverlay ? Loc["Fan.Mode.AutoClearsExtras"] : null;
     }
 
-    public static bool CanApplySelection(PowerMode? power, FanMode? mode, bool savedOnly, bool canUseCurve, bool hasTurbo)
-    {
-        if (power is not { } profile || mode is not { } fan || !HardwareService.IsFanModeAllowed(profile, fan)) return false;
-        if (fan == FanMode.MaxQ && !hasTurbo) return false;
-        return fan == FanMode.Custom ? canUseCurve && (savedOnly || PendingCustomMode == profile)
-            : savedOnly && fan is FanMode.Max or FanMode.MaxQ;
-    }
+    public static bool FanSelectionPending(PowerMode? power, FanMode? mode, bool savedOnly, bool handedBack) =>
+        power.HasValue && mode.HasValue && (Hardware.FanAutoRestorePending ||
+            (savedOnly && !(mode == FanMode.Auto && handedBack)) ||
+            (mode == FanMode.Custom && PendingCustomMode == power));
 
     public static FanModeResult ChangeFanMode(PowerMode expectedPower, FanMode requested, FanMode? expectedFan = null,
         bool enableActive = false)
@@ -131,7 +130,7 @@ public static class AppServices
         AppEnvironment.Log($"Custom fan setup: {result}; restore {previous}: {rollback}");
         return rollback switch
         {
-            FanModeResult.Applied => result == FanModeResult.CurveFailed
+            FanModeResult.Applied or FanModeResult.HandedBack => result == FanModeResult.CurveFailed
                 ? FanModeResult.CurveFailedRestored : FanModeResult.ActivationFailedRestored,
             FanModeResult.ProfileChanged or FanModeResult.RestorePending => rollback,
             _ => FanModeResult.RollbackFailed,
@@ -159,6 +158,8 @@ public static class AppServices
             return FanModeResult.Unconfirmed;
         }
         if (!TryGetFanCurvesForMode(power, out var curves)) return FanModeResult.CurveFailed;
+        if (AppEnvironment.IsSafeMode && enableActive && !Settings.Update(s => s.ActiveFanControl = true))
+            return FanModeResult.PreferenceNotSaved;
         bool SameProfile() => hw.TryGetPowerMode(out var current) && current == power && hw.FanLayout == layout;
         return ApplyCustomOutput(software, !layout.IsSoftwareOnly, !AppEnvironment.IsSafeMode && active, SameProfile,
             () => hw.TryWriteFanCurves(curves, out var applied, power) && applied.Count == curves.Count,

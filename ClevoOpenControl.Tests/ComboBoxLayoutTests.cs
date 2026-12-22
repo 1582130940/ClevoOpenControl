@@ -58,16 +58,40 @@ internal static class ComboBoxLayoutTests
 
     private static void DisplayModeFields()
     {
-        // Inject only display text; never load/navigate the page or query a display adapter.
         var page = new DashboardPage();
+        page.ApplyLanguage();
         var grid = page.DisplayModeGrid;
-        grid.Visibility = Visibility.Visible;
-        page.DisplayResolutionLabel.Text = "Resolution";
-        page.DisplayRefreshLabel.Text = "Refresh rate";
-        page.DisplayResolutionCombo.Items.Add("3840 × 2400");
-        page.DisplayRefreshCombo.Items.Add("200 Hz");
-        page.DisplayResolutionCombo.SelectedIndex = page.DisplayRefreshCombo.SelectedIndex = 0;
-        page.DisplayModeApplyButton.Content = "Apply";
+        var available = new DisplayModeSnapshot
+        {
+            Available = true,
+            DisplayName = "Example panel",
+            Width = 3840,
+            Height = 2400,
+            RefreshRate = 200,
+            Modes = [new(3840, 2400, 200), new(3840, 2400, 60), new(1920, 1200, 60)],
+        };
+        void Disabled()
+        {
+            Check(grid.Visibility == Visibility.Visible && !grid.IsEnabled && !page.DisplayResolutionCombo.IsEnabled &&
+                !page.DisplayRefreshCombo.IsEnabled && !page.DisplayModeApplyButton.IsEnabled &&
+                page.DisplayResolutionCombo.Items.Count == 0 && page.DisplayRefreshCombo.Items.Count == 0 &&
+                page.DisplayModelPill.Visibility == Visibility.Collapsed && page.DisplayModelText.ToolTip is null &&
+                page.DisplayModeDesc.Text == AppServices.Loc["Controls.DisplayMode.Unavailable"],
+                "An unavailable internal display must leave disabled controls, not stale modes or a missing row");
+        }
+        Disabled();
+        page.ShowDisplayModes(available);
+        page.DisplayRefreshCombo.SelectedIndex = 1;
+        Check(page.DisplayModeApplyButton.IsEnabled, "A valid pending refresh rate could not be applied");
+        page.ShowDisplayModes(new());
+        Disabled();
+        page.ShowDisplayModes(new() { Available = true });
+        Disabled();
+        page.ShowDisplayModes(available);
+        Check(grid.IsEnabled && page.DisplayRefreshCombo.IsEnabled && page.DisplayResolutionCombo.IsEnabled &&
+            page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 200 } &&
+            !page.DisplayModeApplyButton.IsEnabled && page.DisplayModelText.Text == available.DisplayName,
+            "The returning panel retained a draft or failed to re-enable the mode selectors");
         foreach (int width in new[] { 360, 280 })
         {
             grid.Width = width;

@@ -421,48 +421,40 @@ public partial class DashboardPage : UserControl
         if (IsVisible) ReloadDisplayModes();
     }
 
-    private void ReloadDisplayModes()
+    private void ReloadDisplayModes() => ShowDisplayModes(DisplayModeService.GetSnapshot());
+
+    internal void ShowDisplayModes(DisplayModeSnapshot snapshot)
     {
-        if (DisplayResolutionCombo is null || DisplayRefreshCombo is null || DisplayModeApplyButton is null) return;
-        var loc = AppServices.Loc;
         bool previous = _displayModeLoading;
         _displayModeLoading = true;
         try
         {
-            var snapshot = DisplayModeService.GetSnapshot();
-            _displaySnapshot = snapshot;
-            var modes = snapshot.Modes;
-            var resolutions = modes
+            bool available = snapshot.Available && snapshot.Modes.Count > 0;
+            _displaySnapshot = available ? snapshot : null;
+            DisplayModeDesc.Text = AppServices.Loc[available ? "Controls.DisplayMode.Desc" : "Controls.DisplayMode.Unavailable"];
+            DisplayModeGrid.IsEnabled = available;
+            string displayName = available ? snapshot.DisplayName.Trim() : string.Empty;
+            DisplayModelText.Text = displayName;
+            DisplayModelText.ToolTip = displayName.Length > 0 ? displayName : null;
+            DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DisplayModeApplyButton.IsEnabled = false;
+            if (!available)
+            {
+                DisplayResolutionCombo.IsDropDownOpen = DisplayRefreshCombo.IsDropDownOpen = false;
+                DisplayResolutionCombo.ItemsSource = DisplayRefreshCombo.ItemsSource = null;
+                return;
+            }
+            var resolutions = snapshot.Modes
                 .GroupBy(m => (m.Width, m.Height))
                 .Select(g => new DisplayResolutionOption { Width = g.Key.Width, Height = g.Key.Height })
                 .OrderByDescending(r => (long)r.Width * r.Height)
                 .ThenByDescending(r => r.Width)
                 .ToList();
-            bool available = snapshot.Available && resolutions.Count > 0;
-            DisplayModeGrid.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-            if (!available)
-            {
-                DisplayResolutionCombo.ItemsSource = null;
-                DisplayRefreshCombo.ItemsSource = null;
-                DisplayResolutionCombo.IsEnabled = false;
-                DisplayRefreshCombo.IsEnabled = false;
-                DisplayModeApplyButton.IsEnabled = false;
-                DisplayModelPill.Visibility = Visibility.Collapsed;
-                DisplayModeStatus.Text = loc["Controls.DisplayMode.Unavailable"];
-                DisplayModeStatus.Visibility = Visibility.Visible;
-                return;
-            }
-            DisplayModeStatus.Visibility = Visibility.Collapsed;
-            string displayName = snapshot.DisplayName.Trim();
-            DisplayModelText.Text = displayName;
-            DisplayModelText.ToolTip = displayName.Length > 0 ? displayName : null;
-            DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             DisplayResolutionCombo.ItemsSource = resolutions;
             var selected = resolutions.FirstOrDefault(r => r.Width == snapshot.Width && r.Height == snapshot.Height)
                            ?? resolutions[0];
             DisplayResolutionCombo.SelectedItem = selected;
             PopulateRefreshOptions(selected, snapshot.RefreshRate);
-            DisplayResolutionCombo.IsEnabled = true;
             UpdateDisplayModeApplyState();
         }
         finally
@@ -575,7 +567,7 @@ public partial class DashboardPage : UserControl
     private async void PowerModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PowerModeCombo.SelectedItem is not PowerModeOption option) return;
-        ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
+        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
         var mode = option.Mode;
         bool ok = false;
         try
@@ -593,7 +585,7 @@ public partial class DashboardPage : UserControl
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Dashboard power mode change failed", ex); }
-        finally { ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
+        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!ok) WarnFanChange();
         if (AppServices.Hardware.TryGetPowerMode(out var actual)) RefreshPowerModeFromHardware(actual);
         else
@@ -622,10 +614,8 @@ public partial class DashboardPage : UserControl
             ? FanOptionBuilder.Build(power, loc, AppServices.Hardware.Capabilities.HasFanTurbo) : [];
         if (_powerMode is not { } profile || !AppServices.CanUseFanProfile(profile))
             options.RemoveAll(o => o.Mode == FanMode.Custom);
-        bool known = AppServices.Hardware.TryGetFanMode(out var current, out bool savedOnly);
+        bool known = AppServices.Hardware.TryGetFanMode(out var current, out bool savedOnly, out bool handedBack);
         _displayedFan = known ? current : null;
-        if (known && options.All(o => o.Mode != current))
-            options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
         bool hasOverlay = (AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo) ||
                           (AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless);
         bool previous = _loading;
@@ -633,17 +623,13 @@ public partial class DashboardPage : UserControl
         try
         {
             FanModeCombo.ItemsSource = options;
-            FanModeCombo.SelectedItem = known ? options.FirstOrDefault(o => o.Mode == current) : null;
+            FanOptionBuilder.Select(FanModeCombo, FanModePlaceholder, _displayedFan,
+                AppServices.FanSelectionPending(_powerMode, _displayedFan, savedOnly, handedBack));
             FanModeCombo.IsEnabled = known && _powerMode.HasValue;
-            var hw = AppServices.Hardware;
-            bool allowApply = AppServices.CanApplySelection(_powerMode, _displayedFan, savedOnly,
-                _powerMode is { } selected && AppServices.CanUseFanProfile(selected), hw.Capabilities.HasFanTurbo);
-            if (_displayedFan == FanMode.Custom && savedOnly && !AppServices.Settings.Current.ActiveFanControl) allowApply = false;
-            ApplyFanMode.Visibility = allowApply && (!hw.HasManualFanOverride || hw.FullDutyUnverified) && !hw.FanAutoRestorePending &&
-                AppServices.FanController?.IsActive != true ? Visibility.Visible : Visibility.Collapsed;
-            FanRuleDesc.Text = loc[hw.UsingSoftwareCurve && AppServices.FanController?.IsActive == true
-                ? "Fan.Mode.SoftwareRunning" : "Controls.FanRule.Desc"];
-            FanRuleNotice.Text = AppServices.FanSelectionNotice(_powerMode, _displayedFan, savedOnly, hasOverlay) ?? string.Empty;
+            FanRuleDesc.Text = loc[handedBack ? "Fan.Mode.HandedBack" :
+                AppServices.Hardware.UsingSoftwareCurve && AppServices.FanController?.IsActive == true
+                    ? "Fan.Mode.SoftwareRunning" : "Controls.FanRule.Desc"];
+            FanRuleNotice.Text = AppServices.FanSelectionNotice(_powerMode, _displayedFan, savedOnly, hasOverlay, handedBack) ?? string.Empty;
             FanRuleNotice.Visibility = FanRuleNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = previous; }
@@ -651,23 +637,19 @@ public partial class DashboardPage : UserControl
 
     private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_loading && FanModeCombo.SelectedItem is FanOption option) await SelectFanModeAsync(option.Mode);
-    }
-
-    private async void ApplyFanMode_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_loading && ApplyFanMode.Visibility == Visibility.Visible && _displayedFan is { } fan)
-            await SelectFanModeAsync(fan);
+        if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
+        FanModePlaceholder.Visibility = Visibility.Collapsed;
+        await SelectFanModeAsync(option.Mode);
     }
 
     private async Task SelectFanModeAsync(FanMode requested)
     {
         if (_powerMode is not { } power || _displayedFan is not { } previous || !FanModeCombo.IsEnabled) return;
-        ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
+        PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
         var result = FanModeResult.Rejected;
         try { result = await Task.Run(() => AppServices.ChangeFanMode(power, requested, previous)); }
         catch (Exception ex) { AppEnvironment.Log("Dashboard fan mode change failed", ex); }
-        finally { ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
+        finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!IsLoaded) return;
         if (result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl)
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{requested}"], OsdGlyphs.FanMode);
@@ -1495,7 +1477,6 @@ public partial class DashboardPage : UserControl
 
         PowerModeTitle.Text = loc["Controls.PowerMode"];
         PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
-        ApplyFanMode.Content = loc["Common.Apply"];
         FanRuleTitle.Text = loc["Controls.FanRule"];
         FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
         ReloadPowerModeOptions();
@@ -1504,12 +1485,11 @@ public partial class DashboardPage : UserControl
         WinPowerAcLabel.Text = loc["PowerModeWindows.Ac"];
         WinPowerDcLabel.Text = loc["PowerModeWindows.Dc"];
         DisplayModeTitle.Text = loc["Controls.DisplayMode"];
-        DisplayModeDesc.Text = loc["Controls.DisplayMode.Desc"];
         DisplayResolutionLabel.Text = loc["Controls.DisplayMode.Resolution"];
         DisplayRefreshLabel.Text = loc["Controls.DisplayMode.RefreshRate"];
-        DisplayModeApplyButton.Content = loc["Controls.DisplayMode.Apply"];
+        DisplayModeApplyButton.Content = loc["Common.Apply"];
         if (_initialized) ReloadDisplayModes();
-        else DisplayModeStatus.Text = loc["Controls.DisplayMode.Unavailable"];
+        else DisplayModeDesc.Text = loc[DisplayModeGrid.IsEnabled ? "Controls.DisplayMode.Desc" : "Controls.DisplayMode.Unavailable"];
         _winPowerOptions[0].Display = loc["PowerModeWindows.Efficiency"];
         _winPowerOptions[1].Display = loc["PowerModeWindows.Balanced"];
         _winPowerOptions[2].Display = loc["PowerModeWindows.Performance"];

@@ -66,10 +66,12 @@ internal static class SoftwareFanTests
         Check(FanDutyFeedback.Matches(9, [30, 70], sparse) && !FanDutyFeedback.Matches(3, [30, 70], sparse) &&
             !FanDutyFeedback.Matches(9, [30], sparse) && !FanDutyFeedback.Matches(9, [30, 70, 80], sparse),
             "The physical mask and duty array must agree exactly");
-        Check(AppServices.CanApplySelection(power, FanMode.Max, true, false, false) &&
-            !AppServices.CanApplySelection(power, FanMode.Max, false, true, false) &&
-            !AppServices.CanApplySelection(power, FanMode.MaxQ, true, true, false) &&
-            !AppServices.CanApplySelection(power, FanMode.Custom, true, false, false), "Unsafe or unavailable mode action");
+        Check(AppServices.FanSelectionPending(power, FanMode.Max, true, false) &&
+            !AppServices.FanSelectionPending(power, FanMode.Max, false, false) &&
+            AppServices.FanSelectionPending(power, FanMode.Custom, true, true) &&
+            AppServices.FanSelectionPending(power, FanMode.Auto, true, false) &&
+            !AppServices.FanSelectionPending(power, FanMode.Auto, true, true),
+            "A cached choice was not selectable again, or a successful handback required another click");
         static bool NeverActivate(bool _) => throw new Exception("Stale or disabled control started a schedule");
         int checks = 0;
         Check(AppServices.ApplyCustomOutput(true, true, true, () => true, NoWrite, fallback => fallback) == FanModeResult.SoftwareControl &&

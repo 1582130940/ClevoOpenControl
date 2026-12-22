@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -52,6 +54,16 @@ public sealed class FanOption
 
 public static class FanOptionBuilder
 {
+    // Unconfirmed choices are display-only. Leaving the selector empty lets the user
+    // pick the same mode again with mouse or keyboard, without an extra Apply action.
+    internal static void Select(ComboBox combo, TextBlock placeholder, FanMode? current, bool pending)
+    {
+        var item = combo.Items.OfType<FanOption>().FirstOrDefault(o => o.Mode == current);
+        combo.SelectedItem = pending ? null : item;
+        placeholder.Text = item?.Label ?? (current.HasValue ? AppServices.Loc[$"FanMode.{current}"] : AppServices.Loc["Common.Unknown"]);
+        placeholder.Visibility = combo.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public static List<FanOption> Build(PowerMode powerMode, LocalizationService loc, bool hasTurbo)
     {
         var options = new List<FanOption> { new() { Mode = FanMode.Auto, Label = loc["FanMode.Auto"] } };

@@ -5,7 +5,7 @@ namespace ClevoOpenControl.Controls;
 /// <summary>Color editors for the current drafts. A default state hides them between visits.</summary>
 public readonly struct LightingColorState
 {
-    // Null means there is no variant selector; false keeps the selector but hides the picker.
+    // Null means there is no variant selector; false selects random colors and disables the keyboard picker.
     public bool? CustomVariant { get; }
     public bool Painting { get; }
     public bool Zones { get; }

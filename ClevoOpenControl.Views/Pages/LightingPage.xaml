@@ -103,7 +103,18 @@
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" Margin="{StaticResource LightingGroupGap}">
+                            <StackPanel x:Name="ColorEditorPanel" Visibility="Collapsed" IsEnabled="False" Margin="{StaticResource LightingGroupGap}">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.4" />
+                                                <Setter Property="IsHitTestVisible" Value="False" />
+                                                <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                     <TextBlock x:Name="ColorLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />

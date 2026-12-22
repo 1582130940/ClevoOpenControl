@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -55,6 +56,7 @@ internal static class UiLightingTemperatureTests
         var settings = new AppSettings();
         var state = settings.Keyboard;
         state.Effect = KeyboardEffect.Breathe;
+        state.BreatheColor = 0x123456;
         state.Brightness = 3;
         state.LightBarEffect = LightBarEffect.Random;
         state.LightBarBrightness = 0;
@@ -134,6 +136,17 @@ internal static class UiLightingTemperatureTests
                     "A stacked or standalone bar retained keyboard preview space");
             }
         }
+        InlineColorPicker CheckPalette(bool editable)
+        {
+            var panel = page.ColorEditorPanel;
+            var picker = page.KeyboardColorPickerHost.Content as InlineColorPicker
+                ?? throw new InvalidOperationException("An RGB keyboard must have a picker even on its first random effect");
+            Check(Shown(panel) && picker.ActualHeight > 0 && !string.IsNullOrWhiteSpace(page.ColorLabel.Text) &&
+                panel.IsEnabled == editable && panel.IsHitTestVisible == editable && picker.HexBox.IsEnabled == editable &&
+                picker.Spectrum.IsHitTestVisible == editable && (editable ? panel.Opacity == 1 : panel.Opacity is > 0 and < 1),
+                $"Keyboard palette has the wrong layout, input or disabled state for {caps.KeyboardBackend}/{page.KeyboardPreview.PreviewEffect}");
+            return picker;
+        }
         void Levels(int keyboard, int bar)
         {
             Check(page.KeyboardOffButton.IsEnabled == (keyboard > 0) && page.LightBarOffButton.IsEnabled == (bar > 0) &&
@@ -159,12 +172,43 @@ internal static class UiLightingTemperatureTests
         CheckSections(1280);
         CheckSections(800);
         CheckSections(992);
-        Check(Shown(page.VariantPanel) && !Shown(page.ColorEditorPanel) && !Shown(page.LightBarColorHeader) &&
-            !Shown(page.LightBarPalettePanel), "Rebinding a random variant exposed a palette");
+        var picker = CheckPalette(false);
+        double paletteHeight = page.ColorEditorPanel.ActualHeight;
+        Check(Shown(page.VariantPanel) && picker.SelectedRgb == state.BreatheColor && !Shown(page.LightBarColorHeader) &&
+            !Shown(page.LightBarPalettePanel), "Random breathe must show the inactive keyboard palette only");
+
+        // Detached variant changes update only the draft. Even a synthetic TextChanged while disabled
+        // must not replace its color when custom editing resumes.
+        var variants = page.VariantPanel.Children.OfType<RadioButton>();
+        var random = variants.Single(button => button.IsChecked == true);
+        var custom = variants.Single(button => button.IsChecked == false);
+        custom.IsChecked = true;
+        Layout(page, 992);
+        CheckPalette(true);
+        Check(Math.Abs(page.ColorEditorPanel.ActualHeight - paletteHeight) <= 1, "Toggling the variant resized the palette");
+        picker.HexBox.Text = "#ABCDEF";
+        Check(page.KeyboardPreview.ColorRgb == 0xABCDEF, "Custom color did not reach the keyboard draft");
+        random.IsChecked = true;
+        CheckPalette(false);
+        picker.HexBox.Text = "#654321";
+        custom.IsChecked = true;
+        Check(CheckPalette(true).SelectedRgb == 0xABCDEF && page.KeyboardPreview.ColorRgb == 0xABCDEF,
+            "A disabled color event overwrote the custom draft");
+
+        foreach (var effect in new[] { KeyboardEffect.Random, KeyboardEffect.Wave })
+        {
+            state.Effect = effect;
+            Bind();
+            Layout(page, 992);
+            Check(CheckPalette(false).SelectedRgb == state.DefaultColor && !Shown(page.VariantPanel) &&
+                Math.Abs(page.ColorEditorPanel.ActualHeight - paletteHeight) <= 1, $"Stale or missing palette for {effect}");
+        }
+        state.Effect = KeyboardEffect.Breathe;
         state.BreatheCustom = true;
         Bind();
         CheckSections(480);
-        Check(Shown(page.VariantPanel) && Shown(page.ColorEditorPanel) && !Shown(page.PerKeyPanel), "Custom breathe editor");
+        Check(Shown(page.VariantPanel) && CheckPalette(true).SelectedRgb == state.BreatheColor && !Shown(page.PerKeyPanel),
+            "Custom breathe must reload its own color from the new snapshot");
 
         settings.LastLitKeyboard = state.Clone();
         settings.LastLitLightBar = new LightBarSnapshot { Brightness = 2 };
@@ -205,11 +249,19 @@ internal static class UiLightingTemperatureTests
         Bind();
         CheckSections(480);
         CheckSections(1280);
-        Check(Shown(page.ColorEditorPanel) && !Shown(page.ZoneEditPanel) && !Shown(page.SpeedPanel), "Single-zone editor");
+        CheckPalette(true);
+        Check(!Shown(page.ZoneEditPanel) && !Shown(page.SpeedPanel), "Single-zone editor");
         caps.KeyboardBackend = KeyboardBackend.MultiZone;
         caps.MultiZoneCount = 6;
+        state.Effect = KeyboardEffect.Random;
         Bind();
         CheckSections(1280);
+        CheckPalette(false);
+        Check(!Shown(page.ZoneEditPanel), "Random must disable the palette without exposing zone controls");
+        state.Effect = KeyboardEffect.Custom;
+        Bind();
+        CheckSections(1280);
+        CheckPalette(true);
         caps.HasLightBar = false;
         Bind();
         CheckSections(1280);
@@ -222,12 +274,14 @@ internal static class UiLightingTemperatureTests
         Bind();
         CheckSections(1280);
         CheckSections(480);
-        Check(!Shown(page.KeyboardCard) && !Shown(page.SleepTimerCard) && !page.KeyboardOffButton.IsEnabled &&
-            page.LightBarOffButton.IsEnabled, "Unconfirmed per-key hardware must not hide the bar");
-        caps.HasLightBar = false;
+        Check(!Shown(page.KeyboardCard) && !Shown(page.ColorEditorPanel) && !Shown(page.SleepTimerCard) &&
+            !page.KeyboardOffButton.IsEnabled && page.LightBarOffButton.IsEnabled, "Unconfirmed per-key hardware must not hide the bar");
+        caps.HasKeyboardLed = caps.HasLightBar = false;
+        caps.HasPerKeyCustomColors = true; // A stale backend alone must not advertise a palette.
         Bind();
         Layout(page, 480);
-        Check(page.LightingPanel.DesiredSize.Height == 0, "Inactive lighting sections must not reserve space");
+        Check(!Shown(page.ColorEditorPanel) && page.LightingPanel.DesiredSize.Height == 0,
+            "Inactive lighting sections must not reserve space");
     }
 
     private static void Temperatures(HardwareCapabilities caps)

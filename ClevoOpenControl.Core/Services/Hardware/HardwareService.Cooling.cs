@@ -86,9 +86,6 @@ public sealed partial class HardwareService
     public static bool IsFanModeAllowed(PowerMode powerMode, FanMode fanMode) =>
         FanRulesNative.IsModeAllowed((int)powerMode, (int)fanMode);
 
-    public bool SetFanModeForPowerMode(PowerMode powerMode, FanMode fanMode) =>
-        ChangeFanMode(powerMode, fanMode) is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.Unconfirmed;
-
     public FanModeResult ChangeFanMode(PowerMode powerMode, FanMode fanMode, bool restoringCustom = false)
     {
         var result = FanModeResult.Rejected;

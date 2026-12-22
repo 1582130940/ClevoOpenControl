@@ -1,3 +1,11 @@
+## 0.0.5.24
+- Set core unparking independently for supported CPU classes. Remember verified 100% and 0% choices across updates and repairs.
+- Keep fan selections and curves during updates. Initialize Automatic only for a new profile. Select a mode directly or enable active control or offset to switch to Custom.
+- Show RPM and duty per fan. Separate current limits, live power and power inputs, with Save on the right.
+- Keep both charge thresholds inside Custom. Align lighting controls and firmware details and remove per-field dividers.
+- Align buttons and numeric fields, match resolution and refresh rate widths, and remove trailing gaps in drop-down lists and fix caption tooltips.
+- Keep unavailable display and keyboard color controls visible but disabled. Separate register-only limits and use regular text for system details and mute status.
+
 ## 0.0.5.23
 - Apply saved Custom and Max fan selections directly. Check per-fan duty and show RPM. On supported controllers without mode feedback, active control can run a software curve.
 - Keep fan offset under Custom. List Quiet, Entertainment and Performance in the same order on the dashboard and in the tray.

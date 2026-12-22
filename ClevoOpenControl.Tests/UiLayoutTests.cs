@@ -29,6 +29,7 @@ internal static class UiLayoutTests
                 Limits();
                 ProcessorSwitches();
                 Settings();
+                TextWeights();
             }
             Palette();
         }
@@ -99,6 +100,11 @@ internal static class UiLayoutTests
                 Center(page.LivePl4Row).Y < Center(page.LivePowerSectionTitle).Y && Center(page.TotalPowerValue).Y < Center(page.PlTitle).Y &&
                 Center(page.PlApplyButton).X > Center(page.Pl1TimeBox).X && Math.Abs(Center(page.PlApplyButton).Y - Center(page.Pl1TimeBox).Y) <= 1,
                 "Expected readings, live watts, then independent PL inputs with Save on the right");
+            var divider = page.RegisterOnlyDivider;
+            Check(divider.Visibility == Visibility.Visible && Math.Abs(divider.ActualWidth - page.LimitTable.ActualWidth) <= 1 &&
+                Math.Abs(Center(divider).Y - Center(page.LivePl1Value).Y - (Center(page.LivePl2TimeValue).Y - Center(divider).Y)) <= 1 &&
+                page.LivePl2TimeRow.ActualHeight == page.LivePl4Row.ActualHeight,
+                "Register-only values must have a single full-width separator with even spacing");
             Column(page.Pl1Label, page.LivePl4Value);
             Column(page.Pl1Label, page.LivePl2TimeValue);
             Column(page.GpuCurrentLimitLabel, page.GpuCurrentLimitValue);
@@ -114,6 +120,14 @@ internal static class UiLayoutTests
                 page.GpuCurrentLimitValue.Text == "175 W" && page.GpuDefaultLimitValue.Text == "150 W" && page.GpuLimitBox.Text == "160",
                 "The driver request, enforced ceiling and default must stay distinct");
         }
+        page.ShowRegisterLimits(120, 140, 28, null, 240);
+        Layout(page, 992);
+        Check(page.RegisterOnlyDivider.Visibility == Visibility.Visible && page.LivePl2TimeRow.Visibility == Visibility.Collapsed &&
+            page.LivePl4Row.Visibility == Visibility.Visible, "PL4 alone lost its section boundary");
+        page.ShowRegisterLimits(120, 140, 28, null, null);
+        Layout(page, 992);
+        Check(page.RegisterOnlyDivider.Visibility == Visibility.Collapsed && page.LimitTable.RowDefinitions.Cast<RowDefinition>()
+            .Skip(Grid.GetRow(page.RegisterOnlyDivider)).All(row => row.ActualHeight == 0), "Empty MSR details left a divider or gap");
         foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, 0, 4, 176 })
         {
             page.ApplyGpuLimitInfo(Gpu(invalid));
@@ -169,7 +183,8 @@ internal static class UiLayoutTests
         Check(page.Pl1TimeBox.Text == "" && page.Pl1TimeHint.Text == "28", "A nonstandard saved time was rounded into a preset");
         page.ShowRegisterLimits(120, 140, 32, 1, null);
         page.Pl2Box.Text = "150";
-        Check(page.LivePl4Row.Visibility == Visibility.Collapsed && page.LivePl2TimeValue.Text == "1 s" && page.Pl1TimeHint.Text == "32" &&
+        Check(page.RegisterOnlyDivider.Visibility == Visibility.Visible && page.LivePl4Row.Visibility == Visibility.Collapsed &&
+            page.LivePl2TimeValue.Text == "1 s" && page.Pl1TimeHint.Text == "32" &&
             page.TryPlInput(out _, out _, out time, out _) && time is null, "A register refresh changed a saved time or retained stale PL4");
         page.Pl1Box.Text = "151";
         Check(!page.PlApplyButton.IsEnabled, "PL1 above PL2 must still fail");
@@ -216,21 +231,60 @@ internal static class UiLayoutTests
             "Incomplete readings must disable switches; rendering must never generate a click");
     }
 
+    private static void TextWeights()
+    {
+        var loc = AppServices.Loc;
+        var os = SystemInfoWindow.FormatOsVersion(new SystemInfoSnapshot
+        {
+            OsProduct = "Windows 11 Enterprise",
+            OsDisplayVersion = "26H2",
+            OsBuild = "26300.1000",
+        }, loc);
+        var row = SystemInfoWindow.CreateRow(loc["SysInfo.Os"], os);
+        Check(row.Children[1] is TextBlock value && value.FontWeight == FontWeights.Normal &&
+            value.Text == $"Windows 11 {loc["Os.Edition.Enterprise"]} 26H2 (26300.1000)",
+            "System information changed the product name or emphasized the edition");
+        var page = new DashboardPage();
+        page.MuteToggle.IsChecked = true;
+        page.ApplyLanguage();
+        Layout(page, 992);
+        Check(page.VolumeValue.Text == loc["Osd.Muted"] && page.VolumeValue.FontWeight == FontWeights.Normal,
+            "The mute label should not be emphasized like a numeric reading");
+        page.MuteToggle.IsChecked = false;
+        page.VolumeSlider.Value = 42;
+        Layout(page, 992);
+        Check(page.VolumeValue.Text == "42%" && page.VolumeValue.FontWeight == page.BrightnessValue.FontWeight,
+            "The numeric volume did not recover its original weight");
+        Check(!loc["Controls.Gpu.Apply"].EndsWith('…') && !loc["Controls.Gpu.Apply"].EndsWith('.'),
+            "GPU apply action still includes trailing punctuation");
+    }
+
     private static void Palette()
     {
-        var page = new LightingPage();
-        var caps = new HardwareCapabilities { HasKeyboardLed = true, KeyboardBackend = KeyboardBackend.PerKey, HasPerKeyCustomColors = true };
-        var state = new KeyboardState { Effect = KeyboardEffect.Breathe };
-        page.KeyboardCard.Visibility = Visibility.Visible;
-        foreach (bool custom in new[] { false, true, false, true })
+        var caps = AppServices.Hardware.Capabilities;
+        var previous = (caps.HasKeyboardLed, caps.KeyboardBackend, caps.HasPerKeyCustomColors);
+        try
         {
-            state.BreatheCustom = custom;
-            page.UpdateColorVisibility(new(caps, state, LightBarEffect.Static));
-            Layout(page, 932);
-            Check(page.VariantPanel.Visibility == Visibility.Visible && (page.ColorEditorPanel.DesiredSize.Height > 0) == custom &&
-                page.ColorEditorPanel.Visibility == (custom ? Visibility.Visible : Visibility.Collapsed),
-                "Returning to random must collapse the whole palette, not the variant selector");
+            caps.HasKeyboardLed = caps.HasPerKeyCustomColors = true;
+            caps.KeyboardBackend = KeyboardBackend.PerKey;
+            var page = new LightingPage();
+            page.ApplyLanguage();
+            var settings = new AppSettings();
+            settings.Keyboard.Effect = KeyboardEffect.Breathe;
+            double? height = null;
+            foreach (bool custom in new[] { false, true, false, true })
+            {
+                settings.Keyboard.BreatheCustom = custom;
+                page.ShowSnapshot(new LightingHardwareSnapshot(settings));
+                Layout(page, 932);
+                height ??= page.KeyboardCard.ActualHeight;
+                Check(page.VariantPanel.Visibility == Visibility.Visible && page.ColorEditorPanel.Visibility == Visibility.Visible &&
+                    page.ColorEditorPanel.ActualHeight > 0 && Math.Abs(page.KeyboardCard.ActualHeight - height.Value) <= 1 &&
+                    page.ColorEditorPanel.IsEnabled == custom && page.ColorEditorPanel.IsHitTestVisible == custom,
+                    "Switching between random and custom must only change palette availability");
+            }
         }
+        finally { (caps.HasKeyboardLed, caps.KeyboardBackend, caps.HasPerKeyCustomColors) = previous; }
     }
 
     private static void Settings()

@@ -125,6 +125,7 @@
                                         <RowDefinition Height="Auto" MinHeight="22" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock x:Name="PlSourceLabel" Style="{StaticResource MetricLabelStyle}" />
                                     <TextBlock x:Name="Pl1Label" Grid.Column="1" Style="{StaticResource PowerLabel}" />
@@ -143,12 +144,13 @@
                                     <TextBlock x:Name="LivePl2Value" Grid.Row="3" Grid.Column="2" Style="{StaticResource PowerValue}" />
                                     <TextBlock x:Name="LivePl1TimeValue" Grid.Row="3" Grid.Column="3" Style="{StaticResource PowerValue}" />
                                     <!-- Register-only readings: neither DCHU source has a second time window or PL4. -->
-                                    <Grid x:Name="LivePl2TimeRow" Grid.Row="4" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,3,0,0">
+                                    <Border x:Name="RegisterOnlyDivider" Grid.Row="4" Grid.ColumnSpan="4" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
+                                    <Grid x:Name="LivePl2TimeRow" Grid.Row="5" Grid.ColumnSpan="2" Visibility="Collapsed" MinHeight="22">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="1.6*" MinWidth="116" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                         <TextBlock x:Name="LivePl2TimeLabel" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="LivePl2TimeValue" Grid.Column="1" Style="{StaticResource PowerValue}" />
                                     </Grid>
-                                    <Grid x:Name="LivePl4Row" Grid.Row="5" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,3,0,0">
+                                    <Grid x:Name="LivePl4Row" Grid.Row="6" Grid.ColumnSpan="2" Visibility="Collapsed" MinHeight="22">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="1.6*" MinWidth="116" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                         <TextBlock x:Name="LivePl4Label" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="LivePl4Value" Grid.Column="1" Style="{StaticResource PowerValue}" />

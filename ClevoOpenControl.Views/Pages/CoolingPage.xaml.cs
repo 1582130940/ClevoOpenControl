@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -21,12 +22,13 @@ public partial class CoolingPage : UserControl
     private readonly SemaphoreSlim _operations = new(1, 1);
     internal sealed record CoolingSnapshot(PowerMode? Power, FanMode? Fan, FanLayout Layout,
         Dictionary<int, FanCurve> Curves, bool? Noiseless, bool? Turbo, int? Offset, bool SavedOnly,
-        bool SoftwareRunning = false);
+        bool SoftwareRunning = false, bool ActiveRunning = false, bool HandedBack = false);
 
     private PowerMode? _powerMode;
     private FanMode? _fanMode;
     private bool _savedOnly;
     private bool _softwareRunning;
+    private bool _handedBack;
     private FanLayout _layout;
     private Dictionary<int, FanCurve> _fanCurves = new();
     private int _selectedSlot;
@@ -72,6 +74,7 @@ public partial class CoolingPage : UserControl
     {
         if (!IsLoaded || _loading || _fanMode is not (FanMode.Max or FanMode.MaxQ)) return;
         _savedOnly = AppServices.Hardware.FullDutyUnverified;
+        ShowFanSelection();
         UpdateFanControlInterlocks(_fanMode);
     });
 
@@ -80,12 +83,19 @@ public partial class CoolingPage : UserControl
     {
         if (!IsLoaded) return;
         UpdateRestoreWarning();
-        if (!_loading && _softwareRunning && AppServices.FanController?.IsActive != true)
+        if (_loading) return;
+        bool running = AppServices.FanController?.IsActive == true;
+        ActiveFanToggle.IsChecked = running && _fanMode == FanMode.Custom;
+        if (_softwareRunning && !running)
         {
             _softwareRunning = false;
             _savedOnly = true;
+            FanOffsetToggle.IsChecked = false;
+            UpdateFanOffsetEditorState(false);
+            RefreshFanOffsetPreview();
             UpdateFanCurveNote();
         }
+        ShowFanSelection();
         UpdateFanCurveEditingState();
         UpdateFanControlInterlocks(_fanMode);
     });
@@ -117,16 +127,19 @@ public partial class CoolingPage : UserControl
         var hw = AppServices.Hardware;
         var caps = hw.Capabilities;
         PowerMode? power = hw.TryGetPowerMode(out var profile) ? profile : null;
-        FanMode? mode = hw.TryGetFanMode(out var fan, out bool savedOnly) ? fan : null;
+        FanMode? mode = hw.TryGetFanMode(out var fan, out bool savedOnly, out bool handedBack) ? fan : null;
         var layout = hw.FanLayout;
         Dictionary<int, FanCurve> curves = [];
         if (power.HasValue && layout.CurveMask != 0 && !AppServices.TryGetFanCurvesForMode(profile, out curves))
             curves.Clear();
+        bool running = mode == FanMode.Custom && (AppEnvironment.IsSafeMode
+            ? layout.CanSchedule && AppServices.Settings.Current.ActiveFanControl && curves.Count > 0
+            : AppServices.FanController?.IsActive == true);
         return new(power, mode, layout, curves,
             caps.HasNoiselessMode && hw.TryReadNoiselessMode(out var quiet) ? quiet : null,
             caps.HasTurboFanSwitch && hw.TryReadTurboFan(out var turbo) ? turbo : null,
             caps.HasFanOffsetControl && hw.TryReadFanOffset(out var offset) ? offset : null, savedOnly,
-            mode == FanMode.Custom && hw.UsingSoftwareCurve && AppServices.FanController?.IsActive == true);
+            running && hw.UsingSoftwareCurve, running, handedBack);
     }
 
     private async void ReloadAll()
@@ -192,15 +205,32 @@ public partial class CoolingPage : UserControl
         ShowFanReadings(AppServices.Telemetry?.Current.FanReadings);
     }
 
+    internal sealed record FanReading(string Name, string? Rpm, string Duty);
+
     public void ShowFanReadings(FanStatus? sample)
     {
         var loc = AppServices.Loc;
         if (!AppServices.Hardware.IsCurrentFanSample(sample)) sample = null;
-        FanReadingsText.Text = sample is null ? string.Empty : string.Join("     ·     ",
-            FanLayout.Slots(_layout.ManualMask).Where(i => (sample.ReportedMask & (1 << i)) != 0)
-                .Select(i => $"{loc[$"Controls.Fan.Fan{i + 1}"]}   " +
-                    (sample.HasRpm ? $"{sample.GetRpm(i)} RPM   /   " : string.Empty) + $"{sample.GetDuty(i)}%"));
-        FanReadingsText.Visibility = FanReadingsText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FanReading[] readings = sample is null ? [] : FanLayout.Slots(_layout.ManualMask & sample.ReportedMask)
+            .Where(i => sample.GetDuty(i) is >= 0 and <= 100)
+            .Select(i => new FanReading(loc[$"Controls.Fan.Fan{i + 1}"],
+                sample.HasRpm ? $"{sample.GetRpm(i)} RPM" : null, $"{sample.GetDuty(i)}%"))
+            .ToArray();
+        if (FanReadings.ItemsSource is FanReading[] previous && readings.SequenceEqual(previous)) return;
+        FanReadings.ItemsSource = readings;
+        FanReadingsCard.Visibility = readings.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowFanSelection()
+    {
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            FanOptionBuilder.Select(FanModeCombo, FanModePlaceholder, _fanMode,
+                AppServices.FanSelectionPending(_powerMode, _fanMode, _savedOnly, _handedBack));
+        }
+        finally { _loading = previous; }
     }
 
     private void ReloadFanOptions(CoolingSnapshot snapshot)
@@ -211,26 +241,25 @@ public partial class CoolingPage : UserControl
         _powerMode = snapshot.Power;
         _fanMode = snapshot.Fan;
         _savedOnly = snapshot.SavedOnly;
+        _handedBack = snapshot.HandedBack && _fanMode == FanMode.Auto && _savedOnly;
         _softwareRunning = snapshot.SoftwareRunning && _fanMode == FanMode.Custom && !_savedOnly &&
             (AppEnvironment.IsSafeMode || AppServices.FanController?.IsActive == true);
         var power = _powerMode.GetValueOrDefault();
-        var current = _fanMode.GetValueOrDefault();
         var options = _powerMode.HasValue ? FanOptionBuilder.Build(power, loc, cap.HasFanTurbo) : new List<FanOption>();
         _missingCurves = _powerMode.HasValue ? AppServices.Settings.Read(s => s.MissingFanCurves(power, _layout)) : 0;
         UpdateRepairCard();
         if (_layout.CurveMask == 0 || _missingCurves != 0) options.RemoveAll(o => o.Mode == FanMode.Custom);
-        if (_fanMode.HasValue && options.All(o => o.Mode != current))
-            options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
         bool previous = _loading;
         _loading = true;
         try
         {
             FanModeCard.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
             FanModeCombo.ItemsSource = options;
-            FanModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == _fanMode);
+            ShowFanSelection();
             FanModeCombo.IsEnabled = _powerMode.HasValue && _fanMode.HasValue;
-            ActiveFanCard.Visibility = _layout.CanSchedule && _missingCurves == 0 ? Visibility.Visible : Visibility.Collapsed;
-            ActiveFanToggle.IsChecked = AppServices.Settings.Current.ActiveFanControl;
+            ActiveFanCard.Visibility = _layout.CanSchedule ? Visibility.Visible : Visibility.Collapsed;
+            ActiveFanToggle.IsChecked = _fanMode == FanMode.Custom && !_savedOnly &&
+                (_softwareRunning || (AppEnvironment.IsSafeMode ? snapshot.ActiveRunning : AppServices.FanController?.IsActive == true));
             NoiselessCard.Visibility = cap.HasNoiselessMode ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasNoiselessMode)
                 NoiselessToggle.IsChecked = snapshot.Noiseless;
@@ -258,9 +287,10 @@ public partial class CoolingPage : UserControl
     private void UpdateFanCurveEditingState()
     {
         bool editable = _fanMode == FanMode.Custom && _powerMode.HasValue && _fanCurves.ContainsKey(_selectedSlot);
-        ApplyFanMode.IsEnabled = !_curveDirty;
-        ActiveFanToggle.IsEnabled = ActiveFanToggle.IsChecked == true ||
-            (_powerMode.HasValue && _fanMode.HasValue && _fanCurves.Count > 0 && !_curveDirty);
+        bool canSelectCustom = _powerMode is { } power && _fanMode.HasValue && _missingCurves == 0 &&
+            _fanCurves.Count > 0 && !_curveDirty && HardwareService.IsFanModeAllowed(power, FanMode.Custom);
+        ActiveFanToggle.IsEnabled = ActiveFanToggle.IsChecked == true || (_layout.CanSchedule && canSelectCustom);
+        FanOffsetToggle.IsEnabled = canSelectCustom;
         FanImportButton.IsEnabled = editable && (!LocalOnly || AppServices.FanController?.IsActive != true);
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
         if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable && _curveDirty &&
@@ -292,14 +322,15 @@ public partial class CoolingPage : UserControl
         {
             FanModeGroup.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
             FanExtrasGroup.Visibility = cap.HasNoiselessMode || cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
-            FanOffsetCard.Visibility = cap.HasFanOffsetControl && _fanMode == FanMode.Custom && _layout.CurveMask != 0
+            FanOffsetCard.Visibility = cap.HasFanOffsetControl && _layout.CurveMask != 0
                 ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasFanOffsetControl)
             {
-                int offset = Math.Clamp((_softwareRunning || LocalOnly ? null : snapshot.Offset)
-                    ?? AppServices.Settings.Current.FanOffsetPercent, 0, 100);
-                // Hardware offset wins when non-zero (e.g. set by Control Center); otherwise the toggle is opt-in.
-                bool enabled = offset > 0 || AppServices.Settings.Current.FanOffsetEnabled;
+                var settings = AppServices.Settings.Current;
+                bool custom = _fanMode == FanMode.Custom && !LocalOnly;
+                int offset = Math.Clamp((custom && !_softwareRunning ? snapshot.Offset : null)
+                    ?? settings.FanOffsetPercent, 0, 100);
+                bool enabled = custom && (settings.FanOffsetEnabled || (!_softwareRunning && snapshot.Offset > 0));
                 _appliedFanOffset = offset;
                 FanOffsetToggle.IsChecked = enabled;
                 FanOffsetSlider.Value = offset;
@@ -318,7 +349,6 @@ public partial class CoolingPage : UserControl
     private void UpdateFanOffsetEditorState(bool enabled)
     {
         if (FanOffsetEditor is null) return;
-        FanOffsetEditor.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         FanOffsetEditor.IsEnabled = enabled;
         UpdateFanOffsetApplyState();
     }
@@ -361,18 +391,33 @@ public partial class CoolingPage : UserControl
         UpdateFanCurvePreview();
     }
 
-    private async void FanOffsetToggle_Changed(object sender, RoutedEventArgs e)
+    private async void FanOffsetToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        if (_fanMode != FanMode.Custom || FanOffsetCard.Visibility != Visibility.Visible) return;
+        if (_loading || FanOffsetCard.Visibility != Visibility.Visible) return;
         bool enabled = FanOffsetToggle.IsChecked == true;
-        if (await ChangeAsync(() => TryGetDisplayedModes(out var power, out var mode) && mode == FanMode.Custom &&
-            (enabled || LocalOnly || _softwareRunning || AppServices.Hardware.SetFanOffset(0, power)) &&
-            AppServices.Settings.Update(s =>
+        var result = FanModeResult.Applied;
+        bool ChangeOffset()
+        {
+            var hw = AppServices.Hardware;
+            if (!TryGetDisplayedModes(out var power, out var mode) || !hw.Capabilities.HasFanOffsetControl) return false;
+            bool software = _softwareRunning;
+            if (enabled && (mode != FanMode.Custom || LocalOnly))
             {
-                s.FanOffsetEnabled = enabled;
-                if (!enabled) s.FanOffsetPercent = 0;
-            })))
+                result = AppServices.ChangeFanMode(power, FanMode.Custom, mode);
+                if (result is not (FanModeResult.Applied or FanModeResult.SoftwareControl)) return false;
+                software = result == FanModeResult.SoftwareControl;
+            }
+            else if (mode != FanMode.Custom || LocalOnly) return false;
+            int offset = enabled ? Math.Clamp(AppServices.Settings.Current.FanOffsetPercent, 0, 100) : 0;
+            if (software)
+            {
+                if (!hw.UsingSoftwareCurve || !hw.CanStartSoftwareCurve(power)) return false;
+            }
+            else if ((!enabled || offset > 0) && !hw.SetFanOffset(offset, power)) return false;
+            return AppServices.Settings.Update(s => { s.FanOffsetEnabled = enabled; s.FanOffsetPercent = offset; });
+        }
+        if (await ChangeAsync(ChangeOffset, failure: () => result is FanModeResult.Applied or FanModeResult.SoftwareControl
+            ? AppServices.Loc["Common.Failed"] : AppServices.FanChangeMessage(result)))
             AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
                 "", disabled: !enabled);
     }
@@ -424,7 +469,8 @@ public partial class CoolingPage : UserControl
         CommitFanOffsetBox();
         int percent = (int)Math.Round(FanOffsetSlider.Value);
         if (await ChangeAsync(() => TryGetDisplayedModes(out var power, out var mode) && mode == FanMode.Custom &&
-            (LocalOnly || _softwareRunning || AppServices.Hardware.SetFanOffset(percent, power)) &&
+            !LocalOnly && (_softwareRunning ? AppServices.Hardware.UsingSoftwareCurve && AppServices.Hardware.CanStartSoftwareCurve(power)
+                : AppServices.Hardware.SetFanOffset(percent, power)) &&
             AppServices.Settings.Update(s => { s.FanOffsetEnabled = true; s.FanOffsetPercent = percent; })))
             AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "");
     }
@@ -776,13 +822,9 @@ public partial class CoolingPage : UserControl
 
     private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_loading && FanModeCombo.SelectedItem is FanOption option) await SelectFanModeAsync(option.Mode);
-    }
-
-    private async void ApplyFanMode_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_curveDirty && _fanMode is { } mode && ApplyFanMode.Visibility == Visibility.Visible)
-            await SelectFanModeAsync(mode);
+        if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
+        FanModePlaceholder.Visibility = Visibility.Collapsed;
+        await SelectFanModeAsync(option.Mode);
     }
 
     private async Task SelectFanModeAsync(FanMode selected, bool enableActive = false)
@@ -828,27 +870,24 @@ public partial class CoolingPage : UserControl
         TurboFanWarning.ToolTip = turboTip;
         TurboFanHeader.Notice = turboTip;
 
-        bool pending = LocalOnly;
-        bool inactive = !_softwareRunning && (pending || !AppEnvironment.IsSafeMode) && mode == FanMode.Custom && _layout.CanSchedule &&
-            AppServices.Settings.Current.ActiveFanControl && AppServices.FanController?.IsActive != true;
-        FanModeHeader.Subtitle = loc[_softwareRunning ? "Fan.Mode.SoftwareRunning" : "Fan.Mode.Desc"];
-        FanModeHeader.Notice = AppServices.FanSelectionNotice(_powerMode, mode, _savedOnly, turboOn || noiselessOn);
+        bool inactive = mode == FanMode.Custom && _layout.CanSchedule && ActiveFanToggle.IsChecked != true &&
+            AppServices.Settings.Current.ActiveFanControl && (!AppEnvironment.IsSafeMode || LocalOnly);
+        FanModeHeader.Subtitle = loc[_handedBack ? "Fan.Mode.HandedBack" : _softwareRunning ? "Fan.Mode.SoftwareRunning" : "Fan.Mode.Desc"];
+        FanModeHeader.Notice = AppServices.FanSelectionNotice(_powerMode, mode, _savedOnly, turboOn || noiselessOn, _handedBack);
         ActiveFanHeader.Notice = inactive ? loc["Fan.Mode.Inactive"] : null;
-        var hw = AppServices.Hardware;
-        bool canApply = AppServices.CanApplySelection(_powerMode, mode, _savedOnly, _missingCurves == 0 &&
-            _layout.CurveMask != 0 && _fanCurves.Count != 0, hw.Capabilities.HasFanTurbo);
-        if (mode == FanMode.Custom && _savedOnly && !AppServices.Settings.Current.ActiveFanControl) canApply = false;
-        ApplyFanMode.Visibility = (canApply || inactive && _powerMode.HasValue && _fanCurves.Count != 0) &&
-            (!hw.HasManualFanOverride || hw.FullDutyUnverified) && AppServices.FanController?.IsActive != true && !hw.FanAutoRestorePending
-            ? Visibility.Visible : Visibility.Collapsed;
+        string? tip = mode == FanMode.Custom ? null : loc["Fan.Mode.EnablingSwitchesCustom"];
+        ActiveFanToggle.ToolTip = FanOffsetToggle.ToolTip = tip;
     }
 
     private bool EnsureAutomaticFanMode()
     {
         if (!TryGetDisplayedModes(out var power, out var mode)) return false;
-        if (mode == FanMode.Auto && !AppServices.Hardware.FanAutoRestorePending) return true;
+        var hw = AppServices.Hardware;
+        if (mode == FanMode.Auto && !hw.FanAutoRestorePending && !hw.HasManualFanOverride &&
+            hw.TryGetFanMode(out var current, out bool savedOnly, out bool handedBack) && current == FanMode.Auto &&
+            (!savedOnly || handedBack)) return true;
         if (AppServices.FanController is { IsActive: true } controller && !controller.TryDeactivate()) return false;
-        if (!AppServices.Hardware.SetFanModeForPowerMode(power, FanMode.Auto)) return false;
+        if (hw.ChangeFanMode(power, FanMode.Auto) is not (FanModeResult.Applied or FanModeResult.HandedBack)) return false;
         AppServices.ClearPendingCustom();
         return true;
     }
@@ -1198,26 +1237,13 @@ public partial class CoolingPage : UserControl
     {
         if (_loading) return;
         bool enabled = ActiveFanToggle.IsChecked == true;
-        if (enabled && LocalOnly && !AppEnvironment.IsSafeMode)
+        if (enabled)
         {
             await SelectFanModeAsync(FanMode.Custom, enableActive: true);
             return;
         }
-        await ChangeAsync(() =>
-        {
-            if (!AppEnvironment.IsSafeMode)
-            {
-                var controller = AppServices.FanController;
-                if (!enabled && !controller.TryDeactivate()) return false;
-                if (enabled)
-                {
-                    if (!_layout.CanSchedule || !TryGetDisplayedModes(out var power, out var mode)) return false;
-                    if (mode == FanMode.Custom)
-                        return AppServices.TryGetFanCurvesForMode(power, out var curves) && controller.TryEnable(curves, power);
-                }
-            }
-            return AppServices.Settings.Update(s => s.ActiveFanControl = enabled);
-        });
+        await ChangeAsync(() => (AppEnvironment.IsSafeMode || AppServices.FanController.TryDeactivate()) &&
+            AppServices.Settings.Update(s => s.ActiveFanControl = false));
     }
 
     public void RefreshFanSelection()
@@ -1247,7 +1273,6 @@ public partial class CoolingPage : UserControl
         TurboFanHeader.Title = loc["Fan.TurboFan"];
         TurboFanHeader.Subtitle = loc["Fan.TurboFan.Desc"];
         FanModeHeader.Title = loc["Controls.FanMode"];
-        ApplyFanMode.Content = loc["Common.Apply"];
         FanModeHeader.Subtitle = loc["Fan.Mode.Desc"];
         NoiselessHeader.Title = loc["Fan.Noiseless"];
         NoiselessHeader.Subtitle = loc["Fan.Noiseless.Hint"];
@@ -1257,7 +1282,7 @@ public partial class CoolingPage : UserControl
         UpdateRepairCard();
         FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
         FanCurveSmoothHint.Text = loc["Fan.Curve.Smoothed"];
-        FanSelectLabel.Text = loc["Controls.Fan.Fan"];
+        AutomationProperties.SetName(FanSelectorCombo, loc["Controls.Fan.Fan"]);
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
         FanActualHeader.Text = loc["Controls.Fan.Actual"];

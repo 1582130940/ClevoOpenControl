@@ -169,11 +169,11 @@
                         <TextBlock x:Name="FanRuleNotice" Style="{StaticResource CaptionTextStyle}"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,8" Visibility="Collapsed" />
-                        <DockPanel>
-                            <ui:Button x:Name="ApplyFanMode" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}"
-                                       Margin="8,0,0,0" Visibility="Collapsed" Click="ApplyFanMode_Click" />
+                        <Grid>
                             <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
-                        </DockPanel>
+                            <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,32,0"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource MetricLabelStyle}" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -300,7 +300,17 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
                                         <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="VolumeValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
+                                        <TextBlock x:Name="VolumeValue" Grid.Column="2" TextAlignment="Right">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValueStyle}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=MuteToggle}" Value="True">
+                                                            <Setter Property="FontWeight" Value="Normal" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                         <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" Click="MuteToggle_Click" FocusVisualStyle="{x:Null}" />
                                     </Grid>
                                 </StackPanel>
@@ -309,7 +319,7 @@
                 <StackPanel x:Name="RightControlColumn" Grid.Column="2" VerticalAlignment="Top">
                             <Border x:Name="DisplayModeCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <DockPanel Margin="0,0,0,2">
+                                    <DockPanel Margin="0,0,0,2" MinHeight="24">
                                         <Border x:Name="DisplayModelPill" Style="{StaticResource PillStyle}" DockPanel.Dock="Right"
                                                 Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
                                             <TextBlock x:Name="DisplayModelText" Style="{StaticResource CaptionTextStyle}"
@@ -321,9 +331,8 @@
                                                        VerticalAlignment="Center" TextWrapping="Wrap" />
                                         </DockPanel>
                                     </DockPanel>
-                                    <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                               Visibility="{Binding Visibility, ElementName=DisplayModeGrid}" />
-                                    <Grid x:Name="DisplayModeGrid" Visibility="Collapsed">
+                                    <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <Grid x:Name="DisplayModeGrid" IsEnabled="False">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="8" />
@@ -341,11 +350,9 @@
                                                           SelectionChanged="DisplayRefreshCombo_SelectionChanged" />
                                             </StackPanel>
                                         </controls:AdaptiveCardPanel>
-                                        <ui:Button x:Name="DisplayModeApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}"
+                                        <ui:Button x:Name="DisplayModeApplyButton" Grid.Column="2" IsEnabled="False" Style="{StaticResource AppButtonStyle}"
                                                    Appearance="Primary" VerticalAlignment="Bottom" Click="DisplayModeApplyButton_Click" />
                                     </Grid>
-                                    <TextBlock x:Name="DisplayModeStatus" Style="{StaticResource CaptionTextStyle}"
-                                               TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="SystemCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Visibility="Collapsed">

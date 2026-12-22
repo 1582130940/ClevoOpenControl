@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using ClevoOpenControl.Controls;
@@ -199,41 +200,57 @@ internal static class UiCapabilityTests
             AppServices.Settings.Current.ActiveFanControl = true;
             page.ShowCooling(snapshot);
             Layout(page, 480);
-            Check(page.ActiveFanToggle.IsChecked == true && page.ActiveFanHeader.Notice == AppServices.Loc["Fan.Mode.Inactive"],
+            Check(page.ActiveFanToggle.IsChecked == false && page.ActiveFanHeader.Notice == AppServices.Loc["Fan.Mode.Inactive"],
                 "An enabled preference implied that unconfirmed Custom was running");
             AppServices.Settings.Current.ActiveFanControl = false;
             page.ShowCooling(snapshot);
-            Check(page.ActiveFanToggle.IsChecked == false && page.ActiveFanToggle.IsEnabled && !Shown(page.ApplyFanMode) &&
+            Check(page.ActiveFanToggle.IsChecked == false && page.ActiveFanToggle.IsEnabled && page.FanModeCombo.IsEnabled &&
                 string.IsNullOrEmpty(page.ActiveFanHeader.Notice),
                 "An intentionally disabled controller retained a warning");
         }
         finally { AppServices.Settings.Current.ActiveFanControl = enabled; }
         page.ShowCooling(snapshot);
         Layout(page, 480);
-        Check(Shown(page.ApplyFanMode) == enabled && Shown(page.FanCurveHint) && page.FanPointsItems.IsEnabled &&
+        Check(page.FanModeCombo.SelectedItem is null && Shown(page.FanModePlaceholder) && Shown(page.FanCurveHint) && page.FanPointsItems.IsEnabled &&
             Equals(page.FanApplyButton.Content, AppServices.Loc["Fan.Curve.SaveSoftware"]) && !Shown(page.FanOffsetLegend),
             "Cached Custom must expose local edits and a retry, never a firmware write");
         Check(Grid.GetRow(page.FanPointsPanel) == 1, "Narrow chart covered the point editor");
+        Check(page.FanSelectorCombo is { ActualWidth: 128, ActualHeight: 32 } &&
+            AutomationProperties.GetName(page.FanSelectorCombo) == AppServices.Loc["Controls.Fan.Fan"] &&
+            page.FanSelectorCombo.SelectedValue is 0, "Fan selector lost its label, size or physical slot");
+        var selector = page.FanSelectorCombo;
+        for (int slot = 1; slot <= 4; ++slot)
+        {
+            var label = new TextBlock
+            {
+                FontFamily = selector.FontFamily,
+                FontSize = selector.FontSize,
+                Text = AppServices.Loc[$"Controls.Fan.Fan{slot}"]
+            };
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Check(label.DesiredSize.Width + selector.Padding.Left + selector.Padding.Right <= selector.ActualWidth,
+                $"The selector clips {label.Text}");
+        }
         var ticks = page.FanCurveCanvas.Children.OfType<TextBlock>().Where(t => t.Text.EndsWith("°C")).OrderBy(Canvas.GetLeft).ToList();
         Check(ticks.Count >= 2 && ticks.Zip(ticks.Skip(1)).All(pair =>
             Canvas.GetLeft(pair.First) + pair.First.DesiredSize.Width < Canvas.GetLeft(pair.Second)), "Narrow chart labels overlapped");
         page.ShowCooling(snapshot with { SavedOnly = false });
         Layout(page, 992);
-        Check(!Shown(page.ApplyFanMode) && Grid.GetRow(page.FanPointsPanel) == 0 &&
+        Check(page.FanModeCombo.SelectedItem is FanOption { Mode: FanMode.Custom } && Grid.GetRow(page.FanPointsPanel) == 0 &&
             Equals(page.FanApplyButton.Content, AppServices.Loc["Controls.Fan.Apply"]), "Confirmed table editor did not recover");
         try
         {
             AppServices.MarkCustomPending(power);
             page.ShowCooling(snapshot with { SavedOnly = false });
             Layout(page, 932);
-            Check(Shown(page.ApplyFanMode) && page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.CurvePending"] &&
+            Check(page.FanModeCombo.SelectedItem is null && page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.CurvePending"] &&
                 AppServices.FanSelectionNotice(power, FanMode.Custom, true, false) == AppServices.Loc["Fan.Mode.SavedOnly"] &&
                 AppServices.FanSelectionNotice(PowerMode.Quiet, FanMode.Custom, false, false) is null,
                 "A late Custom readback masked an unapplied profile or leaked to another power mode");
             Check(AppServices.TrySyncFanController(FanMode.Auto) && AppServices.PendingCustomMode is null,
                 "An automatic fan selection kept a stale retry");
             page.ShowCooling(snapshot with { Fan = null, SavedOnly = false });
-            Check(!Shown(page.ApplyFanMode) && !page.FanModeCombo.IsEnabled && page.FanModeHeader.Notice == AppServices.Loc["Common.Unknown"],
+            Check(!page.ActiveFanToggle.IsEnabled && !page.FanModeCombo.IsEnabled && page.FanModeHeader.Notice == AppServices.Loc["Common.Unknown"],
                 "An unknown fan mode enabled a retry or an unsafe selection");
         }
         finally { AppServices.ClearPendingCustom(); }
@@ -247,17 +264,29 @@ internal static class UiCapabilityTests
                 page.TurboFanCard.Parent == page.NoiselessCard.Parent && page.TurboFanCard.Parent != page.FanOffsetCard.Parent,
                 "Moving hints must not reorder offset and Turbo");
             page.ShowFanReadings(new() { ReportedMask = 1, Fan1Duty = 46, Fan2Duty = 65 });
-            Check(page.FanReadingsText.Text.Contains("46%") && !page.FanReadingsText.Text.Contains("65%") &&
-                !page.FanReadingsText.Text.Contains("RPM"), "Missing channels became live readings");
+            Check(Shown(page.FanReadingsCard) && page.FanReadings.Items.Cast<CoolingPage.FanReading>().Single() is
+            { Duty: "46%", Rpm: null }, "Missing channels or RPM became live readings");
+            page.ShowFanReadings(new() { ReportedMask = 3, HasRpm = true, Fan1Rpm = 3322, Fan1Duty = 54, Fan2Rpm = 1849, Fan2Duty = 29 });
+            Layout(page, 480);
+            Check(page.FanReadings.Items.Cast<CoolingPage.FanReading>().ToArray() is
+                [{ Rpm: "3322 RPM", Duty: "54%" }, { Rpm: "1849 RPM", Duty: "29%" }], "RPM and duty were not paired by slot");
+            page.ShowFanReadings(null);
+            Check(!Shown(page.FanReadingsCard), "An empty fan readout kept a blank card");
             page.ShowCooling(snapshot with { SavedOnly = false, SoftwareRunning = true });
-            Check(!Shown(page.ApplyFanMode) && !Shown(page.FanCurveHint) && string.IsNullOrEmpty(page.FanModeHeader.Notice) &&
+            Check(page.ActiveFanToggle.IsChecked == true && !Shown(page.FanCurveHint) && string.IsNullOrEmpty(page.FanModeHeader.Notice) &&
                 page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.SoftwareRunning"] &&
                 Equals(page.FanApplyButton.Content, AppServices.Loc["Common.Apply"]), "Running software curve was mistaken for an EC table");
             page.ShowCooling(snapshot with { Fan = FanMode.Max });
-            Check(Shown(page.ApplyFanMode) && !Shown(page.FanOffsetCard) &&
+            Check(page.FanModeCombo.SelectedItem is null && Shown(page.FanOffsetCard) && page.ActiveFanToggle.IsChecked == false &&
                 page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.Desc"], "Saved Max inherited the previous running state");
-            page.ShowCooling(snapshot with { Fan = FanMode.Auto, SavedOnly = false });
-            Check(!Shown(page.ApplyFanMode) && !Shown(page.FanOffsetCard), "Automatic mode exposed Custom actions");
+            page.ShowCooling(snapshot with { Fan = FanMode.Auto, HandedBack = true });
+            Check(page.FanModeCombo.SelectedItem is FanOption { Mode: FanMode.Auto } && !Shown(page.FanModePlaceholder) &&
+                string.IsNullOrEmpty(page.FanModeHeader.Notice) && page.FanModeHeader.Subtitle == AppServices.Loc["Fan.Mode.HandedBack"] &&
+                Shown(page.ActiveFanCard) && Shown(page.FanOffsetCard) && page.ActiveFanToggle.IsEnabled && page.FanOffsetToggle.IsEnabled &&
+                page.FanOffsetToggle.IsChecked == false && !page.FanOffsetEditor.IsEnabled, "Auto handback or stable Custom switches lost");
+            page.ShowCooling(snapshot with { Fan = FanMode.Auto });
+            Check(page.FanModeCombo.SelectedItem is null && Shown(page.FanModePlaceholder) &&
+                page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.SavedOnly"], "Passive Auto cache became a real release");
         }
         finally { (caps.HasFanOffsetControl, caps.HasNoiselessMode, caps.HasTurboFanSwitch) = flags; }
         var classic = new FanLayout(new()

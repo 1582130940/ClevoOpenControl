@@ -440,9 +440,12 @@ public partial class PowerPage : UserControl
         LivePl1Value.Text = FormatWatts(pl1);
         LivePl2Value.Text = FormatWatts(pl2);
         LivePl1TimeValue.Text = FormatWindow(time1 ?? 0);
-        LivePl2TimeRow.Visibility = VisibleIf(time2 is > 0 and <= 128);
+        bool showPl2Time = time2 is > 0 and <= 128;
+        bool showPl4 = pl4 is > 0 && double.IsFinite(pl4.Value);
+        RegisterOnlyDivider.Visibility = VisibleIf(showPl2Time || showPl4);
+        LivePl2TimeRow.Visibility = VisibleIf(showPl2Time);
         LivePl2TimeValue.Text = FormatWindow(time2 ?? 0);
-        LivePl4Row.Visibility = VisibleIf(pl4 is > 0 && double.IsFinite(pl4.Value));
+        LivePl4Row.Visibility = VisibleIf(showPl4);
         LivePl4Value.Text = FormatWatts(pl4);
     }
 

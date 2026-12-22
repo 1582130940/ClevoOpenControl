@@ -188,7 +188,9 @@ public partial class LightingPage : UserControl
         VariantPanel.Visibility = VisibleIf(colors.CustomVariant.HasValue);
         PerKeyPanel.Visibility = VisibleIf(colors.Painting);
         ZoneEditPanel.Visibility = ZoneFillAllButton.Visibility = VisibleIf(colors.ZoneSelector);
-        ColorEditorPanel.Visibility = VisibleIf(colors.KeyboardColor);
+        // Hardware determines whether the palette takes space; the effect only gates editing.
+        ColorEditorPanel.Visibility = VisibleIf(_ready && HasKeyboard && (PerKey || ZoneCount > 0));
+        ColorEditorPanel.IsEnabled = colors.KeyboardColor;
         LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(colors.BarColor);
     }
 
@@ -434,9 +436,9 @@ public partial class LightingPage : UserControl
     {
         var colors = ColorState;
         UpdateColorVisibility(colors);
-        if (!colors.KeyboardColor) return;
+        if (ColorEditorPanel.Visibility != Visibility.Visible) return;
         var loc = AppServices.Loc;
-        ColorLabel.Text = ZoneCount > 1 ? string.Format(loc["Lighting.ZoneColorOf"], _selectedZone + 1) :
+        ColorLabel.Text = colors.ZoneSelector ? string.Format(loc["Lighting.ZoneColorOf"], _selectedZone + 1) :
             loc[colors.Painting ? "Lighting.PaintColor" : "Lighting.Color"];
         if (_picker is null)
         {
@@ -444,13 +446,14 @@ public partial class LightingPage : UserControl
             _picker.ColorChanged += KeyboardColorPicker_ColorChanged;
             KeyboardColorPickerHost.Content = _picker;
         }
+        // Always reload the current draft, even when disabled. SetColor does not raise ColorChanged.
         _picker.SetColor(SelectedColor);
     }
 
     private void KeyboardColorPicker_ColorChanged(object? sender, EventArgs e)
     {
         var colors = ColorState;
-        if (!CanEdit || !colors.KeyboardColor || _picker is null) return;
+        if (!CanEdit || !colors.KeyboardColor || _picker is not { IsEnabled: true } || sender != _picker) return;
         int rgb = _picker.SelectedRgb & 0xFFFFFF;
         if (colors.Zones)
         {
