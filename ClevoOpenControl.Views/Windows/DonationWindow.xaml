@@ -4,14 +4,17 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="420" SizeToContent="Height"
+                 Width="437" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}">
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextRenderingMode="ClearType"
+                 UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />

@@ -2,7 +2,10 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextRenderingMode="ClearType"
+             UseLayoutRounding="True">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
@@ -21,7 +24,7 @@
                             <TextBlock x:Name="AboutSubtitle" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <TextBlock x:Name="VersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
+                                <TextBlock x:Name="VersionValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0" />
                             </StackPanel>
                         </StackPanel>
                     </Grid>
@@ -142,22 +145,22 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0" Grid.Column="0">
-                            <TextBlock x:Name="Faq1Q" FontSize="12.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="Faq1Q" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq1A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Row="0" Grid.Column="2">
-                            <TextBlock x:Name="Faq2Q" FontSize="12.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="Faq2Q" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq2A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,12,0,0">
-                            <TextBlock x:Name="Faq3Q" FontSize="12.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="Faq3Q" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq3A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
-                            <TextBlock x:Name="Faq4Q" FontSize="12.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="Faq4Q" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq4A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>

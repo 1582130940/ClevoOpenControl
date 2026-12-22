@@ -112,7 +112,6 @@ public sealed class TrendChart : FrameworkElement
                         ?? new SolidColorBrush(Color.FromArgb(60, 128, 128, 128));
         var fontFamily = TryFindResource("AppFontFamily") as FontFamily ?? new FontFamily("Segoe UI");
         var typeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        var boldTypeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         bool hasRight = _series.Any(s => s.RightAxis);
@@ -151,7 +150,7 @@ public sealed class TrendChart : FrameworkElement
 
         // Measure axis labels first so long values such as "4000 RPM" are never clipped.
         const int divisions = 4;
-        const double axisFontSize = 10.5;
+        const double axisFontSize = 11;
         double leftLabelWidth = 0, rightLabelWidth = 0;
         for (int i = 0; i <= divisions; i++)
         {
@@ -282,10 +281,10 @@ public sealed class TrendChart : FrameworkElement
         dc.Pop();
 
         if (!_dragging && _hoverTime.HasValue && _hasPlot)
-            DrawHover(dc, plot, typeface, boldTypeface, secondary, dpi, leftMin, leftMax, rightMin, rightMax);
+            DrawHover(dc, plot, typeface, secondary, dpi, leftMin, leftMax, rightMin, rightMax);
     }
 
-    private void DrawHover(DrawingContext dc, Rect plot, Typeface typeface, Typeface boldTypeface, Brush secondary,
+    private void DrawHover(DrawingContext dc, Rect plot, Typeface typeface, Brush secondary,
         double dpi, double leftMin, double leftMax, double rightMin, double rightMax)
     {
         TrendPoint? hp = null;
@@ -341,7 +340,7 @@ public sealed class TrendChart : FrameworkElement
 
         // Opaque tooltip card (no blur/transparency so it stays readable and cheap to draw).
         var timeText = new FormattedText(hp.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, boldTypeface, 11.5, primary, dpi);
+            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, primary, dpi);
         const double padX = 10, padY = 8, rowHeight = 18;
         double boxW = Math.Max(timeText.Width, maxRowWidth) + padX * 2;
         double boxH = padY * 2 + timeText.Height + 4 + rows.Count * rowHeight;

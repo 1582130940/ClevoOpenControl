@@ -5,13 +5,16 @@
                  xmlns:sys="clr-namespace:System;assembly=mscorlib"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="600" Height="520" MinWidth="500" MinHeight="380"
+                 Width="624" Height="541" MinWidth="520" MinHeight="395"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}">
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextRenderingMode="ClearType"
+                 UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />

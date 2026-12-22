@@ -74,4 +74,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-languages.ps
 
 ## Screenshots
 
-README screenshots are shared by all README languages. Refresh them only when the interface has a clearly visible change; small fixes, wording updates and localization changes do not require new screenshots.
+README screenshots are shared by all README languages, except the language-specific tray and OSD previews. Refresh them only when the interface has a clearly visible change; small fixes and wording updates do not require new screenshots.

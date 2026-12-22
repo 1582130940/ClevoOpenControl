@@ -3,7 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Focusable="False" UseLayoutRounding="True" SnapsToDevicePixels="True"
-             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextRenderingMode="ClearType">
     <UserControl.Resources>
         <Style x:Key="TrayAction" TargetType="Button" BasedOn="{StaticResource MenuItemButtonStyle}">
             <Setter Property="MinHeight" Value="34" />
@@ -42,7 +44,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Width="224" Margin="10">
+    <Grid Width="233" Margin="10">
         <!-- Keep the shadow off the text and glyphs. -->
         <Border Background="{DynamicResource ContextMenuBackground}" BorderBrush="{DynamicResource ContextMenuBorderBrush}"
                 BorderThickness="1" CornerRadius="{DynamicResource PopupCornerRadius}">
@@ -64,7 +66,7 @@
                 <Image Grid.RowSpan="2" Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="21" Height="21"
                        HorizontalAlignment="Left" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock x:Name="HeaderTitle" Grid.Column="1" Grid.ColumnSpan="2" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                           FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="HeaderModel" Grid.Row="1" Grid.Column="1" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            FontSize="11" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="HeaderVersion" Grid.Row="1" Grid.Column="2" Margin="6,0,0,0"

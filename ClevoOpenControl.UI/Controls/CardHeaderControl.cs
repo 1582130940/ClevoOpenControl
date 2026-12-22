@@ -36,7 +36,7 @@ public sealed class CardHeaderControl : StackPanel
 
     private readonly TextBlock _subtitle = new()
     {
-        FontSize = 11.5,
+        FontSize = 12,
         Margin = new Thickness(0, 2, 0, 0),
         TextWrapping = TextWrapping.Wrap,
         Visibility = Visibility.Collapsed,
@@ -44,7 +44,7 @@ public sealed class CardHeaderControl : StackPanel
 
     private readonly TextBlock _notice = new()
     {
-        FontSize = 11.5,
+        FontSize = 12,
         Margin = new Thickness(0, 2, 0, 0),
         TextWrapping = TextWrapping.Wrap,
         Visibility = Visibility.Collapsed,
@@ -54,6 +54,9 @@ public sealed class CardHeaderControl : StackPanel
     {
         Orientation = Orientation.Vertical;
         VerticalAlignment = VerticalAlignment.Center;
+        UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
         _icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorSecondaryBrush");
         _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");

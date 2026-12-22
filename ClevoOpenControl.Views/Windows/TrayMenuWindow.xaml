@@ -6,6 +6,9 @@
         ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
         SizeToContent="WidthAndHeight" Focusable="True"
         FontFamily="{StaticResource AppFontFamily}"
-        PreviewKeyDown="Window_PreviewKeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True">
     <controls:TrayMenuContent x:Name="MenuContent" />
 </Window>

@@ -36,7 +36,7 @@ Clevo Open Control 是面向 Clevo 筆記型電腦的開源控制面板，使用
 | **電池** | **設定** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="電池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="設定" /> |
 | **淺色佈景主題** | **系統匣選單 · OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="淺色佈景主題" /> | <img src="docs/screenshots/tray-zh-TW.png" width="57%" alt="系統匣選單" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
+| <img src="docs/screenshots/theme.png" width="100%" alt="淺色佈景主題" /> | <img src="docs/screenshots/tray-zh-TW.png" width="48%" alt="系統匣選單" /> <img src="docs/screenshots/osd-zh-TW.png" width="48%" alt="OSD" /> |
 
 ## 目錄
 

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using WpfMessageBox = Wpf.Ui.Controls.MessageBox;
 using WpfMessageBoxResult = Wpf.Ui.Controls.MessageBoxResult;
 
@@ -57,22 +58,28 @@ public static class FluentDialog
     private static WpfMessageBox CreateBox(string title, string message)
     {
         var owner = AppServices.Shell?.OwnerWindow;
+        var content = new TextBlock
+        {
+            Text = message,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13,
+            LineHeight = 20,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        TextOptions.SetTextFormattingMode(content, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(content, TextRenderingMode.ClearType);
         var box = new WpfMessageBox
         {
             Title = title,
-            Content = new TextBlock
-            {
-                Text = message,
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 13,
-                LineHeight = 20,
-                Margin = new Thickness(0, 0, 0, 2),
-            },
+            Content = content,
             WindowStartupLocation = owner is { IsVisible: true }
                 ? WindowStartupLocation.CenterOwner
                 : WindowStartupLocation.CenterScreen,
             ResizeMode = ResizeMode.NoResize,
+            UseLayoutRounding = true,
         };
+        TextOptions.SetTextFormattingMode(box, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(box, TextRenderingMode.ClearType);
         if (owner is { IsVisible: true }) box.Owner = owner;
         return box;
     }

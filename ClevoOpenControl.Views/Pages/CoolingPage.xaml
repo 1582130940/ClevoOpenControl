@@ -2,7 +2,10 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextRenderingMode="ClearType"
+             UseLayoutRounding="True">
     <UserControl.Resources>
         <Style x:Key="FanCurveNumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource NumericBoxStyle}">
             <Setter Property="Width" Value="56" />
@@ -34,7 +37,7 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartSpline" />
                                 <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="128" Padding="8,0,24,0" Margin="8,0,0,0"
+                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="144" Padding="8,0,24,0" Margin="8,0,0,0"
                                       DisplayMemberPath="Value" SelectedValuePath="Key" VerticalAlignment="Center"
                                       SelectionChanged="FanSelectorCombo_SelectionChanged" />
                         </Grid>

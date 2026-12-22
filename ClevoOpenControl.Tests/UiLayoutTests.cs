@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
@@ -253,6 +254,27 @@ internal static class UiLayoutTests
         page.MuteToggle.IsChecked = true;
         page.ApplyLanguage();
         Layout(page, 992);
+        Check(page.UseLayoutRounding && TextOptions.GetTextFormattingMode(page) == TextFormattingMode.Display &&
+            TextOptions.GetTextRenderingMode(page) == TextRenderingMode.ClearType &&
+            TextOptions.GetTextFormattingMode(page.VolumeValue) == TextFormattingMode.Display &&
+            TextOptions.GetTextRenderingMode(page.VolumeValue) == TextRenderingMode.ClearType,
+            "Page roots must enable Display/ClearType and layout rounding for their text");
+        var captionSample = new TextBlock { Style = (Style)Application.Current.FindResource("CaptionTextStyle") };
+        var metricSample = new TextBlock { Style = (Style)Application.Current.FindResource("MetricLabelStyle") };
+        var valueSample = new TextBlock { Style = (Style)Application.Current.FindResource("MetricValueStyle") };
+        Check(captionSample.FontSize == 12 && metricSample.FontSize == 13 && valueSample.FontSize == 13,
+            "Small typography must stay on integer DIP sizes");
+        var family = (FontFamily)Application.Current.FindResource("AppFontFamily");
+        Check(family.Source.StartsWith("Segoe UI,", StringComparison.Ordinal),
+            "The classic Segoe UI stack should lead before the variable fallback");
+        var markdown = MarkdownRenderer.Render("## Heading");
+        Check(TextOptions.GetTextFormattingMode(markdown) == TextFormattingMode.Display &&
+            TextOptions.GetTextRenderingMode(markdown) == TextRenderingMode.ClearType,
+            "Markdown FlowDocument lost its ClearType settings");
+        var header = new CardHeaderControl();
+        Check(header.UseLayoutRounding && TextOptions.GetTextFormattingMode(header) == TextFormattingMode.Display &&
+            TextOptions.GetTextRenderingMode(header) == TextRenderingMode.ClearType,
+            "Card header lost its ClearType settings");
         Check(page.VolumeValue.Text == loc["Osd.Muted"] && page.VolumeValue.FontWeight == FontWeights.Normal,
             "The mute label should not be emphasized like a numeric reading");
         page.MuteToggle.IsChecked = false;
@@ -262,6 +284,28 @@ internal static class UiLayoutTests
             "The numeric volume did not recover its original weight");
         Check(!loc["Controls.Gpu.Apply"].EndsWith('…') && !loc["Controls.Gpu.Apply"].EndsWith('.'),
             "GPU apply action still includes trailing punctuation");
+        Check(!loc["Fan.Curve.Import"].EndsWith('…') && !loc["Fan.Curve.Export"].EndsWith('…') &&
+            !loc["Fan.Curve.Import"].EndsWith('.') && !loc["Fan.Curve.Export"].EndsWith('.'),
+            "Fan curve actions still include trailing punctuation");
+        var numericBox = new TextBox { Style = (Style)Application.Current.FindResource("NumericBoxStyle") };
+        Check(numericBox.FontWeight == FontWeights.Normal, "Numeric inputs retained the redundant bold weight");
+        Check(TextOptions.GetTextFormattingMode(numericBox) == TextFormattingMode.Display &&
+            TextOptions.GetTextRenderingMode(numericBox) == TextRenderingMode.ClearType && numericBox.UseLayoutRounding,
+            "Numeric inputs lost Display/ClearType");
+        var battery = new BatteryPage();
+        battery.ApplyLanguage();
+        Check(new[] { battery.BatteryManufactureValue, battery.BatteryChemistryValue, battery.BatteryManufacturerValue,
+                battery.BatteryDeviceNameValue, battery.BatterySerialValue, battery.BatteryUniqueIdValue }
+                .All(value => value.FontWeight == FontWeights.Normal) && battery.BatteryCyclesValue.FontWeight == FontWeights.SemiBold,
+            "Battery metadata must be regular while numeric readings stay emphasized");
+        var dashboard = new DashboardPage();
+        dashboard.ApplyLanguage();
+        Check(new[] { dashboard.BatteryStatusValue, dashboard.MemorySpecValue, dashboard.GpuIntegratedValue, dashboard.GpuDiscreteValue }
+                .All(value => value.FontWeight == FontWeights.Normal) && dashboard.GpuCurrentModeValue.FontWeight == FontWeights.SemiBold,
+            "Dashboard status and adapter descriptions should not match numeric emphasis");
+        var about = new AboutPage();
+        about.ApplyLanguage();
+        Check(about.VersionValue.FontWeight == FontWeights.Normal, "Version metadata should not be bold");
     }
 
     private static void Palette()

@@ -1,3 +1,9 @@
+## 0.0.5.26
+- Remove trailing ellipses from the fan curve Import and Export buttons.
+- Use regular weight for numeric inputs, selected dropdown items and ordinary metadata while keeping emphasis on key values and headings.
+- Improve UI text clarity while keeping Mica: use Display layout, ClearType and layout rounding throughout, move small text to integer DIP sizes and prefer the classic Segoe UI stack.
+- Scale default window sizes by about 4% with the larger typography, including dialogs, the setup helper and the tray menu.
+
 ## 0.0.5.25
 - Keep the window size when changing languages. Align the power and fan selectors and separate GPU activity from adapter details.
 - Keep internal display readings visible in read-only mode. A preferred mode is labeled separately from current settings.

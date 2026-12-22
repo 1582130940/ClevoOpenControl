@@ -4,7 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
-                 Width="600" MinWidth="540" SizeToContent="Height"
+                 Width="624" MinWidth="562" SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -12,7 +12,10 @@
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
                  Background="{DynamicResource ApplicationBackgroundBrush}"
-                 PreviewKeyDown="Window_PreviewKeyDown">
+                 PreviewKeyDown="Window_PreviewKeyDown"
+                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextRenderingMode="ClearType"
+                 UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -100,7 +103,7 @@
                                                           VerticalAlignment="Center" Margin="0,0,8,0"
                                                           AutomationProperties.Name="{Binding DisplayName}" />
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
                                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                                                TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                                                     <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}"

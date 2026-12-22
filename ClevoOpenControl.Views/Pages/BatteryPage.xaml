@@ -2,7 +2,10 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextRenderingMode="ClearType"
+             UseLayoutRounding="True">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
@@ -108,7 +111,7 @@
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryManufactureLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryManufactureValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufactureValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" />
                             </Grid>
                         </Grid>
                         <Grid x:Name="BatteryElectricalRow" Style="{StaticResource MetricRowStyle}">
@@ -123,7 +126,7 @@
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryChemistryLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
                         <Grid x:Name="BatteryIdentityRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
@@ -133,12 +136,12 @@
                             <Grid Grid.Column="0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryManufacturerLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryManufacturerValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufacturerValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryDeviceNameLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryDeviceNameValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryDeviceNameValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
                         <Grid x:Name="BatterySerialRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
@@ -148,12 +151,12 @@
                             <Grid Grid.Column="0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatterySerialLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatterySerialValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
+                                <TextBlock Grid.Column="1" x:Name="BatterySerialValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                             <Grid Grid.Column="2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryUniqueIdLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryUniqueIdValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryUniqueIdValue" Style="{StaticResource MetricValueStyle}" FontWeight="Normal" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
                     </StackPanel>

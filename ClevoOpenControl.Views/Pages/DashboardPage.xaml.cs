@@ -979,7 +979,7 @@ public partial class DashboardPage : UserControl
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 8, 0) };
         var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        var state = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        var state = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         state.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         panel.Children.Add(dot);
         panel.Children.Add(text);
@@ -1038,7 +1038,7 @@ public partial class DashboardPage : UserControl
         {
             Text = initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
             VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 11.5,
+            FontSize = 12,
             Margin = new Thickness(0, 0, 8, 0),
         };
         status.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");

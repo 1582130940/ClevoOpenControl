@@ -220,7 +220,7 @@ public partial class SettingsPage : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var idText = new TextBlock { Text = deviceId, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        var idText = new TextBlock { Text = deviceId, FontSize = 13, FontWeight = FontWeights.Normal };
         idText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var nameText = new TextBlock
         {
@@ -250,7 +250,7 @@ public partial class SettingsPage : UserControl
         };
         glyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
-        var status = new TextBlock { Text = statusText, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+        var status = new TextBlock { Text = statusText, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
         status.SetResourceReference(TextBlock.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
         var statusPanel = new StackPanel

@@ -4,13 +4,16 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control Setup Helper"
-                 Width="720" Height="620" MinWidth="600" MinHeight="500"
+                 Width="749" Height="645" MinWidth="624" MinHeight="520"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}">
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextRenderingMode="ClearType"
+                 UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -32,7 +35,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="TitleText" TextWrapping="Wrap" FontSize="20" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="SubtitleText" TextWrapping="Wrap" FontSize="12.5" Margin="0,3,0,0"
+                        <TextBlock x:Name="SubtitleText" TextWrapping="Wrap" FontSize="13" Margin="0,3,0,0"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
@@ -54,7 +57,7 @@
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
+                            <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
@@ -68,7 +71,7 @@
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
+                            <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
@@ -82,7 +85,7 @@
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
+                            <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                     </StackPanel>

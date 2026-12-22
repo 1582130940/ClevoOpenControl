@@ -38,7 +38,7 @@ These previews use simulated devices and readings. Available controls vary by mo
 | **Battery** | **Settings** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="Battery" /> | <img src="docs/screenshots/settings.png" width="100%" alt="Settings" /> |
 | **Light theme** | **Tray menu · OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/tray-en.png" width="57%" alt="Tray menu" /> <img src="docs/screenshots/osd.png" width="34%" alt="OSD" /> |
+| <img src="docs/screenshots/theme.png" width="100%" alt="Light theme" /> | <img src="docs/screenshots/tray-en.png" width="48%" alt="Tray menu" /> <img src="docs/screenshots/osd-en.png" width="48%" alt="OSD" /> |
 
 ## Table of Contents
 

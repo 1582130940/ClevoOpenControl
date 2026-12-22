@@ -22,11 +22,13 @@ public static class MarkdownRenderer
         {
             PagePadding = new Thickness(0, 0, 14, 0),
             FontFamily = ResolveFont(),
-            FontSize = 12.5,
+            FontSize = 13,
             LineHeight = 20,
             TextAlignment = TextAlignment.Left,
             Foreground = ResolveBrush("TextFillColorPrimaryBrush", Brushes.Gainsboro),
         };
+        TextOptions.SetTextFormattingMode(doc, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(doc, TextRenderingMode.ClearType);
         if (string.IsNullOrWhiteSpace(markdown)) return doc;
         if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
 
@@ -214,7 +216,7 @@ public static class MarkdownRenderer
                 paragraph.Inlines.Add(new Run(match.Groups["code"].Value)
                 {
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                    FontSize = 12.5,
+                    FontSize = 13,
                     Foreground = primary,
                 });
             }
@@ -251,5 +253,5 @@ public static class MarkdownRenderer
 
     private static FontFamily ResolveFont() =>
         Application.Current?.TryFindResource("AppFontFamily") as FontFamily
-        ?? new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
+        ?? new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
 }

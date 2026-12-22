@@ -3,14 +3,17 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Clevo Open Control"
-                 Width="1080" Height="900"
-                 MinWidth="1020" MinHeight="560"
+                 Width="1123" Height="936"
+                 MinWidth="1061" MinHeight="582"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}">
+                 Background="{DynamicResource ApplicationBackgroundBrush}"
+                 TextOptions.TextFormattingMode="Display"
+                 TextOptions.TextRenderingMode="ClearType"
+                 UseLayoutRounding="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -33,9 +36,9 @@
                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="11.5"
+                <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <TextBlock x:Name="TitleVersion" FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            VerticalAlignment="Center" Margin="8,0,0,0" />
             </StackPanel>
 

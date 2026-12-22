@@ -80,6 +80,7 @@ public partial class MiscPage : UserControl
             {
                 Text = key,
                 Style = (Style)FindResource("MetricValueStyle"),
+                FontWeight = FontWeights.Normal,
                 Margin = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Center,
             };

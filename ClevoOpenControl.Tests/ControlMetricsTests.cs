@@ -59,7 +59,9 @@ internal static class ControlMetricsTests
                 AutomationProperties.GetName(button) == label, $"{style} must limit the icon font to its glyph");
             var tip = new ToolTip { Style = (Style)app.FindResource(typeof(ToolTip)), Content = label, PlacementTarget = button };
             Layout(tip);
-            Check(!tip.IsOpen && tip.FontFamily.Equals(text) && tip.ActualWidth > 0 && tip.ActualHeight > 0,
+            Check(!tip.IsOpen && tip.FontFamily.Equals(text) && tip.ActualWidth > 0 && tip.ActualHeight > 0 &&
+                TextOptions.GetTextFormattingMode(tip) == TextFormattingMode.Display &&
+                TextOptions.GetTextRenderingMode(tip) == TextRenderingMode.ClearType,
                 $"{key} inherited the icon font or lost its label");
         }
         var title = new DialogTitleBar { ShowMinimize = true };

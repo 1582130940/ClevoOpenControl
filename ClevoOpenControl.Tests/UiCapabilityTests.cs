@@ -232,7 +232,7 @@ internal static class UiCapabilityTests
             Equals(page.FanApplyButton.Content, AppServices.Loc["Fan.Curve.SaveSoftware"]) && !Shown(page.FanOffsetLegend),
             "Cached Custom must expose local edits and a retry, never a firmware write");
         Check(Grid.GetRow(page.FanPointsPanel) == 1, "Narrow chart covered the point editor");
-        Check(page.FanSelectorCombo is { ActualWidth: 128, ActualHeight: 32 } &&
+        Check(page.FanSelectorCombo is { ActualWidth: 144, ActualHeight: 32 } &&
             AutomationProperties.GetName(page.FanSelectorCombo) == AppServices.Loc["Controls.Fan.Fan"] &&
             page.FanSelectorCombo.SelectedValue is 0, "Fan selector lost its label, size or physical slot");
         var selector = page.FanSelectorCombo;

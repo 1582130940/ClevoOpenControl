@@ -536,7 +536,7 @@ public partial class LightingPage : UserControl
                 Text = $"{AppServices.Loc["Lighting.Zone"]} {zone + 1}",
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 11.5,
+                FontSize = 12,
             };
             label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             panel.Children.Add(label);

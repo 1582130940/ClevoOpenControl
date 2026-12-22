@@ -1,7 +1,10 @@
 <UserControl x:Class="ClevoOpenControl.Controls.DialogTitleBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Height="48" Focusable="False">
+             Height="48" Focusable="False"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextRenderingMode="ClearType"
+             UseLayoutRounding="True">
     <Grid Background="Transparent"
           MouseLeftButtonDown="Root_MouseLeftButtonDown"
           MouseRightButtonUp="Root_MouseRightButtonUp">

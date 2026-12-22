@@ -9,7 +9,7 @@
             <Thickness x:Key="CardGap">0,0,0,12</Thickness>
             <sys:Double x:Key="CardSpacing">12</sys:Double>
 
-            <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
+            <FontFamily x:Key="AppFontFamily">Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text</FontFamily>
             <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
             <sys:Double x:Key="ControlHeight">32</sys:Double>
@@ -19,10 +19,13 @@
             <!-- Tooltip text must never inherit the font used to draw a glyph. -->
             <Style TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="UseLayoutRounding" Value="True" />
             </Style>
 
-            <!-- Typography scale: Card 14 / Body 13 / Label-Value 12.5 / Caption 11.5 -->
+            <!-- Typography scale: Card 14 / Body 13 / Label-Value 13 / Caption 12 -->
 
             <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
@@ -42,14 +45,14 @@
 
             <Style x:Key="SubtleTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
 
             <Style x:Key="CaptionTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontSize" Value="12" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             </Style>
 
@@ -73,14 +76,14 @@
 
             <Style x:Key="MetricLabelStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
 
             <Style x:Key="MetricValueStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="HorizontalAlignment" Value="Right" />
@@ -217,12 +220,12 @@
             <!-- Shared app button: single centered content row (no empty icon column offset). -->
             <Style x:Key="AppButtonStyle" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource {x:Type ui:Button}}">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="MinWidth" Value="{StaticResource ActionMinWidth}" />
                 <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Padding" Value="9,2" />
+                <Setter Property="Padding" Value="8,2" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />

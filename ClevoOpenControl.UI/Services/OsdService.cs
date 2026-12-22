@@ -293,6 +293,9 @@ public sealed class OsdWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         IsHitTestVisible = false;
         Opacity = 0;
+        UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
         _icon = new TextBlock
         {
@@ -396,6 +399,9 @@ public sealed class OsdWindow : Window
             Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
         };
         Content = _card;
+        TextOptions.SetTextFormattingMode(_card, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(_card, TextRenderingMode.ClearType);
+        _card.UseLayoutRounding = true;
         ApplyOpacity();
 
         SourceInitialized += (_, _) =>
@@ -493,7 +499,7 @@ public sealed class OsdWindow : Window
         bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
         var family = iconFontGlyph
             ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
-            : new FontFamily("Segoe UI Variable Display,Segoe UI");
+            : new FontFamily("Segoe UI, Segoe UI Variable Display");
         double fontSize = iconFontGlyph ? 19 : 21;
         var weight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
         _icon.FontFamily = family;

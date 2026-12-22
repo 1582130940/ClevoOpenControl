@@ -73,10 +73,10 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private WindowState _lastNonMinimizedState = WindowState.Normal;
     private bool _fittedOnLoad;
     private Size? _autoFitSize;
-    private double _preferredHeight = 900;
-    private const double DefaultWidth = 1080;
+    private double _preferredHeight = 936;
+    private const double DefaultWidth = 1123;
     private const double TitleBarHeight = 48;
-    private const double MinimumContentHeight = 560;
+    private const double MinimumContentHeight = 582;
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
