@@ -119,12 +119,12 @@ These previews use simulated devices and readings. Available controls vary by mo
   Turning on active control or fan offset switches to **Custom**. The active control switch shows whether the
   scheduler is running. Where the firmware consistently returns a zero mode bitmap, active control can
   run a software curve instead of writing the firmware table. **Software curve running** appears only after
-  duty feedback matches on every controlled fan. Check the RPM and duty readings above the mode selector.
+  duty feedback matches on every controlled fan. The curve is followed by RPM and duty for up to four fans, then the controls.
   A successful command is not a measured RPM. If release fails, check the fans and retry Auto in Cooling.
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
   fan table or start active control. Review the curves before applying them.
-- **Performance** — compare three sources in the power limits card. DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
+- **Performance** — live power appears above **Current power limits**. Compare three sources: DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
   Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
   1–330 W with PL1 ≤ PL2. Enter a supported PL1 time in seconds (for example, `96`) or leave it blank to keep
@@ -158,6 +158,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
   Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
   zone count.
+  The light bar palette stays visible. Only Static accepts manual color changes. The Breathe preview cycles
+  through its seven colors, changing at the darkest point of each pulse.
 - **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
   hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
   combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
@@ -176,15 +178,14 @@ These previews use simulated devices and readings. Available controls vary by mo
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
   ACPI bridge information; the Windows edition is shown in the selected interface language.
-- **Settings** — compact responsive card grid with three languages, theme switching, sampling interval, a VRAM clock
-  frequency/effective toggle, a dedicated
-  OSD card, startup behavior, minimize to tray on close, tray hover status tooltip, auto-start task, Control Center shield, import and cleanup
-  of old settings, unified driver and dependency status rows, automatic update checks (enabled by default, every
-  24 hours; configurable) with a non-modal update banner and tray notice, manual check and release-page button, log
-  retention and shortcuts to the app and log folders. **Open app folder** opens the directory containing
-  `ClevoOpenControl.exe`. The bundled drivers are in its `drivers` subfolder. Turning off automatic checks
-  leaves **Check now** and **Open release page** available.
-- **About** — app information, version, repository, Issues, FAQ, sponsor and changelog buttons, a developer card
+- **Settings** — choose one of three languages, a theme, the sampling interval, VRAM clock display and OSD options.
+  Configure startup, minimize to tray on close, the tray status tooltip and the auto-start task. Control Center shielding,
+  settings import and cleanup are separate actions. The driver and dependency card shows component status;
+  **Open driver folder** opens the bundled `drivers` directory, not the Windows driver store.
+  Update checks run every 24 hours by default and show a non-modal banner and tray notice. You can change the
+  interval or turn off automatic checks without disabling **Check now** or **Open release page**. You can also
+  set log retention and open the log folder.
+- **About** — app information, version, FAQ, repository, Issues, sponsor and changelog links, a developer card
   with GitHub avatar and profile refreshed daily, and open-source links. The sponsor button opens a scannable QR dialog.
 - **Setup helper** — localized interface for component checks, driver installation and repair.
 - **Tray menu** — Right-click the tray icon to switch power modes, show the window or exit. Use ↑/↓ or Home/End to
@@ -211,7 +212,8 @@ These previews use simulated devices and readings. Available controls vary by mo
 - **Dashboard and telemetry** — only supported and readable metrics are shown; hidden rows take no space. When a
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
   app wakes it normally. GPU switching requires a restart and asks for confirmation first. The internal-display card
-  shows the panel model and modes reported for it, and disables itself when the panel is off or unavailable. Closing
+  retains any verified model, resolution and refresh rate when the controls are disabled. If Windows reports only
+  a preferred mode, COC labels it as such rather than treating it as a live reading. Closing
   the window hides to the tray by default, which can be changed in Settings; restoring it keeps the previous
   normal or maximized state.
 - **Processor policies** — use the sliders or numeric inputs for each core class to set EPP and maximum frequency
@@ -405,10 +407,12 @@ process or task names. It stops verified processes and temporarily disables thei
 restores only entries COC backed up and can still verify, without overwriting replacements or relaunching processes.
 COC retries outstanding restores at normal startup with the shield off and attempts restoration before uninstall.
 
-**Import and clean Control Center** is a separate, permanent action. COC must read and save importable settings
-without warnings before attempting removal. Residual cleanup requires a confirmed uninstall and is limited to
-verified targets. If no installation matches, ownership is uncertain or removal cannot be confirmed, COC keeps
-startup backups, files and settings. It preserves `CCDCHUService`. Check Settings for failures and restart prompts.
+**Import CC settings** copies supported settings into COC after confirmation. It does not uninstall anything.
+**Clean up CC** is independent. If you need old settings, import them first. Confirming cleanup can uninstall
+verified Control Center and Fn hotkey components for all users and permanently remove their associated data.
+If no installation is registered, COC only removes broken shortcuts to verified, absent Control Center
+packages. Uncertain matches, startup backups and settings are retained in that case. COC preserves
+`CCDCHUService` and the driver store. Restarting Windows requires a separate confirmation.
 
 ## Cautions
 

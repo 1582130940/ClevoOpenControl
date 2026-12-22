@@ -119,8 +119,6 @@ public partial class AboutPage : UserControl
 
     private void IssuesButton_Click(object sender, RoutedEventArgs e) => AppEnvironment.OpenUrl($"{RepoUrl}/issues");
 
-    private void FaqButton_Click(object sender, RoutedEventArgs e) => FaqCard.BringIntoView();
-
     private void DeveloperButton_Click(object sender, RoutedEventArgs e) => AppEnvironment.OpenUrl(DeveloperUrl);
 
     private void LicenseButton_Click(object sender, RoutedEventArgs e) =>
@@ -144,7 +142,6 @@ public partial class AboutPage : UserControl
         VersionLabel.Text = loc["Settings.Version"];
         GitHubButton.Content = loc["About.RepositoryButton"];
         IssuesButton.Content = loc["About.IssuesButton"];
-        FaqButton.Content = loc["About.FaqButton"];
         SponsorButton.Content = loc["About.SponsorButton"];
         ChangelogButton.Content = loc["About.ChangelogButton"];
         DeveloperTitle.Text = loc["About.DeveloperTitle"];

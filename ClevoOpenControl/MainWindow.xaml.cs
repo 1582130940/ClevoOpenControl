@@ -72,6 +72,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private bool _placementRestored;
     private WindowState _lastNonMinimizedState = WindowState.Normal;
     private bool _fittedOnLoad;
+    private Size? _autoFitSize;
     private double _preferredHeight = 900;
     private const double DefaultWidth = 1080;
     private const double TitleBarHeight = 48;
@@ -147,7 +148,9 @@ public partial class MainWindow : FluentWindow, IShellWindow
         AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
         AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
         Closed += (_, _) => AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
-        Dashboard.UpdateTelemetry(AppServices.Telemetry.Current);
+        var snapshot = AppServices.Telemetry.Current;
+        Dashboard.UpdateTelemetry(snapshot);
+        _awaitingTelemetryFit = !HasUsageReading(snapshot);
         NavList.SelectedItem = NavDashboard;
         if (PageHost.Content is null) Navigate("dashboard");
     }
@@ -175,6 +178,9 @@ public partial class MainWindow : FluentWindow, IShellWindow
 
     private void ApplyLanguage()
     {
+        // Translated text can wrap differently, even on a detached dashboard. Retire the
+        // old fit before any pending telemetry/notice refresh; only startup/reset starts a new one.
+        _autoFitSize = null;
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
         ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Unknown"] : caps.Model;
@@ -214,7 +220,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
         _settingsPage?.ApplyLanguage();
         _aboutPage?.ApplyLanguage();
         RefreshUpdateBannerText();
-        RefreshPreferredHeightIfFitted();
     }
 
     /// <summary>Shows the non-modal update banner above the current page.</summary>
@@ -456,21 +461,24 @@ public partial class MainWindow : FluentWindow, IShellWindow
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
     }
 
-    private bool _telemetryFitted;
+    private bool _awaitingTelemetryFit;
+
+    private static bool HasUsageReading(TelemetrySnapshot snapshot) =>
+        snapshot.CpuUsagePercent is not null || snapshot.MemoryUsagePercent is not null;
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
         Dispatcher.BeginInvoke(() =>
         {
+            // Consume the startup sample even off-page; don't defer a resize until navigation back.
+            bool firstReading = _awaitingTelemetryFit && HasUsageReading(snapshot);
+            if (firstReading) _awaitingTelemetryFit = false;
+
             // Only the visible page needs a refresh; other pages catch up in OnNavigatedTo.
             if (ReferenceEquals(PageHost.Content, _dashboardPage))
             {
                 _dashboardPage?.UpdateTelemetry(snapshot);
-                if (!_telemetryFitted && (snapshot.CpuUsagePercent is not null || snapshot.MemoryUsagePercent is not null))
-                {
-                    _telemetryFitted = true;
-                    RefreshContentHeight();
-                }
+                if (firstReading) RefreshContentHeight();
             }
             else if (ReferenceEquals(PageHost.Content, _coolingPage))
             {
@@ -517,11 +525,12 @@ public partial class MainWindow : FluentWindow, IShellWindow
         double maxWidth = Math.Max(640, workArea.Width - 24);
         double maxHeight = Math.Max(480, workArea.Height - 24);
         MinWidth = Math.Min(MinWidth, maxWidth);
+        MinHeight = Math.Min(MinHeight, maxHeight);
         Width = Math.Clamp(DefaultWidth, MinWidth, maxWidth);
         ApplyPreferredHeight(force: true);
         Height = Math.Clamp(_preferredHeight, MinHeight, maxHeight);
         Left = workArea.Left + Math.Max(0, (workArea.Width - Width) / 2);
-        Top = workArea.Top + Math.Max(0, (workArea.Height - _preferredHeight) / 2);
+        Top = workArea.Top + Math.Max(0, (workArea.Height - Height) / 2);
         if (IsVisible) CenterOnCurrentMonitor();
     }
 
@@ -547,31 +556,24 @@ public partial class MainWindow : FluentWindow, IShellWindow
     public void ApplyPreferredHeight(bool force = false)
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => ApplyPreferredHeight(force)); return; }
-        if (_dashboardPage is null) return;
+        if (WindowState != WindowState.Normal || _dashboardPage is null || !ReferenceEquals(PageHost.Content, _dashboardPage)) return;
+        // Only startup/reset can fit before Show. For later updates the same dashboard must
+        // still be visible at the last automatic size (allow for rounding at fractional DPI).
+        if (!force && (!_fittedOnLoad || !_dashboardPage.IsVisible || _autoFitSize is not Size fitted ||
+                       Math.Abs(Width - fitted.Width) > 1 || Math.Abs(Height - fitted.Height) > 1)) return;
+
         double workHeight = SystemParameters.WorkArea.Height;
         double maxHeight = Math.Max(480, workHeight - 24);
         double width = ActualWidth > 10 ? ActualWidth : Math.Clamp(Width, 640, Math.Max(640, SystemParameters.WorkArea.Width - 24));
         double preferred = Math.Min(MeasureDashboardHeight(width), maxHeight);
         _preferredHeight = Math.Max(MinimumContentHeight, preferred);
         MinHeight = Math.Min(_preferredHeight, maxHeight);
-        if (WindowState != WindowState.Normal) return;
-        if (force || Height < MinHeight || Math.Abs(Height - MinHeight) < 0.5)
-            Height = Math.Clamp(_preferredHeight, MinHeight, maxHeight);
+        Height = Math.Clamp(_preferredHeight, MinHeight, maxHeight);
+        _autoFitSize = new Size(Width, Height);
     }
 
-    private void RefreshPreferredHeightIfFitted()
-    {
-        if (!IsVisible || WindowState != WindowState.Normal) return;
-        if (Math.Abs(Height - MinHeight) > 1) return; // user resized larger; keep their size
-        ApplyPreferredHeight(force: true);
-    }
-
-    /// <summary>Called by pages when their header/notice bars change the dashboard height.</summary>
-    public void RefreshContentHeight()
-    {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshContentHeight); return; }
-        RefreshPreferredHeightIfFitted();
-    }
+    /// <summary>Refreshes a still-automatic startup fit when telemetry or notices change.</summary>
+    public void RefreshContentHeight() => ApplyPreferredHeight();
 
     public void RefreshSystemState()
     {

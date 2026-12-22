@@ -2,6 +2,7 @@
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:sys="clr-namespace:System;assembly=mscorlib"
                  xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
                  Title="Clevo Open Control"
                  Width="600" Height="520" MinWidth="500" MinHeight="380"
@@ -21,7 +22,15 @@
         <FlowDocumentScrollViewer x:Name="ChangelogViewer" Grid.Row="1" IsToolBarVisible="False" IsSelectionEnabled="True"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Background="Transparent" Margin="0" Padding="20,2,8,12"
-                                  Focusable="False" FocusVisualStyle="{x:Null}" />
+                                  Focusable="False" FocusVisualStyle="{x:Null}">
+            <FlowDocumentScrollViewer.Resources>
+                <!-- Use WPF's separate scrollbar column for PART_ContentHost instead of WPF-UI's overlay. -->
+                <Style TargetType="ScrollViewer" />
+                <!-- Track reserves half this value as its minimum thumb slot. Match the shared
+                     Thumb.MinHeight (24 DIPs) so long documents don't clip the lower cap. -->
+                <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">48</sys:Double>
+            </FlowDocumentScrollViewer.Resources>
+        </FlowDocumentScrollViewer>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
             <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>

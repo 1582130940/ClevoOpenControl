@@ -37,11 +37,6 @@
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Comment" />
                             </ui:Button.Icon>
                         </ui:Button>
-                        <ui:Button x:Name="FaqButton" Style="{StaticResource CompactAppButtonStyle}" Click="FaqButton_Click" Margin="0,0,8,8">
-                            <ui:Button.Icon>
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Question" />
-                            </ui:Button.Icon>
-                        </ui:Button>
                         <ui:Button x:Name="SponsorButton" Style="{StaticResource CompactAppButtonStyle}" Click="SponsorButton_Click" Margin="0,0,8,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Heart" />
@@ -130,7 +125,7 @@
                 </Border>
             </controls:AdaptiveCardPanel>
 
-            <Border x:Name="FaqCard" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+            <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Question" />
