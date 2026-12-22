@@ -117,7 +117,7 @@ public partial class SystemInfoWindow : FluentWindow
         var l = new TextBlock
         {
             Text = label,
-            FontSize = 12.5,
+            FontSize = 13,
             MaxWidth = 140,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top,
@@ -127,7 +127,7 @@ public partial class SystemInfoWindow : FluentWindow
         var v = new TextBlock
         {
             Text = value,
-            FontSize = 12.5,
+            FontSize = 13,
             FontWeight = FontWeights.Normal,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top,

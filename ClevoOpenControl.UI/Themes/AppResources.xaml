@@ -166,7 +166,7 @@
                 <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                 <Setter Property="Template">
@@ -291,6 +291,9 @@
 
             <!-- Fluent inputs: WPF has no built-in Fluent TextBox/ComboBox, so define matching templates. -->
             <Style TargetType="TextBox">
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="UseLayoutRounding" Value="True" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
@@ -298,7 +301,7 @@
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="10,6" />
                 <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
@@ -335,11 +338,13 @@
 
             <!-- Standard numeric editor. Dense tables and color channels size their own columns. -->
             <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="UseLayoutRounding" Value="True" />
                 <Setter Property="Width" Value="{StaticResource NumericFieldWidth}" />
                 <Setter Property="Height" Value="{StaticResource ControlHeight}" />
                 <Setter Property="Padding" Value="2,0" />
                 <Setter Property="FontSize" Value="14" />
-                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="TextAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -390,10 +395,13 @@
             </Style>
 
             <Style TargetType="ComboBoxItem">
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="UseLayoutRounding" Value="True" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="Padding" Value="10,7" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -409,7 +417,6 @@
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
-                                    <Setter Property="FontWeight" Value="SemiBold" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.5" />
@@ -421,6 +428,9 @@
             </Style>
 
             <Style TargetType="ComboBox">
+                <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+                <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+                <Setter Property="UseLayoutRounding" Value="True" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
@@ -429,7 +439,7 @@
                 <Setter Property="Padding" Value="10,0,30,0" />
                 <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="SnapsToDevicePixels" Value="True" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -506,7 +516,7 @@
             <!-- Compact Fluent checkbox used by selection lists and acknowledgement prompts. -->
             <Style x:Key="AppCheckBoxStyle" TargetType="CheckBox">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
