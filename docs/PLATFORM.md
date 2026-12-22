@@ -90,6 +90,14 @@ and matching duty feedback for every channel. No firmware table is written. A mo
 layout change, suspend, or loss of control invalidates the session. Startup cannot recreate
 it from saved values. The software offset is added once to the target, capped at 100%.
 
+Only a new profile without an existing fan selection initializes Auto, after consent and
+capability checks. Updates and repairs do not select a mode or clear enhancements. On a
+zero-bitmap controller, continuing active cooling requires a pending, verified recovery task
+for this installation and user, the same hardware and power profile, matching Custom slots,
+a fresh command and the usual per-channel temperature and duty checks. No saved setting alone
+authorizes a takeover. A successful release and Auto request with a valid zero bitmap are
+reported separately from live mode confirmation.
+
 Max can fall back to a full-duty request. A partial transfer or persistent mismatch triggers
 release; a complete transfer without a sample remains unverified. Duty and measured RPM
 are separate readings. The tray does not display a saved mode as a verified current mode.
@@ -184,7 +192,18 @@ If AC and battery ranges or core parking percentages differ, **Mixed** shows bot
 instead of selecting a preset. A dash on a switch indicates mixed or custom values. Its first
 click selects On. Both switches change both power sources. Dynamic
 processor state sets `PROCTHROTTLEMIN`/`PROCTHROTTLEMAX` to 5–100% or 100–100% in the active
-plan. Core unparking sets the minimum active share to 100% or 4% across all plans.
+plan. [Core parking](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-core-parking-cpmincores)
+uses `CPMINCORES` and, on heterogeneous processors with a readable class 1 policy,
+`CPMINCORES1`. Each switch sets its class in all plans. The minimum unparked percentage of
+logical processors per NUMA node is 100% for On and 0% for Off. Zero allows Windows to park
+processors; it does not force them to park. Intermediate values remain valid. The switch
+captures fresh indices on click, checks the active plan and each index before writing, and
+verifies the result. Numeric EPP and frequency drafts retain their original baselines.
+
+Only verified parking changes become per-class preferences. Setup records an installation
+ID, not a fan command. After an update or repair, each user’s saved parking choices are
+compared with the Windows plans on matching hardware and processor topology. Unchanged
+indices are skipped. An ordinary startup or refresh does not enforce the preferences.
 
 COC accepts PL1 ≤ PL2 in the software range 1–330 W. The PL1 time field accepts supported
 integer seconds from 1 to 128. A blank time preserves the original four bytes. DCHU page 6 offsets 33, 37 and 41 hold saved values; offset 32 is the

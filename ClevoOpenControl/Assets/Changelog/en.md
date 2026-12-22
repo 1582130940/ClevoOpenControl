@@ -1,3 +1,8 @@
+## 0.0.5.24
+- Added per-core-class CPU core unparking toggles and preserved verified fan selections and curves across updates.
+- Displayed per-channel fan RPM/duty, separated live power from limit editors, and kept custom charge thresholds inside the Custom section.
+- Aligned control widths and spacing across pages, kept unavailable display/keyboard controls visible but disabled, and separated register-only power readings.
+
 ## 0.0.5.23
 - Allowed direct application of saved Custom/Max fan modes with per-channel duty verification and software-curve fallback on controllers without mode readback.
 - Switched dynamic processor state and core unparking to toggles, enabled direct PL1 time input in seconds, and kept power modes ordered consistently across Dashboard and tray.
