@@ -68,6 +68,10 @@ public sealed class AppSettings : IJsonOnDeserializing
     /// <summary>Last lit keyboard state captured by "Turn off"; used by "Restore".</summary>
     public KeyboardState? LastLitKeyboard { get; set; }
     public LightBarSnapshot? LastLitLightBar { get; set; }
+    // Null classes belong to Windows: never infer a user preference from the observed percentages.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CoreParkingPreference? CoreParking { get; set; }
+
     public int Pl1Watts { get; set; }
     public int Pl2Watts { get; set; }
 
@@ -214,3 +218,5 @@ public sealed class FanCurveArchive
     public PowerMode SourceMode { get; set; } = PowerMode.Entertainment;
     public Dictionary<int, FanCurve> LegacyProjection { get; set; } = [];
 }
+
+public sealed record CoreParkingPreference(string Topology, bool? Class0, bool? Class1, Guid InstallationId);

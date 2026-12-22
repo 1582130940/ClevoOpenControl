@@ -3,18 +3,24 @@ using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services;
 
-public sealed record ProcessorSwitchReading(Guid Scheme, int? MinAc, int? MinDc, int? MaxAc, int? MaxDc,
-    int? UnparkAc, int? UnparkDc)
+public sealed record CoreParkingReading(int EfficiencyClass, int? Ac, int? Dc)
 {
-    // Even two dynamic ranges (or two parking percentages below 100) can differ.
-    // Never collapse different plan values into an apparent common switch position.
+    public bool Editable => EfficiencyClass is 0 or 1 && Ac is >= 0 and <= 100 && Dc is >= 0 and <= 100;
+    public bool Mixed => Editable && Ac != Dc;
+    public bool? Preset => Editable && !Mixed ? Ac switch
+    {
+        WindowsProcessorPolicyService.UnparkOn => true,
+        WindowsProcessorPolicyService.UnparkOff => false,
+        _ => null,
+    } : null;
+}
+
+public sealed record ProcessorSwitchReading(Guid Scheme, int? MinAc, int? MinDc, int? MaxAc, int? MaxDc,
+    IReadOnlyList<CoreParkingReading> Parking)
+{
     public bool CanChangeDynamic => Scheme != Guid.Empty && ValidRange(MinAc, MaxAc) && ValidRange(MinDc, MaxDc);
     public bool DynamicMixed => CanChangeDynamic && (MinAc != MinDc || MaxAc != MaxDc);
     public bool? Dynamic => CanChangeDynamic && !DynamicMixed ? MinAc < MaxAc : null;
-
-    public bool CanChangeUnpark => Scheme != Guid.Empty && UnparkAc is >= 0 and <= 100 && UnparkDc is >= 0 and <= 100;
-    public bool UnparkMixed => CanChangeUnpark && UnparkAc != UnparkDc;
-    public bool? Unpark => CanChangeUnpark && !UnparkMixed ? UnparkAc == 100 : null;
 
     // A custom but equal pair is neither COC preset. Keep both actions available.
     public bool? DynamicPreset => Dynamic.HasValue && MaxAc == WindowsProcessorPolicyService.ProcessorStateMax
@@ -25,13 +31,6 @@ public sealed record ProcessorSwitchReading(Guid Scheme, int? MinAc, int? MinDc,
             _ => null,
         } : null;
 
-    public bool? UnparkPreset => Unpark.HasValue ? UnparkAc switch
-    {
-        WindowsProcessorPolicyService.UnparkOn => true,
-        WindowsProcessorPolicyService.UnparkOff => false,
-        _ => null,
-    } : null;
-
     private static bool ValidRange(int? min, int? max) => min >= 0 && max <= 100 && min <= max;
 }
 
@@ -41,7 +40,11 @@ public static class WindowsProcessorPolicyService
     private static readonly Guid SubProcessor = new("54533251-82be-4824-96c1-47b60b740d00");
     private static readonly Guid ProcThrottleMin = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
     private static readonly Guid ProcThrottleMax = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
-    private static readonly Guid ProcMinCores = new("0cc5b647-c1df-4637-891a-dec35c318583");
+    private static readonly Guid[] ProcMinCoresByClass =
+    [
+        new("0cc5b647-c1df-4637-891a-dec35c318583"),
+        new("0cc5b647-c1df-4637-891a-dec35c318584"),
+    ];
     private static readonly Guid[] PerfEppByClass =
     [
         new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863"),
@@ -58,7 +61,7 @@ public static class WindowsProcessorPolicyService
     public const int EppDefaultMin = 0;
     public const int EppDefaultMax = 100;
     internal const int UnparkOn = 100;
-    internal const int UnparkOff = 4;
+    internal const int UnparkOff = 0;
     public const int ProcessorStateMin = 5;
     public const int ProcessorStateMax = 100;
     public const int MaxFrequencyMinMhz = 100;
@@ -161,8 +164,9 @@ public static class WindowsProcessorPolicyService
             if (_values.TryGetValue((setting, ac), out int value)) return value;
             if (setting == ProcThrottleMin) return ProcessorStateMin;
             if (setting == ProcThrottleMax) return ProcessorStateMax;
-            if (setting == ProcMinCores) return 4;
-            return PerfEppByClass.Contains(setting) ? (ac ? 50 : 75) : 0;
+            if (ProcMinCoresByClass.Contains(setting)) return UnparkOff;
+            if (PerfEppByClass.Contains(setting)) return ac ? 50 : 75;
+            return ProcMaxFreqByClass.Contains(setting) ? 0 : null;
         }
         public bool Write(Guid scheme, Guid setting, bool ac, int value)
         {
@@ -186,7 +190,7 @@ public static class WindowsProcessorPolicyService
         scheme != Guid.Empty && setting != Guid.Empty && store.Read(scheme, setting, true).HasValue &&
         store.Read(scheme, setting, false).HasValue;
 
-    public static void Probe(out bool pStates, out bool epp, out bool coreUnpark, out bool maxFrequency)
+    public static void Probe(out bool pStates, out bool epp)
     {
         lock (PolicyGate)
         {
@@ -194,24 +198,47 @@ public static class WindowsProcessorPolicyService
             var scheme = store.ActiveScheme();
             pStates = HasPair(store, scheme, ProcThrottleMin) && HasPair(store, scheme, ProcThrottleMax);
             epp = PerfEppByClass.Any(setting => HasPair(store, scheme, setting));
-            coreUnpark = HasPair(store, scheme, ProcMinCores);
-            maxFrequency = ProcMaxFreqByClass.Any(setting => HasPair(store, scheme, setting));
         }
     }
 
-    public static ProcessorSwitchReading ReadSwitches(bool pStates, bool coreUnpark)
+    // Windows can expose the hidden class-1 setting even on a homogeneous CPU.
+    private static IEnumerable<int> ParkingClasses(IReadOnlyList<ProcessorCoreClassInfo> classes) =>
+        classes.Count <= 1 ? [0] : classes.Select(c => c.EfficiencyClass)
+            .Where(id => id is 0 or 1).Distinct().OrderDescending();
+
+    private static int? Percent(IProcessorPolicyStore store, Guid scheme, Guid setting, bool ac) =>
+        scheme != Guid.Empty && store.Read(scheme, setting, ac) is int value && value is >= 0 and <= 100 ? value : null;
+
+    private static CoreParkingReading[] ReadParking(IProcessorPolicyStore store, Guid scheme,
+        IReadOnlyList<ProcessorCoreClassInfo> classes) => ParkingClasses(classes).Select(id =>
+    {
+        var setting = ProcMinCoresByClass[id];
+        return new CoreParkingReading(id, Percent(store, scheme, setting, true), Percent(store, scheme, setting, false));
+    }).Where(row => row.Ac.HasValue || row.Dc.HasValue).ToArray();
+
+    internal static bool HasCoreParking(IReadOnlyList<ProcessorCoreClassInfo> classes)
     {
         lock (PolicyGate)
         {
             var store = Store;
             var scheme = store.ActiveScheme();
-            int? Read(bool supported, Guid setting, bool ac) => supported && scheme != Guid.Empty &&
-                store.Read(scheme, setting, ac) is int value && value is >= 0 and <= 100 ? value : null;
-            var state = new ProcessorSwitchReading(scheme, Read(pStates, ProcThrottleMin, true),
-                Read(pStates, ProcThrottleMin, false), Read(pStates, ProcThrottleMax, true),
-                Read(pStates, ProcThrottleMax, false), Read(coreUnpark, ProcMinCores, true), Read(coreUnpark, ProcMinCores, false));
-            return store.ActiveScheme() == scheme ? state : new(Guid.Empty, null, null, null, null, null, null);
+            return ReadParking(store, scheme, classes).Any(row => row.Editable) && store.ActiveScheme() == scheme;
         }
+    }
+
+    public static ProcessorSwitchReading ReadSwitches(HardwareCapabilities caps)
+    {
+        lock (PolicyGate) return ReadSwitches(caps, Store);
+    }
+
+    internal static ProcessorSwitchReading ReadSwitches(HardwareCapabilities caps, IProcessorPolicyStore store)
+    {
+        var scheme = store.ActiveScheme();
+        int? Read(Guid setting, bool ac) => caps.HasPStateControl ? Percent(store, scheme, setting, ac) : null;
+        var state = new ProcessorSwitchReading(scheme, Read(ProcThrottleMin, true), Read(ProcThrottleMin, false),
+            Read(ProcThrottleMax, true), Read(ProcThrottleMax, false),
+            caps.HasCoreUnparkControl ? ReadParking(store, scheme, caps.ProcessorClasses) : []);
+        return store.ActiveScheme() == scheme ? state : new(Guid.Empty, null, null, null, null, []);
     }
 
     public static PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected)
@@ -246,23 +273,91 @@ public static class WindowsProcessorPolicyService
         return []; // Never apply to a truncated list of schemes.
     }
 
-    public static PowerWriteResult ApplyCoreUnpark(bool enabled, ProcessorSwitchReading expected)
+    internal static string ParkingTopology(HardwareCapabilities caps) =>
+        $"{caps.CpuVendor}:{caps.CpuName.Trim()}|" + string.Join(",", caps.ProcessorClasses.OrderBy(c => c.EfficiencyClass)
+            .Select(c => FormattableString.Invariant($"{c.EfficiencyClass}:{c.CoreCount}")));
+
+    private static PolicyWrite ParkingWrite(Guid scheme, int id, bool enabled)
+    {
+        int value = enabled ? UnparkOn : UnparkOff;
+        string alias = id == 0 ? "CPMINCORES" : "CPMINCORES1";
+        return new(scheme, ProcMinCoresByClass[id], $"{alias} {scheme}", value, value, MaxIndex: 100);
+    }
+
+    internal static PowerWriteResult ApplyCoreUnpark(bool enabled, Guid active, CoreParkingReading row,
+        HardwareCapabilities caps, SettingsService settings)
     {
         lock (PolicyGate)
         {
-            if (!expected.CanChangeUnpark) return new(PowerWriteStatus.NotWritten);
-            return ApplyCoreUnpark(enabled, expected, Store, AppEnvironment.IsSafeMode ? [expected.Scheme] : EnumerateSchemes());
+            if (!caps.HasCoreUnparkControl || !ParkingClasses(caps.ProcessorClasses).Contains(row.EfficiencyClass))
+                return new(PowerWriteStatus.NotWritten);
+            IReadOnlyList<Guid> schemes = AppEnvironment.IsSafeMode ? [active] : EnumerateSchemes();
+            var result = ApplyCoreUnpark(enabled, active, row, Store, schemes, preference =>
+                settings.Update(s => s.CoreParking = preference), settings.Current.CoreParking,
+                ParkingTopology(caps), ProfileInstallation.Current());
+            if (!AppEnvironment.IsSafeMode && result.Success)
+                AppEnvironment.Log($"Core parking class {row.EfficiencyClass}: unpark={enabled}, plans={schemes.Count}, saved={!result.PreferenceNotSaved}");
+            return result;
         }
     }
 
-    internal static PowerWriteResult ApplyCoreUnpark(bool enabled, ProcessorSwitchReading expected,
-        IProcessorPolicyStore store, IReadOnlyList<Guid> schemes)
+    internal static PowerWriteResult ApplyCoreUnpark(bool enabled, Guid active, CoreParkingReading row,
+        IProcessorPolicyStore store, IReadOnlyList<Guid> schemes, Func<CoreParkingPreference, bool>? save = null,
+        CoreParkingPreference? previous = null, string topology = "", Guid installation = default)
     {
-        var active = expected.Scheme;
-        if (!expected.CanChangeUnpark || !schemes.Contains(active)) return new(PowerWriteStatus.NotWritten);
-        int value = enabled ? UnparkOn : UnparkOff;
-        return Commit(store, active, schemes.Select(s => new PolicyWrite(s, ProcMinCores, $"CPMINCORES {s}", value, value,
-            s == active ? expected.UnparkAc : null, s == active ? expected.UnparkDc : null)).ToArray());
+        if (!row.Editable || !schemes.Contains(active)) return new(PowerWriteStatus.NotWritten);
+        // A switch replaces both percentages. Snapshot all plans on click, then check each index again before writing.
+        var result = Commit(store, active, schemes.Select(s => ParkingWrite(s, row.EfficiencyClass, enabled)).ToArray());
+        if (!result.Success || save is null) return result;
+        if (previous?.Topology != topology) previous = null;
+        var preference = new CoreParkingPreference(topology, row.EfficiencyClass == 0 ? enabled : previous?.Class0,
+            row.EfficiencyClass == 1 ? enabled : previous?.Class1, installation);
+        try { return result with { PreferenceNotSaved = !save(preference) }; }
+        catch (Exception) { return result with { PreferenceNotSaved = true }; }
+    }
+
+    internal static void RestoreCoreParking(HardwareCapabilities caps, SettingsService settings)
+    {
+        if (AppEnvironment.IsSafeMode || caps.IsSafeMode || !caps.HasCoreUnparkControl ||
+            !AppEnvironment.IsInstalledCopy || settings.Current.CoreParking is null) return;
+        lock (PolicyGate)
+        {
+            var installation = ProfileInstallation.Current();
+            var saved = settings.Current.CoreParking;
+            if (saved is null || installation == Guid.Empty || saved.InstallationId == installation) return;
+            var result = RestoreCoreParking(caps, saved, installation, Windows, EnumerateSchemes());
+            if (result is null) return;
+            AppEnvironment.Log($"Installation core parking: {result.Value.Status}");
+            if (result.Value.Success && !settings.TryCommit(s =>
+            {
+                if (s.CoreParking != saved) return false;
+                s.CoreParking = saved with { InstallationId = installation };
+                return true;
+            })) AppEnvironment.Log("Could not save installation ID for core parking");
+        }
+    }
+
+    // Reconcile only explicit preferences after an install. Ordinary launches and page refreshes
+    // never enforce a saved value. Missing policies and a different processor are not new defaults.
+    internal static PowerWriteResult? RestoreCoreParking(HardwareCapabilities caps, CoreParkingPreference? saved,
+        Guid installation, IProcessorPolicyStore store, IReadOnlyList<Guid> schemes)
+    {
+        if (!caps.HasCoreUnparkControl || caps.IsSafeMode || installation == Guid.Empty || saved is null ||
+            saved.InstallationId == installation || caps.ProcessorClasses.Count == 0 ||
+            caps.ProcessorClasses.Any(c => c.CoreCount <= 0) || saved.Topology != ParkingTopology(caps)) return null;
+        var current = ReadSwitches(caps, store);
+        if (current.Scheme == Guid.Empty || !schemes.Contains(current.Scheme)) return new PowerWriteResult(PowerWriteStatus.Stale);
+        var writes = new List<PolicyWrite>();
+        foreach (var row in current.Parking)
+        {
+            if (!row.Editable || (row.EfficiencyClass == 0 ? saved.Class0 : saved.Class1) is not bool enabled) continue;
+            foreach (var scheme in schemes)
+            {
+                var pair = ParkingWrite(scheme, row.EfficiencyClass, enabled);
+                writes.Add(scheme == current.Scheme ? pair with { ExpectedAc = row.Ac, ExpectedDc = row.Dc } : pair);
+            }
+        }
+        return writes.Count == 0 ? null : Commit(store, current.Scheme, writes);
     }
 
     public static bool TryGetEppRange(out int min, out int max, out int increment)
@@ -364,7 +459,8 @@ public static class WindowsProcessorPolicyService
 
     private static PowerWriteResult Commit(IProcessorPolicyStore store, Guid active, IReadOnlyList<PolicyWrite> writes)
     {
-        var result = ProcessorPolicyTransaction.Apply(store, active, writes);
+        var result = ProcessorPolicyTransaction.Apply(store, active, writes,
+            ReferenceEquals(store, Windows) ? message => AppEnvironment.Log(message) : null);
         if (!result.Success && ReferenceEquals(store, Windows))
             AppEnvironment.Log($"Windows processor policy write: {result.Status} at {result.Target}; plan={active}");
         return result;

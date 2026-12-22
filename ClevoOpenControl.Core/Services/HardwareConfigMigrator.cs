@@ -119,6 +119,7 @@ public static class HardwareConfigMigrator
         string signature = SnapshotSignature(candidate, caps);
         bool hadSnapshot = !string.IsNullOrWhiteSpace(candidate.LastHardwareCapabilitySignature);
         var result = Migrate(candidate, caps, candidate.LastLegacyFanTable, hadSnapshot);
+        if (report.ModelChanged || report.BoardChanged) candidate.CoreParking = null;
         if (!string.IsNullOrWhiteSpace(caps.Model)) candidate.LastHardwareModel = caps.Model;
         if (!string.IsNullOrWhiteSpace(caps.BoardName)) candidate.LastHardwareBoard = caps.BoardName;
         candidate.LastHardwareAcpi = ClevoHardware.BuildSignature(report.CurrentAcpiIds);

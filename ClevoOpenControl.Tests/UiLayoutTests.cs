@@ -55,7 +55,8 @@ internal static class UiLayoutTests
     {
         var page = new PowerPage();
         page.ApplyLanguage();
-        page.PlCard.Visibility = page.LivePowerSection.Visibility = page.GpuLimitCard.Visibility = Visibility.Visible;
+        page.ShowPowerChannels(new() { HasPl1Pl2 = true, HasDiscreteGpu = true, HasCpuPower = true, HasGpuPower = true });
+        page.GpuLimitCard.Visibility = Visibility.Visible;
         var blank = new DchuPowerProfile(new byte[13], null, null, null);
         page.ShowProfile(blank, (135, 150, 96, true));
         page.ShowRegisterLimits(120, 140, 28, 0.002, 240);
@@ -78,9 +79,12 @@ internal static class UiLayoutTests
         {
             page.ApplyGpuLimitInfo(Gpu(null));
             Layout(page, width);
-            Column(page.Pl1Label, page.DchuPl1Value, page.FwReportedPl1Value, page.LivePl1Value, page.Pl1Box);
-            Column(page.Pl2Label, page.DchuPl2Value, page.FwReportedPl2Value, page.LivePl2Value, page.Pl2Box);
-            Column(page.Pl1TimeLabel, page.DchuPl1TimeValue, page.FwReportedPl1TimeValue, page.LivePl1TimeValue, page.Pl1TimeBox);
+            Column(page.Pl1Label, page.DchuPl1Value, page.FwReportedPl1Value, page.LivePl1Value);
+            Column(page.Pl1InputLabel, page.Pl1Box);
+            Column(page.Pl2Label, page.DchuPl2Value, page.FwReportedPl2Value, page.LivePl2Value);
+            Column(page.Pl2InputLabel, page.Pl2Box);
+            Column(page.Pl1TimeLabel, page.DchuPl1TimeValue, page.FwReportedPl1TimeValue, page.LivePl1TimeValue);
+            Column(page.Pl1TimeInputLabel, page.Pl1TimeBox);
             Column(page.PkgPowerLabel, page.PkgPowerValue);
             Column(page.GpuPowerLabel, page.GpuPowerValue);
             Column(page.TotalPowerLabel, page.TotalPowerValue);
@@ -88,12 +92,13 @@ internal static class UiLayoutTests
                 Math.Abs(page.Pl1Box.ActualWidth - page.Pl1TimeBox.ActualWidth) <= 1 && page.Pl1TimeBox.TextAlignment == TextAlignment.Center &&
                 Math.Abs(Center(page.Pl1Box).Y - Center(page.Pl1TimeBox).Y) <= 1, "Uneven PL editor row");
             Check(page.LivePl2TimeValue.Text == "2 ms" && page.LivePl4Value.Text == "240 W" &&
-                Math.Abs(Center(page.LivePl2TimeRow).Y - Center(page.LivePl4Row).Y) <= 1 &&
-                Center(page.LivePl2TimeRow).Y > Center(page.LivePl1TimeValue).Y && Center(page.LivePl4Row).Y < Center(page.Pl1Box).Y &&
-                Math.Abs(Center(page.PlApplyButton).Y - Center(page.Pl1TimeBox).Y) <= 1,
-                "Save and the three PL inputs must form one row below the register readings");
+                Center(page.LivePl4Row).Y - Center(page.LivePl2TimeRow).Y >= page.LivePl2TimeValue.ActualHeight - 1 &&
+                Center(page.LivePl2TimeRow).Y > Center(page.LivePl1TimeValue).Y &&
+                Center(page.LivePl4Row).Y < Center(page.LivePowerSectionTitle).Y && Center(page.TotalPowerValue).Y < Center(page.PlTitle).Y &&
+                Center(page.PlApplyButton).X > Center(page.Pl1TimeBox).X && Math.Abs(Center(page.PlApplyButton).Y - Center(page.Pl1TimeBox).Y) <= 1,
+                "Expected readings, live watts, then independent PL inputs with Save on the right");
             Column(page.Pl1Label, page.LivePl4Value);
-            Column(page.Pl1TimeLabel, page.LivePl2TimeValue);
+            Column(page.Pl1Label, page.LivePl2TimeValue);
             Column(page.GpuCurrentLimitLabel, page.GpuCurrentLimitValue);
             Column(page.GpuDefaultLimitLabel, page.GpuDefaultLimitValue);
             Check(page.GpuRequestedLimitRow.Visibility == Visibility.Collapsed &&
@@ -179,29 +184,33 @@ internal static class UiLayoutTests
         var loc = AppServices.Loc;
         int clicks = 0;
         page.PStateToggle.Click += (_, _) => ++clicks;
-        page.CoreUnparkToggle.Click += (_, _) => ++clicks;
+        page.CoreUnparkRows.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler((_, _) => ++clicks));
+        PowerPage.ParkingOption Parking() => (PowerPage.ParkingOption)page.CoreUnparkRows.Items[0];
         page.ApplyLanguage();
         page.CpuFeatureCard.Visibility = page.PStateRow.Visibility = page.WindowsFeaturesCard.Visibility =
             page.CoreUnparkRow.Visibility = Visibility.Visible;
-        var state = new ProcessorSwitchReading(Guid.NewGuid(), 5, 5, 100, 100, 4, 4);
+        var state = new ProcessorSwitchReading(Guid.NewGuid(), 5, 5, 100, 100, [new(0, 0, 0)]);
         page.ShowProcessorSwitches(state);
-        Check(page.PStateToggle.IsChecked == true && page.CoreUnparkToggle.IsChecked == false &&
-            !PowerPage.NextProcessorPreset(page.PStateToggle.IsChecked) && PowerPage.NextProcessorPreset(page.CoreUnparkToggle.IsChecked),
+        Check(page.PStateToggle.IsChecked == true && Parking().Reading.Preset == false &&
+            !PowerPage.NextProcessorPreset(page.PStateToggle.IsChecked) && PowerPage.NextProcessorPreset(Parking().Reading.Preset),
             "An explicit click must invert an exact preset");
-        page.ShowProcessorSwitches(state with { MinAc = 100, MinDc = 100, UnparkAc = 100, UnparkDc = 100 });
-        Check(page.PStateToggle.IsChecked == false && page.CoreUnparkToggle.IsChecked == true, "Opposite presets were not shown");
-        page.ShowProcessorSwitches(state with { MinDc = 10, MaxDc = 80, UnparkDc = 30 });
+        page.ShowProcessorSwitches(state with { MinAc = 100, MinDc = 100, Parking = [new(0, 100, 100)] });
+        Check(page.PStateToggle.IsChecked == false && Parking().Reading.Preset == true, "Opposite presets were not shown");
+        page.ShowProcessorSwitches(state with { MinDc = 10, MaxDc = 80, Parking = [new(0, 4, 30)] });
         Layout(page, 480);
-        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && page.CoreUnparkToggle is { IsEnabled: true, IsChecked: null } &&
+        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && Parking().Reading is { Editable: true, Preset: null } &&
             page.PStateStatus.Text == loc.Format("Power.Policy.Mixed", "5–100%", "10–80%") &&
-            page.CoreUnparkStatus.Text == loc.Format("Power.Policy.Mixed", "4%", "30%"), "Mixed readings lost one power source");
-        page.ShowProcessorSwitches(state with { MinAc = 15, MinDc = 15, UnparkAc = 30, UnparkDc = 30 });
-        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && page.CoreUnparkToggle is { IsEnabled: true, IsChecked: null } &&
+            Parking().Status == loc.Format("Power.Policy.Mixed", "4%", "30%"), "Mixed readings lost one power source");
+        page.ShowProcessorSwitches(state with { MinAc = 15, MinDc = 15, Parking = [new(0, 30, 30)] });
+        Check(page.PStateToggle is { IsEnabled: true, IsChecked: null } && Parking().Reading is { Editable: true, Preset: null } &&
             page.PStateStatus.Text == loc.Format("Power.Policy.Custom", "15–100%") &&
-            page.CoreUnparkStatus.Text == loc.Format("Power.Policy.Custom", "30%") && PowerPage.NextProcessorPreset(null),
+            Parking().Status == loc.Format("Power.Policy.Custom", "30%") && PowerPage.NextProcessorPreset(null),
             "A custom pair is neither preset and only its first click should select On");
-        page.ShowProcessorSwitches(state with { MinDc = null, UnparkAc = null });
-        Check(!page.PStateToggle.IsEnabled && !page.CoreUnparkToggle.IsEnabled && clicks == 0,
+        string target = PowerPage.WriteTarget("CPU", $"CPMINCORES1 {state.Scheme} DC");
+        Check(target == $"CPU · {loc["PowerModeWindows.Dc"]}", "Raw policy ID leaked into a switch warning");
+        page.ShowProcessorSwitches(state with { MinDc = null, Parking = [new(0, null, 30)] });
+        Check(!page.PStateToggle.IsEnabled && !Parking().Reading.Editable && clicks == 0,
             "Incomplete readings must disable switches; rendering must never generate a click");
     }
 

@@ -24,6 +24,7 @@ public partial class App : Application
     private RegisteredWaitHandle? _exitWait;
     private RegisteredWaitHandle? _showWait;
     private bool _ownsMutex;
+    private bool _setupProfileOnly;
     private volatile bool _exitRequested;
     private int _powerGeneration;
     private bool _suspended;
@@ -59,6 +60,15 @@ public partial class App : Application
     private async Task RunStartupAsync(StartupEventArgs e)
     {
         AppEnvironment.ParseArgs(e.Args);
+        // Handle even malformed combinations before other CLI actions. Setup only stages a
+        // marker next to this executable; the normal application services must never run here.
+        _setupProfileOnly = e.Args.Contains(ProfileInstallation.SetupSwitch, StringComparer.OrdinalIgnoreCase);
+        if (_setupProfileOnly)
+        {
+            if (!AppEnvironment.IsAdministrator()) { Shutdown(5); return; }
+            Shutdown(!AppEnvironment.IsSafeMode && ProfileInstallation.Record(e.Args) ? 0 : 1);
+            return;
+        }
         // The manifest requires elevation, but keep a runtime fail-closed guard for hosts that
         // bypass it (for example `dotnet ClevoOpenControl.dll`). Hardware features are not
         // usable with a filtered token and must not be offered in that state.
@@ -219,6 +229,7 @@ public partial class App : Application
 
         await AppServices.Hardware.InitializeAsync();
         bool replayProfile = false;
+        bool sameHardware = false;
         if (!AppEnvironment.IsSafeMode)
         {
             var caps = AppServices.Hardware.Capabilities;
@@ -280,6 +291,7 @@ public partial class App : Application
                 }
                 catch (Exception ex) { AppEnvironment.Log("Hardware configuration migration failed", ex); }
             }
+            sameHardware = hardwareReport.HadPreviousSnapshot && !identityChanged && !bridgeChanged;
             ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
@@ -297,6 +309,19 @@ public partial class App : Application
                 if (!confirmed) AppEnvironment.Log("Fan takeover not confirmed; retaining any scheduled recovery");
                 if (_exitRequested) return;
             }
+        }
+        if (replayProfile && sameHardware && settings.CoreParking is not null && !_exitRequested)
+        {
+            await Task.Run(() =>
+            {
+                lock (_suspendStateGate)
+                {
+                    if (_exitRequested || _suspended) return;
+                    try { WindowsProcessorPolicyService.RestoreCoreParking(AppServices.Hardware.Capabilities, AppServices.Settings); }
+                    catch (Exception ex) { AppEnvironment.Log("Core parking restore failed", ex); }
+                }
+            });
+            if (_exitRequested) return;
         }
         if (replayProfile && AppServices.Hardware.Capabilities.HasKeyboardLed)
         {
@@ -1008,6 +1033,12 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_setupProfileOnly)
+        {
+            // Normal cleanup would initialize AppServices and dispose hardware during setup.
+            base.OnExit(e);
+            return;
+        }
         _exitRequested = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }

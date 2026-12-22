@@ -342,8 +342,8 @@ public sealed partial class HardwareService : IDisposable
         });
         var policyTask = Task.Run(() =>
         {
-            WindowsProcessorPolicyService.Probe(out var ss, out var sh, out var coreUnpark, out _);
-            return (ss, sh, coreUnpark);
+            WindowsProcessorPolicyService.Probe(out var ss, out var sh);
+            return (ss, sh);
         });
         Task.WaitAll(identityTask, deviceTask, dchuRawTask, pawnIoTask, policyTask);
 
@@ -550,7 +550,6 @@ public sealed partial class HardwareService : IDisposable
         // GPU board limit through read-only nvidia-smi probing (both completed in parallel above).
         bool pStates = policyTask.Result.ss;
         bool epp = policyTask.Result.sh;
-        bool coreUnpark = policyTask.Result.coreUnpark;
         var processorClasses = ProcessorFrequencyService.Probe(isIntelCpu ? Msr : null);
         bool maxFrequency = processorClasses.Count > 0 && processorClasses.Any(c =>
             c.MaxMhz > 0 && WindowsProcessorPolicyService.HasMaxFrequencySetting(c.EfficiencyClass));
@@ -608,7 +607,7 @@ public sealed partial class HardwareService : IDisposable
             EppIncrement = eppIncrement,
             HasMaxFrequencyControl = maxFrequency,
             ProcessorClasses = processorClasses,
-            HasCoreUnparkControl = coreUnpark,
+            HasCoreUnparkControl = WindowsProcessorPolicyService.HasCoreParking(processorClasses),
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,
             FanCount = System.Numerics.BitOperations.PopCount((uint)fanMask),

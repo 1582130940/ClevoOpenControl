@@ -105,6 +105,9 @@ public sealed partial class HardwareService
     public PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected) => Capabilities.HasPStateControl
         ? WindowsProcessorPolicyService.ApplyPStates(enabled, expected) : new(PowerWriteStatus.NotWritten);
 
+    public PowerWriteResult ApplyCoreUnpark(bool enabled, Guid active, CoreParkingReading row) =>
+        WindowsProcessorPolicyService.ApplyCoreUnpark(enabled, active, row, Capabilities, _settings);
+
     public IReadOnlyList<ProcessorPolicyReading> ReadProcessorPolicies() =>
         WindowsProcessorPolicyService.ReadPolicies(Capabilities);
 

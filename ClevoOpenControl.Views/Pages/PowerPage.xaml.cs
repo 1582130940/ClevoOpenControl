@@ -150,7 +150,7 @@ public partial class PowerPage : UserControl
             PowerWriteStatus.Stale => "Power.Write.Stale",
             PowerWriteStatus.Restored => "Power.Write.Restored",
             _ => "Power.Write.Partial",
-        }], result.Target ?? title);
+        }], WriteTarget(title, result.Target));
         ResultBar.IsOpen = true;
         ResultBar.BringIntoView();
         return result;
@@ -181,11 +181,10 @@ public partial class PowerPage : UserControl
     {
         bool cpu = caps.HasCpuPower;
         bool gpu = caps.HasGpuPower && caps.HasDiscreteGpu;
-        PlCard.Visibility = VisibleIf(caps.HasPl1Pl2 || caps.HasPowerReadings);
-        PlRefreshButton.Visibility = LimitTable.Visibility = LimitActions.Visibility = VisibleIf(caps.HasPl1Pl2);
-        PlTitle.Text = AppServices.Loc[caps.HasPl1Pl2 ? "Power.Title" : "Power.LivePowerSection"];
-        LivePowerSectionTitle.Visibility = VisibleIf(caps.HasPl1Pl2);
-        LivePowerSection.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings);
+        PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || caps.HasPowerReadings);
+        PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
+        LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings);
+        LivePowerCard.Margin = caps.HasPl1Pl2 ? new Thickness(0, 12, 0, 0) : default;
         PkgPowerRow.Visibility = VisibleIf(cpu);
         GpuPowerRow.Visibility = VisibleIf(gpu);
         TotalPowerRow.Visibility = VisibleIf(cpu && gpu);
@@ -462,6 +461,17 @@ public partial class PowerPage : UserControl
     private static string FormatWindow(double seconds) => !double.IsFinite(seconds) || seconds <= 0 || seconds > 128
         ? AppServices.Loc["Common.NotAvailable"] : seconds < 1 ? $"{seconds * 1000:0.##} ms" : $"{seconds:0.##} s";
 
+    internal static string WriteTarget(string title, string? target)
+    {
+        if (target is null || target == "Windows") return title;
+        if (!target.StartsWith("CPMINCORES", StringComparison.Ordinal) &&
+            !target.StartsWith("PROCTHROTTLE", StringComparison.Ordinal)) return target;
+        var source = target.Split(' ').LastOrDefault(part => part is "AC" or "DC");
+        return source is null ? title : $"{title} · {AppServices.Loc[source == "AC" ? "PowerModeWindows.Ac" : "PowerModeWindows.Dc"]}";
+    }
+
+    internal sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status);
+
     internal void ShowProcessorSwitches(ProcessorSwitchReading? state)
     {
         var loc = AppServices.Loc;
@@ -475,10 +485,16 @@ public partial class PowerPage : UserControl
         PStateToggle.IsChecked = state?.DynamicPreset;
         PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true, state?.DynamicPreset,
             Range(state?.MinAc, state?.MaxAc), Range(state?.MinDc, state?.MaxDc));
-        CoreUnparkToggle.IsEnabled = state?.CanChangeUnpark == true;
-        CoreUnparkToggle.IsChecked = state?.UnparkPreset;
-        CoreUnparkStatus.Text = Status(state?.CanChangeUnpark == true, state?.UnparkMixed == true, state?.UnparkPreset,
-            $"{state?.UnparkAc}%", $"{state?.UnparkDc}%");
+        var classes = AppServices.Hardware.Capabilities.ProcessorClasses;
+        string Percent(int? value) => value.HasValue ? $"{value}%" : loc["Common.NotAvailable"];
+        CoreUnparkRows.ItemsSource = state?.Parking.Select(row =>
+        {
+            var cls = classes.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
+            string caption = ProcessorPolicyEditor.ClassLabel(loc, cls, classes.Count <= 1);
+            string status = row.Editable ? Status(true, row.Mixed, row.Preset, Percent(row.Ac), Percent(row.Dc))
+                : $"{loc["PowerModeWindows.Ac"]} {Percent(row.Ac)} · {loc["PowerModeWindows.Dc"]} {Percent(row.Dc)}";
+            return new ParkingOption(row, caption, status);
+        }).ToArray();
     }
 
     // Windows processor policy. Read-only rows can still show a readable half of
@@ -497,7 +513,7 @@ public partial class PowerPage : UserControl
             {
                 bool hagsSupported = WindowsGraphicsSettingsService.IsSupported;
                 bool? hags = hagsSupported && WindowsGraphicsSettingsService.TryReadHags(out bool value) ? value : null;
-                var switches = WindowsProcessorPolicyService.ReadSwitches(cap.HasPStateControl, cap.HasCoreUnparkControl);
+                var switches = WindowsProcessorPolicyService.ReadSwitches(cap);
                 var policies = hardware.ReadProcessorPolicies();
                 return (hagsSupported, hags, switches, policies);
             });
@@ -506,10 +522,12 @@ public partial class PowerPage : UserControl
             HagsToggle.IsChecked = _hags;
             HagsToggle.IsEnabled = _hags.HasValue;
             ShowProcessorSwitches(data.switches);
-            bool windows = data.hagsSupported || cap.HasCoreUnparkControl;
+            bool parking = data.switches.Parking.Count > 0;
+            CoreUnparkRow.Visibility = VisibleIf(parking);
+            bool windows = data.hagsSupported || parking;
             WindowsFeaturesCard.Visibility = VisibleIf(windows);
             HagsRow.Visibility = VisibleIf(data.hagsSupported);
-            WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && cap.HasCoreUnparkControl);
+            WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && parking);
             bool available = windows || cap.HasPowerControls || cap.HasPowerReadings;
             UnsupportedCard.Visibility = VisibleIf(!available);
             PowerPanel.Visibility = VisibleIf(available);
@@ -539,7 +557,6 @@ public partial class PowerPage : UserControl
         FrequencyDivider.Visibility = VisibleIf(epp && frequency);
         var previous = _editors;
         foreach (var editor in previous) editor.PropertyChanged -= PolicyChanged;
-        var sections = new HashSet<ProcessorPolicyKind>();
         _editors = policies.Where(row => row.Kind == ProcessorPolicyKind.Epp ||
             caps.ProcessorClasses.Any(c => c.EfficiencyClass == row.EfficiencyClass && c.MaxMhz > 0)).Select(row =>
         {
@@ -547,7 +564,7 @@ public partial class PowerPage : UserControl
                 ? null : previous.FirstOrDefault(editor => editor.Reading == row);
             var cls = caps.ProcessorClasses.FirstOrDefault(c => c.EfficiencyClass == row.EfficiencyClass);
             return new ProcessorPolicyEditor(row, cls, AppServices.Loc, draft,
-                singleClass: caps.ProcessorClasses.Count <= 1, hasBattery: caps.HasBattery, showDivider: !sections.Add(row.Kind));
+                singleClass: caps.ProcessorClasses.Count <= 1, hasBattery: caps.HasBattery);
         }).ToArray();
         foreach (var editor in _editors) editor.PropertyChanged += PolicyChanged;
         EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp);
@@ -596,10 +613,13 @@ public partial class PowerPage : UserControl
 
     private async void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_switches is not { CanChangeUnpark: true } expected) return;
-        CoreUnparkToggle.IsChecked = expected.UnparkPreset;
-        bool enabled = NextProcessorPreset(expected.UnparkPreset);
-        if (await WriteAsync(() => WindowsProcessorPolicyService.ApplyCoreUnpark(enabled, expected), CoreUnparkTitle.Text) is not null)
+        if (sender is not Wpf.Ui.Controls.ToggleSwitch { DataContext: ParkingOption option } toggle) return;
+        var row = option.Reading;
+        toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, row.Preset);
+        if (_switches is not { } state || !row.Editable || !state.Parking.Contains(row)) return;
+        bool enabled = NextProcessorPreset(row.Preset);
+        if (await WriteAsync(() => AppServices.Hardware.ApplyCoreUnpark(enabled, state.Scheme, row),
+            $"{CoreUnparkTitle.Text} · {option.Caption}") is not null)
             await RefreshPoliciesAsync([]);
     }
 
@@ -737,7 +757,8 @@ public partial class PowerPage : UserControl
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.PowerUnsupported"];
         PlRefreshButton.Content = PolicyRefreshButton.Content = GpuRefreshButton.Content = loc["Common.Refresh"];
-        PlTitle.Text = loc[LimitTable.Visibility == Visibility.Visible ? "Power.Title" : "Power.LivePowerSection"];
+        PowerStatusTitle.Text = loc["Power.StatusTitle"];
+        PlTitle.Text = loc["Power.Title"];
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
         DchuCurrentTitle.ToolTip = loc[intel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"];

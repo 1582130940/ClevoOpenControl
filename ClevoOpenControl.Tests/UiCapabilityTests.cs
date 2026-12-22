@@ -21,7 +21,7 @@ internal static class UiCapabilityTests
         var language = loc.CurrentLanguage;
         var caps = AppServices.Hardware.Capabilities;
         var previous = (caps.HasBattery, caps.HasFanControl, caps.HasDiscreteGpu, caps.HasIntegratedGpu,
-            caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.ProcessorClasses, caps.HasDchu,
+            caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.HasCoreUnparkControl, caps.ProcessorClasses, caps.HasDchu,
             caps.HasPowerModes, caps.PowerModesKnown, caps.PowerModeMask, caps.AcpiQueryFailed, caps.AcpiDevices);
         try
         {
@@ -48,7 +48,7 @@ internal static class UiCapabilityTests
         finally
         {
             (caps.HasBattery, caps.HasFanControl, caps.HasDiscreteGpu, caps.HasIntegratedGpu,
-                caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.ProcessorClasses, caps.HasDchu,
+                caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.HasCoreUnparkControl, caps.ProcessorClasses, caps.HasDchu,
                 caps.HasPowerModes, caps.PowerModesKnown, caps.PowerModeMask, caps.AcpiQueryFailed, caps.AcpiDevices) = previous;
             loc.ApplyPreference(language);
         }
@@ -71,7 +71,7 @@ internal static class UiCapabilityTests
         Layout(page, 932);
         var editor = page.EppRows.Items.Cast<ProcessorPolicyEditor>().Single();
         Check(editor.Caption == loc.Format("Power.Policy.Ceiling", loc.Format("Power.Policy.Cores", 6), 4500) &&
-            !editor.HasBattery && !editor.ShowDivider && page.MaxFreqRows.Items.Count == 1 && Shown(page.FrequencyDivider),
+            !editor.HasBattery && page.MaxFreqRows.Items.Count == 1 && Shown(page.FrequencyDivider),
             "A single class needs one physical count, one row per policy and no leading rule");
         editor.Ac = "40";
         editor.Dc = "80";
@@ -82,9 +82,14 @@ internal static class UiCapabilityTests
         page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
         Layout(page, 992);
         var rows = page.EppRows.Items.Cast<ProcessorPolicyEditor>().ToList();
-        Check(rows is [{ ShowDivider: false }, { ShowDivider: true }] && rows[0].Caption.Contains("4700") &&
+        Check(rows.Count == 2 && rows[0].Caption.Contains("4700") &&
             !rows[1].Caption.Contains("MHz") && page.MaxFreqRows.Items.Count == 1,
             "Missing E-core turbo limit must neither borrow a clock nor create a dead frequency row");
+        caps.HasCoreUnparkControl = true;
+        page.ShowProcessorSwitches(WindowsProcessorPolicyService.ReadSwitches(caps));
+        var parking = page.CoreUnparkRows.Items.Cast<PowerPage.ParkingOption>().ToArray();
+        Check(parking.Length == 2 && parking[0].Caption == loc.Format("Power.MaxFreq.Performance", 4) &&
+            parking[1].Caption == loc.Format("Power.MaxFreq.Efficiency", 8), "Parking labels lost their actual P/E classes");
         caps.ProcessorClasses = ProcessorFrequencyService.DescribeClasses([(0, 8, 3200)], false, 4500, 3500);
         caps.HasMaxFrequencyControl = false;
         page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
@@ -97,16 +102,18 @@ internal static class UiCapabilityTests
             "An unreadable topology must not invent a physical count");
         page.ShowPowerChannels(new() { HasCpuPower = true });
         page.ShowLivePower(new() { CpuPowerW = 21 });
-        Check(Shown(page.PlCard) && !Shown(page.LimitTable) && !Shown(page.LimitActions) && !Shown(page.PlRefreshButton) &&
-            !Shown(page.LivePowerSectionTitle) && Shown(page.PowerTrendCpuItem) && !Shown(page.PowerTrendGpuItem) &&
+        Check(Shown(page.LivePowerCard) && !Shown(page.PowerStatusCard) && !Shown(page.PlCard) &&
+            Shown(page.PowerTrendCpuItem) && !Shown(page.PowerTrendGpuItem) &&
             page.PkgPowerValue.Text == "21 W", "A machine without PL controls lost its live power or showed limit inputs");
         page.ShowPowerChannels(new() { HasPl1Pl2 = true, HasDiscreteGpu = true, HasCpuPower = true, HasGpuPower = true });
         page.ShowLivePower(new() { CpuPowerW = 15, GpuPowerW = 42, GpuPowerState = GpuPowerState.D3Sleep });
-        Check(Shown(page.LimitTable) && Shown(page.LivePowerSectionTitle) && Shown(page.TotalPowerRow) &&
+        Check(Shown(page.PowerStatusCard) && Shown(page.LivePowerCard) && Shown(page.PlCard) && Shown(page.TotalPowerRow) &&
             page.TotalPowerValue.Text == loc["Common.NotAvailable"] && page.GpuPowerValue.Text == loc["Common.NotAvailable"],
             "An asleep GPU contributed stale power to the total");
         page.ShowPowerChannels(new() { HasGpuPower = true });
-        Check(!Shown(page.PowerTrendCard) && !Shown(page.PlCard), "Power chart without eligible sensors");
+        Check(!Shown(page.PowerTrendCard) && !Shown(page.PowerGroup), "Power chart without eligible sensors");
+        page.ShowPowerChannels(new() { HasPl1Pl2 = true });
+        Check(Shown(page.PowerStatusCard) && !Shown(page.LivePowerCard) && Shown(page.PlCard), "PL-only layout lost its editor");
     }
 
     private static void Battery(HardwareCapabilities caps)

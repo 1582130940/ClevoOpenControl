@@ -67,7 +67,7 @@ internal interface IProcessorPolicyStore
 }
 
 internal readonly record struct PolicyWrite(Guid Scheme, Guid Setting, string Name, int Ac, int Dc,
-    int? ExpectedAc = null, int? ExpectedDc = null);
+    int? ExpectedAc = null, int? ExpectedDc = null, int MaxIndex = int.MaxValue);
 
 /// <summary>One active-plan transaction, also used by multi-plan core parking.</summary>
 internal static class ProcessorPolicyTransaction
@@ -77,7 +77,8 @@ internal static class ProcessorPolicyTransaction
         internal string Target => $"{Pair.Name} {(Ac ? "AC" : "DC")}";
     }
 
-    internal static PowerWriteResult Apply(IProcessorPolicyStore store, Guid active, IReadOnlyList<PolicyWrite> pairs)
+    internal static PowerWriteResult Apply(IProcessorPolicyStore store, Guid active, IReadOnlyList<PolicyWrite> pairs,
+        Action<string>? log = null)
     {
         if (active == Guid.Empty || pairs.Count == 0) return new(PowerWriteStatus.NotWritten);
         var snapshot = new List<Index>(pairs.Count * 2);
@@ -86,6 +87,13 @@ internal static class ProcessorPolicyTransaction
         string target = "Windows";
         bool IsActive() => store.ActiveScheme() == active;
         int? Read(Index index) => store.Read(index.Pair.Scheme, index.Pair.Setting, index.Ac);
+        bool Unchanged(Index index)
+        {
+            int? current = Read(index);
+            if (current == index.Before) return true;
+            log?.Invoke($"Processor policy changed at {index.Target}: expected={index.Before}, current={current}");
+            return false;
+        }
         bool VerifyRequested()
         {
             foreach (var index in snapshot)
@@ -104,14 +112,18 @@ internal static class ProcessorPolicyTransaction
             foreach (var pair in pairs)
             {
                 if (pair.Scheme == Guid.Empty || pair.Setting == Guid.Empty || pair.Ac < 0 || pair.Dc < 0 ||
+                    pair.Ac > pair.MaxIndex || pair.Dc > pair.MaxIndex ||
                     !seen.Add((pair.Scheme, pair.Setting))) return new(PowerWriteStatus.NotWritten, pair.Name);
                 foreach (bool ac in new[] { true, false })
                 {
                     target = $"{pair.Name} {(ac ? "AC" : "DC")}";
-                    if (store.Read(pair.Scheme, pair.Setting, ac) is not int before || before < 0)
+                    if (store.Read(pair.Scheme, pair.Setting, ac) is not int before || before < 0 || before > pair.MaxIndex)
                         return new(PowerWriteStatus.NotWritten, target);
                     if ((ac ? pair.ExpectedAc : pair.ExpectedDc) is int expected && before != expected)
+                    {
+                        log?.Invoke($"Processor policy changed at {target}: expected={expected}, current={before}");
                         return new(PowerWriteStatus.Stale, target);
+                    }
                     snapshot.Add(new(pair, ac, before, ac ? pair.Ac : pair.Dc));
                 }
             }
@@ -120,7 +132,7 @@ internal static class ProcessorPolicyTransaction
             {
                 if (index.Before == index.Requested) continue;
                 target = index.Target;
-                if (!IsActive() || Read(index) != index.Before)
+                if (!IsActive() || !Unchanged(index))
                     return attempted.Count == 0 ? new(PowerWriteStatus.Stale, target) : Restore();
                 attempted.Add(index); // Windows may change the index even on failure.
                 if (!store.Write(index.Pair.Scheme, index.Pair.Setting, index.Ac, index.Requested) ||

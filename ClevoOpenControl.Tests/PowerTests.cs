@@ -13,6 +13,7 @@ internal static class PowerTests
         ProfilePreferences();
         PolicyRanges();
         SwitchStates();
+        ParkingPreferences();
         PartialClassSupport();
         PolicyPreflightAndRollback();
         GpuReadback();
@@ -166,47 +167,138 @@ internal static class PowerTests
         Guid minimum = new("893dee8e-2bef-41e0-89c6-b55d0929964c");
         Guid maximum = new("bc5038f7-23e0-4960-96da-33abaf5935ec");
         Guid parking = new("0cc5b647-c1df-4637-891a-dec35c318583");
+        Guid parking1 = new("0cc5b647-c1df-4637-891a-dec35c318584");
         foreach (bool enable in new[] { true, false })
         {
             var plan = new Plan();
-            var mixed = new ProcessorSwitchReading(plan.Scheme, 100, 5, 100, 80, 4, 100);
+            var mixed = new ProcessorSwitchReading(plan.Scheme, 100, 5, 100, 80, []);
             plan.Values[(minimum, true)] = 100;
             plan.Values[(minimum, false)] = 5;
             plan.Values[(maximum, true)] = 100;
             plan.Values[(maximum, false)] = 80;
-            plan.Values[(parking, true)] = 4;
-            plan.Values[(parking, false)] = 100;
-            Check(mixed is
-            {
-                Dynamic: null, DynamicMixed: true, CanChangeDynamic: true,
-                Unpark: null, UnparkMixed: true, CanChangeUnpark: true
-            }, "Mixed AC/DC was hidden or disabled");
-            Check((mixed with { MinAc = 5, UnparkDc = 25 }) is { DynamicMixed: true, UnparkMixed: true },
-                "Different values with the same switch direction must remain visible");
-            Check((mixed with { MinAc = 5, MaxDc = 100, UnparkAc = 100 }) is { Dynamic: true, Unpark: true } &&
-                (mixed with { MinDc = 100, MaxDc = 100, UnparkDc = 4 }) is { Dynamic: false, Unpark: false },
-                "Single switch states were not preserved");
-            var custom = mixed with { MinAc = 20, MinDc = 20, MaxDc = 100, UnparkAc = 50, UnparkDc = 50 };
-            Check(custom is { DynamicPreset: null, UnparkPreset: null, CanChangeDynamic: true, CanChangeUnpark: true } &&
-                (custom with { MinAc = 5, MinDc = 5, UnparkAc = 4, UnparkDc = 4 }) is { DynamicPreset: true, UnparkPreset: false } &&
-                (custom with { MinAc = 100, MinDc = 100, UnparkAc = 100, UnparkDc = 100 }) is { DynamicPreset: false, UnparkPreset: true },
-                "Mixed or custom values must not be advertised as the On/Off presets");
-            var missing = mixed with { MaxDc = null, UnparkAc = null };
-            Check(missing is { CanChangeDynamic: false, DynamicMixed: false, CanChangeUnpark: false, UnparkMixed: false } &&
-                !WindowsProcessorPolicyService.ApplyPStates(enable, missing, plan).Success &&
-                !WindowsProcessorPolicyService.ApplyCoreUnpark(enable, missing, plan, [plan.Scheme]).Success &&
-                (mixed with { MaxAc = 99, UnparkDc = 101 }) is { CanChangeDynamic: false, CanChangeUnpark: false } &&
-                plan.Writes.Count == 0, "Missing or invalid switches became writable");
-            Check(WindowsProcessorPolicyService.ApplyPStates(enable, mixed with { MinDc = 10 }, plan).Status == PowerWriteStatus.Stale &&
-                WindowsProcessorPolicyService.ApplyCoreUnpark(enable, mixed with { UnparkDc = 50 }, plan, [plan.Scheme]).Status == PowerWriteStatus.Stale &&
-                plan.Writes.Count == 0, "A changed DC switch value was overwritten");
-            Check(WindowsProcessorPolicyService.ApplyPStates(enable, mixed, plan).Success &&
-                WindowsProcessorPolicyService.ApplyCoreUnpark(enable, mixed, plan, [plan.Scheme]).Success && plan.Activations == 2,
-                "Cannot explicitly resolve a mixed switch");
+            Check(mixed is { Dynamic: null, DynamicMixed: true, CanChangeDynamic: true } &&
+                (mixed with { MinAc = 5 }).DynamicMixed &&
+                (mixed with { MinAc = 5, MaxDc = 100 }).DynamicPreset == true &&
+                (mixed with { MinDc = 100, MaxDc = 100 }).DynamicPreset == false &&
+                (mixed with { MinAc = 20, MinDc = 20, MaxDc = 100 }).DynamicPreset is null,
+                "Mixed or custom ranges must not be advertised as the On/Off presets");
+            Check(!WindowsProcessorPolicyService.ApplyPStates(enable, mixed with { MaxDc = null }, plan).Success &&
+                !(mixed with { MaxAc = 99 }).CanChangeDynamic &&
+                WindowsProcessorPolicyService.ApplyPStates(enable, mixed with { MinDc = 10 }, plan).Status == PowerWriteStatus.Stale &&
+                plan.Writes.Count == 0, "Invalid, incomplete or stale ranges became writable");
+            Check(WindowsProcessorPolicyService.ApplyPStates(enable, mixed, plan).Success, "Cannot resolve a mixed range");
             foreach (bool ac in new[] { true, false })
-                Check(plan.Values[(minimum, ac)] == (enable ? 5 : 100) && plan.Values[(maximum, ac)] == 100 &&
-                    plan.Values[(parking, ac)] == (enable ? 100 : 4), "Switch did not apply both AC and DC");
+                Check(plan.Values[(minimum, ac)] == (enable ? 5 : 100) && plan.Values[(maximum, ac)] == 100,
+                    "Dynamic switch did not apply both AC and DC");
+
+            var caps = Classes();
+            caps.HasCoreUnparkControl = true;
+            plan.Values[(parking, true)] = plan.Values[(parking, false)] = 4;
+            plan.Values[(parking1, true)] = 10;
+            plan.Values[(parking1, false)] = 30;
+            var rows = WindowsProcessorPolicyService.ReadSwitches(caps, plan).Parking;
+            Check(rows is [{ EfficiencyClass: 1, Mixed: true, Preset: null }, { EfficiencyClass: 0, Preset: null, Ac: 4 }] &&
+                plan.Activations == 1, "Parking classes or legacy percentages were lost on read");
+            var row = rows[0];
+            plan.Values[(parking1, false)] = 60; // New DC baseline between page load and click.
+            plan.OtherValues[(parking1, true)] = 20;
+            plan.OtherValues[(parking1, false)] = 70;
+            PowerWriteResult Apply(CoreParkingReading reading) => WindowsProcessorPolicyService.ApplyCoreUnpark(
+                enable, plan.Scheme, reading, plan, [plan.Scheme, plan.OtherScheme]);
+            Check(!Apply(row with { Dc = null }).Success && !Apply(row with { Ac = 101 }).Success &&
+                !Apply(row with { EfficiencyClass = 2 }).Success, "An invalid parking policy became writable");
+            plan.Switched = true;
+            Check(Apply(row).Status == PowerWriteStatus.Stale, "An active-plan change went unnoticed");
+            plan.Switched = false;
+            Check(Apply(row).Success && plan.Activations == 2, "A stale page blocked a new explicit switch action");
+            foreach (bool ac in new[] { true, false })
+                Check(plan.Values[(parking, ac)] == 4 && plan.Values[(parking1, ac)] == (enable ? 100 : 0) &&
+                    plan.OtherValues[(parking1, ac)] == (enable ? 100 : 0), "Parking change crossed classes or skipped a plan");
+            Check(WindowsProcessorPolicyService.ReadSwitches(caps, plan).Parking[0].Preset == enable,
+                "Exact 0/100 parking presets were not recognized");
+            plan.Values.Remove((parking1, false));
+            Check(WindowsProcessorPolicyService.ReadSwitches(caps, plan).Parking is [{ Editable: false }, { Editable: true }],
+                "A missing battery index disabled the other class or allowed a partial write");
+            caps.ProcessorClasses = [new() { EfficiencyClass = 0 }];
+            Check(WindowsProcessorPolicyService.ReadSwitches(caps, plan).Parking is [{ EfficiencyClass: 0 }] &&
+                !WindowsProcessorPolicyService.ApplyCoreUnpark(enable, plan.Scheme, row, caps, new SettingsService()).Success,
+                "A hidden Windows setting created a second class on a homogeneous processor");
+            plan.OtherValues[(parking, true)] = 50;
+            int before = plan.Writes.Count;
+            Check(!Apply(rows[1]).Success && plan.Writes.Count == before, "A later incomplete plan allowed partial changes");
+            plan.OtherValues[(parking, false)] = 75;
+            plan.AfterWrite = _ => { plan.Values[(parking, false)] = 33; return true; };
+            Check(Apply(rows[1]).Status == PowerWriteStatus.Partial && plan.Values[(parking, true)] == 4 &&
+                plan.Values[(parking, false)] == 33 && plan.OtherValues[(parking, true)] == 50,
+                "Rollback must restore our own AC write without replacing a concurrent DC edit");
         }
+    }
+
+    private static void ParkingPreferences()
+    {
+        Guid e = new("0cc5b647-c1df-4637-891a-dec35c318583");
+        Guid p = new("0cc5b647-c1df-4637-891a-dec35c318584");
+        var caps = new HardwareCapabilities
+        {
+            HasCoreUnparkControl = true,
+            CpuVendor = CpuVendor.Intel,
+            CpuName = "Example CPU",
+            ProcessorClasses = ProcessorFrequencyService.DescribeClasses([(0, 16, 1800), (1, 8, 2400)], true, 4900, 4300),
+        };
+        var plan = new Plan();
+        Guid[] schemes = [plan.Scheme, plan.OtherScheme];
+        foreach (var values in new[] { plan.Values, plan.OtherValues })
+        {
+            values[(e, true)] = 100;
+            values[(e, false)] = 10;
+            values[(p, true)] = values[(p, false)] = 42;
+        }
+        var install = Guid.NewGuid();
+        var service = new SettingsService();
+        string json = "";
+        bool Save(CoreParkingPreference preference) => service.TryCommit(s =>
+        {
+            s.CoreParking = preference;
+            return true;
+        }, text => json = text);
+        PowerWriteResult Choose(int id, bool on, bool failSave = false) => WindowsProcessorPolicyService.ApplyCoreUnpark(
+            on, plan.Scheme, WindowsProcessorPolicyService.ReadSwitches(caps, plan).Parking.Single(row => row.EfficiencyClass == id),
+            plan, schemes, failSave ? _ => false : Save, service.Current.CoreParking,
+            WindowsProcessorPolicyService.ParkingTopology(caps), install);
+        PowerWriteResult? Restore(CoreParkingPreference? preference) =>
+            WindowsProcessorPolicyService.RestoreCoreParking(caps, preference, install, plan, schemes);
+        Check(Restore(SettingsService.ParseProfile("{}").CoreParking) is null && plan.Writes.Count == 0,
+            "A Windows mixed pair was adopted as an app preference");
+        plan.IgnoreWrite = 1;
+        Check(!Choose(0, true).Success && json == "", "An unverified switch was saved for replay");
+        plan.IgnoreWrite = 0;
+        Check(Choose(0, true).Success && SettingsService.ParseProfile(json).CoreParking is { Class0: true, Class1: null },
+            "The first switch changed an untouched class");
+        var saved = SettingsService.ParseProfile(json).CoreParking!;
+        plan.Values[(e, false)] = 10;
+        plan.Writes.Clear();
+        Check(Restore(saved) is null && plan.Writes.Count == 0, "An ordinary launch overrode a manual change");
+        install = Guid.NewGuid();
+        Check(Restore(saved) is { Success: true } && plan.Writes is [var write] && write == (e, false, 100) &&
+            plan.Values[(p, false)] == 42, "An update did not repair just the changed E-core battery value");
+        Check(Choose(1, false).Success && SettingsService.ParseProfile(json).CoreParking is { Class0: true, Class1: false },
+            "Off was not saved independently of the first class");
+        saved = SettingsService.ParseProfile(json).CoreParking!;
+        install = Guid.NewGuid();
+        plan.Writes.Clear();
+        int activations = plan.Activations;
+        Check(Restore(saved) is { Success: true } && plan.Writes.Count == 0 && plan.Activations == activations,
+            "A matching plan was rewritten or reactivated");
+        plan.OtherValues[(p, true)] = 55;
+        caps.ProcessorClasses.Reverse();
+        Check(Restore(saved) is { Success: true } && plan.OtherValues[(p, true)] == 0,
+            "Same-version reinstall lost the Off choice or depended on class order");
+        plan.Writes.Clear();
+        caps.ProcessorClasses[0].CoreCount++;
+        Check(Restore(saved) is null && plan.Writes.Count == 0, "Preferences crossed processor topologies");
+        caps.ProcessorClasses[0].CoreCount--;
+        Check(Choose(0, false, failSave: true) is { Success: true, PreferenceNotSaved: true } &&
+            service.Current.CoreParking == saved, "Failed preference save was hidden or published");
     }
 
     private static readonly Guid Epp0 = new("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
@@ -218,6 +310,8 @@ internal static class PowerTests
     private sealed class Plan : IProcessorPolicyStore
     {
         internal readonly Guid Scheme = Guid.NewGuid();
+        internal readonly Guid OtherScheme = Guid.NewGuid();
+        internal readonly Dictionary<(Guid, bool), int> OtherValues = [];
         internal bool Switched;
         internal uint Step = 5;
         internal int Activations;
@@ -238,13 +332,15 @@ internal static class PowerTests
             [(Freq1, false)] = 3500,
         };
         public Guid ActiveScheme() => Switched ? Guid.Empty : Scheme;
+        private Dictionary<(Guid, bool), int>? For(Guid scheme) =>
+            scheme == Scheme ? Values : scheme == OtherScheme ? OtherValues : null;
         public int? Read(Guid scheme, Guid setting, bool ac) =>
-            scheme == Scheme && Values.TryGetValue((setting, ac), out int value) ? value : null;
+            For(scheme) is { } values && values.TryGetValue((setting, ac), out int value) ? value : null;
         public bool Write(Guid scheme, Guid setting, bool ac, int value)
         {
-            if (scheme != Scheme) return false;
+            if (For(scheme) is not { } values) return false;
             Writes.Add((setting, ac, value));
-            if (Writes.Count != IgnoreWrite) Values[(setting, ac)] = value;
+            if (Writes.Count != IgnoreWrite) values[(setting, ac)] = value;
             return AfterWrite?.Invoke(Writes.Count) ?? true;
         }
         public bool Activate(Guid scheme)

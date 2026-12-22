@@ -180,6 +180,21 @@
       }
     },
     {
+      "id": "setup-profile",
+      "when": "afterInstall",
+      "run": "ClevoOpenControl.exe",
+      "arguments": [
+        "--setup-profile"
+      ],
+      "timeoutSeconds": 30,
+      "onFailure": "warn",
+      "name": {
+        "en-US": "Record installation for saved settings",
+        "zh-CN": "记录安装信息以保留用户设置",
+        "zh-TW": "記錄安裝資訊以保留使用者設定"
+      }
+    },
+    {
       "id": "remove-autostart",
       "when": "beforeUninstall",
       "run": "ClevoOpenControl.exe",

@@ -51,7 +51,7 @@ internal static class PreviewTests
         CheckCards("Dashboard", "GpuSwitchCard", "GpuActivityPanel");
         CheckCards("Cooling", "NoiselessCard", "FanOffsetCard", "TurboFanCard");
         CheckCards("Power", "PlCard", "GpuLimitCard", "CpuFeatureCard", "WindowsFeaturesCard", "MaxFreqSection",
-            "PStateRow", "EppRow", "CoreUnparkRow", "LivePowerSection");
+            "PStateRow", "EppRow", "CoreUnparkRow", "PowerGroup", "PowerStatusCard", "LivePowerCard");
 
         static void CheckCards(string page, params string[] names)
         {
@@ -91,7 +91,7 @@ internal static class PreviewTests
         {
             var toggle = Named(page, id + "Toggle");
             Check(toggle.Name.LocalName == "ToggleSwitch" && (string?)toggle.Attribute("Click") == id + "Toggle_Click" &&
-                (string?)toggle.Attribute("IsEnabled") == "False" && (string?)toggle.Attribute("Grid.Column") == "1" &&
+                (string?)toggle.Attribute("IsEnabled") == (id == "PState" ? "False" : "{Binding Reading.Editable, FallbackValue=False}") && (string?)toggle.Attribute("Grid.Column") == "1" &&
                 toggle.Attribute("Checked") is null && toggle.Attribute("Unchecked") is null &&
                 (string?)Named(page, id + "Status").Attribute("TextWrapping") == "Wrap",
                 $"{id} must show the actual status and commit only on an explicit click");
@@ -104,16 +104,19 @@ internal static class PreviewTests
         Check(hint.Descendants().Any(e => (string?)e.Attribute("Binding") == "{Binding IsKeyboardFocusWithin}" &&
             (string?)e.Attribute("Value") == "False"), "Do not paint a gray value over the caret in an empty editor");
         var table = Named(page, "LimitTable");
+        var inputs = Named(page, "LimitActions");
+        Check(!table.Descendants().Any(e => e.Name.LocalName is "TextBox" or "Button"), "Readings must not contain PL edits");
         foreach (string name in new[] { "Pl1", "Pl2", "Pl1Time" })
         {
             var header = Named(table, name + "Label");
-            var editor = Named(table, name + "Box");
+            var editor = Named(inputs, name + "Box");
+            var label = Named(inputs, name + "InputLabel");
             var cell = editor.Parent!;
             var column = (string?)header.Attribute("Grid.Column");
-            Check(column is not null && (string?)cell.Attribute("Grid.Column") == column &&
+            Check(column is not null && (string?)cell.Attribute("Grid.Column") == (string?)label.Attribute("Grid.Column") &&
                 new[] { "Dchu", "FwReported", "Live" }.All(prefix =>
                     (string?)Named(table, prefix + name + "Value").Attribute("Grid.Column") == column),
-                $"{name} title, readings and editor must share one column");
+                $"{name} needs aligned readings and its own labelled editor");
             Check(editor.Name.LocalName == "TextBox" && Named(cell, name + "Hint").Name.LocalName == "TextBlock" &&
                 editor.Attribute("Text") is null, $"{name} placeholder cannot be an input value");
         }
@@ -139,11 +142,11 @@ internal static class PreviewTests
         }
 
         // Even if both plans are dynamic and both allow parking, their numeric values differ.
-        var mixed = new ProcessorSwitchReading(rows[0].Scheme, 5, 10, 100, 80, 4, 30);
-        Check(mixed is { DynamicMixed: true, Dynamic: null, UnparkMixed: true, Unpark: null },
+        var mixed = new ProcessorSwitchReading(rows[0].Scheme, 5, 10, 100, 80, [new(0, 4, 30)]);
+        Check(mixed is { DynamicMixed: true, Dynamic: null, Parking: [{ Mixed: true, Preset: null }] },
             "Mixed readings cannot select either preset");
         CheckMixed($"{mixed.MinAc}–{mixed.MaxAc}%", $"{mixed.MinDc}–{mixed.MaxDc}%");
-        CheckMixed($"{mixed.UnparkAc}%", $"{mixed.UnparkDc}%");
+        CheckMixed($"{mixed.Parking[0].Ac}%", $"{mixed.Parking[0].Dc}%");
 
         static void CheckMixed(string ac, string dc)
         {
