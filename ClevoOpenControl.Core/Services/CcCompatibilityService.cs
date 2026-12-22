@@ -160,6 +160,28 @@ public sealed class CcCompatibilityService
         }
     }
 
+    public enum ImportResult { Imported, Empty, ReadFailed, SaveFailed }
+
+    public ImportResult ImportSettings(Snapshot snapshot, SettingsService settings) =>
+        ImportSettings(snapshot, settings.TryCommit);
+
+    internal ImportResult ImportSettings(Snapshot snapshot, Func<Func<AppSettings, bool>, bool> commit)
+    {
+        if (snapshot.Warnings.Count != 0) return ImportResult.ReadFailed;
+        bool empty = false;
+        bool saved = commit(candidate =>
+        {
+            if (!ImportInto(snapshot, candidate))
+            {
+                empty = true;
+                return false;
+            }
+            candidate.CcConfigImported = true;
+            return true;
+        });
+        return saved ? ImportResult.Imported : empty ? ImportResult.Empty : ImportResult.SaveFailed;
+    }
+
     /// <summary>Merges readable CC values into our settings. Returns true if anything changed.</summary>
     public bool ImportInto(Snapshot s, AppSettings settings)
     {

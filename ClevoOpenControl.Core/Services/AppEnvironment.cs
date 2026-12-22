@@ -34,6 +34,7 @@ public static class AppEnvironment
 
     public static string BaseDirectory { get; } = AppContext.BaseDirectory;
     public static string InstallDirectory { get; } = NormalizeDirectoryPath(BaseDirectory);
+    public static string DriverDirectory => Path.Combine(InstallDirectory, "drivers");
     /// <summary>
     /// True when running from an installed copy registered by the installer. Local source/build
     /// outputs keep their data and logs beside the binaries so they never mix with installed logs.

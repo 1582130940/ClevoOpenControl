@@ -332,7 +332,10 @@ public sealed partial class CcCleanupService
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private static string? CcShortcutTarget(CleanupResult result, string file)
+    private static string? CcShortcutTarget(CleanupResult result, string file) =>
+        ShortcutTarget(file) is { } target && IsCcExecutable(result, target) ? target : null;
+
+    private static string? ShortcutTarget(string file)
     {
         RequireLocalPath(file);
         if (new FileInfo(file).Length > MaxShortcutBytes) throw new IOException("shortcut exceeds size limit");
@@ -345,7 +348,7 @@ public sealed partial class CcCleanupService
         {
             shortcut = ((dynamic)shell).CreateShortcut(file);
             string? target = ((dynamic)shortcut).TargetPath;
-            return !string.IsNullOrEmpty(target) && IsCcExecutable(result, target) ? target : null;
+            return string.IsNullOrWhiteSpace(target) ? null : target;
         }
         finally
         {
@@ -354,7 +357,28 @@ public sealed partial class CcCleanupService
         }
     }
 
-    private static void RemoveCcShortcuts(CleanupResult result)
+    // Only publisher-qualified package identities can establish ownership without a live
+    // registration. A missing ControlCenter folder or a familiar shortcut name cannot.
+    internal static bool IsOrphanPackageLink(string target, string pf, Func<string, bool> staged, Func<string, bool> missing)
+    {
+        if (!CleanupRulesNative.IsCcTreePath(target) || string.IsNullOrEmpty(pf)) return false;
+        string root = Path.Combine(pf, "WindowsApps") + Path.DirectorySeparatorChar;
+        if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+        int boundary = target.IndexOf(Path.DirectorySeparatorChar, root.Length);
+        if (boundary <= root.Length) return false;
+        string directory = target[..boundary];
+        return !staged(directory) && missing(target);
+    }
+
+    private static bool TargetMissing(string path)
+    {
+        RequireLocalPath(path);
+        try { _ = File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+    }
+
+    private static void RemoveCcShortcuts(CleanupResult result, bool orphanedOnly = false)
     {
         foreach (var folder in new[] { Environment.SpecialFolder.CommonStartMenu, Environment.SpecialFolder.StartMenu,
                      Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.DesktopDirectory })
@@ -376,9 +400,15 @@ public sealed partial class CcCleanupService
                     Attempt(result, "CC shortcut " + file, () =>
                     {
                         string hash = ShortcutHash(file);
-                        if (CcShortcutTarget(result, file) is null) return;
+                        if (orphanedOnly)
+                        {
+                            if (ShortcutTarget(file) is not { } target ||
+                                !IsOrphanPackageLink(target, ProgramFiles, IsStagedPackage, TargetMissing)) return;
+                        }
+                        else if (CcShortcutTarget(result, file) is null) return;
                         if (ShortcutHash(file) != hash) throw new IOException("shortcut changed; not removing");
                         DeleteFile(result, file);
+                        if (orphanedOnly) result.RemovedOrphanLinks++;
                     });
                 }
             });

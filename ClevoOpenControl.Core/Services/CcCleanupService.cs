@@ -23,6 +23,8 @@ public sealed partial class CcCleanupService
         public int StoppedProcesses { get; internal set; }
         public int SuspiciousProducts { get; internal set; }
         public int ConfirmedUninstalls { get; internal set; }
+        public int RemovedOrphanLinks { get; internal set; }
+        internal bool AppxInventoryEmpty { get; set; }
         public bool UninstallConfirmed { get; internal set; }
         internal HashSet<string>? LiveClassicDirectories { get; set; }
         internal Dictionary<string, string> ReviewedTasks { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -115,6 +117,12 @@ public sealed partial class CcCleanupService
         if (result.Errors.Count == 0) UninstallAppxPackages(result);
         if (result.Errors.Count == 0) UninstallClassicPackages(result, products);
 
+        if (CanCheckOrphanLinks(result, products.Count))
+        {
+            // An empty inventory does not authorize removing program files, settings or backups.
+            RemoveCcShortcuts(result, orphanedOnly: true);
+            return;
+        }
         FinishDeepClean(result, cleanup: () =>
         {
             // From this point on, live registration is gone. Only use roots verified for
@@ -140,6 +148,10 @@ public sealed partial class CcCleanupService
             RemoveUserKey(result, @"Software\ControlCenter3.0");
         });
     });
+
+    internal static bool CanCheckOrphanLinks(CleanupResult result, int classicProducts) =>
+        classicProducts == 0 && result.AppxInventoryEmpty && result.ConfirmedUninstalls == 0 &&
+        result.SuspiciousProducts == 0 && result.Errors.Count == 0;
 
     // Successful queries (including two empty inventories) are not evidence of removal.
     internal static void FinishDeepClean(CleanupResult result, Action cleanup, Action retire, Action configs)

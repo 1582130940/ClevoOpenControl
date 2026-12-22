@@ -126,6 +126,7 @@ public sealed partial class CcCleanupService
         if (lines.Length != removed.Count + 1 || lines[^1] != $"CC_QUERY_COMPLETE|{removed.Count}")
             AddFailure(result, "AppX query or verification incomplete; package data retained");
         if (result.Errors.Count != 0) return;
+        result.AppxInventoryEmpty = removed.Count == 0;
         foreach (var package in removed)
         {
             result.RestartRecommended = true;

@@ -27,6 +27,47 @@ internal static class CleanupTests
         CheckProducts();
         CheckOwnership();
         CheckTransactions();
+        SeparateActions();
+    }
+
+    private static void SeparateActions()
+    {
+        var service = new CcCompatibilityService();
+        var settings = new SettingsService();
+        var prior = settings.Current;
+        int writes = 0;
+        bool Commit(Func<Models.AppSettings, bool> edit) => settings.TryCommit(edit, _ => writes++);
+        var snapshot = new CcCompatibilityService.Snapshot();
+        if (service.ImportSettings(snapshot, Commit) != CcCompatibilityService.ImportResult.Empty || writes != 0)
+            throw new Exception("An empty import changed user settings");
+        snapshot.Language = "en";
+        snapshot.Warnings.Add("Partial read");
+        if (service.ImportSettings(snapshot, Commit) != CcCompatibilityService.ImportResult.ReadFailed || writes != 0)
+            throw new Exception("An incomplete import was saved");
+        snapshot.Warnings.Clear();
+        if (service.ImportSettings(snapshot, edit => settings.TryCommit(edit, _ => throw new System.IO.IOException())) !=
+            CcCompatibilityService.ImportResult.SaveFailed || settings.Current != prior || settings.Current.CcConfigImported)
+            throw new Exception("An unsaved import replaced the active settings");
+        if (service.ImportSettings(snapshot, Commit) != CcCompatibilityService.ImportResult.Imported ||
+            writes != 1 || !settings.Current.CcConfigImported || settings.Current.Language != "en" || settings.Current.UnsupportedConfigsCleaned)
+            throw new Exception("Import was not independent of cleanup");
+
+        var empty = new Result();
+        if (Cleanup.CanCheckOrphanLinks(empty, 0)) throw new Exception("Missing package query accepted");
+        Cleanup.RecordAppxRemoval(empty, 0, "CC_QUERY_COMPLETE|0", "", Pf);
+        if (!Cleanup.CanCheckOrphanLinks(empty, 0) || Cleanup.CanCheckOrphanLinks(empty, 1) || empty.UninstallConfirmed)
+            throw new Exception("An empty inventory granted more than a link review");
+        empty.Errors.Add("incomplete query");
+        if (Cleanup.CanCheckOrphanLinks(empty, 0)) throw new Exception("Partial inventory permitted cleanup");
+        const string target = Package + @"\FnKey.exe";
+        bool Staged(string dir) => dir != Package;
+        if (!Cleanup.IsOrphanPackageLink(target, Pf, Staged, path => path == target) ||
+            Cleanup.IsOrphanPackageLink(target, Pf, _ => true, _ => true) ||
+            Cleanup.IsOrphanPackageLink(target, Pf, Staged, _ => false) ||
+            Cleanup.IsOrphanPackageLink(Owned, Pf, _ => false, _ => true) ||
+            Cleanup.IsOrphanPackageLink(target.Replace("6h6z29zh29qx0", "other"), Pf, _ => false, _ => true) ||
+            Cleanup.IsOrphanPackageLink(target.Replace("FnKey.exe", "DCHUService.exe"), Pf, _ => false, _ => true))
+            throw new Exception("A live, unrelated or unverified target was treated as an orphan");
     }
 
     private static void CheckTaskPaths()

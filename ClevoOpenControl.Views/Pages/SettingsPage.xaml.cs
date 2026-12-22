@@ -63,6 +63,7 @@ public partial class SettingsPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
+    private bool _ccBusy;
     private readonly List<LangOption> _languages = [];
     private readonly List<ThemeOption> _themes = [];
     private readonly List<StartupOption> _startupOptions = [];
@@ -175,10 +176,11 @@ public partial class SettingsPage : UserControl
             OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
             AutoStartToggle.IsChecked = s.AutoStart;
             CcShieldToggle.IsChecked = CanManageCc && s.CcShieldEnabled;
-            CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc;
+            UpdateCcActions();
             GpuSensorEnhancementToggle.IsChecked = s.GpuSensorEnhancement;
             VramClockEffectiveToggle.IsChecked = s.VramClockDisplay == VramClockDisplayMode.Effective;
             RefreshAcpiStatus();
+            OpenDriversButton.IsEnabled = HasDriverFolder;
         }
         finally { _loading = false; }
     }
@@ -601,12 +603,23 @@ public partial class SettingsPage : UserControl
         AppServices.Hardware.Capabilities is { IsClevoPlatform: true, HasDchu: true } caps &&
         CurrentEnvironment(caps).AcpiComplete;
 
+    private void UpdateCcActions()
+    {
+        CcShieldToggle.IsEnabled = ImportCcButton.IsEnabled = CleanCcButton.IsEnabled = !_ccBusy && CanManageCc;
+    }
+
+    private void SetCcBusy(bool busy)
+    {
+        _ccBusy = busy;
+        UpdateCcActions();
+    }
+
     private async void CcShieldToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _ccBusy) return;
         bool value = CcShieldToggle.IsChecked == true;
         var loc = AppServices.Loc;
-        CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = false;
+        SetCcBusy(true);
         try
         {
             if (!CanManageCc || !AppServices.Settings.TryCommit(s => { s.CcShieldEnabled = value; return true; }))
@@ -625,53 +638,79 @@ public partial class SettingsPage : UserControl
                 : string.Format(loc["Settings.ActionPartialDetails"], FormatFailureDetails(result.Errors)));
         }
         catch (Exception ex) { ShowResult(false, loc["Settings.CcShield"], ex.Message); }
-        finally { CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc; }
+        finally { SetCcBusy(false); }
     }
 
-    private async void ImportCleanButton_Click(object sender, RoutedEventArgs e)
+    private async void ImportCcButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_ccBusy || !IsLoaded || !CanManageCc) return;
         var loc = AppServices.Loc;
-        if (!CanManageCc || !await FluentDialog.ConfirmAsync(loc["Settings.ImportClean.ConfirmTitle"], loc["Settings.ImportClean.Confirm"]))
-            return;
-        ImportCleanButton.IsEnabled = CcShieldToggle.IsEnabled = false;
-        AppServices.CcGuard.Stop();
+        SetCcBusy(true);
         try
         {
-            var snapshot = await Task.Run(() => AppServices.CcCompatibility.ReadSnapshot());
-            if (snapshot.Warnings.Count != 0 || !AppServices.Settings.TryCommit(candidate =>
+            if (!await FluentDialog.ConfirmAsync(loc["Settings.ImportCc"], loc["Settings.ImportCc.Confirm"]) ||
+                !IsLoaded || !CanManageCc) return;
+            var (result, warnings) = await Task.Run(() =>
             {
-                if (!AppServices.CcCompatibility.ImportInto(snapshot, candidate)) return false;
-                candidate.CcConfigImported = true;
-                return true;
-            }))
+                var cc = AppServices.CcCompatibility;
+                var snapshot = cc.ReadSnapshot();
+                return (cc.ImportSettings(snapshot, AppServices.Settings), snapshot.Warnings);
+            });
+            if (!IsLoaded) return;
+            var message = result switch
             {
-                ShowResult(false, loc["Settings.ImportClean"], loc["Settings.ImportAborted"] +
-                    (snapshot.Warnings.Count == 0 ? string.Empty : " " + FormatFailureDetails(snapshot.Warnings)));
-                return;
-            }
-            var result = await Task.Run(() => AppServices.CcCleanup.DeepClean(removeUserConfigs: true));
-            if (result.UninstallConfirmed && result.Errors.Count == 0 && !AppServices.Settings.TryCommit(candidate =>
-                { candidate.UnsupportedConfigsCleaned = true; return true; }))
-                result.Errors.Add(loc["Common.PreferenceNotSaved"]);
-            if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
-            bool clean = result.UninstallConfirmed && result.Errors.Count == 0;
-            string message = clean
-                ? loc["Settings.CleanupDone"]
-                : string.Format(loc["Settings.CleanupPartialDetails"], FormatFailureDetails(result.Errors));
-            ShowResult(clean, loc["Settings.ImportClean"], message);
-            ResultBar.ToolTip = AppEnvironment.LogDir;
-            if (result.RestartRecommended)
-                await AskRestart(clean ? loc["Settings.ImportClean.Done"] : message);
+                CcCompatibilityService.ImportResult.Imported => loc["Settings.ImportCc.Done"],
+                CcCompatibilityService.ImportResult.Empty => loc["Settings.ImportCc.Empty"],
+                CcCompatibilityService.ImportResult.ReadFailed => loc.Format("Settings.ImportCc.Failed", FormatFailureDetails(warnings)),
+                _ => loc["Settings.SaveFailed"],
+            };
+            ShowResult(result == CcCompatibilityService.ImportResult.Imported, loc["Settings.ImportCc"], message);
         }
         catch (Exception ex)
         {
-            AppEnvironment.Log("Import and clean failed", ex);
-            ShowResult(false, loc["Settings.ImportClean"], ex.Message);
+            AppEnvironment.Log("CC import failed", ex);
+            if (IsLoaded) ShowResult(false, loc["Settings.ImportCc"], ex.Message);
+        }
+        finally { SetCcBusy(false); }
+    }
+
+    private async void CleanCcButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_ccBusy || !IsLoaded || !CanManageCc) return;
+        var loc = AppServices.Loc;
+        SetCcBusy(true);
+        bool resumeGuard = false;
+        try
+        {
+            if (!await FluentDialog.ConfirmAsync(loc["Settings.CleanCc"], loc["Settings.CleanCc.Confirm"]) ||
+                !IsLoaded || !CanManageCc) return;
+            resumeGuard = AppServices.CcGuard.IsRunning;
+            AppServices.CcGuard.Stop();
+            var result = await Task.Run(() => AppServices.CcCleanup.DeepClean(removeUserConfigs: true));
+            if (result.UninstallConfirmed && result.Errors.Count == 0 &&
+                !AppServices.Settings.Update(s => s.UnsupportedConfigsCleaned = true))
+                result.Errors.Add(loc["Common.PreferenceNotSaved"]);
+            if (result.Errors.Count > 0) AppEnvironment.Log("CC cleanup errors: " + string.Join("; ", result.Errors));
+            if (!IsLoaded) return;
+            bool clean = result.Errors.Count == 0;
+            string message = !clean ? loc.Format("Settings.CleanupPartialDetails", FormatFailureDetails(result.Errors))
+                : result.UninstallConfirmed ? loc["Settings.CleanupDone"]
+                : result.RemovedOrphanLinks > 0 ? loc.Format("Settings.CleanCc.Links", result.RemovedOrphanLinks)
+                : loc["Settings.CleanCc.NoMatch"];
+            ShowResult(clean && (result.UninstallConfirmed || result.RemovedOrphanLinks > 0), loc["Settings.CleanCc"], message);
+            ResultBar.ToolTip = AppEnvironment.LogDir;
+            if (result.RestartRecommended)
+                await AskRestart(message + "\n\n" + loc["Settings.CleanCc.Restart"]);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("CC cleanup failed", ex);
+            if (IsLoaded) ShowResult(false, loc["Settings.CleanCc"], ex.Message);
         }
         finally
         {
-            CcShieldToggle.IsEnabled = ImportCleanButton.IsEnabled = CanManageCc;
-            if (CanManageCc && AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
+            SetCcBusy(false);
+            if (resumeGuard && CanManageCc && AppServices.Settings.Current.CcShieldEnabled) AppServices.CcGuard.Start();
         }
     }
 
@@ -713,10 +752,13 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private void OpenInstallButton_Click(object sender, RoutedEventArgs e)
+    private static bool HasDriverFolder => Directory.Exists(AppEnvironment.DriverDirectory) &&
+        !AppEnvironment.IsReparsePointOrParent(AppEnvironment.DriverDirectory);
+
+    private void OpenDriversButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!AppEnvironment.OpenFolder(AppEnvironment.InstallDirectory))
-            ShowResult(false, AppServices.Loc["Common.Failed"], AppEnvironment.InstallDirectory);
+        if (!HasDriverFolder || !AppEnvironment.OpenFolder(AppEnvironment.DriverDirectory))
+            ShowResult(false, AppServices.Loc["Common.Failed"], AppEnvironment.DriverDirectory);
     }
 
     private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
@@ -795,14 +837,18 @@ public partial class SettingsPage : UserControl
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
-        ImportCleanButton.ToolTip = loc["Settings.ImportClean.Desc"];
-        ImportCleanButton.Content = loc["Settings.ImportClean"];
+        ImportCcButton.Content = loc["Settings.ImportCc"];
+        ImportCcButton.ToolTip = loc["Settings.ImportCc.Desc"];
+        CleanCcButton.Content = loc["Settings.CleanCc"];
+        CleanCcButton.ToolTip = loc["Settings.CleanCc.Desc"];
+        UpdateCcActions();
         DriversTitle.Text = loc["Settings.Drivers"];
         DriversTitle.ToolTip = loc["Settings.Drivers.Desc"];
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
-        OpenInstallButton.Content = loc["Settings.OpenInstallFolder"];
-        OpenInstallButton.ToolTip = AppEnvironment.InstallDirectory;
+        OpenDriversButton.Content = loc["Settings.OpenDriverFolder"];
+        OpenDriversButton.ToolTip = AppEnvironment.DriverDirectory;
+        OpenDriversButton.IsEnabled = HasDriverFolder;
         LogsTitle.Text = loc["Settings.Logs"];
         LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];

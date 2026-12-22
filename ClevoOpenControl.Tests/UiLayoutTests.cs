@@ -303,15 +303,18 @@ internal static class UiLayoutTests
             Layout(page, 932);
             Check(page.OpenUpdateButton.IsEnabled && page.CheckUpdateButton.IsEnabled && page.UpdateIntervalCombo.IsEnabled == automatic,
                 "Update scheduling must not gate manual actions");
-            foreach (var (left, right) in new[] { (page.SetupHelperButton, page.OpenInstallButton),
-                (page.OpenLogsButton, page.ExportDiagnosticsButton), (page.CheckUpdateButton, page.OpenUpdateButton) })
+            foreach (var (left, right) in new[] { (page.SetupHelperButton, page.OpenDriversButton),
+                (page.OpenLogsButton, page.ExportDiagnosticsButton), (page.CheckUpdateButton, page.OpenUpdateButton),
+                (page.ImportCcButton, page.CleanCcButton) })
             {
                 var gap = right.TranslatePoint(new Point(), left).X - left.ActualWidth;
                 Check(left.ActualHeight == 32 && right.ActualHeight == 32 && Math.Abs(left.ActualWidth - right.ActualWidth) <= 1 &&
                     Math.Abs(gap - 8) <= 1, $"Uneven Settings actions: {left.Name} {left.RenderSize}, {right.Name} {right.RenderSize}, gap {gap}");
             }
-            Check(Equals(page.OpenInstallButton.ToolTip, AppEnvironment.InstallDirectory) &&
-                Equals(page.OpenUpdateButton.ToolTip, AppEnvironment.ReleaseUrl), "Unexpected installation or release target");
+            Check(!page.ImportCcButton.IsEnabled && !page.CleanCcButton.IsEnabled && !page.CcShieldToggle.IsEnabled &&
+                !Equals(page.ImportCcButton.Content, page.CleanCcButton.Content), "Preview exposed CC maintenance");
+            Check(Equals(page.OpenDriversButton.ToolTip, System.IO.Path.Combine(AppEnvironment.InstallDirectory, "drivers")) &&
+                Equals(page.OpenUpdateButton.ToolTip, AppEnvironment.ReleaseUrl), "Unexpected driver or release target");
         }
     }
 
