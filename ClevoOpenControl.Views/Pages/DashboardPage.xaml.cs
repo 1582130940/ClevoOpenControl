@@ -669,7 +669,7 @@ public partial class DashboardPage : UserControl
         catch (Exception ex) { AppEnvironment.Log("Dashboard fan mode change failed", ex); }
         finally { ApplyFanMode.IsEnabled = PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!IsLoaded) return;
-        if (result is FanModeResult.Applied or FanModeResult.SoftwareControl)
+        if (result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl)
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{requested}"], OsdGlyphs.FanMode);
         else if (result != FanModeResult.Unconfirmed) FluentDialog.Warn(AppServices.FanChangeMessage(result));
         _powerMode = AppServices.Hardware.TryGetPowerMode(out var actual) ? actual : null;

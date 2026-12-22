@@ -52,6 +52,10 @@ internal static class FanHandoffTests
             tasks.Ticket is not Guid first || first == Guid.Empty || signals.Count != 0)
             throw new Exception("The outgoing owner must withdraw its confirmation for a verified handoff");
 
+        if (!handoff.HasPendingTransfer()) throw new Exception("Verified update lost its transfer");
+        tasks.WrongVerification = true;
+        if (handoff.HasPendingTransfer()) throw new Exception("A bare or mismatched ticket permitted a transfer");
+        tasks.WrongVerification = false;
         int stops = 0;
         if (hardware.TakeControl(() => FanController.EnableAndSave(() => false, Unexpected, Unexpected)) ||
             hardware.TakeControl(() => FanController.EnableAndSave(() => true, () => false, () => ++stops == 1)) ||
@@ -65,6 +69,7 @@ internal static class FanHandoffTests
         tasks.Offline = true;
         if (!hardware.TakeControl(() => true) || !signals.Contains(Confirmed) || tasks.Ticket != first)
             throw new Exception("A later manual takeover did not protect the pending ticket while offline");
+        if (handoff.HasPendingTransfer()) throw new Exception("Already confirmed transfer was reused");
         // A separate recovery process shares only the registration and named signals.
         var recovery = new FanHandoffService.Protocol(tasks.Open, _ => Unexpected(), _ => Unexpected(), signals.Contains);
         tasks.Offline = false;

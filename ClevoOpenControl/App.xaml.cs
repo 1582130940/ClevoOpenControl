@@ -229,6 +229,8 @@ public partial class App : Application
 
         await AppServices.Hardware.InitializeAsync();
         bool replayProfile = false;
+        bool noCcSettingsToImport = false;
+        bool initializeFans = false;
         bool sameHardware = false;
         if (!AppEnvironment.IsSafeMode)
         {
@@ -239,14 +241,20 @@ public partial class App : Application
             bool capabilityChanged = HardwareConfigMigrator.HasCapabilityChanged(settings, caps);
             bool supportedHardware = caps.IsClevoPlatform && caps.HasDchu && hardwareReport.AcpiComplete;
             _fnSupported = supportedHardware;
-            if (supportedHardware && !settings.CcConfigImported)
+            if (supportedHardware && !settings.CcConfigImported && !hardwareReport.HadPreviousSnapshot)
             {
                 try
                 {
                     var snapshot = await Task.Run(() => AppServices.CcCompatibility.ReadSnapshot());
                     if (snapshot.Warnings.Count == 0 && AppServices.Settings.TryCommit(candidate =>
                     {
-                        if (!AppServices.CcCompatibility.ImportInto(snapshot, candidate)) return false;
+                        if (!AppServices.CcCompatibility.ImportInto(snapshot, candidate))
+                        {
+                            // An empty, warning-free snapshot needs no commit. A failed read or save
+                            // must instead defer the pending installation until a later startup.
+                            noCcSettingsToImport = true;
+                            return false;
+                        }
                         candidate.CcConfigImported = true;
                         return true;
                     })) settings = AppServices.Settings.Current;
@@ -292,6 +300,8 @@ public partial class App : Application
                 catch (Exception ex) { AppEnvironment.Log("Hardware configuration migration failed", ex); }
             }
             sameHardware = hardwareReport.HadPreviousSnapshot && !identityChanged && !bridgeChanged;
+            initializeFans = AppEnvironment.IsInstalledCopy && ProfileInstallation.NeedsInitialAuto(firstRun,
+                hardwareReport.HadPreviousSnapshot, settings.CcConfigImported || noCcSettingsToImport, settings, caps);
             ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
@@ -305,7 +315,7 @@ public partial class App : Application
             AppServices.Hardware.ConfirmTakeover = ConfirmCooling;
             if (replayProfile)
             {
-                bool confirmed = await Task.Run(TryStartCooling);
+                bool confirmed = await Task.Run(() => TryStartCooling(initializeFans, sameHardware));
                 if (!confirmed) AppEnvironment.Log("Fan takeover not confirmed; retaining any scheduled recovery");
                 if (_exitRequested) return;
             }
@@ -801,12 +811,33 @@ public partial class App : Application
         }
     }
 
-    private bool TryStartCooling()
+    private bool TryStartCooling(bool initializeFans, bool sameHardware)
     {
         lock (_suspendStateGate)
         {
             var hw = AppServices.Hardware;
-            if (_exitRequested || _suspended || !hw.TryReadLiveFanMode(out var mode)) return false;
+            if (_exitRequested || _suspended) return false;
+            if (initializeFans)
+            {
+                return ConfirmCooling(() =>
+                {
+                    if (!hw.TryGetPowerMode(out var profile) || !hw.ClearFanEnhancements()) return false;
+                    var result = hw.ChangeFanMode(profile, FanMode.Auto);
+                    AppEnvironment.Log($"Initial fan mode: power={profile}, requested=Auto, result={result}");
+                    return result is (FanModeResult.Applied or FanModeResult.HandedBack) &&
+                        !hw.HasManualFanOverride && !hw.FanAutoRestorePending;
+                });
+            }
+            if (!hw.TryReadLiveFanMode(out var mode))
+            {
+                // With no live bitmap, only a still-pending transfer from the previous
+                // controller may continue a running software curve. Never reset its mode.
+                if (!sameHardware || !AppEnvironment.IsInstalledCopy || !hw.FanLayout.CanSchedule ||
+                    !hw.TryGetPowerMode(out var current) || !hw.CanResumeSoftwareCurve(current)) return false;
+                return AppServices.FanController.TryContinueSoftwareCurve(current, FanHandoffService.HasPendingTransfer,
+                    () => AppServices.TryGetFanCurvesForMode(current, out var curves) ? curves : null) &&
+                    hw.HasManualFanOverride && !hw.FanAutoRestorePending;
+            }
             if (mode != FanMode.Custom) return ConfirmCooling(() => hw.SetFanMode(mode) && !hw.FanAutoRestorePending);
             if (hw.FanLayout.IsIncomplete || !hw.TryGetPowerMode(out var power) ||
                 !AppServices.ApplyCustomFanCurvesForMode(power)) return false;

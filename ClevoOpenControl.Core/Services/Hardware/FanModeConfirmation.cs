@@ -7,6 +7,7 @@ public enum FanModeResult
 {
     Rejected,
     Applied,
+    HandedBack,
     Unconfirmed,
     SoftwareControl,
     DutyUnconfirmed,
@@ -20,6 +21,20 @@ public enum FanModeResult
     CurveFailedRestored,
     ActivationFailedRestored,
     RollbackFailed,
+}
+
+// An accepted release and Auto command are operational evidence, not a live D7 reading.
+// Never persist this receipt or use it to authorize a subsequent hardware write.
+internal sealed record FanHandback(PowerMode Power, int Mask, int Generation)
+{
+    internal static FanHandback? AfterSave(PowerMode power, FanMode requested, FanModeResult result,
+        int zeroReports, int releasedMask, int generation, bool manual, bool pending) =>
+        requested == FanMode.Auto && result == FanModeResult.Unconfirmed && zeroReports == 1 &&
+        releasedMask is > 0 and <= 15 && !manual && !pending ? new(power, releasedMask, generation) : null;
+
+    internal bool Matches(PowerMode power, int mask, int generation, bool zeroReport, FanMode saved, byte? slot) =>
+        Power == power && Mask == mask && generation == Generation && zeroReport && saved == FanMode.Auto &&
+        slot == FanRulesNative.ModeSlotValue((int)FanMode.Auto);
 }
 
 internal static class FanModeConfirmation

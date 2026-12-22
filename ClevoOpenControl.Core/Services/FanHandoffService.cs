@@ -50,6 +50,9 @@ public static class FanHandoffService
     internal static bool Complete(Func<bool> takeOver) =>
         !AppEnvironment.IsSafeMode && Exclusive(() => Handoff.Complete(takeOver));
 
+    // Called inside Complete's cross-process gate, before it publishes confirmation.
+    internal static bool HasPendingTransfer() => !AppEnvironment.IsSafeMode && Handoff.HasPendingTransfer();
+
     internal static async System.Threading.Tasks.Task<bool> RecoverAsync(string[] args)
     {
         if (AppEnvironment.IsSafeMode || !TryTicket(string.Join(" ", args), out var ticket)) return false;
@@ -63,6 +66,14 @@ public static class FanHandoffService
         Func<string, bool> withdraw, Func<string, bool> signaled)
     {
         internal bool Complete(Func<bool> takeOver) => takeOver() && confirm(Confirmed);
+
+        internal bool HasPendingTransfer()
+        {
+            if (signaled(Confirmed)) return false;
+            using var tasks = openTasks();
+            return tasks.Current(requireEnabled: true) is Guid ticket && ticket != Guid.Empty &&
+                !signaled($@"{Confirmed}.{ticket:N}");
+        }
 
         internal bool ScheduleRestore()
         {
@@ -131,6 +142,13 @@ public static class FanHandoffService
                 (requireEnabled && (!task.Enabled || !timer.Enabled || timer.StartBoundary <= DateTime.Now ||
                     definition.Principal.RunLevel != TaskRunLevel.Highest)))
                 throw new InvalidOperationException("Unrecognized or inactive fan recovery task");
+            if (requireEnabled)
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                if (definition.Principal.LogonType != TaskLogonType.InteractiveToken ||
+                    !AutoStartService.SameAccount(definition.Principal.UserId, identity.Name) ||
+                    timer.StartBoundary > DateTime.Now.AddSeconds(91)) return null;
+            }
             return ticket;
         }
 

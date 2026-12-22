@@ -792,9 +792,9 @@ public partial class CoolingPage : UserControl
         bool ok = await ChangeAsync(() =>
         {
             result = AppServices.ChangeFanMode(power, selected, previous, enableActive);
-            return result is FanModeResult.Applied or FanModeResult.SoftwareControl or FanModeResult.Unconfirmed;
+            return result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl or FanModeResult.Unconfirmed;
         }, failure: () => AppServices.FanChangeMessage(result));
-        if (ok && result is (FanModeResult.Applied or FanModeResult.SoftwareControl))
+        if (ok && result is (FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl))
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{selected}"], OsdGlyphs.FanMode);
     }
 

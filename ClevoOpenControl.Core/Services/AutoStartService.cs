@@ -226,7 +226,7 @@ public static class AutoStartService
         definition.Principal.RunLevel == TaskRunLevel.Highest && definition.Triggers[0] is LogonTrigger trigger &&
         trigger.Enabled && trigger.Delay == TimeSpan.Zero;
 
-    private static bool SameAccount(string? value, string account)
+    internal static bool SameAccount(string? value, string account)
     {
         if (string.IsNullOrEmpty(value)) return false;
         if (value.Equals(account, StringComparison.OrdinalIgnoreCase)) return true;

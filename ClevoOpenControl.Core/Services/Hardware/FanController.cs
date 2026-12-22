@@ -46,6 +46,12 @@ public sealed class FanController : IDisposable
     public bool TryActivate(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software = false) =>
         _hardware.TakeControl(() => TryActivateCore(curves, power, software, false));
 
+    // The update gate must cover both the pending ticket check and first feedback.
+    internal bool TryContinueSoftwareCurve(PowerMode power, Func<bool> pending,
+        Func<IReadOnlyDictionary<int, FanCurve>?> readCurves) => _hardware.TakeControl(() =>
+        pending() && readCurves() is { } curves && _hardware.RenewSoftwareCurve(power) &&
+        TryActivateCore(curves, power, software: true, enabling: false));
+
     // The first tick can run before disk I/O finishes. Keep sampling while the
     // preference is pending; never hold the sampling gate across the save.
     public bool TryEnable(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software = false) => _hardware.TakeControl(() =>

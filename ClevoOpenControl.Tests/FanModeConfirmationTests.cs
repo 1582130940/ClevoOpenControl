@@ -48,6 +48,21 @@ internal static class FanModeConfirmationTests
             !FanModeConfirmation.Store(6, () => false, () => null, _ => { }), "Mode preference readback was not verified");
         Check(FanRulesNative.ModeSlotValue((int)FanMode.Max) == 0 && FanRulesNative.ModeSlotValue((int)FanMode.Custom) == 6,
             "A saved Max/Custom slot was encoded incorrectly");
+        const PowerMode profile = PowerMode.Performance;
+        static FanHandback? Receipt(FanMode mode = FanMode.Auto, FanModeResult result = FanModeResult.Unconfirmed,
+            int zeros = 1, int mask = 3, bool manual = false, bool pending = false) =>
+            FanHandback.AfterSave(profile, mode, result, zeros, mask, 7, manual, pending);
+        Check(Receipt(zeros: 0) is null && Receipt(mask: 0) is null && Receipt(manual: true) is null &&
+            Receipt(pending: true) is null && Receipt(FanMode.Custom) is null && Receipt(result: FanModeResult.Rejected) is null &&
+            Receipt(result: FanModeResult.SlotNotSaved) is null, "An unverified release became an Auto receipt");
+        var receipt = Receipt()!;
+        Check(receipt.Matches(profile, 3, 7, true, FanMode.Auto, 0) &&
+            !receipt.Matches(PowerMode.Quiet, 3, 7, true, FanMode.Auto, 0) &&
+            !receipt.Matches(profile, 1, 7, true, FanMode.Auto, 0) &&
+            !receipt.Matches(profile, 3, 8, true, FanMode.Auto, 0) &&
+            !receipt.Matches(profile, 3, 7, false, FanMode.Auto, 0) &&
+            !receipt.Matches(profile, 3, 7, true, FanMode.Max, 0) &&
+            !receipt.Matches(profile, 3, 7, true, FanMode.Auto, 6), "Stale Auto evidence survived a mode or owner change");
         static FanModeResult NeverRestore() => throw new InvalidOperationException("Unexpected fan rollback");
         foreach (var previous in new[] { FanMode.Auto, FanMode.Max })
         {

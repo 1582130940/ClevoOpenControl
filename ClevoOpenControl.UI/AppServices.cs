@@ -100,7 +100,7 @@ public static class AppServices
             if (FanController is { IsActive: true } controller && !controller.TryDeactivate()) return FanModeResult.RestorePending;
             if (!hw.ClearFanEnhancements()) return FanModeResult.Rejected;
             var result = hw.ChangeFanMode(power, requested);
-            if (result is not (FanModeResult.Applied or FanModeResult.Unconfirmed)) return result;
+            if (result is not (FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.Unconfirmed)) return result;
             ClearPendingCustom();
             if (requested != FanMode.Custom) return result;
             // The EC may have caught up while the preference was being saved.
