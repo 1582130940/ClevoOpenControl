@@ -1,3 +1,8 @@
+## 0.0.5.25
+- Preserved window size on language switch, separated GPU activity from adapter details, and kept readable internal display info visible when read-only.
+- Reordered fan curves above live fan readings and live power above power limit editors; separated Control Center profile import from cleanup.
+- Improved light-bar breathing preview, sped up in-place upgrades by skipping slow file-lock scans, and released audio/microphone endpoints cleanly after volume changes.
+
 ## 0.0.5.24
 - Added per-core-class CPU core unparking toggles and preserved verified fan selections and curves across updates.
 - Displayed per-channel fan RPM/duty, separated live power from limit editors, and kept custom charge thresholds inside the Custom section.
