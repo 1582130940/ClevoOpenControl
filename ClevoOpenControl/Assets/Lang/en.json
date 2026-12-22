@@ -730,6 +730,8 @@
   "Controls.DisplayMode.Resolution": "Resolution",
   "Controls.DisplayMode.RefreshRate": "Refresh rate",
   "Controls.DisplayMode.Unavailable": "Internal display is off or unavailable",
+  "Controls.DisplayMode.Preferred": "Internal display off or unavailable. Showing its preferred mode.",
+  "Controls.DisplayMode.ReadOnly": "Current internal display mode (read-only)",
   "Lighting.TurnOff": "Turn off",
   "Lighting.RestoreLast": "Restore last",
   "Lighting.RestoreLastTip": "Restore the lighting state from before Turn off",

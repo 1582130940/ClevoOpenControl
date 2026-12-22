@@ -17,6 +17,8 @@ internal static class ComboBoxLayoutTests
         ApplicationResourceLoader.EnsureLoaded();
         ScrollToLastItem();
         DisplayModeFields();
+        PowerAndFanAlignment();
+        GpuActivityDivider();
         Check(app.Windows.Count == 0, "Layout checks must not create a window");
     }
 
@@ -64,6 +66,7 @@ internal static class ComboBoxLayoutTests
         var available = new DisplayModeSnapshot
         {
             Available = true,
+            DeviceName = "FAKE",
             DisplayName = "Example panel",
             Width = 3840,
             Height = 2400,
@@ -87,6 +90,48 @@ internal static class ComboBoxLayoutTests
         Disabled();
         page.ShowDisplayModes(new() { Available = true });
         Disabled();
+        page.ShowDisplayModes(new() { DisplayName = "  Panel  ", Modes = available.Modes });
+        Check(!grid.IsEnabled && page.DisplayModelPill.Visibility == Visibility.Visible &&
+            Equals(page.DisplayModelText.ToolTip, "Panel") && page.DisplayResolutionCombo.Items.Count == 0 &&
+            page.DisplayRefreshCombo.Items.Count == 0 && page.DisplayModeDesc.Text == AppServices.Loc["Controls.DisplayMode.Unavailable"],
+            "A verified name must survive missing mode information without choosing the first mode");
+        var preferred = new DisplayModeOption(2560, 1600, 165);
+        page.ShowDisplayModes(new() { DisplayName = "Panel", PreferredMode = preferred });
+        Check(!grid.IsEnabled && !page.DisplayModeApplyButton.IsEnabled && page.DisplayResolutionCombo.Items.Count == 1 &&
+            page.DisplayResolutionCombo.SelectedItem is DisplayResolutionOption { Width: 2560, Height: 1600 } &&
+            page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 165 } &&
+            page.DisplayModeDesc.Text == AppServices.Loc["Controls.DisplayMode.Preferred"],
+            "The inactive panel should label its preferred mode and keep both fields disabled");
+        page.ShowDisplayModes(new() { Width = 1920, Height = 1200, PreferredMode = preferred });
+        Check(!grid.IsEnabled && page.DisplayResolutionCombo.SelectedItem is DisplayResolutionOption { Width: 1920 } &&
+            page.DisplayRefreshCombo.Items.Count == 0 && page.DisplayModelPill.Visibility == Visibility.Collapsed &&
+            page.DisplayModeDesc.Text == AppServices.Loc["Controls.DisplayMode.ReadOnly"],
+            "A partial current resolution was combined with a preferred rate or stale identity");
+        page.ShowDisplayModes(new() { RefreshRate = 60 });
+        Check(!grid.IsEnabled && page.DisplayResolutionCombo.Items.Count == 0 &&
+            page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 60 },
+            "A refresh-only reading inherited a stale resolution");
+        page.ShowDisplayModes(new()
+        {
+            Available = true,
+            DeviceName = "FAKE",
+            DisplayName = "Panel",
+            Width = 1920,
+            Height = 1200,
+            RefreshRate = 90,
+            Modes = available.Modes
+        });
+        Check(!grid.IsEnabled && !page.DisplayModeApplyButton.IsEnabled &&
+            page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 90 } &&
+            page.DisplayModeDesc.Text == AppServices.Loc["Controls.DisplayMode.ReadOnly"],
+            "An unlisted current mode must be visible but never editable");
+        page.ShowDisplayModes(new());
+        Disabled();
+        page.ShowDisplayModes(available);
+        page.DisplayResolutionCombo.SelectedIndex = 1;
+        Check(page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 60 } &&
+            page.DisplayModeApplyButton.IsEnabled,
+            "An explicit resolution change should offer a supported draft rate when the current rate does not fit");
         page.ShowDisplayModes(available);
         Check(grid.IsEnabled && page.DisplayRefreshCombo.IsEnabled && page.DisplayResolutionCombo.IsEnabled &&
             page.DisplayRefreshCombo.SelectedItem is DisplayRefreshOption { RefreshRate: 200 } &&
@@ -111,6 +156,84 @@ internal static class ComboBoxLayoutTests
         Check(AutomationProperties.GetLabeledBy(page.DisplayResolutionCombo) == page.DisplayResolutionLabel &&
             AutomationProperties.GetLabeledBy(page.DisplayRefreshCombo) == page.DisplayRefreshLabel,
             "Display selectors lost their accessible labels");
+    }
+
+    private static void PowerAndFanAlignment()
+    {
+        var page = new DashboardPage();
+        var row = page.PowerRow;
+        row.Visibility = page.PowerModeCard.Visibility = page.FanRuleCard.Visibility = Visibility.Visible;
+        page.PowerModeTitle.Text = "Power mode";
+        page.FanRuleTitle.Text = "Default fan rule";
+        page.PowerModeDesc.Text = "Short caption";
+        page.FanRuleDesc.Text = string.Join(" ", Enumerable.Repeat("A longer caption that must wrap", 4));
+        void Reflow(double width)
+        {
+            row.Width = width;
+            // SizeChanged updates the scope; shared rows then settle on the next measure.
+            for (int pass = 0; pass < 3; pass++) Layout(row);
+        }
+        void Aligned(FrameworkElement first, FrameworkElement second)
+        {
+            var a = Bounds(first, row);
+            var b = Bounds(second, row);
+            Check(a.Height > 0 && Math.Abs(a.Top - b.Top) < 0.01 && Math.Abs(a.Bottom - b.Bottom) < 0.01,
+                $"{first.Name} and {second.Name} have different vertical bounds");
+        }
+        Reflow(680);
+        Aligned(page.PowerModeCard, page.FanRuleCard);
+        Aligned(page.PowerModeTitle, page.FanRuleTitle);
+        Aligned(page.PowerModeDesc, page.FanRuleDesc);
+        Aligned(page.PowerModeCombo, page.FanModeCombo);
+        double wrapped = page.PowerModeDesc.ActualHeight;
+        double ordinaryTop = Bounds(page.PowerModeCombo, row).Top;
+        page.FanRuleNotice.Text = "A separate notice";
+        page.FanRuleNotice.Visibility = Visibility.Visible;
+        Reflow(680);
+        Aligned(page.PowerModeCombo, page.FanModeCombo);
+        Check(Bounds(page.PowerModeCombo, row).Top > ordinaryTop, "The notice overlaps the selectors");
+        Reflow(460);
+        Check(!Grid.GetIsSharedSizeScope(row) && page.PowerModeDesc.ActualHeight < wrapped &&
+            Bounds(page.FanRuleCard, row).Top >= Bounds(page.PowerModeCard, row).Bottom + row.Spacing,
+            "Stacked cards retained the other card's caption or notice height");
+        Reflow(680);
+        Aligned(page.PowerModeCombo, page.FanModeCombo);
+        page.FanRuleCard.Visibility = Visibility.Collapsed;
+        Reflow(700);
+        Check(!Grid.GetIsSharedSizeScope(row) && page.PowerModeDesc.ActualHeight < wrapped &&
+            Bounds(page.PowerModeCombo, row).Top < ordinaryTop,
+            "A collapsed fan card still reserves space on the power card");
+    }
+
+    private static void GpuActivityDivider()
+    {
+        var page = new DashboardPage();
+        var card = page.GpuSwitchCard;
+        var divider = page.GpuActivityDivider;
+        card.Width = 430;
+        card.Visibility = Visibility.Visible;
+        page.GpuDiscreteValue.Text = "Example GPU";
+        page.GpuActivityTitle.Text = "GPU activity";
+        var children = ((Panel)card.Child).Children;
+        Check(divider.Style.BasedOn == page.FindResource("SectionDividerStyle") &&
+            children.IndexOf(divider) == children.IndexOf(page.GpuStatusGrid) + 1 &&
+            children.IndexOf(page.GpuActivityPanel) == children.IndexOf(divider) + 1,
+            "The shared separator must be between the device status and activity blocks");
+        foreach (bool status in new[] { true, false })
+            foreach (bool activity in new[] { true, false })
+            {
+                page.GpuStatusGrid.Visibility = status ? Visibility.Visible : Visibility.Collapsed;
+                page.GpuActivityPanel.Visibility = activity ? Visibility.Visible : Visibility.Collapsed;
+                Layout(card);
+                Check(divider.Visibility == (status && activity ? Visibility.Visible : Visibility.Collapsed),
+                    "The GPU separator needs both sections");
+                if (!status || !activity) continue;
+                var line = Bounds(divider, card);
+                double above = line.Top - Bounds(page.GpuStatusGrid, card).Bottom;
+                double below = Bounds(page.GpuActivityPanel, card).Top - line.Bottom;
+                Check(line.Height > 0 && above > 0 && Math.Abs(above - below) < 0.01,
+                    "GPU separator spacing is asymmetric");
+            }
     }
 
     private static Rect Bounds(FrameworkElement element, UIElement parent) =>

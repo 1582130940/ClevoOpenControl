@@ -730,6 +730,8 @@
   "Controls.DisplayMode.Resolution": "分辨率",
   "Controls.DisplayMode.RefreshRate": "刷新率",
   "Controls.DisplayMode.Unavailable": "内屏已关闭或不可用",
+  "Controls.DisplayMode.Preferred": "内屏已关闭或不可用，以下为首选模式",
+  "Controls.DisplayMode.ReadOnly": "当前内屏模式（只读）",
   "Lighting.TurnOff": "立即熄灭",
   "Lighting.RestoreLast": "恢复上次灯光",
   "Lighting.RestoreLastTip": "恢复执行“立即熄灭”前的灯光状态",

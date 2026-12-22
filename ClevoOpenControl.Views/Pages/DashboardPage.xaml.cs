@@ -207,6 +207,11 @@ public partial class DashboardPage : UserControl
         int fit = AdaptiveCardPanel.ComputeColumnCount(row.ActualWidth, row.Spacing, row.MinColumnWidth, 4);
         int visible = row.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Visible);
         if (row == TelemetryPanel) row.MaxColumns = visible == 4 && fit == 3 ? 2 : 4;
+        // These are the first two single-column cards. Release their shared rows as
+        // soon as they stack or either capability disappears.
+        else if (row == PowerRow)
+            Grid.SetIsSharedSizeScope(row, fit > 1 && PowerModeCard.Visibility == Visibility.Visible &&
+                FanRuleCard.Visibility == Visibility.Visible);
         AdaptiveCardPanel.SetSpan(row == TelemetryPanel ? StorageCard : WinPowerCard, visible == 3 && fit == 2 ? 2 : 1);
     }
 
@@ -429,19 +434,34 @@ public partial class DashboardPage : UserControl
         _displayModeLoading = true;
         try
         {
-            bool available = snapshot.Available && snapshot.Modes.Count > 0;
-            _displaySnapshot = available ? snapshot : null;
-            DisplayModeDesc.Text = AppServices.Loc[available ? "Controls.DisplayMode.Desc" : "Controls.DisplayMode.Unavailable"];
-            DisplayModeGrid.IsEnabled = available;
-            string displayName = available ? snapshot.DisplayName.Trim() : string.Empty;
+            bool canApply = snapshot.CanApply;
+            _displaySnapshot = snapshot;
+            bool hasCurrent = snapshot.HasResolution || snapshot.HasRefreshRate;
+            var preferred = !canApply && !hasCurrent ? snapshot.PreferredMode : null;
+            bool hasPreferred = preferred is { Width: > 0, Height: > 0 } or { RefreshRate: > 1 and <= 1000 };
+            DisplayModeDesc.Text = AppServices.Loc[canApply ? "Controls.DisplayMode.Desc" :
+                hasCurrent ? "Controls.DisplayMode.ReadOnly" : hasPreferred ? "Controls.DisplayMode.Preferred" :
+                "Controls.DisplayMode.Unavailable"];
+            DisplayModeGrid.IsEnabled = canApply;
+            string displayName = snapshot.DisplayName.Trim();
             DisplayModelText.Text = displayName;
             DisplayModelText.ToolTip = displayName.Length > 0 ? displayName : null;
             DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             DisplayModeApplyButton.IsEnabled = false;
-            if (!available)
+            if (!canApply)
             {
                 DisplayResolutionCombo.IsDropDownOpen = DisplayRefreshCombo.IsDropDownOpen = false;
-                DisplayResolutionCombo.ItemsSource = DisplayRefreshCombo.ItemsSource = null;
+                // The disabled fields show one verified reading each, never a draft,
+                // a list of possible modes, or a mixture of current and preferred values.
+                int width = preferred?.Width ?? snapshot.Width;
+                int height = preferred?.Height ?? snapshot.Height;
+                int rate = preferred?.RefreshRate ?? snapshot.RefreshRate;
+                var size = width > 0 && height > 0 ? new DisplayResolutionOption { Width = width, Height = height } : null;
+                var refresh = rate is > 1 and <= 1000 ? new DisplayRefreshOption { RefreshRate = rate } : null;
+                DisplayResolutionCombo.ItemsSource = size is null ? null : new[] { size };
+                DisplayResolutionCombo.SelectedItem = size;
+                DisplayRefreshCombo.ItemsSource = refresh is null ? null : new[] { refresh };
+                DisplayRefreshCombo.SelectedItem = refresh;
                 return;
             }
             var resolutions = snapshot.Modes
@@ -451,8 +471,7 @@ public partial class DashboardPage : UserControl
                 .ThenByDescending(r => r.Width)
                 .ToList();
             DisplayResolutionCombo.ItemsSource = resolutions;
-            var selected = resolutions.FirstOrDefault(r => r.Width == snapshot.Width && r.Height == snapshot.Height)
-                           ?? resolutions[0];
+            var selected = resolutions.Single(r => r.Width == snapshot.Width && r.Height == snapshot.Height);
             DisplayResolutionCombo.SelectedItem = selected;
             PopulateRefreshOptions(selected, snapshot.RefreshRate);
             UpdateDisplayModeApplyState();
@@ -463,7 +482,7 @@ public partial class DashboardPage : UserControl
         }
     }
 
-    private void PopulateRefreshOptions(DisplayResolutionOption resolution, int? preferredRate)
+    private void PopulateRefreshOptions(DisplayResolutionOption resolution, int preferredRate)
     {
         var rates = (_displaySnapshot?.Modes ?? [])
             .Where(m => m.Width == resolution.Width && m.Height == resolution.Height)
@@ -477,20 +496,22 @@ public partial class DashboardPage : UserControl
         try
         {
             DisplayRefreshCombo.ItemsSource = rates;
-            var selected = preferredRate.HasValue
-                ? rates.FirstOrDefault(r => r.RefreshRate == preferredRate.Value)
-                : null;
-            DisplayRefreshCombo.SelectedItem = selected ?? rates.FirstOrDefault();
-            DisplayRefreshCombo.IsEnabled = rates.Count > 0;
+            // Only a user-selected new resolution may default to a supported draft
+            // rate. The initial selection must always be the verified current rate.
+            var selected = rates.FirstOrDefault(r => r.RefreshRate == preferredRate);
+            if (_displaySnapshot is { CanApply: true } snapshot &&
+                (resolution.Width != snapshot.Width || resolution.Height != snapshot.Height))
+                selected ??= rates.FirstOrDefault();
+            DisplayRefreshCombo.SelectedItem = selected;
         }
         finally { _displayModeLoading = previous; }
     }
 
     private void DisplayResolutionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_displayModeLoading) return;
-        if (DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution) return;
-        PopulateRefreshOptions(resolution, _displaySnapshot?.RefreshRate);
+        if (_displayModeLoading || _displaySnapshot is not { CanApply: true } snapshot) return;
+        if (DisplayResolutionCombo.SelectedItem is DisplayResolutionOption resolution)
+            PopulateRefreshOptions(resolution, snapshot.RefreshRate);
         UpdateDisplayModeApplyState();
     }
 
@@ -500,24 +521,26 @@ public partial class DashboardPage : UserControl
         UpdateDisplayModeApplyState();
     }
 
+    private DisplayModeOption? PendingDisplayMode()
+    {
+        if (_displaySnapshot is not { CanApply: true } snapshot || !DisplayModeGrid.IsEnabled ||
+            DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution ||
+            DisplayRefreshCombo.SelectedItem is not DisplayRefreshOption refresh) return null;
+        var pending = new DisplayModeOption(resolution.Width, resolution.Height, refresh.RefreshRate);
+        return (pending.Width != snapshot.Width || pending.Height != snapshot.Height || pending.RefreshRate != snapshot.RefreshRate) &&
+            snapshot.Modes.Contains(pending) ? pending : null;
+    }
+
     private void UpdateDisplayModeApplyState()
     {
-        if (DisplayModeApplyButton is null) return;
-        bool changed = _displaySnapshot is { Available: true } snapshot &&
-                       DisplayResolutionCombo.SelectedItem is DisplayResolutionOption resolution &&
-                       DisplayRefreshCombo.SelectedItem is DisplayRefreshOption refresh &&
-                       (resolution.Width != snapshot.Width || resolution.Height != snapshot.Height ||
-                        refresh.RefreshRate != snapshot.RefreshRate);
-        DisplayModeApplyButton.IsEnabled = changed;
+        if (DisplayModeApplyButton is not null) DisplayModeApplyButton.IsEnabled = PendingDisplayMode() is not null;
     }
 
     private void DisplayModeApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_displaySnapshot is not { Available: true }) return;
-        if (DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution) return;
-        if (DisplayRefreshCombo.SelectedItem is not DisplayRefreshOption refresh) return;
+        if (PendingDisplayMode() is not { } mode) return;
         DisplayModeApplyButton.IsEnabled = false;
-        bool ok = DisplayModeService.TryApply(resolution.Width, resolution.Height, refresh.RefreshRate, out var error);
+        bool ok = DisplayModeService.TryApply(mode.Width, mode.Height, mode.RefreshRate, out var error);
         if (!ok)
         {
             if (!string.IsNullOrWhiteSpace(error))
@@ -1489,7 +1512,7 @@ public partial class DashboardPage : UserControl
         DisplayRefreshLabel.Text = loc["Controls.DisplayMode.RefreshRate"];
         DisplayModeApplyButton.Content = loc["Common.Apply"];
         if (_initialized) ReloadDisplayModes();
-        else DisplayModeDesc.Text = loc[DisplayModeGrid.IsEnabled ? "Controls.DisplayMode.Desc" : "Controls.DisplayMode.Unavailable"];
+        else ShowDisplayModes(_displaySnapshot ?? new());
         _winPowerOptions[0].Display = loc["PowerModeWindows.Efficiency"];
         _winPowerOptions[1].Display = loc["PowerModeWindows.Balanced"];
         _winPowerOptions[2].Display = loc["PowerModeWindows.Performance"];

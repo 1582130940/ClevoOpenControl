@@ -153,10 +153,19 @@ internal static class Program
         }
 
         var internalDisplay = DisplayModeService.GetSnapshot();
-        if (internalDisplay.Available)
-            Console.WriteLine($"  internal display      {internalDisplay.Width}x{internalDisplay.Height}@{internalDisplay.RefreshRate} Hz, {internalDisplay.Modes.Count} modes ({internalDisplay.DisplayName})");
+        string panel = string.IsNullOrWhiteSpace(internalDisplay.DisplayName) ? "unknown" : internalDisplay.DisplayName;
+        if (internalDisplay.CanApply)
+            Console.WriteLine($"  internal display      {internalDisplay.Width}x{internalDisplay.Height}@{internalDisplay.RefreshRate} Hz, {internalDisplay.Modes.Count} modes ({panel})");
         else
-            Console.WriteLine("  internal display      off or unavailable");
+        {
+            bool current = internalDisplay.HasResolution || internalDisplay.HasRefreshRate;
+            var mode = current ? new DisplayModeOption(internalDisplay.Width, internalDisplay.Height, internalDisplay.RefreshRate)
+                : internalDisplay.PreferredMode;
+            string size = mode is { Width: > 0, Height: > 0 } ? $"{mode.Width}x{mode.Height}" : "unknown";
+            string rate = mode is { RefreshRate: > 1 and <= 1000 } ? $"{mode.RefreshRate} Hz" : "unknown";
+            string source = current ? "read-only" : mode is not null ? "preferred" : "off or unavailable";
+            Console.WriteLine($"  internal display      {source}: {size}, {rate} ({panel})");
+        }
 
         if (telemetry is not null)
         {

@@ -6,30 +6,38 @@ public sealed record DisplayModeOption(int Width, int Height, int RefreshRate);
 
 public sealed class DisplayModeSnapshot
 {
+    // Available is the active-mode contract used by the existing probe, not a
+    // prerequisite for displaying the panel identity or partial readings.
     public bool Available { get; init; }
     public string DeviceName { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
     public int Width { get; init; }
     public int Height { get; init; }
     public int RefreshRate { get; init; }
+    public DisplayModeOption? PreferredMode { get; init; }
     public IReadOnlyList<DisplayModeOption> Modes { get; init; } = [];
+    public bool HasResolution => Width > 0 && Height > 0;
+    public bool HasRefreshRate => RefreshRate is > 1 and <= 1000;
+    public bool CanApply => Available && !string.IsNullOrWhiteSpace(DeviceName) &&
+        HasResolution && HasRefreshRate && Modes.Contains(new DisplayModeOption(Width, Height, RefreshRate));
 }
 
 /// <summary>
-/// Reads and changes the active internal display mode through documented Windows display APIs
-/// (QueryDisplayConfig + EnumDisplaySettingsEx + ChangeDisplaySettingsEx). The internal panel
-/// is identified by the active display path's internal/embedded output technology or the
-/// IS_INTERNAL target flag. When no active internal path exists (panel off, lid closed, or
-/// projection to an external screen only), <see cref="GetSnapshot"/> reports Available=false
-/// so the dashboard control is disabled instead of leaking a mode change to another display.
+/// Only an exclusive active internal source can provide editable GDI modes. An inactive
+/// path is a possible routing, not an assignment: even its source name can belong to an
+/// external monitor. Read identity and preferred timing by target ID only in that case.
 /// </summary>
 public static class DisplayModeService
 {
+    private const uint QdcAllPaths = 0x00000001;
     private const uint QdcOnlyActivePaths = 0x00000002;
-    private const int DisplayConfigModeInfoSize = 64;
+    private const uint DisplayConfigPathActive = 1;
+    private const uint DisplayConfigModeInfoTypeTarget = 2;
     private const int ErrorInsufficientBuffer = 122;
     private const uint DisplayConfigDeviceInfoGetSourceName = 1;
     private const uint DisplayConfigDeviceInfoGetTargetName = 2;
+    private const uint DisplayConfigDeviceInfoGetTargetPreferredMode = 3;
+    private const uint FriendlyNameForced = 2;
     private const int EnumCurrentSettings = -1;
     private const uint DmPelsWidth = 0x00080000;
     private const uint DmPelsHeight = 0x00100000;
@@ -38,43 +46,63 @@ public static class DisplayModeService
     private const uint CdsTest = 0x00000002;
     private const int DispChangeSuccessful = 0;
 
-    private sealed record InternalDisplay(string GdiDeviceName, string FriendlyName);
+    internal readonly record struct DisplayId(LUID Adapter, uint Id);
+    internal sealed record DisplayPath(DisplayId Target, DisplayId? Source, bool Active, bool Present,
+        bool Embedded, DisplayModeOption? Signal = null);
+    internal sealed record InternalDisplay(string GdiDeviceName, string FriendlyName,
+        DisplayModeOption? Signal = null, DisplayModeOption? PreferredMode = null);
 
-    /// <summary>Returns the active internal panel and its supported resolution/refresh combinations.</summary>
     public static DisplayModeSnapshot GetSnapshot()
     {
         if (AppEnvironment.IsSafeMode) return CreateSafeModeSnapshot();
         try
         {
-            var display = FindInternalDisplay();
-            if (display is null) return new DisplayModeSnapshot { Available = false };
-            var modes = EnumerateModes(display.GdiDeviceName);
-            if (modes.Count == 0) return new DisplayModeSnapshot { Available = false };
-            var current = new DEVMODEW { dmSize = (ushort)Marshal.SizeOf<DEVMODEW>() };
-            bool hasCurrent = EnumDisplaySettingsExW(display.GdiDeviceName, EnumCurrentSettings, ref current, 0);
-            int width = hasCurrent ? (int)current.dmPelsWidth : modes[0].Width;
-            int height = hasCurrent ? (int)current.dmPelsHeight : modes[0].Height;
-            int refresh = hasCurrent ? (int)current.dmDisplayFrequency : modes[0].RefreshRate;
-            var list = modes.ToList();
-            if (!list.Any(m => m.Width == width && m.Height == height && m.RefreshRate == refresh))
-                list.Insert(0, new DisplayModeOption(width, height, refresh));
-            return new DisplayModeSnapshot
-            {
-                Available = true,
-                DeviceName = display.GdiDeviceName,
-                DisplayName = display.FriendlyName,
-                Width = width,
-                Height = height,
-                RefreshRate = refresh,
-                Modes = list,
-            };
+            var display = FindInternalDisplay(activeOnly: true) ?? FindInternalDisplay(activeOnly: false);
+            return display is null ? new() : ReadSnapshot(display, ReadCurrentMode, EnumerateModes);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Internal display mode probe failed", ex);
-            return new DisplayModeSnapshot { Available = false };
+            return new();
         }
     }
+
+    internal static DisplayModeSnapshot ReadSnapshot(InternalDisplay display,
+        Func<string, DisplayModeOption?> readCurrent, Func<string, IReadOnlyList<DisplayModeOption>> enumerate)
+    {
+        string device = display.GdiDeviceName;
+        var current = string.IsNullOrWhiteSpace(device) ? null : readCurrent(device);
+        // A target signal can fill a missing reading but can never authorize a write.
+        var size = current is { Width: > 0, Height: > 0 } ? current : display.Signal;
+        int rate = current is { RefreshRate: > 1 and <= 1000 } ? current.RefreshRate : display.Signal?.RefreshRate ?? 0;
+        IReadOnlyList<DisplayModeOption> modes = current is { Width: > 0, Height: > 0, RefreshRate: > 1 and <= 1000 }
+            ? enumerate(device) : [];
+        bool available = current is not null && modes.Contains(current);
+        return new DisplayModeSnapshot
+        {
+            Available = available,
+            DeviceName = available ? device : string.Empty,
+            DisplayName = display.FriendlyName,
+            Width = size?.Width ?? 0,
+            Height = size?.Height ?? 0,
+            RefreshRate = rate,
+            PreferredMode = display.PreferredMode,
+            Modes = available ? modes : [],
+        };
+    }
+
+    private static DisplayModeOption? ReadCurrentMode(string device)
+    {
+        var mode = new DEVMODEW { dmSize = (ushort)Marshal.SizeOf<DEVMODEW>() };
+        return EnumDisplaySettingsExW(device, EnumCurrentSettings, ref mode, 0) ? CurrentValues(mode) : null;
+    }
+
+    // DEVMODE frequencies 0 and 1 mean driver defaults, not actual refresh rates.
+    private static DisplayModeOption CurrentValues(DEVMODEW mode) => new(
+        (mode.dmFields & DmPelsWidth) != 0 ? (int)mode.dmPelsWidth : 0,
+        (mode.dmFields & DmPelsHeight) != 0 ? (int)mode.dmPelsHeight : 0,
+        (mode.dmFields & DmDisplayFrequency) != 0 && mode.dmDisplayFrequency is > 1 and <= 1000
+            ? (int)mode.dmDisplayFrequency : 0);
 
     /// <summary>
     /// Applies a resolution and refresh rate that was enumerated for the active internal panel.
@@ -83,7 +111,7 @@ public static class DisplayModeService
     public static bool TryApply(int width, int height, int refreshRate, out string error)
     {
         error = string.Empty;
-        if (width <= 0 || height <= 0 || refreshRate <= 0)
+        if (width <= 0 || height <= 0 || refreshRate is <= 1 or > 1000)
         {
             error = "invalid mode";
             return false;
@@ -91,8 +119,8 @@ public static class DisplayModeService
         if (AppEnvironment.IsSafeMode) return true;
         try
         {
-            var display = FindInternalDisplay();
-            if (display is null)
+            var display = FindInternalDisplay(activeOnly: true);
+            if (display is null || string.IsNullOrWhiteSpace(display.GdiDeviceName))
             {
                 error = "internal display unavailable";
                 return false;
@@ -104,7 +132,8 @@ public static class DisplayModeService
                 return false;
             }
             var mode = new DEVMODEW { dmSize = (ushort)Marshal.SizeOf<DEVMODEW>() };
-            if (!EnumDisplaySettingsExW(display.GdiDeviceName, EnumCurrentSettings, ref mode, 0))
+            if (!EnumDisplaySettingsExW(display.GdiDeviceName, EnumCurrentSettings, ref mode, 0) ||
+                !modes.Contains(CurrentValues(mode)))
             {
                 error = "current mode unavailable";
                 return false;
@@ -138,58 +167,138 @@ public static class DisplayModeService
         }
     }
 
-    private static InternalDisplay? FindInternalDisplay()
+    private static InternalDisplay? FindInternalDisplay(bool activeOnly)
     {
+        uint flags = activeOnly ? QdcOnlyActivePaths : QdcAllPaths;
         for (int attempt = 0; attempt < 4; attempt++)
         {
-            if (GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out uint pathCount, out uint modeCount) != 0)
-                return null;
-            if (pathCount == 0 || pathCount > 256 || modeCount > 4096) return null;
+            if (GetDisplayConfigBufferSizes(flags, out uint pathCount, out uint modeCount) != 0 ||
+                pathCount == 0 || pathCount > 256 || modeCount > 4096) return null;
             var paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
-            IntPtr modes = modeCount > 0
-                ? Marshal.AllocHGlobal((int)modeCount * DisplayConfigModeInfoSize)
-                : IntPtr.Zero;
-            try
+            var modes = new DISPLAYCONFIG_MODE_INFO[modeCount];
+            int result = QueryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (result == ErrorInsufficientBuffer) continue;
+            if (result != 0 || pathCount > paths.Length || modeCount > modes.Length) return null;
+            var candidates = new List<DisplayPath>();
+            for (int i = 0; i < pathCount; i++)
             {
-                uint returnedPaths = pathCount;
-                uint returnedModes = modeCount;
-                int result = QueryDisplayConfig(QdcOnlyActivePaths, ref returnedPaths, paths,
-                    ref returnedModes, modes, IntPtr.Zero);
-                if (result == ErrorInsufficientBuffer) continue;
-                if (result != 0) return null;
-                for (int i = 0; i < returnedPaths; i++)
-                {
-                    var path = paths[i];
-                    var target = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
-                    target.header.type = DisplayConfigDeviceInfoGetTargetName;
-                    target.header.size = (uint)Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>();
-                    target.header.adapterId = path.targetInfo.adapterId;
-                    target.header.id = path.targetInfo.id;
-                    if (DisplayConfigGetTargetName(ref target) != 0) continue;
-                    if (!IsInternalTarget(path.targetInfo.outputTechnology, target.flags)) continue;
-                    var source = new DISPLAYCONFIG_SOURCE_DEVICE_NAME();
-                    source.header.type = DisplayConfigDeviceInfoGetSourceName;
-                    source.header.size = (uint)Marshal.SizeOf<DISPLAYCONFIG_SOURCE_DEVICE_NAME>();
-                    source.header.adapterId = path.sourceInfo.adapterId;
-                    source.header.id = path.sourceInfo.id;
-                    if (DisplayConfigGetSourceName(ref source) != 0) continue;
-                    string gdiName = (source.viewGdiDeviceName ?? string.Empty).Trim('\0', ' ');
-                    if (string.IsNullOrWhiteSpace(gdiName)) continue;
-                    string friendly = (target.monitorFriendlyDeviceName ?? string.Empty).Trim('\0', ' ');
-                    return new InternalDisplay(gdiName, friendly);
-                }
+                var path = paths[i];
+                var target = path.targetInfo;
+                bool active = (path.flags & DisplayConfigPathActive) != 0;
+                candidates.Add(new DisplayPath(new(target.adapterId, target.id),
+                    new DisplayId(path.sourceInfo.adapterId, path.sourceInfo.id), active, target.targetAvailable != 0,
+                    DisplayRulesNative.IsInternalTarget(target.outputTechnology, 0),
+                    activeOnly && active ? ReadSignal(target, modes, modeCount) : null));
+            }
+            var panel = SelectPanel(candidates, activeOnly);
+            if (panel is null) return null;
+            var name = new DISPLAYCONFIG_TARGET_DEVICE_NAME
+            {
+                header = Header<DISPLAYCONFIG_TARGET_DEVICE_NAME>(DisplayConfigDeviceInfoGetTargetName, panel.Target),
+            };
+            // TARGET_DEVICE_NAME.flags describes EDID/name provenance. In particular bit 1
+            // means friendlyNameForced, NOT "internal". Never pass these bits as target flags.
+            if (DisplayConfigGetTargetName(ref name) != 0)
+            {
+                // The path already identifies an embedded connector. Keep its own
+                // readings, but do not resolve a GDI source without name validation.
+                return activeOnly ? new(string.Empty, string.Empty, panel.Signal)
+                    : new(string.Empty, string.Empty, PreferredMode: ReadPreferredMode(panel.Target));
+            }
+            if ((name.flags & FriendlyNameForced) != 0 || !DisplayRulesNative.IsInternalTarget(name.outputTechnology, 0))
                 return null;
-            }
-            finally
+            string friendly = PanelName(name.monitorFriendlyDeviceName, name.monitorDevicePath);
+            if (!activeOnly) return new(string.Empty, friendly, PreferredMode: ReadPreferredMode(panel.Target));
+
+            string device = string.Empty;
+            if (panel.Source is { } sourceId)
             {
-                if (modes != IntPtr.Zero) Marshal.FreeHGlobal(modes);
+                var source = new DISPLAYCONFIG_SOURCE_DEVICE_NAME
+                {
+                    header = Header<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(DisplayConfigDeviceInfoGetSourceName, sourceId),
+                };
+                if (DisplayConfigGetSourceName(ref source) == 0)
+                    device = (source.viewGdiDeviceName ?? string.Empty).Trim('\0', ' ');
             }
+            return new(device, friendly, panel.Signal);
         }
         return null;
     }
 
-    private static bool IsInternalTarget(uint outputTechnology, uint flags) =>
-        DisplayRulesNative.IsInternalTarget(outputTechnology, flags);
+    internal static DisplayPath? SelectPanel(IReadOnlyList<DisplayPath> paths, bool activeOnly)
+    {
+        // QDC_ALL_PATHS can repeat a target once per possible source. An active target
+        // in that pass means the topology changed or the active query was inconclusive.
+        if (!activeOnly && paths.Any(p => p.Embedded && p.Active)) return null;
+        var panels = paths.Where(p => p.Embedded && p.Present && p.Active == activeOnly)
+            .DistinctBy(p => p.Target).ToArray();
+        if (panels.Length != 1) return null;
+        var panel = panels[0];
+        if (!activeOnly) return panel with { Source = null, Signal = null };
+        if (paths.Count(p => p.Active && p.Target == panel.Target) != 1) return null;
+        // Clones share a desktop source. Only the panel's own target signal is safe to show.
+        return paths.Count(p => p.Active && p.Source == panel.Source) == 1
+            ? panel : panel with { Source = null };
+    }
+
+    internal static string PanelName(string? friendly, string? devicePath)
+    {
+        string name = (friendly ?? string.Empty).Trim('\0', ' ');
+        if (name.Length > 0) return name;
+        // When Windows omits the label, show only the monitor's PnP product code,
+        // never an instance identifier or the full device interface path.
+        const string prefix = @"\\?\DISPLAY#";
+        if (devicePath is null || !devicePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return string.Empty;
+        int end = devicePath.IndexOf('#', prefix.Length);
+        if (end != prefix.Length + 7) return string.Empty;
+        string code = devicePath[prefix.Length..end];
+        return code[..3].All(char.IsAsciiLetter) && code[3..].All(char.IsAsciiHexDigit) ? code : string.Empty;
+    }
+
+    private static DISPLAYCONFIG_DEVICE_INFO_HEADER Header<T>(uint type, DisplayId endpoint) where T : struct => new()
+    {
+        type = type,
+        size = (uint)Marshal.SizeOf<T>(),
+        adapterId = endpoint.Adapter,
+        id = endpoint.Id,
+    };
+
+    private static DisplayModeOption ReadSignal(DISPLAYCONFIG_PATH_TARGET_INFO target,
+        DISPLAYCONFIG_MODE_INFO[] modes, uint count)
+    {
+        int rate = RefreshHz(target.refreshRateNumerator, target.refreshRateDenominator);
+        if (target.modeInfoIdx < count)
+        {
+            var mode = modes[target.modeInfoIdx];
+            if (mode.infoType == DisplayConfigModeInfoTypeTarget && mode.id == target.id &&
+                mode.adapterId.Equals(target.adapterId))
+            {
+                var signal = mode.targetVideoSignalInfo;
+                if (rate == 0) rate = RefreshHz(signal.vSyncNumerator, signal.vSyncDenominator);
+                return new((int)signal.activeWidth, (int)signal.activeHeight, rate);
+            }
+        }
+        return new(0, 0, rate);
+    }
+
+    private static DisplayModeOption? ReadPreferredMode(DisplayId target)
+    {
+        var preferred = new DISPLAYCONFIG_TARGET_PREFERRED_MODE
+        {
+            header = Header<DISPLAYCONFIG_TARGET_PREFERRED_MODE>(DisplayConfigDeviceInfoGetTargetPreferredMode, target),
+        };
+        if (DisplayConfigGetTargetPreferredMode(ref preferred) != 0) return null;
+        var signal = preferred.targetVideoSignalInfo;
+        int rate = RefreshHz(signal.vSyncNumerator, signal.vSyncDenominator);
+        return new((int)preferred.width, (int)preferred.height, rate);
+    }
+
+    internal static int RefreshHz(uint numerator, uint denominator)
+    {
+        if (denominator == 0) return 0;
+        double rate = Math.Round((double)numerator / denominator);
+        return rate is > 1 and <= 1000 ? (int)rate : 0;
+    }
 
     private static List<DisplayModeOption> EnumerateModes(string deviceName)
     {
@@ -199,6 +308,7 @@ public static class DisplayModeService
         {
             dm.dmSize = (ushort)Marshal.SizeOf<DEVMODEW>();
             if (!EnumDisplaySettingsExW(deviceName, i, ref dm, 0)) break;
+            if (dm.dmDisplayFrequency <= 1) continue;
             candidates.Add(new DisplayRulesNative.ModeCandidate
             {
                 Width = (int)dm.dmPelsWidth,
@@ -236,10 +346,40 @@ public static class DisplayModeService
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct LUID
+    internal struct LUID
     {
         public uint LowPart;
         public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DISPLAYCONFIG_VIDEO_SIGNAL_INFO
+    {
+        public ulong pixelRate;
+        public uint hSyncNumerator, hSyncDenominator;
+        public uint vSyncNumerator, vSyncDenominator;
+        public uint activeWidth, activeHeight;
+        public uint totalWidth, totalHeight;
+        public uint videoStandard, scanLineOrdering;
+    }
+
+    // The 48-byte target mode is the largest member of DISPLAYCONFIG_MODE_INFO's
+    // union. Only interpret it after verifying the type, adapter LUID and target ID.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DISPLAYCONFIG_MODE_INFO
+    {
+        public uint infoType;
+        public uint id;
+        public LUID adapterId;
+        public DISPLAYCONFIG_VIDEO_SIGNAL_INFO targetVideoSignalInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DISPLAYCONFIG_TARGET_PREFERRED_MODE
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint width, height;
+        public DISPLAYCONFIG_VIDEO_SIGNAL_INFO targetVideoSignalInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -355,7 +495,10 @@ public static class DisplayModeService
     [DllImport("user32.dll")]
     private static extern int QueryDisplayConfig(uint flags, ref uint numPathArrayElements,
         [Out] DISPLAYCONFIG_PATH_INFO[] pathInfoArray, ref uint numModeInfoArrayElements,
-        IntPtr modeInfoArray, IntPtr currentTopologyId);
+        [Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray, IntPtr currentTopologyId);
+
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+    private static extern int DisplayConfigGetTargetPreferredMode(ref DISPLAYCONFIG_TARGET_PREFERRED_MODE preferredMode);
 
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
     private static extern int DisplayConfigGetTargetName(ref DISPLAYCONFIG_TARGET_DEVICE_NAME deviceName);

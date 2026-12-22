@@ -149,32 +149,44 @@
             <!-- Power mode, fan rule and Windows power mode: equal-width cards -->
             <controls:AdaptiveCardPanel x:Name="PowerRow" Spacing="{StaticResource CardSpacing}" MinColumnWidth="280" MaxColumns="3" StretchRows="True" SizeChanged="DashboardRow_SizeChanged" Margin="{StaticResource CardGap}" Visibility="Collapsed">
                 <Border x:Name="PowerModeCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
+                    <Grid VerticalAlignment="Top">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeTitle" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeDescription" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeNotice" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeSelector" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,2">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Sliders" />
-                            <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <TextBlock x:Name="PowerModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <ComboBox x:Name="PowerModeCombo" SelectionChanged="PowerModeCombo_SelectionChanged" />
-                    </StackPanel>
+                            <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <TextBlock x:Name="PowerModeDesc" Grid.Row="1" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <ComboBox x:Name="PowerModeCombo" Grid.Row="3" VerticalAlignment="Stretch" SelectionChanged="PowerModeCombo_SelectionChanged" />
+                    </Grid>
                 </Border>
 
                 <Border x:Name="FanRuleCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
+                    <Grid VerticalAlignment="Top">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeTitle" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeDescription" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeNotice" />
+                            <RowDefinition Height="Auto" SharedSizeGroup="ModeSelector" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,2">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Fan" />
-                            <TextBlock x:Name="FanRuleTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <TextBlock x:Name="FanRuleDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <TextBlock x:Name="FanRuleNotice" Style="{StaticResource CaptionTextStyle}"
+                            <TextBlock x:Name="FanRuleTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <TextBlock x:Name="FanRuleDesc" Grid.Row="1" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="FanRuleNotice" Grid.Row="2" Style="{StaticResource CaptionTextStyle}"
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,8" Visibility="Collapsed" />
-                        <Grid>
-                            <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
+                        <Grid Grid.Row="3">
+                            <ComboBox x:Name="FanModeCombo" VerticalAlignment="Stretch" SelectionChanged="FanModeCombo_SelectionChanged" />
                             <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,32,0"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource MetricLabelStyle}" />
                         </Grid>
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <Border x:Name="WinPowerCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
@@ -243,7 +255,32 @@
                             <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuDiscreteValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextWrapping="Wrap" />
                             </Grid>
-                            <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                            <Border x:Name="GpuActivityDivider">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource SectionDividerStyle}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Visibility, ElementName=GpuStatusGrid}" Value="Visible" />
+                                                    <Condition Binding="{Binding Visibility, ElementName=GpuActivityPanel}" Value="Visible" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <StackPanel x:Name="GpuActivityPanel" Visibility="Collapsed">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=GpuStatusGrid}" Value="Collapsed">
+                                                <Setter Property="Margin" Value="0,8,0,0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
                             <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
