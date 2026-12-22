@@ -137,7 +137,7 @@
                            ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
                 <ui:Button x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
                            Click="RestartGpuButton_Click" ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
-                <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" MinWidth="72" Margin="8,8,0,0" />
+                <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" Margin="8,8,0,0" />
             </WrapPanel>
         </Border>
     </Grid>

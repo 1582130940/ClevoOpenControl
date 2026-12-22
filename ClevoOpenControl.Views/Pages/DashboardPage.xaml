@@ -325,21 +325,23 @@
                                                Visibility="{Binding Visibility, ElementName=DisplayModeGrid}" />
                                     <Grid x:Name="DisplayModeGrid" Visibility="Collapsed">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.35*" />
-                                            <ColumnDefinition Width="8" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="8" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
-                                            <TextBlock x:Name="DisplayResolutionLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="DisplayResolutionCombo" SelectionChanged="DisplayResolutionCombo_SelectionChanged" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
-                                            <TextBlock x:Name="DisplayRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="DisplayRefreshCombo" SelectionChanged="DisplayRefreshCombo_SelectionChanged" />
-                                        </StackPanel>
-                                        <ui:Button x:Name="DisplayModeApplyButton" Grid.Column="4" Style="{StaticResource AppButtonStyle}"
+                                        <controls:AdaptiveCardPanel MaxColumns="2" MinColumnWidth="116" Spacing="8" StretchRows="True">
+                                            <StackPanel VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="DisplayResolutionLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                                                <ComboBox x:Name="DisplayResolutionCombo" AutomationProperties.LabeledBy="{Binding ElementName=DisplayResolutionLabel}"
+                                                          SelectionChanged="DisplayResolutionCombo_SelectionChanged" />
+                                            </StackPanel>
+                                            <StackPanel VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="DisplayRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                                                <ComboBox x:Name="DisplayRefreshCombo" AutomationProperties.LabeledBy="{Binding ElementName=DisplayRefreshLabel}"
+                                                          SelectionChanged="DisplayRefreshCombo_SelectionChanged" />
+                                            </StackPanel>
+                                        </controls:AdaptiveCardPanel>
+                                        <ui:Button x:Name="DisplayModeApplyButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}"
                                                    Appearance="Primary" VerticalAlignment="Bottom" Click="DisplayModeApplyButton_Click" />
                                     </Grid>
                                     <TextBlock x:Name="DisplayModeStatus" Style="{StaticResource CaptionTextStyle}"

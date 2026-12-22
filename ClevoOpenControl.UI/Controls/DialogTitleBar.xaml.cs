@@ -14,12 +14,9 @@ public partial class DialogTitleBar : UserControl
     public DialogTitleBar()
     {
         InitializeComponent();
-        Loaded += (_, _) =>
-        {
-            var loc = LocalizationService.Instance;
-            string tip = loc["Window.Close"];
-            CloseButton.ToolTip = tip == "Window.Close" ? "Close" : tip;
-        };
+        var loc = LocalizationService.Instance;
+        MinimizeButton.ToolTip = loc.TryGet("Window.Minimize", out var minimize) ? minimize : "Minimize";
+        CloseButton.ToolTip = loc.TryGet("Window.Close", out var close) ? close : "Close";
     }
 
     public string Title

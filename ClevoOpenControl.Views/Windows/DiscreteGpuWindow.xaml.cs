@@ -84,7 +84,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         SubtitleText.Text = loc["Gpu.Manage.Subtitle"];
         AdapterLabel.Text = loc["Gpu.Manage.Adapter"];
         ProcessTitle.Text = loc["Gpu.Manage.ProcessTitle"];
-        RefreshButton.Content = loc["Gpu.Manage.Refresh"];
+        RefreshButton.Content = loc["Common.Refresh"];
         AutoRefreshLabel.Text = loc["Gpu.Manage.AutoRefresh"];
         AutoRefreshToggle.ToolTip = loc["Gpu.Manage.AutoRefreshTip"];
         CloseSelectedButton.Content = string.Format(loc["Gpu.Manage.CloseSelected"], 0);

@@ -101,6 +101,18 @@ internal static class UiLightingTemperatureTests
             }
             if (!Shown(page.LightBarCard)) return;
             CheckCard(page.LightBarCard, page.LightBarSummary, page.LightBarPresetTitle);
+            Check(Equals(page.LightBarPresetApplyButton.Content, AppServices.Loc["Common.Apply"]) &&
+                page.LightBarPresetApplyButton.ActualWidth == 72 && page.LightBarPresetCombo.ActualHeight == 32 &&
+                Math.Abs(Bottom(page.LightBarPresetCombo) - Bottom(page.LightBarPresetApplyButton)) <= 1,
+                "Light bar preset selection and Apply are not aligned");
+            if (Shown(page.SleepTimerCard))
+                Check(new[] { page.SleepHoursBox, page.SleepMinutesBox, page.SleepSecondsBox }.All(box =>
+                    box.ActualWidth == 72 && box.ActualHeight == 32 && Math.Abs(Top(box) - Top(page.SleepApplyButton)) <= 1) &&
+                    page.SleepSecondsLabel.TranslatePoint(new Point(page.SleepSecondsLabel.ActualWidth, 0), page.SleepApplyButton).X <= -6,
+                    "Sleep inputs overlap Apply or differ in size");
+            Check(new[] { page.LightBarOffButton, page.LightBarRestoreButton, page.LightBarResetButton }.All(button =>
+                button.ActualHeight == 32 && Math.Abs(button.ActualWidth - page.LightBarOffButton.ActualWidth) <= 1),
+                "Light bar actions should use equal sizes even for longer translations");
             Gap(page.LightBarPresetCombo, page.LightBarBrightnessLabel);
             Gap(page.LightBarBrightnessSlider, page.LightBarEffectTitle);
             Gap(page.LightBarSpeedSlider, page.LightBarEffectTitle);

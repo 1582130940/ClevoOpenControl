@@ -9,13 +9,13 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,12,0">
+        <DockPanel Grid.Column="0" VerticalAlignment="Center" Margin="16,0,12,0">
             <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="18" Height="18"
                    Margin="0,0,8,0" VerticalAlignment="Center"
                    RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
-            <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold"
+            <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-        </StackPanel>
+        </DockPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE921;"
                     Click="MinimizeButton_Click" FocusVisualStyle="{x:Null}" Visibility="Collapsed" />

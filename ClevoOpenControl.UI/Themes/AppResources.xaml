@@ -26,8 +26,8 @@
                 <Setter Property="Width" Value="28" />
                 <Setter Property="Height" Value="28" />
                 <Setter Property="Padding" Value="0" />
-                <Setter Property="FontFamily" Value="{StaticResource IconFontFamily}" />
-                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
@@ -38,7 +38,8 @@
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                     CornerRadius="{DynamicResource ControlCornerRadius}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFontFamily}" FontSize="14"
+                                           Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
@@ -158,6 +159,7 @@
             <Style x:Key="ModeButtonStyle" TargetType="RadioButton">
                 <Setter Property="Margin" Value="0,0,6,6" />
                 <Setter Property="Padding" Value="8,5" />
+                <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="FontSize" Value="12.5" />
@@ -291,7 +293,7 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="10,6" />
-                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="CaretBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -327,11 +329,10 @@
                 </Setter>
             </Style>
 
-            <!-- Compact numeric field: 54x28 with larger centered digits for readability. -->
+            <!-- Standard numeric editor. Dense tables and color channels size their own columns. -->
             <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                <Setter Property="Width" Value="54" />
-                <Setter Property="Height" Value="28" />
-                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Width" Value="{StaticResource NumericFieldWidth}" />
+                <Setter Property="Height" Value="{StaticResource ControlHeight}" />
                 <Setter Property="Padding" Value="2,0" />
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="FontWeight" Value="SemiBold" />
@@ -422,7 +423,7 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="10,0,30,0" />
-                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -470,13 +471,18 @@
                                         <Border.Effect>
                                             <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" />
                                         </Border.Effect>
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        <!-- Pixel scrolling keeps the last row flush even at a fractional item height. -->
+                                        <ScrollViewer x:Name="DropDownScrollViewer" CanContentScroll="False"
+                                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter x:Name="DropDownItemsPresenter" KeyboardNavigation.DirectionalNavigation="Contained" />
                                         </ScrollViewer>
                                     </Border>
                                 </Popup>
                             </Grid>
                             <ControlTemplate.Triggers>
+                                <Trigger SourceName="DropDownScrollViewer" Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+                                    <Setter TargetName="DropDownItemsPresenter" Property="Margin" Value="0,0,10,0" />
+                                </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
                                 </Trigger>

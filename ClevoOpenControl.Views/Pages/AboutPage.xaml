@@ -26,28 +26,28 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="ProjectDescText" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,12" />
-                    <WrapPanel Margin="0,0,0,-6">
-                        <ui:Button x:Name="GitHubButton" Style="{StaticResource CompactAppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6">
+                    <WrapPanel Margin="0,0,0,-8">
+                        <ui:Button x:Name="GitHubButton" Style="{StaticResource CompactAppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Code" />
                             </ui:Button.Icon>
                         </ui:Button>
-                        <ui:Button x:Name="IssuesButton" Style="{StaticResource CompactAppButtonStyle}" Click="IssuesButton_Click" Margin="0,0,8,6">
+                        <ui:Button x:Name="IssuesButton" Style="{StaticResource CompactAppButtonStyle}" Click="IssuesButton_Click" Margin="0,0,8,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Comment" />
                             </ui:Button.Icon>
                         </ui:Button>
-                        <ui:Button x:Name="FaqButton" Style="{StaticResource CompactAppButtonStyle}" Click="FaqButton_Click" Margin="0,0,8,6">
+                        <ui:Button x:Name="FaqButton" Style="{StaticResource CompactAppButtonStyle}" Click="FaqButton_Click" Margin="0,0,8,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Question" />
                             </ui:Button.Icon>
                         </ui:Button>
-                        <ui:Button x:Name="SponsorButton" Style="{StaticResource CompactAppButtonStyle}" Click="SponsorButton_Click" Margin="0,0,8,6">
+                        <ui:Button x:Name="SponsorButton" Style="{StaticResource CompactAppButtonStyle}" Click="SponsorButton_Click" Margin="0,0,8,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Heart" />
                             </ui:Button.Icon>
                         </ui:Button>
-                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource CompactAppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,6">
+                        <ui:Button x:Name="ChangelogButton" Style="{StaticResource CompactAppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,8">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="History" />
                             </ui:Button.Icon>
@@ -104,28 +104,28 @@
                         </StackPanel>
                         <TextBlock x:Name="OpenSourceDesc" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
                         <WrapPanel>
-                            <ui:Button x:Name="LicenseButton" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,6,6">
+                            <ui:Button x:Name="LicenseButton" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,8,8">
                                 <ui:Button.Icon>
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="License" />
                                 </ui:Button.Icon>
                             </ui:Button>
-                            <ui:Button x:Name="ThirdPartyButton" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,6,6">
+                            <ui:Button x:Name="ThirdPartyButton" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,8,8">
                                 <ui:Button.Icon>
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Document" />
                                 </ui:Button.Icon>
                             </ui:Button>
-                            <ui:Button x:Name="UpstreamButton" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,6,6">
+                            <ui:Button x:Name="UpstreamButton" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,8,8">
                                 <ui:Button.Icon>
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
                                 </ui:Button.Icon>
                             </ui:Button>
-                            <ui:Button x:Name="CcReferenceButton" Style="{StaticResource CompactAppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,6">
+                            <ui:Button x:Name="CcReferenceButton" Style="{StaticResource CompactAppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,8">
                                 <ui:Button.Icon>
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Book" />
                                 </ui:Button.Icon>
                             </ui:Button>
                         </WrapPanel>
-                        <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock x:Name="DisclaimerText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

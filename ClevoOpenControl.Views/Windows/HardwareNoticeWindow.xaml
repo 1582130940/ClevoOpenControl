@@ -53,7 +53,7 @@
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
-                <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72"
+                <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
                            Click="OkButton_Click" />
             </StackPanel>
         </Border>

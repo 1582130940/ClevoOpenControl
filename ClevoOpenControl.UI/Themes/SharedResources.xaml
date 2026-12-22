@@ -12,6 +12,16 @@
             <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
             <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
+            <sys:Double x:Key="ControlHeight">32</sys:Double>
+            <sys:Double x:Key="ActionMinWidth">72</sys:Double>
+            <sys:Double x:Key="NumericFieldWidth">72</sys:Double>
+
+            <!-- Tooltip text must never inherit the font used to draw a glyph. -->
+            <Style TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                <Setter Property="FontSize" Value="12.5" />
+            </Style>
+
             <!-- Typography scale: Card 14 / Body 13 / Label-Value 12.5 / Caption 11.5 -->
 
             <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
@@ -157,16 +167,16 @@
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="FontFamily" Value="{StaticResource IconFontFamily}" />
-                <Setter Property="FontSize" Value="10" />
+                <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="Cursor" Value="Arrow" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFontFamily}" FontSize="10"
+                                           Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
@@ -186,8 +196,8 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFontFamily}" FontSize="10"
+                                           Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
@@ -208,8 +218,11 @@
             <Style x:Key="AppButtonStyle" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource {x:Type ui:Button}}">
                 <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
                 <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="MinHeight" Value="32" />
-                <Setter Property="Padding" Value="12,1" />
+                <Setter Property="MinWidth" Value="{StaticResource ActionMinWidth}" />
+                <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Padding" Value="9,2" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -217,32 +230,31 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="{x:Type ui:Button}">
                             <Border x:Name="ContentBorder"
-                                    Width="{TemplateBinding Width}" Height="{TemplateBinding Height}"
-                                    MinWidth="{TemplateBinding MinWidth}" MinHeight="{TemplateBinding MinHeight}"
-                                    HorizontalAlignment="{TemplateBinding HorizontalAlignment}"
-                                    VerticalAlignment="{TemplateBinding VerticalAlignment}"
+                                    Padding="{TemplateBinding Padding}"
                                     Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     SnapsToDevicePixels="True">
-                                <StackPanel Orientation="Horizontal"
-                                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                            Margin="{TemplateBinding Padding}">
+                                <Grid HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
                                     <ContentPresenter x:Name="ControlIcon"
                                                       Content="{TemplateBinding Icon}"
                                                       VerticalAlignment="Center"
                                                       Focusable="False"
                                                       Margin="0,0,8,0"
                                                       TextElement.Foreground="{TemplateBinding Foreground}" />
-                                    <ContentPresenter x:Name="ContentPresenter"
+                                    <ContentPresenter x:Name="ContentPresenter" Grid.Column="1"
                                                       Content="{TemplateBinding Content}"
                                                       ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                      RecognizesAccessKey="True"
+                                                      RecognizesAccessKey="True" TextBlock.TextAlignment="Center"
                                                       VerticalAlignment="Center"
                                                       TextElement.Foreground="{TemplateBinding Foreground}" />
-                                </StackPanel>
+                                </Grid>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="Icon" Value="{x:Null}">
@@ -317,9 +329,7 @@
 
             <!-- Compact inline action button for dense button rows. -->
             <Style x:Key="CompactAppButtonStyle" TargetType="{x:Type ui:Button}" BasedOn="{StaticResource AppButtonStyle}">
-                <Setter Property="Padding" Value="8,1" />
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Padding" Value="8,2" />
             </Style>
 
 </ResourceDictionary>

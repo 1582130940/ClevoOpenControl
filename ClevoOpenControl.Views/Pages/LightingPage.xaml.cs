@@ -936,7 +936,7 @@ public partial class LightingPage : UserControl
         SleepHoursLabel.Text = loc["Lighting.SleepTimer.Hours"];
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
         SleepSecondsLabel.Text = loc["Lighting.SleepTimer.Seconds"];
-        SleepApplyButton.Content = loc["Lighting.SleepTimer.Apply"];
+        SleepApplyButton.Content = loc["Common.Apply"];
         LightBarTitle.Text = loc["Lighting.LightBar"];
         LightBarEffectTitle.Text = loc["Lighting.Effect"];
         LightBarBrightnessLabel.Text = loc["Lighting.Brightness"];
@@ -944,7 +944,7 @@ public partial class LightingPage : UserControl
         LightBarColorLabel.Text = loc["Lighting.Color"];
         LightBarColorHint.Text = loc["Lighting.LightBar.PaletteNote"];
         LightBarPresetTitle.Text = loc["Lighting.LightBar.Preset"];
-        LightBarPresetApplyButton.Content = loc["Lighting.LightBar.PresetApply"];
+        LightBarPresetApplyButton.Content = loc["Common.Apply"];
         LightBarOffButton.Content = loc["Lighting.TurnOff"];
         LightBarRestoreButton.Content = loc["Lighting.RestoreLast"];
         LightBarResetButton.Content = loc["Lighting.Reset"];

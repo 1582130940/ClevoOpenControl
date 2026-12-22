@@ -13,7 +13,7 @@
             <local:HueSlider x:Name="HueBar" Grid.Column="1" Width="24" Height="124" Orientation="Vertical" Margin="8,0,0,0" />
             <UniformGrid x:Name="PresetPanel" Grid.Column="2" Columns="4" Margin="12,0,0,0" VerticalAlignment="Center" />
         </Grid>
-        <Grid Margin="0,10,0,0">
+        <Grid Margin="0,10,0,0" MaxWidth="404">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="8" />
@@ -21,7 +21,7 @@
                 <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="8" />
-                <ColumnDefinition Width="1.35*" />
+                <ColumnDefinition Width="1.35*" MinWidth="84" />
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -29,19 +29,19 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="R" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
-            <TextBlock Grid.Row="0" Grid.Column="2" Text="G" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
-            <TextBlock Grid.Row="0" Grid.Column="4" Text="B" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
-            <TextBlock Grid.Row="0" Grid.Column="6" Text="HEX" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,5" />
-            <TextBox x:Name="RBox" Grid.Row="1" Grid.Column="0" Style="{StaticResource NumericBoxStyle}" Width="Auto" HorizontalAlignment="Stretch" MaxLength="3"
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="R" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Text="G" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
+            <TextBlock Grid.Row="0" Grid.Column="4" Text="B" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
+            <TextBlock Grid.Row="0" Grid.Column="6" Text="HEX" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
+            <TextBox x:Name="RBox" Grid.Row="1" Grid.Column="0" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="GBox" Grid.Row="1" Grid.Column="2" Style="{StaticResource NumericBoxStyle}" Width="Auto" HorizontalAlignment="Stretch" MaxLength="3"
+            <TextBox x:Name="GBox" Grid.Row="1" Grid.Column="2" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="BBox" Grid.Row="1" Grid.Column="4" Style="{StaticResource NumericBoxStyle}" Width="Auto" HorizontalAlignment="Stretch" MaxLength="3"
+            <TextBox x:Name="BBox" Grid.Row="1" Grid.Column="4" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="HexBox" Grid.Row="1" Grid.Column="6" Style="{StaticResource NumericBoxStyle}" Width="Auto" HorizontalAlignment="Stretch" MaxLength="7"
+            <TextBox x:Name="HexBox" Grid.Row="1" Grid.Column="6" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="96" MaxLength="7"
                      CharacterCasing="Upper" TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" KeyDown="Box_KeyDown" />
-            <Border x:Name="PreviewSwatch" Grid.Row="0" Grid.RowSpan="2" Grid.Column="8" Width="30" Height="30"
+            <Border x:Name="PreviewSwatch" Grid.Row="0" Grid.RowSpan="2" Grid.Column="8" Width="{StaticResource ControlHeight}" Height="{StaticResource ControlHeight}"
                     CornerRadius="{DynamicResource ControlCornerRadius}"
                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                     VerticalAlignment="Bottom" Background="#0000FF" />

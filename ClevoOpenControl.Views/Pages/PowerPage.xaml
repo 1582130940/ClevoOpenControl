@@ -17,11 +17,6 @@
             <Setter Property="FontSize" Value="15" />
             <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
-        <Style x:Key="LimitBox" TargetType="TextBox" BasedOn="{StaticResource NumericBoxStyle}">
-            <Setter Property="Width" Value="Auto" />
-            <Setter Property="MaxWidth" Value="80" />
-            <Setter Property="Height" Value="30" />
-        </Style>
         <Style x:Key="LimitHint" TargetType="TextBlock" BasedOn="{StaticResource PowerLabel}">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
@@ -112,7 +107,7 @@
                         <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,6">
-                                    <ui:Button x:Name="PlRefreshButton" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}" Click="PlRefreshButton_Click" />
+                                    <ui:Button x:Name="PlRefreshButton" DockPanel.Dock="Right" Style="{StaticResource AppButtonStyle}" Click="PlRefreshButton_Click" />
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gauge" />
                                     <TextBlock x:Name="PowerStatusTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
@@ -207,22 +202,22 @@
                                     <TextBlock x:Name="Pl1TimeInputLabel" Grid.Column="2" Style="{StaticResource PowerLabel}" Margin="0,0,0,5"
                                                Text="{Binding Text, ElementName=Pl1TimeLabel}" />
                                     <Grid Grid.Row="1" Grid.Column="0" Margin="4,0">
-                                        <TextBox x:Name="Pl1Box" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LimitBox}" IsEnabled="False" TextChanged="PlInput_TextChanged"
+                                        <TextBox x:Name="Pl1Box" ToolTipService.ShowOnDisabled="True" Style="{StaticResource NumericBoxStyle}" IsEnabled="False" TextChanged="PlInput_TextChanged"
                                                  AutomationProperties.LabeledBy="{Binding ElementName=Pl1InputLabel}" />
                                         <TextBlock x:Name="Pl1Hint" Style="{StaticResource LimitHint}" DataContext="{Binding ElementName=Pl1Box}" />
                                     </Grid>
                                     <Grid Grid.Row="1" Grid.Column="1" Margin="4,0">
-                                        <TextBox x:Name="Pl2Box" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LimitBox}" IsEnabled="False" TextChanged="PlInput_TextChanged"
+                                        <TextBox x:Name="Pl2Box" ToolTipService.ShowOnDisabled="True" Style="{StaticResource NumericBoxStyle}" IsEnabled="False" TextChanged="PlInput_TextChanged"
                                                  AutomationProperties.LabeledBy="{Binding ElementName=Pl2InputLabel}" />
                                         <TextBlock x:Name="Pl2Hint" Style="{StaticResource LimitHint}" DataContext="{Binding ElementName=Pl2Box}" />
                                     </Grid>
                                     <Grid Grid.Row="1" Grid.Column="2" Margin="4,0">
-                                        <TextBox x:Name="Pl1TimeBox" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LimitBox}" IsEnabled="False" TextChanged="PlInput_TextChanged"
+                                        <TextBox x:Name="Pl1TimeBox" ToolTipService.ShowOnDisabled="True" Style="{StaticResource NumericBoxStyle}" IsEnabled="False" TextChanged="PlInput_TextChanged"
                                                  AutomationProperties.LabeledBy="{Binding ElementName=Pl1TimeInputLabel}" />
                                         <TextBlock x:Name="Pl1TimeHint" Style="{StaticResource LimitHint}" DataContext="{Binding ElementName=Pl1TimeBox}" />
                                     </Grid>
-                                    <ui:Button x:Name="PlApplyButton" Grid.Row="1" Grid.Column="3" Margin="10,0,0,0" Height="30"
-                                               Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary" VerticalAlignment="Center"
+                                    <ui:Button x:Name="PlApplyButton" Grid.Row="1" Grid.Column="3" Margin="10,0,0,0"
+                                               Style="{StaticResource AppButtonStyle}" Appearance="Primary" VerticalAlignment="Center"
                                                ToolTipService.ShowOnDisabled="True" IsEnabled="False" Click="PlApplyButton_Click" />
                                 </Grid>
                             </StackPanel>
@@ -231,7 +226,7 @@
                     <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <ui:Button x:Name="PolicyRefreshButton" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}" Click="PolicyRefreshButton_Click" />
+                                <ui:Button x:Name="PolicyRefreshButton" DockPanel.Dock="Right" Style="{StaticResource AppButtonStyle}" Click="PolicyRefreshButton_Click" />
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Cpu" />
                                 <TextBlock x:Name="CpuFeatureTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
@@ -249,7 +244,7 @@
                             <Border x:Name="CpuFeatureFirstDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                             <StackPanel x:Name="EppRow" Visibility="Collapsed">
                                 <DockPanel>
-                                    <ui:Button x:Name="EppApplyButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource CompactAppButtonStyle}"
+                                    <ui:Button x:Name="EppApplyButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                                Appearance="Primary" IsEnabled="False" Click="PolicyApply_Click" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="EppTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
@@ -261,7 +256,7 @@
                             <Border x:Name="FrequencyDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                             <StackPanel x:Name="MaxFreqSection" Visibility="Collapsed">
                                 <DockPanel>
-                                    <ui:Button x:Name="MaxFreqApplyButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource CompactAppButtonStyle}"
+                                    <ui:Button x:Name="MaxFreqApplyButton" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                                Appearance="Primary" IsEnabled="False" Click="PolicyApply_Click" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MaxFreqTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
@@ -313,7 +308,7 @@
                     <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <ui:Button x:Name="GpuRefreshButton" DockPanel.Dock="Right" Style="{StaticResource CompactAppButtonStyle}" Click="GpuRefreshButton_Click" />
+                                <ui:Button x:Name="GpuRefreshButton" DockPanel.Dock="Right" Style="{StaticResource AppButtonStyle}" Click="GpuRefreshButton_Click" />
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
                                 <TextBlock x:Name="GpuLimitTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
@@ -340,8 +335,8 @@
                                 <TextBlock Grid.Column="2" Text="W" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="4,0,0,0" />
                             </Grid>
                             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                                <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource CompactAppButtonStyle}" Click="GpuDefaultButton_Click" Margin="0,0,8,0" />
-                                <ui:Button x:Name="GpuApplyButton" Style="{StaticResource CompactAppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" />
+                                <ui:Button x:Name="GpuDefaultButton" Style="{StaticResource AppButtonStyle}" Click="GpuDefaultButton_Click" Margin="0,0,8,0" />
+                                <ui:Button x:Name="GpuApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="GpuApplyButton_Click" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

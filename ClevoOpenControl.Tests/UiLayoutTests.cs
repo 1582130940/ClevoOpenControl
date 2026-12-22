@@ -88,8 +88,10 @@ internal static class UiLayoutTests
             Column(page.PkgPowerLabel, page.PkgPowerValue);
             Column(page.GpuPowerLabel, page.GpuPowerValue);
             Column(page.TotalPowerLabel, page.TotalPowerValue);
-            Check(page.Pl1Box.ActualHeight == page.Pl2Box.ActualHeight && page.Pl1Box.ActualHeight == page.Pl1TimeBox.ActualHeight &&
-                Math.Abs(page.Pl1Box.ActualWidth - page.Pl1TimeBox.ActualWidth) <= 1 && page.Pl1TimeBox.TextAlignment == TextAlignment.Center &&
+            Check(new[] { page.Pl1Box, page.Pl2Box, page.Pl1TimeBox, page.GpuLimitBox }.All(box =>
+                    box.ActualWidth == 72 && box.ActualHeight == 32 && box.TextAlignment == TextAlignment.Center) &&
+                new[] { page.PlRefreshButton, page.PlApplyButton, page.GpuRefreshButton, page.GpuApplyButton }.All(button =>
+                    button.ActualWidth is >= 72 and <= 73 && button.ActualHeight == 32) &&
                 Math.Abs(Center(page.Pl1Box).Y - Center(page.Pl1TimeBox).Y) <= 1, "Uneven PL editor row");
             Check(page.LivePl2TimeValue.Text == "2 ms" && page.LivePl4Value.Text == "240 W" &&
                 Center(page.LivePl4Row).Y - Center(page.LivePl2TimeRow).Y >= page.LivePl2TimeValue.ActualHeight - 1 &&
@@ -242,6 +244,13 @@ internal static class UiLayoutTests
             Layout(page, 932);
             Check(page.OpenUpdateButton.IsEnabled && page.CheckUpdateButton.IsEnabled && page.UpdateIntervalCombo.IsEnabled == automatic,
                 "Update scheduling must not gate manual actions");
+            foreach (var (left, right) in new[] { (page.SetupHelperButton, page.OpenInstallButton),
+                (page.OpenLogsButton, page.ExportDiagnosticsButton), (page.CheckUpdateButton, page.OpenUpdateButton) })
+            {
+                var gap = right.TranslatePoint(new Point(), left).X - left.ActualWidth;
+                Check(left.ActualHeight == 32 && right.ActualHeight == 32 && Math.Abs(left.ActualWidth - right.ActualWidth) <= 1 &&
+                    Math.Abs(gap - 8) <= 1, $"Uneven Settings actions: {left.Name} {left.RenderSize}, {right.Name} {right.RenderSize}, gap {gap}");
+            }
             Check(Equals(page.OpenInstallButton.ToolTip, AppEnvironment.InstallDirectory) &&
                 Equals(page.OpenUpdateButton.ToolTip, AppEnvironment.ReleaseUrl), "Unexpected installation or release target");
         }

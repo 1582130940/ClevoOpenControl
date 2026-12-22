@@ -601,7 +601,7 @@ public partial class BatteryPage : UserControl
         RbCustomDesc.Text = loc["Battery.Mode.Custom.Desc"];
         CustomStartLabel.Text = loc["Battery.CustomStart"];
         CustomStopLabel.Text = loc["Battery.CustomStop"];
-        ChargeApplyButton.Content = loc["Battery.Apply"];
+        ChargeApplyButton.Content = loc["Common.Apply"];
         BatteryTrendTitle.Text = loc["Trend.TitleBattery"];
         BatteryTrendToggleLabel.Text = loc["Trend.Show"];
         TrendBatteryLevelLegend.Text = loc["Trend.BatteryLevel"];

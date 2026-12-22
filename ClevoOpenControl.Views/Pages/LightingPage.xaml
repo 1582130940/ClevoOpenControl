@@ -6,7 +6,6 @@
     <UserControl.Resources>
         <Thickness x:Key="LightingGroupGap">0,16,0,0</Thickness>
         <Thickness x:Key="LightingHeadingGap">0,16,0,8</Thickness>
-        <Thickness x:Key="LightingActionGap">0,16,0,-8</Thickness>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
@@ -85,7 +84,7 @@
                                         <TextBlock x:Name="ZoneEditTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
                                     <WrapPanel x:Name="ZoneSwatchesPanel" />
-                                    <ui:Button x:Name="ZoneFillAllButton" Style="{StaticResource AppButtonStyle}" Click="ZoneFillAllButton_Click" Margin="0,4,0,0" />
+                                    <ui:Button x:Name="ZoneFillAllButton" HorizontalAlignment="Left" Style="{StaticResource AppButtonStyle}" Click="ZoneFillAllButton_Click" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="PerKeyPanel" Visibility="Collapsed" Margin="{StaticResource LightingGroupGap}" Padding="12,10"
@@ -111,11 +110,11 @@
                                 </StackPanel>
                                 <ContentControl x:Name="KeyboardColorPickerHost" HorizontalContentAlignment="Stretch" Focusable="False" />
                             </StackPanel>
-                            <WrapPanel Margin="{StaticResource LightingActionGap}">
-                                <ui:Button x:Name="KeyboardOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,8" />
-                                <ui:Button x:Name="KeyboardRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,8" ToolTipService.ShowOnDisabled="True" />
-                                <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,0,8" />
-                            </WrapPanel>
+                            <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
+                                <ui:Button x:Name="KeyboardOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardOffButton_Click" Margin="0,0,8,0" />
+                                <ui:Button x:Name="KeyboardRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="KeyboardRestoreButton_Click" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True" />
+                                <ui:Button x:Name="KeyboardResetButton" Style="{StaticResource AppButtonStyle}" Click="KeyboardResetButton_Click" Margin="0,0,8,0" />
+                            </UniformGrid>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -154,7 +153,7 @@
                                         <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Bookmark" />
                                         <TextBlock x:Name="LightBarPresetTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <ComboBox x:Name="LightBarPresetCombo" />
+                                    <ComboBox x:Name="LightBarPresetCombo" AutomationProperties.LabeledBy="{Binding ElementName=LightBarPresetTitle}" />
                                 </StackPanel>
                                 <ui:Button x:Name="LightBarPresetApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="LightBarPresetApplyButton_Click" VerticalAlignment="Bottom" Margin="8,0,0,0" />
                             </Grid>
@@ -196,11 +195,11 @@
                                 <TextBlock x:Name="LightBarColorHint" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
                             <WrapPanel x:Name="LightBarPalettePanel" Visibility="Collapsed" />
-                            <WrapPanel Margin="{StaticResource LightingActionGap}">
-                                <ui:Button x:Name="LightBarOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,8" />
-                                <ui:Button x:Name="LightBarRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,8" ToolTipService.ShowOnDisabled="True" />
-                                <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,0,8" />
-                            </WrapPanel>
+                            <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
+                                <ui:Button x:Name="LightBarOffButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,0" />
+                                <ui:Button x:Name="LightBarRestoreButton" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True" />
+                                <ui:Button x:Name="LightBarResetButton" Style="{StaticResource AppButtonStyle}" Click="LightBarResetButton_Click" Margin="0,0,8,0" />
+                            </UniformGrid>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -226,11 +225,11 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,8,0" MaxLength="2" />
+                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
                                 <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             </StackPanel>
                             <ui:Button x:Name="SleepApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" Margin="12,0,0,0" />

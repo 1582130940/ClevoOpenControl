@@ -40,6 +40,7 @@ public partial class App : Application
         }
         catch { }
 
+        LocalizationService.Instance.ApplyPreference(SetupText.Language);
         var window = new SetupWindow(options);
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;

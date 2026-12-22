@@ -50,8 +50,8 @@
             </Border>
         </ScrollViewer>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" MinWidth="72" Click="CancelButton_Click" />
-            <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" MinWidth="72" Margin="8,0,0,0" Click="OkButton_Click" />
+            <ui:Button x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" Click="CancelButton_Click" />
+            <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Margin="8,0,0,0" Click="OkButton_Click" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>
