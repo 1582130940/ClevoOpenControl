@@ -5,6 +5,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
@@ -108,6 +109,8 @@ public partial class SystemInfoWindow : FluentWindow
             {
                 Text = label,
                 FontSize = 12.5,
+                MaxWidth = 140,
+                TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 0, 12, 0),
             };
@@ -128,6 +131,7 @@ public partial class SystemInfoWindow : FluentWindow
             sb.AppendLine($"{label}: {value}");
         }
         _formattedText = sb.ToString();
+        CopyButton.IsEnabled = _formattedText.Length > 0;
     }
 
     private static string FormatOsVersion(SystemInfoSnapshot info, LocalizationService loc)
@@ -187,11 +191,7 @@ public partial class SystemInfoWindow : FluentWindow
 
     public void ShowForOwner(Window? owner)
     {
-        if (owner is { IsVisible: true })
-        {
-            Owner = owner;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
+        DialogPlacement.Prepare(this, owner);
         Show();
         Activate();
     }

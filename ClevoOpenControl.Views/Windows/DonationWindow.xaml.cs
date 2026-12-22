@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Windows;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
 using FluentWindow = Wpf.Ui.Controls.FluentWindow;
@@ -22,11 +23,7 @@ public partial class DonationWindow : FluentWindow
 
     public void ShowForOwner(Window? owner)
     {
-        if (owner is { IsVisible: true })
-        {
-            Owner = owner;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        }
+        DialogPlacement.Prepare(this, owner);
         Show();
         Activate();
     }
