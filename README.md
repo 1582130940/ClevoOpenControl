@@ -99,7 +99,7 @@ These previews use simulated devices and readings. Available controls vary by mo
 - **Temperature** — CPU package temperature plus per-core readings and PCH temperature on Intel CPUs, GPU core and
   memory temperatures, memory module temperatures on Intel SMBus systems, and disk temperatures; unsupported cards
   and sensors are hidden and unreadable sensors show N/A. Core columns adjust to the card width and the package value
-  aligns with the value column. The PCH card shows the board model when the firmware reports a valid name.
+  aligns with the value column. The PCH card shows the board model as reported by firmware, including nonempty OEM placeholders.
   The trend chart switches between 15 minutes, 1 hour and 3 hours.
 - **GPU activity** — the GPU switch card shows GPU activity in every graphics mode and opens a GPU management
   dialog. It lists apps using each present GPU (integrated or discrete) from Windows GPU Engine counters plus
@@ -115,9 +115,10 @@ These previews use simulated devices and readings. Available controls vary by mo
   no writable table, software curves run only with active control in Custom mode. An incomplete table is different:
   COC keeps saved curves and blocks editing and active control until it can read the table. Fan offset, Turbo and
   Noiseless depend on firmware support. If Max or MAX-Q cannot be confirmed, COC can request full duty via `0xC1`.
-  If Cooling shows a saved Custom selection but no firmware confirmation, edits stay local. Save any edits,
-  then choose **Recheck and apply**. COC checks the current power profile and live fan mode before applying
-  the curve. An enabled active control switch is a preference, not proof that COC has taken control.
+  To use an already selected **Custom** or **Max** mode marked as saved, choose **Apply** beside the mode.
+  On machines that consistently return a zero mode bitmap, selecting Custom with active control enabled can
+  run a software curve instead of writing the firmware table. **Software curve running** appears only after
+  duty feedback matches on every controlled fan. Check the RPM and duty readings above the mode selector.
   A successful command is not a measured RPM. If release fails, check the fans and retry Auto in Cooling.
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
@@ -125,9 +126,10 @@ These previews use simulated devices and readings. Available controls vary by mo
 - **Performance** — compare three sources in the power limits card. DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
   Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
-  1–330 W with PL1 ≤ PL2. Keep the saved PL1 time or select a preset from 1 to 128 seconds. PL2 time and PL4 are read-only.
-  Gray hints in empty PL fields show a firmware or register reading, or the allowed range. They are not saved.
-  NVIDIA power limits use the range reported by the driver. Requested and enforced limits can differ.
+  1–330 W with PL1 ≤ PL2. Enter a supported PL1 time in seconds (for example, `96`) or leave it blank to keep
+  the saved time. Hover over the input for accepted values. Gray hints are not saved. PL2 time and the PL4
+  peak limit in watts are read-only. NVIDIA's requested limit appears only when the driver reports it;
+  it can differ from the enforced limit.
   Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
   On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
@@ -214,8 +216,8 @@ These previews use simulated devices and readings. Available controls vary by mo
   A single core class appears as **Processor**. Physical core counts come from Windows. The maximum shown is
   a detected turbo ceiling, not a live clock. If the ceiling is unknown, the frequency editor for that class
   is hidden; EPP can still be available.
-  If dynamic processor state or core unparking differs by power source, **Mixed** shows both values. Choosing On
-  or Off changes both: dynamic state sets the active plan to 5–100% or 100–100%; unparking sets the minimum
+  If dynamic processor state or core unparking differs by power source, **Mixed** shows both values.
+  A dash on the switch means mixed or custom settings. The first click selects On. Each switch affects both sources: dynamic state sets the active plan to 5–100% or 100–100%; unparking sets the minimum
   unparked share in all plans to 100% or 4%.
 - **Lighting and battery** — the color picker and configuration summary update immediately; Turn off remembers the
   last lit state for Restore. At zero brightness, **Turn off** is disabled separately for the keyboard and light bar.

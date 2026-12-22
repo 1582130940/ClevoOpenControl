@@ -1,3 +1,8 @@
+## 0.0.5.23
+- Allowed direct application of saved Custom/Max fan modes with per-channel duty verification and software-curve fallback on controllers without mode readback.
+- Switched dynamic processor state and core unparking to toggles, enabled direct PL1 time input in seconds, and kept power modes ordered consistently across Dashboard and tray.
+- Added click-outside editing commit for numeric inputs, separated lighting summary from controls, and preserved firmware-reported mainboard names.
+
 ## 0.0.5.22
 - Distinguish saved fan modes from live firmware confirmation and active control. Recheck Custom mode in Cooling to apply locally saved curves.
 - Show a single processor group when Windows reports one core class. Keep sensor readings available without power limit controls.
