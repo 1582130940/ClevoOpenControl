@@ -236,7 +236,9 @@ public sealed partial class HardwareService
     {
         // FnKey cycles Quiet -> Performance -> Entertainment -> Power Saving and skips modes the
         // firmware does not declare in the capability mask; the Rust core owns the ordering.
-        int[] modes = PowerRulesNative.AvailablePowerModes(Capabilities.PowerModeMask);
+        var caps = Capabilities;
+        if (!caps.CanSwitchPowerMode) return [];
+        int[] modes = PowerRulesNative.AvailablePowerModes(caps.PowerModeMask);
         var available = new List<PowerMode>(modes.Length);
         foreach (int mode in modes) available.Add((PowerMode)mode);
         return available;
@@ -251,7 +253,7 @@ public sealed partial class HardwareService
     private bool CyclePowerModeCore(out PowerMode mode)
     {
         mode = default;
-        if (!TryGetPowerMode(out var current)) return false;
+        if (!Capabilities.CanSwitchPowerMode || !TryGetPowerMode(out var current)) return false;
         mode = (PowerMode)PowerRulesNative.CyclePowerMode((int)current, Capabilities.PowerModeMask);
         return SetPowerModeWithLinkedFan(mode, out _);
     }

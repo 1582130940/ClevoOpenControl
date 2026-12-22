@@ -64,19 +64,19 @@ public static class WindowsPowerModeService
     public static WindowsPowerMode ReadDc() => ReadMode(forAc: false);
 
     /// <summary>Applies separate Windows power modes for AC and battery. Returns true when applied.</summary>
-    public static bool Set(WindowsPowerMode ac, WindowsPowerMode dc)
+    public static bool Set(WindowsPowerMode ac, WindowsPowerMode? dc)
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!IsSupported) return false;
         try
         {
             var acGuid = ToGuid(ac);
-            var dcGuid = ToGuid(dc);
+            Guid? dcGuid = dc is WindowsPowerMode battery ? ToGuid(battery) : null;
             bool onAc = IsOnAcPower();
             var activeGuid = onAc ? acGuid : dcGuid;
 
             bool apiOk = false;
-            try { apiOk = PowerSetActiveOverlayScheme(activeGuid) == 0; }
+            try { apiOk = activeGuid.HasValue && PowerSetActiveOverlayScheme(activeGuid.Value) == 0; }
             catch (Exception ex) { AppEnvironment.Log("PowerSetActiveOverlayScheme failed", ex); }
 
             bool registryOk = false;
@@ -86,7 +86,7 @@ public static class WindowsPowerModeService
                 if (key is not null)
                 {
                     key.SetValue(AcValueName, acGuid.ToString(), RegistryValueKind.String);
-                    key.SetValue(DcValueName, dcGuid.ToString(), RegistryValueKind.String);
+                    if (dcGuid.HasValue) key.SetValue(DcValueName, dcGuid.Value.ToString(), RegistryValueKind.String);
                     registryOk = true;
                 }
             }

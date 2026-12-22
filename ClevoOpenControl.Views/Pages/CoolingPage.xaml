@@ -15,14 +15,18 @@
             </Border>
 
             <controls:AdaptiveCardPanel x:Name="CoolingPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
-                <Border x:Name="FanModeCard" Style="{StaticResource CardStyle}" Padding="14,12">
+                <Border x:Name="FanModeCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <controls:CardHeaderControl x:Name="FanModeHeader" IconKind="Fan" VerticalAlignment="Center" />
-                        <ComboBox x:Name="FanModeCombo" Grid.Column="1" Width="150" VerticalAlignment="Center" Margin="12,0,0,0" SelectionChanged="FanModeCombo_SelectionChanged" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <ComboBox x:Name="FanModeCombo" Width="150" SelectionChanged="FanModeCombo_SelectionChanged" />
+                            <ui:Button x:Name="VerifyCustom" Style="{StaticResource CompactAppButtonStyle}" Visibility="Collapsed"
+                                       HorizontalAlignment="Right" Margin="0,6,0,0" Click="VerifyCustom_Click" />
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -52,7 +56,8 @@
                             <controls:CardHeaderControl x:Name="FanOffsetHeader" IconKind="Sliders" VerticalAlignment="Center" />
                             <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Checked="FanOffsetToggle_Changed" Unchecked="FanOffsetToggle_Changed" FocusVisualStyle="{x:Null}" />
                         </Grid>
-                        <Grid x:Name="FanOffsetEditor" Margin="0,8,0,0" IsEnabled="False">
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" Visibility="{Binding Visibility, ElementName=FanOffsetEditor}" />
+                        <Grid x:Name="FanOffsetEditor" Visibility="Collapsed" IsEnabled="False">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -127,23 +132,24 @@
                         <TextBlock x:Name="FanCurveNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock x:Name="FanCurveHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                         <TextBlock x:Name="FanCurveSmoothHint" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
-                        <StackPanel x:Name="FanOffsetLegend" Orientation="Horizontal" Margin="0,0,0,6">
+                        <StackPanel x:Name="FanOffsetLegend" Orientation="Horizontal" Margin="0,0,0,6" Visibility="Collapsed">
                             <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18"
                                   Stroke="{DynamicResource AccentFillColorDefaultBrush}" />
                             <TextBlock x:Name="FanBaseLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                            <Line x:Name="FanOffsetLegendLine" Style="{StaticResource LegendLineStyle}" X1="0" X2="18" Margin="16,2,6,0"
+                            <Line Style="{StaticResource LegendLineStyle}" X1="0" X2="18" Margin="16,2,6,0"
                                   Stroke="{DynamicResource SystemFillColorCautionBrush}" StrokeDashArray="3 2" />
                             <TextBlock x:Name="FanOffsetLegendText" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                         </StackPanel>
 
-                        <Grid MaxWidth="960">
+                        <Grid x:Name="FanChartLayout" MaxWidth="960" SizeChanged="FanChartLayout_SizeChanged">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="14" />
-                                <ColumnDefinition Width="236" />
+                                <ColumnDefinition x:Name="FanChartGap" Width="14" />
+                                <ColumnDefinition x:Name="FanEditorColumn" Width="236" />
                             </Grid.ColumnDefinitions>
                             <Canvas x:Name="FanCurveCanvas" Grid.Column="0" Height="384" ClipToBounds="True" SizeChanged="FanCurveCanvas_SizeChanged" />
-                            <StackPanel Grid.Column="2">
+                            <StackPanel x:Name="FanPointsPanel" Grid.Column="2" HorizontalAlignment="Center">
                                 <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="22" />
@@ -201,7 +207,8 @@
                                 </ItemsControl>
                             </StackPanel>
                         </Grid>
-                        <WrapPanel Margin="0,8,0,0">
+                        <Border Style="{StaticResource SectionDividerStyle}" />
+                        <WrapPanel Margin="0,0,0,-6">
                             <ui:Button x:Name="FanApplyButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="FanApplyButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="FanResetButton" Style="{StaticResource AppButtonStyle}" Click="FanResetButton_Click" Margin="0,0,8,6" />
                             <ui:Button x:Name="FanSmoothButton" Style="{StaticResource AppButtonStyle}" Click="FanSmoothButton_Click" Margin="0,0,8,6" />

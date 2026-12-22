@@ -58,9 +58,8 @@ public sealed class CardHeaderControl : StackPanel
         _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         _notice.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
-        var titleRow = new StackPanel
+        var titleRow = new DockPanel
         {
-            Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
         titleRow.Children.Add(_icon);

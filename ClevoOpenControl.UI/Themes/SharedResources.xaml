@@ -119,6 +119,10 @@
                 <Setter Property="SnapsToDevicePixels" Value="True" />
             </Style>
 
+            <Style x:Key="OptionDividerStyle" TargetType="Border" BasedOn="{StaticResource SectionDividerStyle}">
+                <Setter Property="Margin" Value="0,4" />
+            </Style>
+
             <!-- Unified header icon: 16x16 line glyph, 8 px gap, secondary colour, optically centred with the title. -->
             <Style x:Key="CardTitleIconStyle" TargetType="{x:Type controls:VectorIcon}">
                 <Setter Property="Width" Value="16" />

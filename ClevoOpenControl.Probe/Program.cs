@@ -118,14 +118,21 @@ internal static class Program
             Console.WriteLine("  capability source      cached AppSettings page 7");
         if (caps.HasEppControl)
             Console.WriteLine($"  EPP range              {caps.EppMin}-{caps.EppMax} step {caps.EppIncrement}");
+        static string Frequency(int mhz) => mhz > 0 ? $"{mhz} MHz" : "unknown";
         foreach (var cpuClass in caps.ProcessorClasses)
         {
-            string role = cpuClass.IsPerformanceClass ? "P-core" : cpuClass.IsEfficiencyClass ? "E-core" : "class";
-            Console.WriteLine($"  CPU class {cpuClass.EfficiencyClass} ({role})   {cpuClass.CoreCount} cores, nominal {cpuClass.NominalMhz} MHz, max {cpuClass.MaxMhz} MHz");
+            string role = cpuClass.IsPerformanceClass ? "P-core" : cpuClass.IsEfficiencyClass ? "E-core" : "CPU";
+            Console.WriteLine($"  CPU class {cpuClass.EfficiencyClass} ({role})   {cpuClass.CoreCount} cores, nominal {Frequency(cpuClass.NominalMhz)}, max {Frequency(cpuClass.MaxMhz)}");
         }
         Console.WriteLine($"  power mode mask       0x{caps.PowerModeMask:X} ({string.Join(", ", hardware.GetAvailablePowerModes())})");
-        if (caps.HasPowerModes) Console.WriteLine($"  power mode             {hardware.GetPowerMode()}");
-        if (caps.HasFanControl) Console.WriteLine($"  fan mode               {hardware.GetFanMode()}");
+        if (caps.HasPowerModes)
+            Console.WriteLine($"  power mode             {(hardware.TryGetPowerMode(out var powerMode) ? powerMode.ToString() : "unknown")}");
+        if (caps.HasFanControl)
+        {
+            string fanStatus = !hardware.TryGetFanMode(out var fanMode, out bool savedOnly) ? "unknown"
+                : savedOnly ? $"{fanMode} (saved only; firmware unconfirmed)" : fanMode.ToString();
+            Console.WriteLine($"  fan mode               {fanStatus}");
+        }
         Console.WriteLine($"  CPU vendor            {caps.CpuVendor} (family 0x{CpuIdentity.Family:X}, model 0x{CpuIdentity.Model:X}, PawnIO needed={CpuIdentity.NeedsPawnIo})");
         Console.WriteLine($"  GPU vendors           nvidia={caps.HasNvidiaGpu} amd={caps.HasAmdGpu} intel={caps.HasIntelGpu} discrete={caps.HasDiscreteGpu} integrated={caps.HasIntegratedGpu}");
         Console.WriteLine($"  NPU device            {caps.NpuName ?? "none"}");

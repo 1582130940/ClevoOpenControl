@@ -4,6 +4,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ModeDisplayTemplate">
+            <TextBlock Text="{Binding Display}" TextWrapping="Wrap" />
+        </DataTemplate>
+    </UserControl.Resources>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
                   Focusable="False" FocusVisualStyle="{x:Null}">
         <StackPanel Style="{StaticResource PageContentStyle}">
@@ -13,7 +18,7 @@
             <ui:InfoBar x:Name="ComponentsBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Live telemetry: cards reflow between 4, 2 and 1 columns -->
-            <controls:AdaptiveCardPanel x:Name="TelemetryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="225" MaxColumns="4" StretchRows="True" Margin="{StaticResource CardGap}">
+            <controls:AdaptiveCardPanel x:Name="TelemetryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="225" MaxColumns="4" StretchRows="True" SizeChanged="DashboardRow_SizeChanged" Margin="{StaticResource CardGap}">
                 <!-- CPU -->
                 <Border x:Name="CpuCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -21,7 +26,7 @@
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Cpu" />
                             <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                        <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,0,0,8" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
@@ -44,7 +49,7 @@
                 </Border>
 
                 <!-- GPU -->
-                <Border x:Name="GpuCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="GpuCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
@@ -52,7 +57,7 @@
                         </StackPanel>
                         <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
@@ -63,22 +68,22 @@
                             <TextBlock Grid.Row="2" x:Name="GpuClockLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuClockValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="3" x:Name="GpuMemClockLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuMemClockValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuMemClockValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
                             <TextBlock Grid.Row="4" x:Name="GpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="4" Grid.Column="1" x:Name="GpuFanValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="5" x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="5" Grid.Column="1" x:Name="GpuPowerValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="6" x:Name="GpuVramLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <!-- Mainboard + battery (upstream layout: two sections per card) -->
-                <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="MainboardCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Board" />
+                            <controls:VectorIcon x:Name="BoardSectionIcon" Style="{StaticResource CardTitleIconStyle}" Kind="Board" />
                             <TextBlock x:Name="BoardSectionTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid>
@@ -93,7 +98,7 @@
                         </Grid>
                         <Border x:Name="BatteryDivider" Style="{StaticResource SectionDividerStyle}" />
                         <StackPanel x:Name="BatterySectionHeader" Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
-                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sliders" />
+                            <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Battery" />
                             <TextBlock x:Name="BatterySectionTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid>
@@ -115,14 +120,14 @@
                             <TextBlock x:Name="MemorySectionTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/></Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="MemoryUsageLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" x:Name="MemoryUsageValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="1" x:Name="MemoryCapacityLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="MemoryCapacityValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="2" x:Name="MemorySpecLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="MemorySpecValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="MemorySpecValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
                         </Grid>
                         <Border Style="{StaticResource SectionDividerStyle}" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
@@ -142,8 +147,8 @@
             </controls:AdaptiveCardPanel>
 
             <!-- Power mode, fan rule and Windows power mode: equal-width cards -->
-            <controls:AdaptiveCardPanel x:Name="PowerRow" Spacing="{StaticResource CardSpacing}" MinColumnWidth="280" MaxColumns="3" StretchRows="True" Margin="{StaticResource CardGap}">
-                <Border x:Name="PowerModeCard" Style="{StaticResource CardStyle}">
+            <controls:AdaptiveCardPanel x:Name="PowerRow" Spacing="{StaticResource CardSpacing}" MinColumnWidth="280" MaxColumns="3" StretchRows="True" SizeChanged="DashboardRow_SizeChanged" Margin="{StaticResource CardGap}" Visibility="Collapsed">
+                <Border x:Name="PowerModeCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Sliders" />
@@ -154,7 +159,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="FanRuleCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="FanRuleCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Fan" />
@@ -168,9 +173,9 @@
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="WinPowerCard" Style="{StaticResource CardStyle}">
+                <Border x:Name="WinPowerCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Power" />
                             <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
@@ -180,14 +185,14 @@
                                 <ColumnDefinition Width="12" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                <ComboBox x:Name="WinPowerAcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock x:Name="WinPowerDcLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                <ComboBox x:Name="WinPowerDcCombo" SelectionChanged="WinPowerCombo_SelectionChanged" />
-                            </StackPanel>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <ComboBox x:Name="WinPowerAcCombo" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="WinPowerCombo_SelectionChanged" />
+                            <TextBlock x:Name="WinPowerDcLabel" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="2" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="WinPowerCombo_SelectionChanged" Visibility="Collapsed" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -197,6 +202,10 @@
 
             <!-- Default layout: GPU switch + Display & audio on the left; Internal display + System switches + Lock keys on the right. -->
             <Grid x:Name="ControlRow">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
@@ -214,18 +223,18 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="GpuModeCombo" SelectionChanged="GpuModeCombo_SelectionChanged" />
+                            <ComboBox x:Name="GpuModeCombo" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="GpuModeCombo_SelectionChanged" />
                             <ui:Button x:Name="GpuApplyButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
                                    Appearance="Primary" Click="GpuApplyButton_Click" />
                             </Grid>
-                            <Border Style="{StaticResource SectionDividerStyle}" />
-                            <Grid x:Name="GpuStatusGrid">
+                            <Border Style="{StaticResource SectionDividerStyle}" Visibility="{Binding Visibility, ElementName=GpuStatusGrid}" />
+                            <Grid x:Name="GpuStatusGrid" Visibility="Collapsed">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                             <RowDefinition Height="22"/><RowDefinition Height="22"/><RowDefinition Height="22"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" x:Name="GpuCurrentModeLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="GpuCurrentModeValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                             <TextBlock Grid.Row="1" x:Name="GpuIntegratedLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="GpuIntegratedValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="0" TextTrimming="CharacterEllipsis" />
                             <TextBlock Grid.Row="2" x:Name="GpuDiscreteLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
@@ -237,10 +246,10 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                             <TextBlock x:Name="GpuActivityTitle" Style="{StaticResource MetricLabelStyle}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <DockPanel Margin="0,2,0,0">
                             <Border x:Name="GpuActivityDot" Style="{StaticResource LegendDotStyle}" />
-                            <TextBlock x:Name="GpuActivityStatus" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                            <TextBlock x:Name="GpuActivityStatus" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
                             </StackPanel>
                             <ui:Button x:Name="GpuActivityManageButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}"
                                    Click="GpuActivityManageButton_Click" VerticalAlignment="Center" Margin="8,0,0,0" />
@@ -254,7 +263,7 @@
                                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Audio" />
                                         <TextBlock x:Name="DisplayTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <StackPanel x:Name="BlueLightPanel" Margin="0,0,0,8">
+                                    <StackPanel x:Name="BlueLightPanel">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="130"/>
@@ -267,7 +276,8 @@
                                             <TextBlock x:Name="BlueLightValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
-                                    <StackPanel x:Name="BrightnessPanel" Margin="0,0,0,8">
+                                    <Border x:Name="BrightnessDivider" Style="{StaticResource OptionDividerStyle}" Visibility="Collapsed" />
+                                    <StackPanel x:Name="BrightnessPanel">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="130"/>
@@ -280,6 +290,7 @@
                                             <TextBlock x:Name="BrightnessValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
+                                    <Border x:Name="VolumeDivider" Style="{StaticResource OptionDividerStyle}" Visibility="Collapsed" />
                                     <Grid x:Name="VolumePanel">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="130"/>
@@ -304,14 +315,15 @@
                                             <TextBlock x:Name="DisplayModelText" Style="{StaticResource CaptionTextStyle}"
                                                        TextTrimming="CharacterEllipsis" MaxWidth="130" />
                                         </Border>
-                                        <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                                        <DockPanel VerticalAlignment="Center">
                                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Display" />
                                             <TextBlock x:Name="DisplayModeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0"
-                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
+                                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        </DockPanel>
                                     </DockPanel>
-                                    <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                    <Grid x:Name="DisplayModeGrid">
+                                    <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Visibility="{Binding Visibility, ElementName=DisplayModeGrid}" />
+                                    <Grid x:Name="DisplayModeGrid" Visibility="Collapsed">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="1.35*" />
                                             <ColumnDefinition Width="8" />
@@ -334,7 +346,7 @@
                                                TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
                                 </StackPanel>
                             </Border>
-                            <Border x:Name="SystemCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                            <Border x:Name="SystemCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Visibility="Collapsed">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Switches" />

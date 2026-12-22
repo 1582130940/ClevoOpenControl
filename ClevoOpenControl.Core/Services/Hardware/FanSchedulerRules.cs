@@ -44,8 +44,7 @@ internal sealed class FanSchedulerRules
     internal static FanSchedulerRules? Create(FanLayout layout, IReadOnlyDictionary<int, FanCurve> curves,
         IReadOnlyDictionary<int, FanCurve>? liveLegacy)
     {
-        if (layout.IsIncomplete || layout.ManualMask == 0 || curves is null || curves.Count == 0 ||
-            (layout.FirmwareMask == 0 && !layout.IsSoftwareOnly)) return null;
+        if (!layout.CanSchedule || curves is null || curves.Count == 0) return null;
 
         var channels = new List<Channel>(4);
         foreach (int slot in FanLayout.Slots(layout.ManualMask))

@@ -49,7 +49,8 @@ public partial class DashboardPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
-    private PowerMode _powerMode = PowerMode.Entertainment;
+    private PowerMode? _powerMode;
+    private FanMode? _displayedFan;
     private GpuSwitchInfo? _gpuInfo;
     private readonly DispatcherTimer _lockTimer;
     private readonly DispatcherTimer _blueTimer;
@@ -70,7 +71,7 @@ public partial class DashboardPage : UserControl
     private int _statePolling;
     private int _systemStateGeneration;
     private int _gpuActivityRefreshing;
-    private bool? _dashboardWide;
+    private int _dashboardColumns;
     private DisplayModeSnapshot? _displaySnapshot;
     private bool _displayModeLoading;
 
@@ -183,8 +184,22 @@ public partial class DashboardPage : UserControl
     private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) =>
         UpdateDashboardLayout(e.NewSize.Width);
 
+    private void DashboardRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged && sender is AdaptiveCardPanel row) BalanceCardRow(row);
+    }
+
+    // Avoid 3+1 telemetry rows; with three cards in two columns, let the last fill its row.
+    private void BalanceCardRow(AdaptiveCardPanel row)
+    {
+        int fit = AdaptiveCardPanel.ComputeColumnCount(row.ActualWidth, row.Spacing, row.MinColumnWidth, 4);
+        int visible = row.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Visible);
+        if (row == TelemetryPanel) row.MaxColumns = visible == 4 && fit == 3 ? 2 : 4;
+        AdaptiveCardPanel.SetSpan(row == TelemetryPanel ? StorageCard : WinPowerCard, visible == 3 && fit == 2 ? 2 : 1);
+    }
+
     /// <summary>
-    /// Keeps the default two-column control layout; on wide/maximized windows the GPU switch
+    /// Stack the controls on narrow screens; on wide/maximized windows the GPU switch
     /// joins the power-mode row and the display, internal display, system switches and lock
     /// keys cards flow below.
     /// </summary>
@@ -192,13 +207,18 @@ public partial class DashboardPage : UserControl
     {
         if (PowerRow is null || ControlRow is null || WideControlPanel is null) return;
         double contentWidth = Math.Max(0, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right);
-        bool wide = contentWidth >= 1180;
-        if (!force && _dashboardWide == wide) return;
-        _dashboardWide = wide;
+        int columns = contentWidth >= 1180 ? 3 : contentWidth >= 780 ? 2 : 1;
+        if (!force && _dashboardColumns == columns) return;
+        _dashboardColumns = columns;
+        bool wide = columns == 3;
+        bool hasPowerCards = PowerModeCard.Visibility == Visibility.Visible || FanRuleCard.Visibility == Visibility.Visible ||
+                             WinPowerCard.Visibility == Visibility.Visible || (wide && GpuSwitchCard.Visibility == Visibility.Visible);
+        PowerRow.Visibility = hasPowerCards ? Visibility.Visible : Visibility.Collapsed;
         if (wide)
         {
             PowerRow.MaxColumns = 4;
             MoveToPanel(PowerRow, GpuSwitchCard);
+            BalanceCardRow(PowerRow);
             GpuSwitchCard.Margin = new Thickness(0);
             MoveToPanel(WideControlPanel, DisplayCard);
             MoveToPanel(WideControlPanel, DisplayModeCard);
@@ -219,7 +239,9 @@ public partial class DashboardPage : UserControl
         MoveToPanel(RightControlColumn, DisplayModeCard, 0);
         MoveToPanel(RightControlColumn, SystemCard, 1);
         MoveToPanel(RightControlColumn, LockKeysCard, 2);
-        GpuSwitchCard.Margin = new Thickness(0, 0, 0, 12);
+        BalanceCardRow(PowerRow);
+        bool hasDisplay = DisplayCard.Visibility == Visibility.Visible;
+        GpuSwitchCard.Margin = hasDisplay ? new Thickness(0, 0, 0, 12) : default;
         DisplayCard.Margin = new Thickness(0);
         DisplayModeCard.Margin = new Thickness(0, 0, 0, 12);
         SystemCard.Margin = new Thickness(0, 0, 0, 12);
@@ -227,18 +249,14 @@ public partial class DashboardPage : UserControl
         WideControlPanel.Visibility = Visibility.Collapsed;
         ControlRow.Visibility = Visibility.Visible;
 
-        bool leftVisible = GpuSwitchCard.Visibility == Visibility.Visible || DisplayCard.Visibility == Visibility.Visible;
+        bool leftVisible = GpuSwitchCard.Visibility == Visibility.Visible || hasDisplay;
+        bool stacked = columns == 1 && leftVisible;
         LeftControlColumn.Visibility = leftVisible ? Visibility.Visible : Visibility.Collapsed;
-        if (leftVisible)
-        {
-            Grid.SetColumn(RightControlColumn, 2);
-            Grid.SetColumnSpan(RightControlColumn, 1);
-        }
-        else
-        {
-            Grid.SetColumn(RightControlColumn, 0);
-            Grid.SetColumnSpan(RightControlColumn, 3);
-        }
+        LeftControlColumn.Margin = stacked ? new Thickness(0, 0, 0, 12) : default;
+        Grid.SetColumnSpan(LeftControlColumn, stacked ? 3 : 1);
+        Grid.SetRow(RightControlColumn, stacked ? 1 : 0);
+        Grid.SetColumn(RightControlColumn, leftVisible && !stacked ? 2 : 0);
+        Grid.SetColumnSpan(RightControlColumn, leftVisible && !stacked ? 1 : 3);
     }
 
     private static void MoveToPanel(Panel target, FrameworkElement child, int index = -1)
@@ -282,13 +300,9 @@ public partial class DashboardPage : UserControl
         _loading = true;
         try
         {
-            UpdatePowerRowLayout(cap.HasFanControl);
-            SystemCard.Visibility = Visibility.Visible;
-            DisplayCard.Visibility = (cap.HasBrightness || cap.HasBlueLightFilter || cap.HasVolume) ? Visibility.Visible : Visibility.Collapsed;
-            WinPowerCard.Visibility = WindowsPowerModeService.IsSupported ? Visibility.Visible : Visibility.Collapsed;
-            UpdateDashboardLayout(ActualWidth, force: true);
+            UpdatePowerRowLayout(cap);
 
-            _powerMode = AppServices.Hardware.GetPowerMode();
+            _powerMode = AppServices.Hardware.TryGetPowerMode(out var power) ? power : null;
             ReloadPowerModeOptions();
             ReloadWindowsPowerModes();
             ReloadDisplayModes();
@@ -322,6 +336,7 @@ public partial class DashboardPage : UserControl
                 VolumePanel.Visibility = Visibility.Visible;
             }
             else VolumePanel.Visibility = Visibility.Collapsed;
+            UpdateDisplayCardLayout();
         }
         finally
         {
@@ -364,7 +379,7 @@ public partial class DashboardPage : UserControl
         bool ok;
         try
         {
-            ok = WindowsPowerModeService.Set(ac.Mode, dc.Mode);
+            ok = WindowsPowerModeService.Set(ac.Mode, AppServices.Hardware.Capabilities.HasBattery ? dc.Mode : null);
         }
         finally
         {
@@ -412,6 +427,7 @@ public partial class DashboardPage : UserControl
                 .ThenByDescending(r => r.Width)
                 .ToList();
             bool available = snapshot.Available && resolutions.Count > 0;
+            DisplayModeGrid.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             if (!available)
             {
                 DisplayResolutionCombo.ItemsSource = null;
@@ -419,13 +435,11 @@ public partial class DashboardPage : UserControl
                 DisplayResolutionCombo.IsEnabled = false;
                 DisplayRefreshCombo.IsEnabled = false;
                 DisplayModeApplyButton.IsEnabled = false;
-                DisplayModeGrid.Opacity = 0.55;
                 DisplayModelPill.Visibility = Visibility.Collapsed;
                 DisplayModeStatus.Text = loc["Controls.DisplayMode.Unavailable"];
                 DisplayModeStatus.Visibility = Visibility.Visible;
                 return;
             }
-            DisplayModeGrid.Opacity = 1.0;
             DisplayModeStatus.Visibility = Visibility.Collapsed;
             string displayName = snapshot.DisplayName.Trim();
             DisplayModelText.Text = displayName;
@@ -512,9 +526,14 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     // Power mode + default fan rule
     // -----------------------------------------------------------------
-    private void UpdatePowerRowLayout(bool hasFanControl)
+    private void UpdatePowerRowLayout(HardwareCapabilities cap)
     {
-        FanRuleCard.Visibility = hasFanControl ? Visibility.Visible : Visibility.Collapsed;
+        PowerModeCard.Visibility = cap.CanSwitchPowerMode ? Visibility.Visible : Visibility.Collapsed;
+        FanRuleCard.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
+        WinPowerCard.Visibility = WindowsPowerModeService.IsSupported ? Visibility.Visible : Visibility.Collapsed;
+        WinPowerDcLabel.Visibility = WinPowerDcCombo.Visibility = cap.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumnSpan(WinPowerAcLabel, cap.HasBattery ? 1 : 3);
+        Grid.SetColumnSpan(WinPowerAcCombo, cap.HasBattery ? 1 : 3);
     }
 
     private void ReloadPowerModeOptions()
@@ -523,23 +542,20 @@ public partial class DashboardPage : UserControl
         foreach (var option in _powerModeOptions)
             option.Display = loc[$"Mode.{option.Mode}"];
         // Only offer the power modes the firmware declares (same list as F3 and the tray menu).
-        var available = AppServices.Hardware.GetAvailablePowerModes();
+        var hardware = AppServices.Hardware;
+        var available = hardware.Capabilities.CanSwitchPowerMode ? hardware.GetAvailablePowerModes() : [];
         var visible = available
             .Select(mode => _powerModeOptions.FirstOrDefault(o => o.Mode == mode))
             .Where(o => o is not null)
             .Select(o => o!)
             .ToList();
-        if (visible.Count == 0) visible = _powerModeOptions.ToList();
-        if (visible.All(o => o.Mode != _powerMode))
-            visible.Add(_powerModeOptions.FirstOrDefault(o => o.Mode == _powerMode)
-                ?? new PowerModeOption { Mode = _powerMode, Display = loc[$"Mode.{_powerMode}"] });
         bool previous = _loading;
         _loading = true;
         try
         {
             PowerModeCombo.ItemsSource = null;
             PowerModeCombo.ItemsSource = visible;
-            PowerModeCombo.SelectedItem = visible.FirstOrDefault(o => o.Mode == _powerMode) ?? visible[0];
+            PowerModeCombo.SelectedItem = visible.FirstOrDefault(o => o.Mode == _powerMode);
         }
         finally { _loading = previous; }
     }
@@ -552,7 +568,9 @@ public partial class DashboardPage : UserControl
         bool ok = false;
         try
         {
-            ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
+            ok = await Task.Run(() => AppServices.Hardware.Capabilities.CanSwitchPowerMode &&
+                AppServices.Hardware.GetAvailablePowerModes().Contains(mode) &&
+                AppServices.FanController?.TryDeactivate() != false &&
                 AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var linkedFan) &&
                 AppServices.TrySyncFanController(linkedFan));
             if (ok)
@@ -566,7 +584,12 @@ public partial class DashboardPage : UserControl
         finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
         if (!ok) WarnFanChange();
         if (AppServices.Hardware.TryGetPowerMode(out var actual)) RefreshPowerModeFromHardware(actual);
-        else { _loading = true; PowerModeCombo.SelectedItem = null; _loading = false; }
+        else
+        {
+            _powerMode = null;
+            ReloadPowerModeOptions();
+            if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
+        }
     }
 
     private static void WarnFanChange() => FluentDialog.Warn(AppServices.Loc[
@@ -575,14 +598,7 @@ public partial class DashboardPage : UserControl
     public void RefreshPowerModeFromHardware(PowerMode mode)
     {
         _powerMode = mode;
-        _loading = true;
-        try
-        {
-            var options = (PowerModeCombo.ItemsSource as IEnumerable<PowerModeOption>)?.ToList() ?? _powerModeOptions;
-            PowerModeCombo.SelectedItem = options.FirstOrDefault(o => o.Mode == mode)
-                ?? _powerModeOptions.FirstOrDefault(o => o.Mode == mode);
-        }
-        finally { _loading = false; }
+        ReloadPowerModeOptions();
         if (AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
         else AppServices.FanController?.Deactivate();
     }
@@ -590,9 +606,12 @@ public partial class DashboardPage : UserControl
     private void ReloadFanRuleOptions()
     {
         var loc = AppServices.Loc;
-        var options = FanOptionBuilder.Build(_powerMode, loc, AppServices.Hardware.Capabilities.HasFanTurbo);
-        if (!AppServices.CanUseFanProfile(_powerMode)) options.RemoveAll(o => o.Mode == FanMode.Custom);
-        bool known = AppServices.Hardware.TryGetFanMode(out var current);
+        var options = _powerMode is PowerMode power
+            ? FanOptionBuilder.Build(power, loc, AppServices.Hardware.Capabilities.HasFanTurbo) : [];
+        if (_powerMode is not { } profile || !AppServices.CanUseFanProfile(profile))
+            options.RemoveAll(o => o.Mode == FanMode.Custom);
+        bool known = AppServices.Hardware.TryGetFanMode(out var current, out bool savedOnly);
+        _displayedFan = known ? current : null;
         if (known && options.All(o => o.Mode != current))
             options.Add(new FanOption { Mode = current, Label = loc[$"FanMode.{current}"] });
         bool hasOverlay = (AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo) ||
@@ -603,24 +622,28 @@ public partial class DashboardPage : UserControl
         {
             FanModeCombo.ItemsSource = options;
             FanModeCombo.SelectedItem = known ? options.FirstOrDefault(o => o.Mode == current) : null;
-            FanRuleNotice.Text = hasOverlay ? loc["Fan.Mode.AutoClearsExtras"] : string.Empty;
-            FanRuleNotice.Visibility = hasOverlay ? Visibility.Visible : Visibility.Collapsed;
+            FanModeCombo.IsEnabled = known && _powerMode.HasValue;
+            FanRuleNotice.Text = AppServices.FanSelectionNotice(_powerMode, _displayedFan, savedOnly, hasOverlay) ?? string.Empty;
+            FanRuleNotice.Visibility = FanRuleNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { _loading = previous; }
     }
 
     private async void FanModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || FanModeCombo.SelectedItem is not FanOption option) return;
+        if (_loading || FanModeCombo.SelectedItem is not FanOption option || _powerMode is not { } power) return;
         PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = false;
-        var power = _powerMode;
-        bool ok = false;
-        try { ok = await Task.Run(() => AppServices.TryChangeFanMode(power, option.Mode)); }
+        var previous = _displayedFan;
+        var result = FanModeResult.Rejected;
+        try { result = await Task.Run(() => AppServices.ChangeFanMode(power, option.Mode, previous)); }
         catch (Exception ex) { AppEnvironment.Log("Dashboard fan mode change failed", ex); }
         finally { PowerModeCombo.IsEnabled = FanModeCombo.IsEnabled = true; }
-        if (ok)
+        if (!IsLoaded) return;
+        if (result == FanModeResult.Applied)
             AppServices.Osd.Show(AppServices.Loc["Controls.FanMode"], AppServices.Loc[$"FanMode.{option.Mode}"], OsdGlyphs.FanMode);
-        else WarnFanChange();
+        else if (result != FanModeResult.Unconfirmed) FluentDialog.Warn(AppServices.FanChangeMessage(result));
+        _powerMode = AppServices.Hardware.TryGetPowerMode(out var actual) ? actual : null;
+        ReloadPowerModeOptions();
         ReloadFanRuleOptions();
     }
 
@@ -902,6 +925,23 @@ public partial class DashboardPage : UserControl
             }, v => AppServices.Osd.Show(loc["Controls.FnWinSwap"], loc[v ? "Osd.On" : "Osd.Off"], OsdGlyphs.Info, disabled: !v));
         }
 
+        SystemCard.Visibility = SystemTogglePanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SystemTogglePanel.Children.Count == 1) Grid.SetColumnSpan(SystemTogglePanel.Children[0], 3);
+        // Add the rules after laying out the switches: child indices determine the two-column grid.
+        for (int i = 1; i < SystemTogglePanel.RowDefinitions.Count; i++)
+        {
+            var line = new Border
+            {
+                Style = (Style)FindResource("SectionDividerStyle"),
+                Margin = default,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
+            };
+            Grid.SetRow(line, i);
+            Grid.SetColumnSpan(line, 3);
+            SystemTogglePanel.Children.Add(line);
+        }
+
         // Caps/Num/Scroll Lock are status-only indicators on their own full-width row.
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
         _capsIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.CapsLock"], caps);
@@ -973,8 +1013,7 @@ public partial class DashboardPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13,
             Margin = new Thickness(0, 0, 8, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap,
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         var status = new TextBlock
@@ -1045,6 +1084,18 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     // Display & audio
     // -----------------------------------------------------------------
+    private void UpdateDisplayCardLayout()
+    {
+        bool hasVolume = VolumePanel.Visibility == Visibility.Visible;
+        bool hasBrightness = BrightnessPanel.Visibility == Visibility.Visible;
+        bool hasBlue = BlueLightPanel.Visibility == Visibility.Visible;
+        BrightnessDivider.Visibility = hasBrightness && hasBlue ? Visibility.Visible : Visibility.Collapsed;
+        VolumeDivider.Visibility = hasVolume && (hasBlue || hasBrightness) ? Visibility.Visible : Visibility.Collapsed;
+        DisplayCard.Visibility = hasBrightness || hasVolume || hasBlue
+            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDashboardLayout(ActualWidth, force: true);
+    }
+
     private void BlueLightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (BlueLightValue is null) return;
@@ -1139,7 +1190,7 @@ public partial class DashboardPage : UserControl
             ApplySystemBrightness(bright);
         if (cap.HasVolume && AppServices.Hardware.Os.TryGetVolume(out var vol, out var muted))
             ApplySystemVolume(vol, muted);
-        if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();
+        if (_toggleStatus.Count > 0) BuildSystemToggles();
     }
 
     private async Task PollSystemStateAsync()
@@ -1182,6 +1233,11 @@ public partial class DashboardPage : UserControl
             finally { _suppressSliderWrites = false; }
         }
         BrightnessValue.Text = $"{value:0}%";
+        if (BrightnessPanel.Visibility == Visibility.Collapsed)
+        {
+            BrightnessPanel.Visibility = Visibility.Visible;
+            UpdateDisplayCardLayout();
+        }
     }
 
     private void ApplySystemVolume(int volume, bool muted)
@@ -1196,6 +1252,11 @@ public partial class DashboardPage : UserControl
         }
         if (MuteToggle.IsChecked != muted) MuteToggle.IsChecked = muted;
         VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value:0}%";
+        if (VolumePanel.Visibility == Visibility.Collapsed)
+        {
+            VolumePanel.Visibility = Visibility.Visible;
+            UpdateDisplayCardLayout();
+        }
     }
 
     // -----------------------------------------------------------------
@@ -1210,16 +1271,20 @@ public partial class DashboardPage : UserControl
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
         string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
+        var gpuVisibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu || s.GpuTemperatureC.HasValue || s.GpuFanRpm.HasValue
+            ? Visibility.Visible : Visibility.Collapsed;
         if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
         {
             string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
-            GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
-            GpuNameText.ToolTip = loc["Gpu.State.PollingPausedTip"];
+            GpuNameText.Text = $"{loc[stateKey]} · {gpuName}";
+            GpuNameText.ToolTip = s.GpuPowerState == GpuPowerState.D3Sleep
+                ? $"{GpuNameText.Text}\n{loc["Gpu.State.PollingPausedTip"]}"
+                : GpuNameText.Text;
         }
         else
         {
             GpuNameText.Text = gpuName;
-            GpuNameText.ToolTip = null;
+            GpuNameText.ToolTip = gpuName;
         }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
@@ -1271,8 +1336,18 @@ public partial class DashboardPage : UserControl
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
         SetRowVisible(BatteryLevelLabel, caps.HasBattery);
-        BatterySectionHeader.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
-        BatteryDivider.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        bool hasBoard = s.PchTemperatureC.HasValue || s.SystemFanRpm.HasValue || caps.HasNpuUsage;
+        var boardVisibility = hasBoard || caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        if (MainboardCard.Visibility != boardVisibility || GpuCard.Visibility != gpuVisibility)
+        {
+            MainboardCard.Visibility = boardVisibility;
+            GpuCard.Visibility = gpuVisibility;
+            BalanceCardRow(TelemetryPanel);
+        }
+        BoardSectionIcon.Kind = hasBoard ? VectorIconKind.Board : VectorIconKind.Battery;
+        BoardSectionTitle.Text = loc[hasBoard ? "Overview.Board" : "Overview.Battery"];
+        BatterySectionHeader.Visibility = BatteryDivider.Visibility = hasBoard && caps.HasBattery
+            ? Visibility.Visible : Visibility.Collapsed;
 
         // Memory / disk
         MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
@@ -1286,9 +1361,10 @@ public partial class DashboardPage : UserControl
             string modules = s.MemorySlotCount is > 0
                 ? $"{memoryModules}/{s.MemorySlotCount}"
                 : memoryModules.ToString();
-            MemorySpecValue.Text = string.Format(loc["Overview.MemorySpecValue"], modules,
-                string.IsNullOrWhiteSpace(s.MemoryType) ? "RAM" : s.MemoryType,
-                s.MemorySpeedMts.HasValue ? $" {s.MemorySpeedMts.Value}" : string.Empty);
+            string type = string.IsNullOrWhiteSpace(s.MemoryType) ? "RAM" : s.MemoryType;
+            MemorySpecValue.Text = s.MemorySpeedMts.HasValue
+                ? string.Format(loc["Overview.MemorySpecValue"], modules, type, $" {s.MemorySpeedMts.Value}")
+                : $"{modules} · {type}";
         }
         else
         {
@@ -1346,7 +1422,11 @@ public partial class DashboardPage : UserControl
         if (element.Parent is not Grid grid) return;
         int row = Grid.GetRow(element);
         if (row >= 0 && row < grid.RowDefinitions.Count)
-            grid.RowDefinitions[row].Height = new GridLength(visible ? 22 : 0);
+        {
+            var definition = grid.RowDefinitions[row];
+            definition.MinHeight = visible ? 22 : 0;
+            definition.Height = GridLength.Auto;
+        }
         foreach (var child in grid.Children.OfType<FrameworkElement>())
         {
             if (Grid.GetRow(child) == row)
@@ -1436,7 +1516,6 @@ public partial class DashboardPage : UserControl
 
         CpuTitle.Text = loc["Overview.CPU"];
         GpuTitle.Text = loc["Overview.GPU"];
-        BoardSectionTitle.Text = loc["Overview.Board"];
         BatterySectionTitle.Text = loc["Overview.Battery"];
         MemorySectionTitle.Text = loc["Overview.Memory"];
         DiskSectionTitle.Text = loc["Overview.Disk"];
@@ -1481,7 +1560,8 @@ public partial class DashboardPage : UserControl
         RefreshLockKeys(force: true);
         if (AppServices.Hardware.Capabilities.HasFanControl && _initialized)
             ReloadFanRuleOptions();
-        if (SystemTogglePanel.Children.Count > 0) BuildSystemToggles();
+        if (LockKeyPanel.Children.Count > 0) BuildSystemToggles();
+        if (MuteToggle.IsChecked == true) VolumeValue.Text = loc["Osd.Muted"];
         UpdateTelemetry(_snapshot);
     }
 }

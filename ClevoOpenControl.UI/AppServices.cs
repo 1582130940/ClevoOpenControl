@@ -65,22 +65,110 @@ public static class AppServices
         return true;
     }
 
-    public static bool TryChangeFanMode(PowerMode expectedPower, FanMode requested, FanMode? expectedFan = null)
+    private static int _pendingCustom = -1;
+    public static PowerMode? PendingCustomMode => Volatile.Read(ref _pendingCustom) is >= 0 and var mode
+        ? (PowerMode)mode : null;
+
+    public static string? FanSelectionNotice(PowerMode? power, FanMode? mode, bool savedOnly, bool hasOverlay)
+    {
+        if (!power.HasValue || !mode.HasValue) return Loc["Common.Unknown"];
+        if (savedOnly) return Loc[mode == FanMode.Custom ? "Fan.Mode.Unconfirmed" : "Fan.Mode.SavedOnly"];
+        if (mode == FanMode.Custom && PendingCustomMode == power) return Loc["Fan.Mode.CurvePending"];
+        return hasOverlay ? Loc["Fan.Mode.AutoClearsExtras"] : null;
+    }
+
+    public static FanModeResult ChangeFanMode(PowerMode expectedPower, FanMode requested, FanMode? expectedFan = null)
     {
         var hw = Hardware;
-        if (!hw.TryGetPowerMode(out var power) || power != expectedPower ||
-            !hw.TryGetFanMode(out var previous) || (expectedFan.HasValue && previous != expectedFan) ||
-            !HardwareService.IsFanModeAllowed(power, requested)) return false;
-        if (requested == FanMode.Custom && !CanUseFanProfile(power)) return false;
-        if (FanController is { IsActive: true } controller && !controller.TryDeactivate()) return false;
-        if (!hw.ClearFanEnhancements() || !hw.SetFanModeForPowerMode(power, requested)) return false;
-        if (requested != FanMode.Custom) return true;
-        if (ApplyCustomFanCurvesForMode(power) && TrySyncFanController(requested)) return true;
-        if (hw.TryGetPowerMode(out var current) && current == power && hw.TryReadLiveFanMode(out var live) &&
-            live == FanMode.Custom && !hw.SetFanModeForPowerMode(power, previous))
-            AppEnvironment.Log("Fan mode rollback failed after Custom mode setup failed");
-        return false;
+        FanModeResult Change()
+        {
+            if (!hw.TryGetPowerMode(out var power) || power != expectedPower ||
+                !hw.TryGetFanMode(out var previous, out bool savedOnly) || (expectedFan.HasValue && previous != expectedFan))
+                return FanModeResult.ProfileChanged;
+            if (!HardwareService.IsFanModeAllowed(power, requested)) return FanModeResult.Rejected;
+            if (requested == FanMode.Custom && !CanUseFanProfile(power)) return FanModeResult.CurveFailed;
+            if (FanController is { IsActive: true } controller && !controller.TryDeactivate()) return FanModeResult.RestorePending;
+            if (!hw.ClearFanEnhancements()) return FanModeResult.Rejected;
+            var result = hw.ChangeFanMode(power, requested);
+            if (result is not (FanModeResult.Applied or FanModeResult.Unconfirmed)) return result;
+            ClearPendingCustom();
+            if (requested != FanMode.Custom) return result;
+            // The EC may have caught up while the preference was being saved.
+            var custom = CompleteCustomChange(FinishCustomMode(power), previous, savedOnly,
+                () => hw.ChangeFanMode(power, previous, restoringCustom: true));
+            if (custom is FanModeResult.Unconfirmed or FanModeResult.CurveFailed or FanModeResult.RollbackFailed)
+                MarkCustomPending(power);
+            return custom;
+        }
+
+        var outcome = Change();
+        if (hw.FanAutoRestorePending) outcome = FanModeResult.RestorePending;
+        if (outcome != FanModeResult.Applied)
+            AppEnvironment.Log($"Fan change: power={expectedPower}, requested={requested}, result={outcome}, active={FanController?.IsActive == true}, manual={hw.HasManualFanOverride}");
+        return outcome;
     }
+
+    public static void MarkCustomPending(PowerMode power) => Volatile.Write(ref _pendingCustom, (int)power);
+
+    public static void ClearPendingCustom() => Volatile.Write(ref _pendingCustom, -1);
+
+    internal static FanModeResult CompleteCustomChange(FanModeResult result, FanMode previous, bool savedOnly,
+        Func<FanModeResult> restore)
+    {
+        if (savedOnly || previous == FanMode.Custom ||
+            result is not (FanModeResult.CurveFailed or FanModeResult.ActivationFailed)) return result;
+        var rollback = restore();
+        AppEnvironment.Log($"Custom fan setup: {result}; restore {previous}: {rollback}");
+        return rollback switch
+        {
+            FanModeResult.Applied => result == FanModeResult.CurveFailed
+                ? FanModeResult.CurveFailedRestored : FanModeResult.ActivationFailedRestored,
+            FanModeResult.ProfileChanged or FanModeResult.RestorePending => rollback,
+            _ => FanModeResult.RollbackFailed,
+        };
+    }
+
+    public static FanModeResult RetryCustomMode(PowerMode power)
+    {
+        if (FanController?.IsActive == true || Hardware.HasManualFanOverride) return FanModeResult.ProfileChanged;
+        var result = FinishCustomMode(power);
+        if (result is FanModeResult.Applied or FanModeResult.ActivationFailed or FanModeResult.ProfileChanged)
+            Interlocked.CompareExchange(ref _pendingCustom, -1, (int)power);
+        else if (result is FanModeResult.Unconfirmed or FanModeResult.CurveFailed) MarkCustomPending(power);
+        return Hardware.FanAutoRestorePending ? FanModeResult.RestorePending : result;
+    }
+
+    private static FanModeResult FinishCustomMode(PowerMode power)
+    {
+        var hw = Hardware;
+        if (!hw.TryGetPowerMode(out var actual) || actual != power) return FanModeResult.ProfileChanged;
+        if (!hw.TryReadLiveFanMode(out var mode)) return FanModeResult.Unconfirmed;
+        if (mode != FanMode.Custom) return FanModeResult.ProfileChanged;
+        if (hw.FanAutoRestorePending) return FanModeResult.RestorePending;
+        if (hw.HasManualFanOverride) return FanModeResult.ProfileChanged;
+        if (!TryGetFanCurvesForMode(power, out var curves)) return FanModeResult.CurveFailed;
+        var layout = hw.FanLayout;
+        if (!layout.IsSoftwareOnly && !hw.TryWriteFanCurves(curves, out _, power)) return FanModeResult.CurveFailed;
+        if (AppEnvironment.IsSafeMode || !layout.CanSchedule || !Settings.Current.ActiveFanControl)
+            return FanModeResult.Applied;
+        if (!hw.TryGetPowerMode(out actual) || actual != power) return FanModeResult.ProfileChanged;
+        return FanController?.TryActivate(curves) == true ? FanModeResult.Applied : FanModeResult.ActivationFailed;
+    }
+
+    public static string FanChangeMessage(FanModeResult result) => Loc[result switch
+    {
+        FanModeResult.RestorePending => "Fan.RestoreFailed",
+        FanModeResult.Unconfirmed => "Fan.Mode.Unconfirmed",
+        FanModeResult.ModeNotSaved or FanModeResult.SlotNotSaved => "Fan.Mode.NotSaved",
+        FanModeResult.PreferenceNotSaved => "Fan.Mode.PreferenceNotSaved",
+        FanModeResult.ProfileChanged => "Fan.Mode.Changed",
+        FanModeResult.CurveFailed => "Fan.Mode.CurveFailed",
+        FanModeResult.ActivationFailed => "Fan.Mode.ActivationFailed",
+        FanModeResult.CurveFailedRestored => "Fan.Mode.CurveFailedRestored",
+        FanModeResult.ActivationFailedRestored => "Fan.Mode.ActivationFailedRestored",
+        FanModeResult.RollbackFailed => "Fan.Mode.RollbackFailed",
+        _ => "Fan.Mode.Rejected",
+    }];
 
     public static void SyncFanController(FanMode fanMode)
     {
@@ -89,6 +177,7 @@ public static class AppServices
 
     public static bool TrySyncFanController(FanMode fanMode)
     {
+        if (fanMode != FanMode.Custom) ClearPendingCustom();
         if (AppEnvironment.IsSafeMode) return true;
         var controller = FanController;
         if (fanMode != FanMode.Custom || !Hardware.FanLayout.CanSchedule || !Settings.Current.ActiveFanControl)
@@ -110,7 +199,11 @@ public static class AppServices
         if (!CanUseFanProfile(mode)) return false;
         if (Hardware.FanLayout.IsSoftwareOnly) return true;
         if (TryGetFanCurvesForMode(mode, out var curves) && Hardware.TryWriteFanCurves(curves, out _, mode))
+        {
+            Interlocked.CompareExchange(ref _pendingCustom, -1, (int)mode);
             return true;
+        }
+        MarkCustomPending(mode);
         AppEnvironment.Log($"Fan curve apply failed for power mode {mode}");
         return false;
     }

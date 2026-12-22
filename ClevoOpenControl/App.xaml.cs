@@ -540,7 +540,8 @@ public partial class App : Application
                         if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
                         _lastModeCycleUtc = DateTime.UtcNow;
                         PowerMode mode = default;
-                        bool ok = await Task.Run(() => AppServices.FanController?.TryDeactivate() != false &&
+                        bool ok = await Task.Run(() => AppServices.Hardware.Capabilities.CanSwitchPowerMode &&
+                            AppServices.FanController?.TryDeactivate() != false &&
                             AppServices.Hardware.CyclePowerMode(out mode) &&
                             AppServices.Hardware.TryGetPowerMode(out var actual) && actual == mode);
                         if (!ok)
@@ -548,6 +549,7 @@ public partial class App : Application
                             AppEnvironment.Log("Fn F3: power mode change was not confirmed");
                             return;
                         }
+                        AppServices.ClearPendingCustom();
                         bool saved = AppServices.Settings.Update(s => s.LastPowerMode = mode);
                         AppServices.Osd.Show(loc["Controls.PowerMode"], loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], OsdGlyphs.PowerMode);
                         AppServices.Shell?.OnPowerModeChangedExternally(mode);
