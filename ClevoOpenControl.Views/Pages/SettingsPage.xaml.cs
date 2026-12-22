@@ -190,27 +190,33 @@ public partial class SettingsPage : UserControl
         ComponentsStatusLabel.Text = loc["Settings.ComponentsStatus"];
         AcpiStatusLabel.Text = loc["Settings.AcpiStatus"];
         var missing = ComponentHealth.GetMissing(caps, AppServices.Settings.Current);
-        bool ready = missing.Count == 0;
+        bool ready = !caps.AcpiQueryFailed && missing.Count == 0;
         ComponentsStatusGlyph.Kind = ready ? VectorIconKind.CircleCheck : VectorIconKind.Warning;
         ComponentsStatusGlyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
         ComponentsStatusText.Text = caps.AcpiQueryFailed ? loc["HardwareNotice.Body.QueryFailed"] : ready
             ? loc["Components.StatusOk"]
             : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
+        VramClockRow.Visibility = caps.HasDiscreteGpu && caps.HasNvidiaGpu ? Visibility.Visible : Visibility.Collapsed;
+        GpuSensorEnhancementRow.Visibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu ? Visibility.Visible : Visibility.Collapsed;
         AcpiDevicePanel.Children.Clear();
+        AcpiSection.Visibility = Visibility.Collapsed;
         if (caps.AcpiQueryFailed) return;
         var report = CurrentEnvironment(caps);
         foreach (var deviceId in report.CurrentAcpiIds.Concat(report.MissingAcpiIds).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var device = caps.AcpiDevices.FirstOrDefault(d =>
                 string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (AcpiDevicePanel.Children.Count > 0)
+                AcpiDevicePanel.Children.Add(new Border { Style = (Style)FindResource("OptionDividerStyle") });
             AcpiDevicePanel.Children.Add(BuildAcpiDeviceRow(deviceId, device, loc));
+            AcpiSection.Visibility = Visibility.Visible;
         }
     }
 
     private UIElement BuildAcpiDeviceRow(string deviceId, AcpiBridgeDevice? device, LocalizationService loc)
     {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -244,7 +250,7 @@ public partial class SettingsPage : UserControl
         };
         glyph.SetResourceReference(VectorIcon.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
-        var status = new TextBlock { Text = statusText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        var status = new TextBlock { Text = statusText, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         status.SetResourceReference(TextBlock.ForegroundProperty,
             ok ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
         var statusPanel = new StackPanel

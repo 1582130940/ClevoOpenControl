@@ -10,7 +10,7 @@
             <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
             <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
 
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
 
@@ -26,8 +26,8 @@
                         <controls:BatteryGauge x:Name="BatteryGauge" Grid.Column="0" Width="172" Height="74"
                                                Margin="0,0,16,0" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock x:Name="BatteryDeviceText" Style="{StaticResource SubtleTextStyle}" />
-                            <TextBlock x:Name="StatusText" Style="{StaticResource MetricLabelStyle}" Margin="0,2,0,0" />
+                            <TextBlock x:Name="BatteryDeviceText" Style="{StaticResource SectionTitleStyle}" TextWrapping="Wrap" Margin="0" />
+                            <TextBlock x:Name="StatusText" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                         <TextBlock Grid.Column="2" x:Name="PercentText" Style="{StaticResource MetricValueLargeStyle}"
                                    FontSize="32" VerticalAlignment="Center" HorizontalAlignment="Right" />
@@ -121,24 +121,25 @@
                                 <TextBlock Grid.Column="1" x:Name="BatteryVoltageValue" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                             <Grid Grid.Column="2">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryChemistryLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryChemistryValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
+                        <Border x:Name="BatteryIdentityDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                         <Grid x:Name="BatteryIdentityRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Grid Grid.Column="0">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryManufacturerLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryManufacturerValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryManufacturerValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                             <Grid Grid.Column="2">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryDeviceNameLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryDeviceNameValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryDeviceNameValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
                         <Grid x:Name="BatterySerialRow" Style="{StaticResource MetricRowStyle}" Visibility="Collapsed">
@@ -146,14 +147,14 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="32" /><ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Grid Grid.Column="0">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatterySerialLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatterySerialValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatterySerialValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                             <Grid Grid.Column="2">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="BatteryUniqueIdLabel" Style="{StaticResource MetricLabelStyle}" />
-                                <TextBlock Grid.Column="1" x:Name="BatteryUniqueIdValue" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock Grid.Column="1" x:Name="BatteryUniqueIdValue" Style="{StaticResource MetricValueStyle}" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                         </Grid>
                     </StackPanel>
@@ -172,43 +173,49 @@
                             <TextBlock x:Name="ChargeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <ui:Button x:Name="ChargeApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                                   Visibility="{Binding Visibility, ElementName=ChargeOptionsPanel}"
                                    Click="ChargeApplyButton_Click" VerticalAlignment="Center" />
                     </Grid>
                     <TextBlock x:Name="ChargeLegacyNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" />
-                    <TextBlock x:Name="ChargeUnavailableText" Style="{StaticResource SubtleTextStyle}" Visibility="Collapsed" Margin="0,0,0,8" />
+                    <TextBlock x:Name="ChargeUnavailableText" TextWrapping="Wrap" Style="{StaticResource SubtleTextStyle}" Visibility="Collapsed" />
                     <StackPanel x:Name="ChargeOptionsPanel">
                         <UniformGrid Columns="3">
                             <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock x:Name="RbMaximumTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="RbMaximumTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbMaximumDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock x:Name="RbRecommendedTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="RbRecommendedTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,10">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                <StackPanel>
+                                    <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbCustomDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                    <StackPanel x:Name="CustomPanel" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0" IsEnabled="False">
-                                        <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <ComboBox x:Name="CustomStartCombo" Width="68" Margin="0,0,10,0" SelectionChanged="CustomThreshold_SelectionChanged" />
-                                        <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <ComboBox x:Name="CustomStopCombo" Width="68" SelectionChanged="CustomThreshold_SelectionChanged" />
-                                    </StackPanel>
                                 </StackPanel>
                             </RadioButton>
+                        </UniformGrid>
+                        <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" Visibility="{Binding Visibility, ElementName=CustomPanel}" />
+                        <UniformGrid x:Name="CustomPanel" Columns="2" MaxWidth="320" Visibility="Collapsed">
+                            <StackPanel Margin="0,0,4,0" VerticalAlignment="Bottom">
+                                <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CustomStartCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                            </StackPanel>
+                            <StackPanel Margin="4,0,0,0" VerticalAlignment="Bottom">
+                                <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CustomStopCombo" ItemStringFormat="{}{0}%" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                            </StackPanel>
                         </UniformGrid>
                     </StackPanel>
                 </StackPanel>
             </Border>
 
             <!-- Toggleable battery level / power trend -->
-            <Border x:Name="BatteryTrendCard" Style="{StaticResource CardStyle}">
+            <Border x:Name="BatteryTrendCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -218,19 +225,20 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal" Margin="0" VerticalAlignment="Center">
+                        <DockPanel VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
-                            <TextBlock x:Name="BatteryTrendTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <ui:Button x:Name="BatteryTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="BatteryTrendResetButton_Click" />
+                            <TextBlock x:Name="BatteryTrendTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <ui:Button x:Name="BatteryTrendResetButton" Visibility="{Binding Visibility, ElementName=BatteryTrendBody}" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="BatteryTrendResetButton_Click" />
                         <TextBlock x:Name="BatteryTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="BatteryTrendRangeCombo" Grid.Column="3" Width="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
+                        <ComboBox x:Name="BatteryTrendRangeCombo" Visibility="{Binding Visibility, ElementName=BatteryTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
                         <ui:ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{x:Null}" />
                     </Grid>
-                    <StackPanel x:Name="BatteryTrendBody" Margin="0,8,0,0">
+                    <StackPanel x:Name="BatteryTrendBody">
+                            <Border Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
                         <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                            <WrapPanel VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#2B7FFF" />
                                     <TextBlock x:Name="TrendBatteryLevelLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
@@ -243,8 +251,8 @@
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#F97316" />
                                     <TextBlock x:Name="TrendDischargeLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </StackPanel>
-                            <TextBlock x:Name="BatteryTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                            </WrapPanel>
+                            <TextBlock x:Name="BatteryTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" TextAlignment="Right" />
                         </Grid>
                         <controls:TrendChart x:Name="BatteryTrendChart" Height="200" />
                     </StackPanel>

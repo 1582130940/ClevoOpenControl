@@ -24,14 +24,14 @@
                             <ui:Button x:Name="RefreshButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
                         <WrapPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,28,2">
-                                <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                                <TextBlock x:Name="EcVersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,28,2">
-                                <TextBlock x:Name="FnLockLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
-                                <TextBlock x:Name="FnLockValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                            </StackPanel>
+                            <DockPanel MinHeight="22" Margin="0,0,28,0">
+                                <TextBlock x:Name="EcVersionLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="EcVersionValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <DockPanel MinHeight="22">
+                                <TextBlock x:Name="FnLockLabel" Style="{StaticResource MetricLabelStyle}" />
+                                <TextBlock x:Name="FnLockValue" Style="{StaticResource MetricValueStyle}" HorizontalAlignment="Left" TextWrapping="Wrap" />
+                            </DockPanel>
                         </WrapPanel>
 
                         <Border Style="{StaticResource SectionDividerStyle}" />
@@ -43,7 +43,7 @@
                         </StackPanel>
                         <TextBlock x:Name="RemapNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <controls:AdaptiveCardPanel x:Name="MappingPanel" Spacing="8"
-                                                    MinColumnWidth="200" MaxColumns="6" StretchRows="True" />
+                                                    MinColumnWidth="170" MaxColumns="5" StretchRows="True" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

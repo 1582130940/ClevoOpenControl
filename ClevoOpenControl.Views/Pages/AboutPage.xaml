@@ -26,7 +26,7 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="ProjectDescText" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,12" />
-                    <WrapPanel>
+                    <WrapPanel Margin="0,0,0,-6">
                         <ui:Button x:Name="GitHubButton" Style="{StaticResource CompactAppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,6">
                             <ui:Button.Icon>
                                 <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Code" />
@@ -56,7 +56,7 @@
                 </StackPanel>
             </Border>
 
-            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="340" MaxColumns="2"
+            <controls:AdaptiveCardPanel x:Name="AboutPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="388" MaxColumns="2"
                                         StretchRows="True" Margin="0,12,0,0">
                 <Border x:Name="DeveloperCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -83,7 +83,7 @@
                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="DeveloperName" FontSize="13.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="DeveloperName" FontSize="13" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="DeveloperDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
@@ -146,23 +146,25 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,12">
+                        <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource SectionDividerStyle}" Margin="0,8" />
+                        <StackPanel Grid.Row="0" Grid.Column="0">
                             <TextBlock x:Name="Faq1Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq1A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,12">
+                        <StackPanel Grid.Row="0" Grid.Column="2">
                             <TextBlock x:Name="Faq2Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq2A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="0">
+                        <StackPanel Grid.Row="2" Grid.Column="0">
                             <TextBlock x:Name="Faq3Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq3A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="2">
+                        <StackPanel Grid.Row="2" Grid.Column="2">
                             <TextBlock x:Name="Faq4Q" FontSize="12.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Faq4A" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />

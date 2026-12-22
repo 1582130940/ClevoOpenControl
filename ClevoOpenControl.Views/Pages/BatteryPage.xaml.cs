@@ -144,6 +144,8 @@ public partial class BatteryPage : UserControl
         }
         if (!IsLoaded || request.IsCancellationRequested || _requests.IsBusy) return;
         ChargeOptionsPanel.IsEnabled = true;
+        // RbCustom inherits the disabled state while the request is in flight.
+        UpdateCustomPanelState();
         UpdateChargeApplyState();
     }
 
@@ -158,13 +160,13 @@ public partial class BatteryPage : UserControl
                 _batteryInfo = null;
                 _chargeInfo = null;
                 UnsupportedCard.Visibility = Visibility.Visible;
-                OverviewCard.Visibility = Visibility.Collapsed;
+                BatteryPanel.Visibility = Visibility.Collapsed;
                 ChargeCard.Visibility = Visibility.Collapsed;
                 AdaptiveCardPanel.SetSpan(BatteryTrendCard, 2);
                 return;
             }
             UnsupportedCard.Visibility = Visibility.Collapsed;
-            OverviewCard.Visibility = Visibility.Visible;
+            BatteryPanel.Visibility = Visibility.Visible;
 
             var (battery, charge, chargeFailed) = await Task.Run(() =>
             {
@@ -202,7 +204,7 @@ public partial class BatteryPage : UserControl
         finally { FinishRequest(request); }
     }
 
-    private void RenderBattery(BatteryDetailedInfo? info)
+    internal void RenderBattery(BatteryDetailedInfo? info)
     {
         var loc = AppServices.Loc;
         if (info is null)
@@ -211,7 +213,7 @@ public partial class BatteryPage : UserControl
             StatusText.Text = loc["Battery.Unknown"];
             LevelValue.Text = loc["Common.Dash"];
             LevelBar.Value = 0;
-            BatteryGauge.Visibility = LevelBar.Visibility = Visibility.Hidden;
+            BatteryGauge.Visibility = LevelBar.Visibility = Visibility.Collapsed;
             BatteryGauge.Level = 0;
             BatteryGauge.Charging = false;
             CurrentCapValue.Text = loc["Common.Dash"];
@@ -224,7 +226,7 @@ public partial class BatteryPage : UserControl
             BatteryHealthValue.ToolTip = null;
             BatteryCyclesValue.Text = loc["Common.Dash"];
             BatteryManufactureValue.Text = loc["Common.Dash"];
-            BatteryDeviceText.Text = string.Empty;
+            BatteryDeviceText.Text = loc["Battery.Title"];
             BatteryManufacturerValue.Text = loc["Common.Dash"];
             BatteryDeviceNameValue.Text = loc["Common.Dash"];
             BatterySerialValue.Text = loc["Common.Dash"];
@@ -233,13 +235,14 @@ public partial class BatteryPage : UserControl
             BatteryWearValue.Text = loc["Common.Dash"];
             BatteryHealthRow.Visibility = Visibility.Collapsed;
             BatteryCycleRow.Visibility = Visibility.Collapsed;
-            SetPairVisible(BatteryChemistryLabel, BatteryChemistryValue, false);
+            BatteryElectricalRow.Visibility = Visibility.Collapsed;
+            BatteryIdentityDivider.Visibility = Visibility.Collapsed;
             BatteryIdentityRow.Visibility = Visibility.Collapsed;
             BatterySerialRow.Visibility = Visibility.Collapsed;
             return;
         }
         PercentText.Text = info.Percent.HasValue ? $"{info.Percent}%" : loc["Common.Dash"];
-        BatteryGauge.Visibility = LevelBar.Visibility = info.Percent.HasValue ? Visibility.Visible : Visibility.Hidden;
+        BatteryGauge.Visibility = LevelBar.Visibility = info.Percent.HasValue ? Visibility.Visible : Visibility.Collapsed;
         bool charging = info.StatusText == "Charging";
         BatteryGauge.Level = info.Percent ?? 0;
         BatteryGauge.Charging = charging;
@@ -284,21 +287,20 @@ public partial class BatteryPage : UserControl
             ? info.ManufactureDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             : loc["Common.Dash"];
         BatteryManufactureValue.ToolTip = info.ManufactureDate.HasValue ? null : loc["Battery.ManufactureUnavailable"];
+        string? deviceName = string.IsNullOrWhiteSpace(info.DeviceName) ? info.Model : info.DeviceName;
         bool hasManufacturer = !string.IsNullOrWhiteSpace(info.Manufacturer);
-        bool hasDeviceName = !string.IsNullOrWhiteSpace(info.DeviceName ?? info.Model);
+        bool hasDeviceName = !string.IsNullOrWhiteSpace(deviceName);
         BatteryManufacturerValue.Text = hasManufacturer ? info.Manufacturer!.Trim() : loc["Common.Dash"];
-        BatteryDeviceNameValue.Text = hasDeviceName ? (info.DeviceName ?? info.Model)!.Trim() : loc["Common.Dash"];
-        SetPairVisible(BatteryManufacturerLabel, BatteryManufacturerValue, hasManufacturer);
-        SetPairVisible(BatteryDeviceNameLabel, BatteryDeviceNameValue, hasDeviceName);
-        BatteryIdentityRow.Visibility = hasManufacturer || hasDeviceName ? Visibility.Visible : Visibility.Collapsed;
+        BatteryDeviceNameValue.Text = hasDeviceName ? deviceName!.Trim() : loc["Common.Dash"];
+        SetDetailRow(BatteryIdentityRow, hasManufacturer, hasDeviceName);
 
         bool hasSerial = !string.IsNullOrWhiteSpace(info.SerialNumber);
         bool hasUniqueId = !string.IsNullOrWhiteSpace(info.UniqueId);
         BatterySerialValue.Text = hasSerial ? info.SerialNumber!.Trim() : loc["Common.Dash"];
         BatteryUniqueIdValue.Text = hasUniqueId ? info.UniqueId!.Trim() : loc["Common.Dash"];
-        SetPairVisible(BatterySerialLabel, BatterySerialValue, hasSerial);
-        SetPairVisible(BatteryUniqueIdLabel, BatteryUniqueIdValue, hasUniqueId);
-        BatterySerialRow.Visibility = hasSerial || hasUniqueId ? Visibility.Visible : Visibility.Collapsed;
+        SetDetailRow(BatterySerialRow, hasSerial, hasUniqueId);
+        BatteryIdentityDivider.Visibility = hasManufacturer || hasDeviceName || hasSerial || hasUniqueId
+            ? Visibility.Visible : Visibility.Collapsed;
 
         string? chemistryText = FormatBatteryChemistry(info, loc);
         bool hasChemistry = chemistryText is not null;
@@ -306,7 +308,7 @@ public partial class BatteryPage : UserControl
         BatteryWearValue.Text = info.HealthPercent.HasValue
             ? $"{Math.Clamp(100.0 - info.HealthPercent.Value, 0.0, 100.0):0.#}%"
             : loc["Common.Dash"];
-        SetPairVisible(BatteryChemistryLabel, BatteryChemistryValue, hasChemistry);
+        SetDetailRow(BatteryElectricalRow, info.VoltageV.HasValue, hasChemistry);
     }
 
     private static string FormatBatteryName(BatteryDetailedInfo info, LocalizationService loc)
@@ -317,7 +319,7 @@ public partial class BatteryPage : UserControl
         if (manufacturer is not null && device is not null &&
             !device.StartsWith(manufacturer, StringComparison.OrdinalIgnoreCase))
             return $"{manufacturer} {device}";
-        return manufacturer ?? device ?? loc["Battery.Title"];
+        return device ?? manufacturer ?? loc["Battery.Title"];
     }
 
     private static string? FormatBatteryChemistry(BatteryDetailedInfo info, LocalizationService loc)
@@ -375,15 +377,16 @@ public partial class BatteryPage : UserControl
         return loc["Common.Dash"];
     }
 
-    private void RenderChargeInfo(ChargeModeInfo? info)
+    internal void RenderChargeInfo(ChargeModeInfo? info)
     {
         _loading = true;
         ChargeApplyButton.IsEnabled = false;
         try
         {
-            if (!AppServices.Hardware.Capabilities.HasBatteryChargeMode && !AppServices.Hardware.HasReadOnlyChargeThresholds)
+            var caps = AppServices.Hardware.Capabilities;
+            if (!caps.HasBattery || (!caps.HasBatteryChargeMode && !caps.HasReadOnlyChargeThresholds))
             {
-                ChargeCard.Visibility = Visibility.Collapsed;
+                ChargeCard.Visibility = ChargeOptionsPanel.Visibility = Visibility.Collapsed;
                 if (ChargeLegacyNote is not null) ChargeLegacyNote.Visibility = Visibility.Collapsed;
                 AdaptiveCardPanel.SetSpan(BatteryTrendCard, 2);
                 return;
@@ -450,8 +453,8 @@ public partial class BatteryPage : UserControl
     {
         if (CustomPanel is null) return;
         bool enabled = RbCustom.IsChecked == true && RbCustom.IsEnabled;
+        CustomPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         CustomPanel.IsEnabled = enabled;
-        CustomPanel.IsHitTestVisible = enabled;
     }
 
     private void UpdateChargeApplyState()
@@ -564,11 +567,17 @@ public partial class BatteryPage : UserControl
         ResultBar.IsOpen = true;
     }
 
-    private static void SetPairVisible(UIElement label, UIElement value, bool visible)
+    // Optional rows have two metric cells separated by a gutter. A lone cell uses the entire row.
+    private static void SetDetailRow(Grid row, bool hasLeft, bool hasRight)
     {
-        var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        label.Visibility = visibility;
-        value.Visibility = visibility;
+        row.Visibility = hasLeft || hasRight ? Visibility.Visible : Visibility.Collapsed;
+        var left = row.Children[0];
+        var right = row.Children[1];
+        left.Visibility = hasLeft ? Visibility.Visible : Visibility.Collapsed;
+        right.Visibility = hasRight ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumnSpan(left, hasRight ? 1 : 3);
+        Grid.SetColumn(right, hasLeft ? 2 : 0);
+        Grid.SetColumnSpan(right, hasLeft ? 1 : 3);
     }
 
     public void ApplyLanguage()
@@ -577,7 +586,7 @@ public partial class BatteryPage : UserControl
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
-        UnsupportedText.Text = loc["Battery.NotSupported"];
+        UnsupportedText.Text = loc["Sensor.Reason.Battery"];
         LevelLabel.Text = loc["Battery.Level"];
         CurrentCapLabel.Text = loc["Battery.CurrentCapacity"];
         FullCapLabel.Text = loc["Battery.FullCapacity"];

@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
@@ -72,22 +71,18 @@ public partial class MiscPage : UserControl
         var loc = AppServices.Loc;
         foreach (var (key, locKey) in Mapping)
         {
-            var row = new StackPanel
+            var row = new DockPanel
             {
-                Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var keyText = new TextBlock
             {
                 Text = key,
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
+                Style = (Style)FindResource("MetricValueStyle"),
+                Margin = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextAlignment = TextAlignment.Center,
             };
-            keyText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             var pill = new Border
             {
                 Style = (Style)FindResource("PillStyle"),
@@ -100,13 +95,10 @@ public partial class MiscPage : UserControl
             var text = new TextBlock
             {
                 Text = loc[locKey],
-                FontSize = 12.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = (Style)FindResource("MetricLabelStyle"),
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(8, 0, 0, 0),
             };
-            text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             row.Children.Add(pill);
             row.Children.Add(text);
             MappingPanel.Children.Add(row);

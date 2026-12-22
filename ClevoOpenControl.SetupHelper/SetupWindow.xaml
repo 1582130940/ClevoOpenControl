@@ -30,9 +30,9 @@
                     </Grid.ColumnDefinitions>
                     <Image Source="pack://application:,,,/Assets/app.ico" Width="40" Height="40" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="TitleText" FontSize="20" FontWeight="SemiBold"
+                        <TextBlock x:Name="TitleText" TextWrapping="Wrap" FontSize="20" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="SubtitleText" FontSize="12.5" Margin="0,3,0,0"
+                        <TextBlock x:Name="SubtitleText" TextWrapping="Wrap" FontSize="12.5" Margin="0,3,0,0"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
@@ -44,7 +44,7 @@
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
                         <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="0,0,0,12" />
-                        <Grid Margin="0,0,0,8">
+                        <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
                                 <ColumnDefinition Width="130" />
@@ -52,12 +52,13 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="ComponentGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ComponentTitle" Grid.Column="1" FontSize="13" FontWeight="SemiBold"
+                            <TextBlock x:Name="ComponentTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Border Style="{StaticResource OptionDividerStyle}" />
+                        <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
                                 <ColumnDefinition Width="130" />
@@ -65,12 +66,13 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="PawnGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PawnTitle" Grid.Column="1" FontSize="13" FontWeight="SemiBold"
+                            <TextBlock x:Name="PawnTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
-                        <Grid>
+                        <Border Style="{StaticResource OptionDividerStyle}" />
+                        <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
                                 <ColumnDefinition Width="130" />
@@ -78,7 +80,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="AcpiGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AcpiTitle" Grid.Column="1" FontSize="13" FontWeight="SemiBold"
+                            <TextBlock x:Name="AcpiTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="12.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />

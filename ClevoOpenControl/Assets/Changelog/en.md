@@ -1,3 +1,9 @@
+## 0.0.5.22
+- Distinguish saved fan modes from live firmware confirmation and active control. Recheck Custom mode in Cooling to apply locally saved curves.
+- Show a single processor group when Windows reports one core class. Keep sensor readings available without power limit controls.
+- Center GPU management after the process list loads. Reflow narrow pages and hide unused controls and dividers.
+- Show the board model above PCH temperature when available. Disable Turn off separately for a dark keyboard or light bar.
+
 ## 0.0.5.21
 - Align PL1, PL2, timing and power readings. Gray hints in empty fields are not saved.
 - Apply EPP and frequency edits per section without copying settings across core types. Show plugged-in and battery values and keep mixed states distinct from presets.

@@ -1,0 +1,262 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using ClevoOpenControl.Controls;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
+using ClevoOpenControl.Views;
+
+namespace ClevoOpenControl.Tests;
+
+internal static class UiCapabilityTests
+{
+    internal static void Run()
+    {
+        Check(AppEnvironment.IsSafeMode && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA,
+            "Detached capability tests require the safe-mode STA runner");
+        var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        ApplicationResourceLoader.EnsureLoaded();
+        var loc = AppServices.Loc;
+        var language = loc.CurrentLanguage;
+        var caps = AppServices.Hardware.Capabilities;
+        var previous = (caps.HasBattery, caps.HasFanControl, caps.HasDiscreteGpu, caps.HasIntegratedGpu,
+            caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.ProcessorClasses, caps.HasDchu,
+            caps.HasPowerModes, caps.PowerModesKnown, caps.PowerModeMask, caps.AcpiQueryFailed, caps.AcpiDevices);
+        try
+        {
+            foreach (string code in new[] { "zh-TW", "zh-CN", "en" })
+            {
+                loc.ApplyPreference(code);
+                Processor(caps);
+                Cooling(caps);
+                Display(caps);
+                Battery(caps);
+            }
+        }
+        finally
+        {
+            (caps.HasBattery, caps.HasFanControl, caps.HasDiscreteGpu, caps.HasIntegratedGpu,
+                caps.HasNvidiaGpu, caps.HasEppControl, caps.HasMaxFrequencyControl, caps.ProcessorClasses, caps.HasDchu,
+                caps.HasPowerModes, caps.PowerModesKnown, caps.PowerModeMask, caps.AcpiQueryFailed, caps.AcpiDevices) = previous;
+            loc.ApplyPreference(language);
+        }
+        Check(app.Windows.Count == 0 && DchuProtocol.LoadedPath is null, "Unexpected window or hardware transport");
+    }
+
+    private static void Processor(HardwareCapabilities caps)
+    {
+        var loc = AppServices.Loc;
+        var page = new PowerPage();
+        page.ApplyLanguage();
+        page.CpuFeatureCard.Visibility = page.MaxFreqSection.Visibility = page.EppRow.Visibility = Visibility.Visible;
+        var single = ProcessorFrequencyService.DescribeClasses([(0, 6, 2400)], true, 4500, 3400);
+        Check(single is [{ CoreCount: 6, IsPerformanceClass: false, IsEfficiencyClass: false, MaxMhz: 4500 }],
+            "A single class must not acquire P/E labels or another class's limit");
+        caps.HasEppControl = caps.HasMaxFrequencyControl = true;
+        caps.HasBattery = false;
+        caps.ProcessorClasses = single;
+        page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
+        Layout(page, 932);
+        var editor = page.EppRows.Items.Cast<ProcessorPolicyEditor>().Single();
+        Check(editor.Caption == loc.Format("Power.Policy.Ceiling", loc.Format("Power.Policy.Cores", 6), 4500) &&
+            !editor.HasBattery && !editor.ShowDivider && page.MaxFreqRows.Items.Count == 1 && Shown(page.FrequencyDivider),
+            "A single class needs one physical count, one row per policy and no leading rule");
+        editor.Ac = "40";
+        editor.Dc = "80";
+        var change = ProcessorPolicyEditor.Changes([editor], ProcessorPolicyKind.Epp).Single();
+        Check(change.Ac == 40 && change.Dc == editor.Reading.Dc, "A hidden battery input must not be applied");
+        caps.HasBattery = true;
+        caps.ProcessorClasses = ProcessorFrequencyService.DescribeClasses([(0, 8, 1800), (1, 4, 2400)], true, 4700, 0);
+        page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
+        Layout(page, 992);
+        var rows = page.EppRows.Items.Cast<ProcessorPolicyEditor>().ToList();
+        Check(rows is [{ ShowDivider: false }, { ShowDivider: true }] && rows[0].Caption.Contains("4700") &&
+            !rows[1].Caption.Contains("MHz") && page.MaxFreqRows.Items.Count == 1,
+            "Missing E-core turbo limit must neither borrow a clock nor create a dead frequency row");
+        caps.ProcessorClasses = ProcessorFrequencyService.DescribeClasses([(0, 8, 3200)], false, 4500, 3500);
+        caps.HasMaxFrequencyControl = false;
+        page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
+        Check(!Shown(page.FrequencyDivider) && page.MaxFreqRows.Items.Count == 0 &&
+            page.EppRows.Items.Cast<ProcessorPolicyEditor>().Single().Caption == loc.Format("Power.Policy.Cores", 8),
+            "A nominal-only processor must keep EPP without a made-up maximum");
+        caps.ProcessorClasses = ProcessorFrequencyService.DescribeClasses([], true, 5000, 3000);
+        page.ShowPolicyEditors(WindowsProcessorPolicyService.ReadPolicies(caps), caps, null);
+        Check(page.EppRows.Items.Cast<ProcessorPolicyEditor>().Single().Caption == loc["Power.Policy.Processor"],
+            "An unreadable topology must not invent a physical count");
+        page.ShowPowerChannels(new() { HasCpuPower = true });
+        page.ShowLivePower(new() { CpuPowerW = 21 });
+        Check(Shown(page.PlCard) && !Shown(page.LimitTable) && !Shown(page.LimitActions) && !Shown(page.PlRefreshButton) &&
+            !Shown(page.LivePowerSectionTitle) && Shown(page.PowerTrendCpuItem) && !Shown(page.PowerTrendGpuItem) &&
+            page.PkgPowerValue.Text == "21 W", "A machine without PL controls lost its live power or showed limit inputs");
+        page.ShowPowerChannels(new() { HasPl1Pl2 = true, HasDiscreteGpu = true, HasCpuPower = true, HasGpuPower = true });
+        page.ShowLivePower(new() { CpuPowerW = 15, GpuPowerW = 42, GpuPowerState = GpuPowerState.D3Sleep });
+        Check(Shown(page.LimitTable) && Shown(page.LivePowerSectionTitle) && Shown(page.TotalPowerRow) &&
+            page.TotalPowerValue.Text == loc["Common.NotAvailable"] && page.GpuPowerValue.Text == loc["Common.NotAvailable"],
+            "An asleep GPU contributed stale power to the total");
+        page.ShowPowerChannels(new() { HasGpuPower = true });
+        Check(!Shown(page.PowerTrendCard) && !Shown(page.PlCard), "Power chart without eligible sensors");
+    }
+
+    private static void Battery(HardwareCapabilities caps)
+    {
+        var previous = (caps.HasBattery, caps.HasBatteryChargeMode, caps.HasReadOnlyChargeThresholds);
+        try
+        {
+            caps.HasBattery = caps.HasReadOnlyChargeThresholds = true;
+            caps.HasBatteryChargeMode = false;
+            var page = new BatteryPage();
+            page.ApplyLanguage();
+            page.RenderBattery(new() { DeviceName = "Battery", UniqueId = "Example" });
+            page.RenderChargeInfo(new() { IsReadOnly = true, StartPercent = 60, StopPercent = 80 });
+            Layout(page, 480);
+            Check(!Shown(page.BatteryGauge) && !Shown(page.LevelBar) && Shown(page.BatteryIdentityDivider) &&
+                Grid.GetColumnSpan(page.BatteryIdentityRow.Children[1]) == 3 && Grid.GetColumn(page.BatterySerialRow.Children[1]) == 0 &&
+                !Shown(page.ChargeApplyButton) && Shown(page.ChargeUnavailableText) && !Shown(page.ChargeOptionsPanel),
+                "Read-only charge, unknown percentage or sparse identity was not laid out correctly");
+            caps.HasBatteryChargeMode = true;
+            caps.HasReadOnlyChargeThresholds = false;
+            page.RenderBattery(new() { Percent = 50 });
+            page.RenderChargeInfo(new()
+            {
+                Enabled = true,
+                StartPercent = 55,
+                StopPercent = 100,
+                AllowedStarts = [55, 70],
+                AllowedStops = [80, 100]
+            });
+            Layout(page, 480);
+            Check(Shown(page.BatteryGauge) && !Shown(page.BatteryIdentityDivider) && Shown(page.CustomPanel) &&
+                page.CustomStartCombo.ActualWidth >= 90 && page.CustomStopCombo.ActualWidth >= 90 && page.CustomStopCombo.IsEnabled,
+                "Narrow charge thresholds are clipped or disabled");
+            page.RbMaximum.IsChecked = true;
+            Layout(page, 480);
+            Check(!Shown(page.CustomPanel), "Inactive custom thresholds still take space");
+            page.RbCustom.IsChecked = true;
+            Check(Shown(page.CustomPanel) && Equals(page.CustomStopCombo.SelectedItem, 100), "Charge draft did not survive selection");
+            page.RenderChargeInfo(null);
+            Layout(page, 480);
+            Check(!Shown(page.ChargeApplyButton) && !Shown(page.ChargeOptionsPanel), "Failed charge read retained editable options");
+            caps.HasBattery = false;
+            page.RenderChargeInfo(null);
+            Check(!Shown(page.ChargeCard), "Battery-less profile retained a charge card");
+        }
+        finally { (caps.HasBattery, caps.HasBatteryChargeMode, caps.HasReadOnlyChargeThresholds) = previous; }
+    }
+
+    private static void Cooling(HardwareCapabilities caps)
+    {
+        caps.HasFanControl = true;
+        var page = new CoolingPage();
+        page.ApplyLanguage();
+        const PowerMode power = PowerMode.Performance;
+        var layout = new FanLayout(new() { HasFanControl = true, FanChannelMask = 3, FanCurveChannelMask = 3, FanCurvePointCount = 10 });
+        var curves = new AppSettings().SnapshotFanCurves(power, layout);
+        var snapshot = new CoolingPage.CoolingSnapshot(power, FanMode.Custom, layout, curves, null, null, null, true);
+        bool enabled = AppServices.Settings.Current.ActiveFanControl;
+        try
+        {
+            AppServices.Settings.Current.ActiveFanControl = true;
+            page.ShowCooling(snapshot);
+            Layout(page, 480);
+            Check(page.ActiveFanToggle.IsChecked == true && page.ActiveFanHeader.Notice == AppServices.Loc["Fan.Mode.Inactive"],
+                "An enabled preference implied that unconfirmed Custom was running");
+            AppServices.Settings.Current.ActiveFanControl = false;
+            page.ShowCooling(snapshot);
+            Check(page.ActiveFanToggle.IsChecked == false && string.IsNullOrEmpty(page.ActiveFanHeader.Notice),
+                "An intentionally disabled controller retained a warning");
+        }
+        finally { AppServices.Settings.Current.ActiveFanControl = enabled; }
+        Check(Shown(page.VerifyCustom) && Shown(page.FanCurveHint) && page.FanPointsItems.IsEnabled &&
+            Equals(page.FanApplyButton.Content, AppServices.Loc["Fan.Curve.SaveSoftware"]) && !Shown(page.FanOffsetLegend),
+            "Cached Custom must expose local edits and a retry, never a firmware write");
+        Check(Grid.GetRow(page.FanPointsPanel) == 1, "Narrow chart covered the point editor");
+        page.ShowCooling(snapshot with { SavedOnly = false });
+        Layout(page, 992);
+        Check(!Shown(page.VerifyCustom) && Grid.GetRow(page.FanPointsPanel) == 0 &&
+            Equals(page.FanApplyButton.Content, AppServices.Loc["Controls.Fan.Apply"]), "Confirmed table editor did not recover");
+        try
+        {
+            AppServices.MarkCustomPending(power);
+            page.ShowCooling(snapshot with { SavedOnly = false });
+            Layout(page, 932);
+            Check(Shown(page.VerifyCustom) && page.FanModeHeader.Notice == AppServices.Loc["Fan.Mode.CurvePending"] &&
+                AppServices.FanSelectionNotice(power, FanMode.Custom, true, false) == AppServices.Loc["Fan.Mode.Unconfirmed"] &&
+                AppServices.FanSelectionNotice(PowerMode.Quiet, FanMode.Custom, false, false) is null,
+                "A late Custom readback masked an unapplied profile or leaked to another power mode");
+            Check(AppServices.TrySyncFanController(FanMode.Auto) && AppServices.PendingCustomMode is null,
+                "An automatic fan selection kept a stale retry");
+            page.ShowCooling(snapshot with { Fan = null, SavedOnly = false });
+            Check(!Shown(page.VerifyCustom) && !page.FanModeCombo.IsEnabled && page.FanModeHeader.Notice == AppServices.Loc["Common.Unknown"],
+                "An unknown fan mode enabled a retry or an unsafe selection");
+        }
+        finally { AppServices.ClearPendingCustom(); }
+        var classic = new FanLayout(new()
+        {
+            HasFanControl = true,
+            FanChannelMask = 9,
+            HasLegacyFanTable = true,
+            FanCurveChannelMask = 1,
+            FanCurvePointCount = FanCurve.LegacyPointCount
+        });
+        var live = new Dictionary<int, FanCurve> { [0] = new(FanCurve.CreateLegacyDefaultPoints()) };
+        page.ShowCooling(snapshot with { Layout = classic, Curves = live, SavedOnly = false });
+        Layout(page, 992);
+        Check(page.FanPointsItems.Items.Count == 4 && !Shown(page.FanSmoothButton) && !Shown(page.ActiveFanCard) &&
+            page.FanCurveCanvas.Height < 300, "Classic layout exposed unsupported controls or a ten-point blank area");
+        var extra = new Dictionary<int, FanCurve>(live) { [3] = new() };
+        Check(FanSchedulerRules.Create(classic, extra, live) is null, "An unrelated SYS draft bypassed a partial classic layout");
+    }
+
+    private static void Display(HardwareCapabilities caps)
+    {
+        caps.HasDchu = caps.HasPowerModes = caps.PowerModesKnown = true;
+        caps.PowerModeMask = 0;
+        caps.HasBattery = caps.HasDiscreteGpu = caps.HasIntegratedGpu = caps.HasNvidiaGpu = caps.HasFanControl = false;
+        caps.AcpiDevices = [];
+        var dashboard = new DashboardPage();
+        dashboard.ApplyLanguage();
+        dashboard.OnNavigatedTo();
+        foreach (int width in new[] { 480, 738, 739, 819, 820, 903, 904, 975, 976, 1219, 1220, 1580 }) Layout(dashboard, width);
+        Check(!Shown(dashboard.PowerModeCard) && !Shown(dashboard.FanRuleCard) && !Shown(dashboard.WinPowerDcCombo) &&
+            !Shown(dashboard.MainboardCard) && !Shown(dashboard.GpuCard), "A missing capability left visible controls");
+        caps.HasFanControl = caps.HasBattery = true;
+        caps.PowerModeMask = 5;
+        dashboard.OnNavigatedTo();
+        dashboard.UpdateTelemetry(new() { BatteryPercent = 80 });
+        Layout(dashboard, 992);
+        Check(Shown(dashboard.PowerModeCard) && dashboard.PowerModeCombo.Items.Count == 2 &&
+            dashboard.PowerModeCombo.SelectedItem is null && Shown(dashboard.FanRuleCard) &&
+            Shown(dashboard.MainboardCard) && !Shown(dashboard.BatteryDivider), "Unlisted mode or extra battery divider");
+        var settings = new SettingsPage();
+        caps.AcpiQueryFailed = true;
+        settings.ApplyLanguage();
+        Check(!Shown(settings.VramClockRow) && !Shown(settings.GpuSensorEnhancementRow) && !Shown(settings.AcpiSection),
+            "Absent graphics or unknown ACPI devices left settings rows");
+        caps.AcpiQueryFailed = false;
+        caps.HasIntegratedGpu = true;
+        caps.AcpiDevices = [new() { DeviceId = @"ACPI\CLV0001", Status = "OK", DriverVersion = "1.0.0.9" }];
+        settings.ApplyLanguage();
+        Layout(settings, 932);
+        Check(!Shown(settings.VramClockRow) && Shown(settings.GpuSensorEnhancementRow) && Shown(settings.AcpiSection) &&
+            settings.AcpiDevicePanel.Children.Count == 1, "Single bridge or integrated-only layout was not compact");
+    }
+
+    private static bool Shown(UIElement element) => element.Visibility == Visibility.Visible;
+
+    private static void Layout(UserControl page, int width)
+    {
+        var size = new Size(width, 800);
+        page.Measure(size);
+        page.Arrange(new Rect(size));
+        page.UpdateLayout();
+        page.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        page.UpdateLayout();
+        Check(!page.IsLoaded && PresentationSource.FromVisual(page) is null, "Page attached to desktop");
+    }
+
+    private static void Check(bool ok, string error)
+    {
+        if (!ok) throw new InvalidOperationException(error);
+    }
+}
