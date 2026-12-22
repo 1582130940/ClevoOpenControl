@@ -42,6 +42,7 @@
     "startMenuShortcut": "on",
     "launchAfterInstall": "optionalOn",
     "minWindowsBuild": 17763,
+    "restartManager": "off",
     "closeProcesses": [
       "ClevoOpenControl.exe",
       "ClevoOpenControl.SetupHelper.exe"
