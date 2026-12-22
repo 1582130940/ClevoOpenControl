@@ -12,6 +12,7 @@ public readonly struct LightingColorState
     public bool? CustomVariant { get; }
     public bool Painting { get; }
     public bool Zones { get; }
+    public bool ZoneSelector { get; }
     public bool KeyboardColor { get; }
     public bool BarColor { get; }
 
@@ -45,6 +46,8 @@ public readonly struct LightingColorState
                 KeyboardEffect.Ripple or KeyboardEffect.Snake or KeyboardEffect.Custom,
             _ => false,
         };
+        // A single static zone uses the picker directly; there is no other zone to select or fill.
+        ZoneSelector = Zones && caps.KeyboardBackend != KeyboardBackend.LegacySingleZone;
         KeyboardColor = Zones;
     }
 }
