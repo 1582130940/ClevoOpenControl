@@ -196,11 +196,6 @@ public static class AppServices
         _ => "Fan.Mode.Rejected",
     }];
 
-    public static void SyncFanController(FanMode fanMode)
-    {
-        if (!TrySyncFanController(fanMode)) AppEnvironment.Log($"Fan controller sync failed for {fanMode}");
-    }
-
     public static bool TrySyncFanController(FanMode fanMode)
     {
         if (fanMode != FanMode.Custom) ClearPendingCustom();

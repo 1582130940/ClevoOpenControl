@@ -24,7 +24,7 @@
                     Click="MinimizeButton_Click" FocusVisualStyle="{x:Null}" Visibility="Collapsed" />
             <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}"
                     Content="&#xE8BB;" Click="CloseButton_Click" FocusVisualStyle="{x:Null}" Margin="0,0,4,0"
-                    VerticalAlignment="Center" />
+                    VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True" />
         </StackPanel>
     </Grid>
 </UserControl>

@@ -164,7 +164,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     private void ApplyCapabilities()
     {
         var caps = AppServices.Hardware.Capabilities;
-        ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? AppServices.Loc["Common.Unknown"] : caps.Model;
+        UpdateModelDisplay(caps.Model);
         NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
         NavPower.Visibility = (caps.HasPowerControls || caps.HasPowerReadings || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl)
             ? Visibility.Visible : Visibility.Collapsed;
@@ -183,7 +183,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         _autoFitSize = null;
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
-        ModelText.Text = string.IsNullOrWhiteSpace(caps.Model) ? loc["Common.Unknown"] : caps.Model;
+        UpdateModelDisplay(caps.Model);
         TitleAppName.Text = loc["App.Name"];
         TitleAltName.Text = loc["Title.AltName"];
         TitleVersion.Text = AppEnvironment.VersionDisplay;
@@ -208,7 +208,6 @@ public partial class MainWindow : FluentWindow, IShellWindow
         NavMisc.ToolTip = loc["Nav.Misc"];
         NavSettings.ToolTip = loc["Nav.Settings"];
         NavAbout.ToolTip = loc["Nav.About"];
-        ModelPill.ToolTip = loc["SysInfo.Tooltip"];
         UpdateWindowStateVisuals();
         _dashboardPage?.ApplyLanguage();
         _coolingPage?.ApplyLanguage();
@@ -273,9 +272,16 @@ public partial class MainWindow : FluentWindow, IShellWindow
     // -----------------------------------------------------------------
     // Custom WPF title bar
     // -----------------------------------------------------------------
-    private void ModelPill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void UpdateModelDisplay(string? model)
     {
-        e.Handled = true;
+        var loc = AppServices.Loc;
+        bool known = !string.IsNullOrWhiteSpace(model);
+        ModelText.Text = known ? model! : loc["Common.Unknown"];
+        ModelPill.ToolTip = known ? $"{loc["SysInfo.Tooltip"]} · {model}" : loc["SysInfo.Tooltip"];
+    }
+
+    private void ModelPill_Click(object sender, RoutedEventArgs e)
+    {
         try
         {
             new SystemInfoWindow().ShowForOwner(this);
@@ -495,7 +501,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
     {
         if (!_initialized) Initialize();
         // The first time the main window is opened in a session, and always right after an
-        // update/install, restore the default size and centre it so no stale or off-screen
+        // update/install, restore the default size and center it so no stale or off-screen
         // placement is carried over. Normal tray restores keep the last normal/maximized state.
         bool reset = resetPlacement || !_placementRestored;
         if (reset)
@@ -515,7 +521,7 @@ public partial class MainWindow : FluentWindow, IShellWindow
         Focus();
     }
 
-    /// <summary>Restores the default window size and centres it on the current monitor.</summary>
+    /// <summary>Restores the default window size and centers it on the current monitor.</summary>
     public void ResetWindowPlacement()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ResetWindowPlacement); return; }

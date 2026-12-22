@@ -2,6 +2,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -12,6 +13,7 @@ namespace ClevoOpenControl.Views;
 
 public partial class SystemInfoWindow : FluentWindow
 {
+    private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private string _formattedText = string.Empty;
 
     public SystemInfoWindow()
@@ -21,6 +23,12 @@ public partial class SystemInfoWindow : FluentWindow
         Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
         CloseButton.Content = loc["Common.OK"];
+        _copyResetTimer.Tick += (_, _) =>
+        {
+            _copyResetTimer.Stop();
+            CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
+        };
+        Closed += (_, _) => _copyResetTimer.Stop();
         Loaded += async (_, _) => await LoadAsync();
     }
 
@@ -181,12 +189,22 @@ public partial class SystemInfoWindow : FluentWindow
 
     private void CopyButton_Click(object sender, RoutedEventArgs e)
     {
+        if (string.IsNullOrEmpty(_formattedText)) return;
         try
         {
-            if (!string.IsNullOrEmpty(_formattedText)) Clipboard.SetText(_formattedText);
-            CopyButton.Content = AppServices.Loc["SysInfo.Copied"];
+            Clipboard.SetText(_formattedText);
         }
-        catch { }
+        catch
+        {
+            _copyResetTimer.Stop();
+            CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
+            CopyButton.ToolTip = AppServices.Loc["Common.Failed"];
+            return;
+        }
+        CopyButton.ToolTip = null;
+        CopyButton.Content = AppServices.Loc["SysInfo.Copied"];
+        _copyResetTimer.Stop();
+        _copyResetTimer.Start();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

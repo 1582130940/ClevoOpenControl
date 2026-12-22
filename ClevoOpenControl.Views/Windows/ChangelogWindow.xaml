@@ -25,7 +25,7 @@
         <FlowDocumentScrollViewer x:Name="ChangelogViewer" Grid.Row="1" IsToolBarVisible="False" IsSelectionEnabled="True"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Background="Transparent" Margin="0" Padding="20,2,8,12"
-                                  Focusable="False" FocusVisualStyle="{x:Null}">
+                                  Focusable="True" PreviewKeyDown="ChangelogViewer_PreviewKeyDown">
             <FlowDocumentScrollViewer.Resources>
                 <!-- Use WPF's separate scrollbar column for PART_ContentHost instead of WPF-UI's overlay. -->
                 <Style TargetType="ScrollViewer" />

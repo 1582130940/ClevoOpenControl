@@ -31,6 +31,7 @@ public partial class FirstRunNoticeWindow : FluentWindow
         AgreeText.Text = loc["FirstRun.AgreeCheck"];
         DeclineButton.Content = loc["FirstRun.DeclineButton"];
         AgreeButton.Content = loc["FirstRun.AgreeButton"];
+        Loaded += (_, _) => AgreeCheck.Focus();
     }
 
     private void AgreeCheck_Changed(object sender, RoutedEventArgs e) =>

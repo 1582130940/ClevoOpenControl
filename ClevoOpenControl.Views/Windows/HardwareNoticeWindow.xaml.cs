@@ -24,6 +24,7 @@ public partial class HardwareNoticeWindow : FluentWindow
         DetailText.Text = detail;
         DetailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
         OkButton.Content = AppServices.Loc["Common.OK"];
+        Loaded += (_, _) => OkButton.Focus();
     }
 
     private void OkButton_Click(object sender, RoutedEventArgs e)

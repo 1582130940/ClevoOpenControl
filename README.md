@@ -26,7 +26,9 @@ controls are hidden, disabled or read-only.
 
 ## Screenshots
 
-These previews use simulated devices and readings. Available controls vary by model.
+These previews use simulated devices and readings from Safe mode. Available controls vary by model. Except for the
+language-specific tray and OSD previews, these screenshots are shared and shown in English. The version number and some
+interface details in the screenshots may predate the current release; the current release is authoritative.
 
 | Dashboard | Cooling |
 | :---: | :---: |

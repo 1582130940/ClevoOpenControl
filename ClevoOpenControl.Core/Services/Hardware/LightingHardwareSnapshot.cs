@@ -73,7 +73,7 @@ public sealed partial class HardwareService
                 state.SleepTimerSeconds = seconds is >= 5 and <= 43200 ? seconds : 30;
             }
 
-            // Zero in an uninitialised colour slot retains the application-side fallback.
+            // Zero in an uninitialized color slot retains the application-side fallback.
             int Color(int address, int fallback) => Rgb(page, address - LightingPageBase) is > 0 and var rgbValue ? rgbValue : fallback;
             state.DefaultColor = Color(593, state.DefaultColor);
             if (backend == KeyboardBackend.PerKey)
@@ -119,7 +119,7 @@ public sealed partial class HardwareService
         state.LightBarEffect = bar[0] == 5 ? LightBarEffect.Color : (LightBarEffect)bar[0];
         state.LightBarSpeed = bar[1];
         state.LightBarBrightness = bar[2];
-        // Only static and scan have firmware colour slots. Leave all other app memories intact.
+        // Only static and scan have firmware color slots. Leave all other app memories intact.
         if (bar[3] is >= 1 and <= 7) state.LightBarColorsByEffect[LightBarEffect.Static] = LightingRulesNative.LightBarPaletteRgb(bar[3]);
         if (bar[4] is >= 1 and <= 7) state.LightBarColorsByEffect[LightBarEffect.Scan] = LightingRulesNative.LightBarPaletteRgb(bar[4]);
         if (state.LightBarColorsByEffect.TryGetValue(state.LightBarEffect, out int color) && color != 0)

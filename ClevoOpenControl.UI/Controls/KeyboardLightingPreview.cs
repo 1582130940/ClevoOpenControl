@@ -324,11 +324,11 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         Color bevelColor = dark ? Color.FromRgb(0x0D, 0x0F, 0x13) : Color.FromRgb(0xC8, 0xCF, 0xDA);
         Color idleBorder = dark ? Color.FromRgb(0x3A, 0x3F, 0x49) : Color.FromRgb(0xB5, 0xBD, 0xCA);
         // Static per-key editing renders the matrix directly; Blink (custom variant) keeps
-        // animating the on/off phase while using each key's matrix colour.
+        // animating the on/off phase while using each key's matrix color.
         int[]? perKey = EditingPerKey && PreviewEffect == KeyboardEffect.Custom ? PerKeyColors : null;
 
         // When the host-driven blink engine is running, mirror its actual on/off state and
-        // per-LED colours so the preview never lags behind the keyboard.
+        // per-LED colors so the preview never lags behind the keyboard.
         bool hwBlink = false;
         bool hwBlinkOn = false;
         int[]? hwBlinkFrame = null;
@@ -566,8 +566,6 @@ public sealed class KeyboardLightingPreview : FrameworkElement
         return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     }
 
-    private static Color Lighten(Color c, double amount) => Blend(c, Colors.White, amount);
-    private static Color Darken(Color c, double amount) => Blend(c, Colors.Black, amount);
     private static Color ScaleValue(Color c, double factor) =>
         Color.FromRgb((byte)Math.Clamp(c.R * factor, 0, 255), (byte)Math.Clamp(c.G * factor, 0, 255), (byte)Math.Clamp(c.B * factor, 0, 255));
 

@@ -4,7 +4,7 @@ namespace ClevoOpenControl.Models;
 
 /// <summary>
 /// P/Invoke surface for the portable Rust core (native/crates/coc-abi). Only pure math
-/// crosses this boundary; Win32 and WPF code stays in the managed layers.
+/// crosses this boundary; hardware access and UI code stay in the managed layers.
 /// </summary>
 internal static class FanCurveNative
 {

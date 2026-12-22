@@ -7,7 +7,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// <summary>
 /// Host-side effects that the per-key MCU cannot generate on its own:
 /// - Blink: per-LED frame blinking driven by a timer. Custom variant uses the saved
-///   120-LED colour matrix; random variant generates new per-LED colours every cycle.
+///   120-LED color matrix; random variant generates new per-LED colors every cycle.
 /// - Ripple / FadeInOut: low-level keyboard hook that forwards key presses to the MCU as
 ///   command 7 (ripple) or 8 (fade) events; the MCU animates the spread itself.
 /// </summary>
@@ -61,7 +61,7 @@ public sealed class PerKeyEffectEngine : IDisposable
 
     /// <summary>
     /// Returns the current blink frame so the UI preview can mirror the hardware exactly:
-    /// the on/off phase and (for random blink) the per-LED colours currently displayed.
+    /// the on/off phase and (for random blink) the per-LED colors currently displayed.
     /// </summary>
     public bool TryGetBlinkFrame(out bool on, out int[] colors)
     {
@@ -92,8 +92,8 @@ public sealed class PerKeyEffectEngine : IDisposable
     }
 
     /// <summary>
-    /// Starts software blink. <paramref name="randomPerKey"/> selects new random per-LED colours
-    /// each cycle; otherwise the supplied 120-colour matrix is used.
+    /// Starts software blink. <paramref name="randomPerKey"/> selects new random per-LED colors
+    /// each cycle; otherwise the supplied 120-color matrix is used.
     /// </summary>
     public bool StartBlink(IReadOnlyList<int> matrix, bool randomPerKey, int brightness, int speed, bool enabled)
     {

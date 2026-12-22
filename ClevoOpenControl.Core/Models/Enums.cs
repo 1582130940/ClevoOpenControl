@@ -64,8 +64,8 @@ public enum KeyboardBackend
     /// <summary>Older Clevo Insyde RGB keyboard driven by DCHU command 103 (three zones).</summary>
     LegacyMultiZone = 4,
     /// <summary>
-    /// Fixed-colour white backlight (Clevo KB type 1). Brightness only: DCHU command 0x27
-    /// writes 0..5 and 0x3D reads it; colour and effect controls do not apply.
+    /// Fixed-color white backlight (Clevo KB type 1). Brightness only: DCHU command 0x27
+    /// writes 0..5 and 0x3D reads it; color and effect controls do not apply.
     /// </summary>
     WhiteOnly = 5,
 }

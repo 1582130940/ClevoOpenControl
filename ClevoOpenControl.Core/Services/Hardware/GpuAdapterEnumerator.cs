@@ -34,7 +34,6 @@ internal static class GpuAdapterEnumerator
     private const uint DigcfPresent = 0x00000002;
     private const uint CmGetIdListFilterPresent = 0x100;
     private const uint CmGetIdListFilterClass = 0x200;
-    private const uint SpdrpFriendlyName = 0x0000000C;
     private const uint DevPropTypeString = 18;
     private static readonly IntPtr InvalidHandle = new(-1);
 

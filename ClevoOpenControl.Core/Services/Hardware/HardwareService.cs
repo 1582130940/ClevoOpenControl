@@ -132,8 +132,8 @@ public sealed partial class HardwareService : IDisposable
                 setLimit = !current.HasGpuPowerLimit && Os.TryGetNvidiaPowerLimits(out _);
             if (setPower || setTemp || setLimit)
             {
-                // Publish a fresh immutable-ish snapshot instead of mutating fields that UI
-                // threads may be reading concurrently.
+                // Publish a fresh snapshot copy instead of mutating fields that UI threads
+                // may be reading concurrently.
                 var updated = current.CloneForUpdate();
                 if (setPower) updated.HasGpuPower = true;
                 if (setTemp) updated.HasGpuTemperature = true;

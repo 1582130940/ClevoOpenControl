@@ -221,6 +221,9 @@
                                                Style="{StaticResource AppButtonStyle}" Appearance="Primary" VerticalAlignment="Center"
                                                ToolTipService.ShowOnDisabled="True" IsEnabled="False" Click="PlApplyButton_Click" />
                                 </Grid>
+                                <TextBlock x:Name="PlErrorText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SystemFillColorCautionBrush}" Margin="0,6,0,0"
+                                           Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
                     </controls:AdaptiveCardPanel>
@@ -280,7 +283,9 @@
                                     <TextBlock x:Name="HagsLabel" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
                                     <TextBlock x:Name="HagsDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
-                                <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}" />
+                                <ui:ToggleSwitch x:Name="HagsToggle" Grid.Column="1" VerticalAlignment="Center" Click="HagsToggle_Click" FocusVisualStyle="{x:Null}"
+                                                 AutomationProperties.LabeledBy="{Binding ElementName=HagsLabel}"
+                                                 AutomationProperties.HelpText="{Binding Text, ElementName=HagsDesc}" />
                             </Grid>
                             <Border x:Name="WindowsFeaturesDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
                             <StackPanel x:Name="CoreUnparkRow" Visibility="Collapsed">
@@ -359,8 +364,10 @@
                             </DockPanel>
                             <ui:Button x:Name="PowerTrendResetButton" Visibility="{Binding Visibility, ElementName=PowerTrendBody}" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="PowerTrendResetButton_Click" />
                             <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <ComboBox x:Name="PowerTrendRangeCombo" Visibility="{Binding Visibility, ElementName=PowerTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
-                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}" />
+                            <ComboBox x:Name="PowerTrendRangeCombo" Visibility="{Binding Visibility, ElementName=PowerTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=PowerTrendToggleLabel}" />
+                            <ui:ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="PowerTrendToggle_Click" FocusVisualStyle="{x:Null}"
+                                             AutomationProperties.LabeledBy="{Binding ElementName=PowerTrendToggleLabel}" />
                         </Grid>
                         <StackPanel x:Name="PowerTrendBody" Margin="0,8,0,0">
                             <Grid Margin="0,0,0,4">

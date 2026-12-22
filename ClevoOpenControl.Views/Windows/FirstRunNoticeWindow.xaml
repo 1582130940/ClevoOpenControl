@@ -16,7 +16,7 @@
                  TextOptions.TextFormattingMode="Display"
                  TextOptions.TextRenderingMode="ClearType"
                  UseLayoutRounding="True">
-    <Grid>
+    <Grid FocusManager.FocusedElement="{Binding ElementName=AgreeCheck}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -96,9 +96,10 @@
         <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
             <WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
-                <ui:Button x:Name="DeclineButton" Style="{StaticResource AppButtonStyle}" Click="DeclineButton_Click" Margin="8,8,0,0" />
+                <ui:Button x:Name="DeclineButton" Style="{StaticResource AppButtonStyle}" IsCancel="True"
+                           Click="DeclineButton_Click" Margin="8,8,0,0" />
                 <ui:Button x:Name="AgreeButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                           Click="AgreeButton_Click" IsEnabled="False" Margin="8,8,0,0" />
+                           Click="AgreeButton_Click" IsEnabled="False" IsDefault="True" Margin="8,8,0,0" />
             </WrapPanel>
         </Border>
     </Grid>

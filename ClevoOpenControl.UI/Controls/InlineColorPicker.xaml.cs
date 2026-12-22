@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -7,8 +8,8 @@ using ClevoOpenControl.Services;
 namespace ClevoOpenControl.Controls;
 
 /// <summary>
-/// Inline HSV colour picker: spectrum, hue strip, quick presets and editable R/G/B/HEX fields.
-/// Used directly inside pages so colour selection does not require a modal dialog.
+/// Inline HSV color picker: spectrum, hue strip, quick presets and editable R/G/B/HEX fields.
+/// Used directly inside pages so color selection does not require a modal dialog.
 /// </summary>
 public partial class InlineColorPicker : UserControl
 {
@@ -40,21 +41,23 @@ public partial class InlineColorPicker : UserControl
         PresetPanel.Children.Clear();
         foreach (int color in Presets)
         {
+            string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
                 Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
-                ToolTip = AppEnvironment.HexColor(color),
+                ToolTip = hex,
                 Width = 24,
                 Height = 24,
                 Margin = new Thickness(0, 0, 6, 6),
             };
+            AutomationProperties.SetName(button, hex);
             button.Click += (_, _) => ApplyColor(color, raiseEvent: true);
             PresetPanel.Children.Add(button);
         }
     }
 
-    /// <summary>Sets the displayed/selected colour without raising <see cref="ColorChanged"/>.</summary>
+    /// <summary>Sets the displayed/selected color without raising <see cref="ColorChanged"/>.</summary>
     public void SetColor(int rgb) => ApplyColor(rgb & 0xFFFFFF, raiseEvent: false);
 
     private void ApplyColor(int rgb, bool raiseEvent)
@@ -75,6 +78,7 @@ public partial class InlineColorPicker : UserControl
             BBox.Text = ColorUtils.B(rgb).ToString();
             HexBox.Text = AppEnvironment.HexColor(rgb);
             PreviewSwatch.Background = new SolidColorBrush(RgbColor(rgb));
+            ClearValidation();
         }
         finally { _updating = false; }
         if (raiseEvent && changed) ColorChanged?.Invoke(this, EventArgs.Empty);
@@ -96,16 +100,28 @@ public partial class InlineColorPicker : UserControl
     private void ChannelBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updating) return;
-        if (!int.TryParse(RBox.Text, out int r) || !int.TryParse(GBox.Text, out int g) || !int.TryParse(BBox.Text, out int b))
-            return;
-        if (r is < 0 or > 255 || g is < 0 or > 255 || b is < 0 or > 255) return;
+        bool rOk = int.TryParse(RBox.Text, out int r) && r is >= 0 and <= 255;
+        bool gOk = int.TryParse(GBox.Text, out int g) && g is >= 0 and <= 255;
+        bool bOk = int.TryParse(BBox.Text, out int b) && b is >= 0 and <= 255;
+        SetValidation(RBox, rOk);
+        SetValidation(GBox, gOk);
+        SetValidation(BBox, bOk);
+        if (!rOk || !gOk || !bOk) return;
+        ClearValidation();
         ApplyColor((r << 16) | (g << 8) | b, raiseEvent: true);
     }
 
     private void HexBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updating) return;
-        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb)) return;
+        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb))
+        {
+            string message = LocalizationService.Instance.TryGet("ColorPicker.InvalidHex", out var text)
+                ? text : "Enter a valid #RRGGBB color.";
+            SetError(HexBox, message);
+            return;
+        }
+        ClearError(HexBox);
         ApplyColor(rgb, raiseEvent: true);
     }
 
@@ -128,8 +144,37 @@ public partial class InlineColorPicker : UserControl
             GBox.Text = ColorUtils.G(SelectedRgb).ToString();
             BBox.Text = ColorUtils.B(SelectedRgb).ToString();
             HexBox.Text = AppEnvironment.HexColor(SelectedRgb);
+            ClearValidation();
         }
         finally { _updating = false; }
+    }
+
+    private static void SetValidation(TextBox box, bool valid)
+    {
+        if (valid) ClearError(box);
+        else SetError(box, "0–255");
+    }
+
+    private void ClearValidation()
+    {
+        ClearError(RBox);
+        ClearError(GBox);
+        ClearError(BBox);
+        ClearError(HexBox);
+    }
+
+    private static void SetError(TextBox box, string message)
+    {
+        box.ToolTip = message;
+        AutomationProperties.SetHelpText(box, message);
+        if (box.TryFindResource("SystemFillColorCriticalBrush") is Brush brush) box.BorderBrush = brush;
+    }
+
+    private static void ClearError(TextBox box)
+    {
+        box.ToolTip = null;
+        box.ClearValue(AutomationProperties.HelpTextProperty);
+        box.ClearValue(Control.BorderBrushProperty);
     }
 
     private static (double H, double S, double V) Hsv(int rgb)

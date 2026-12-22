@@ -18,13 +18,13 @@ public static class FluentDialog
     public static void Info(string title, string message) =>
         _ = ShowAlertAsync(title, message);
 
-    public static async Task<bool> ConfirmAsync(string title, string message)
+    public static async Task<bool> ConfirmAsync(string title, string message, string? primaryText = null, string? secondaryText = null)
     {
         try
         {
             var box = CreateBox(title, message);
-            box.PrimaryButtonText = AppServices.Loc["Common.Yes"];
-            box.SecondaryButtonText = AppServices.Loc["Common.No"];
+            box.PrimaryButtonText = primaryText ?? AppServices.Loc["Common.Yes"];
+            box.SecondaryButtonText = secondaryText ?? AppServices.Loc["Common.No"];
             box.CloseButtonText = string.Empty;
             box.IsCloseButtonEnabled = false;
             box.IsPrimaryButtonEnabled = true;

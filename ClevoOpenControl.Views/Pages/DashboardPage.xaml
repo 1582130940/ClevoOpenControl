@@ -164,7 +164,9 @@
                             <TextBlock x:Name="PowerModeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
                         </DockPanel>
                         <TextBlock x:Name="PowerModeDesc" Grid.Row="1" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <ComboBox x:Name="PowerModeCombo" Grid.Row="3" VerticalAlignment="Stretch" SelectionChanged="PowerModeCombo_SelectionChanged" />
+                        <ComboBox x:Name="PowerModeCombo" Grid.Row="3" VerticalAlignment="Stretch"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=PowerModeTitle}"
+                                  SelectionChanged="PowerModeCombo_SelectionChanged" />
                     </Grid>
                 </Border>
 
@@ -185,7 +187,9 @@
                                    Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,8" Visibility="Collapsed" />
                         <Grid Grid.Row="3">
-                            <ComboBox x:Name="FanModeCombo" VerticalAlignment="Stretch" SelectionChanged="FanModeCombo_SelectionChanged" />
+                            <ComboBox x:Name="FanModeCombo" VerticalAlignment="Stretch"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=FanRuleTitle}"
+                                      SelectionChanged="FanModeCombo_SelectionChanged" />
                             <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,32,0"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource MetricLabelStyle}" />
                         </Grid>
@@ -209,9 +213,13 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock x:Name="WinPowerAcLabel" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                            <ComboBox x:Name="WinPowerAcCombo" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="WinPowerCombo_SelectionChanged" />
+                            <ComboBox x:Name="WinPowerAcCombo" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WinPowerAcLabel}"
+                                      SelectionChanged="WinPowerCombo_SelectionChanged" />
                             <TextBlock x:Name="WinPowerDcLabel" Grid.Column="2" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
-                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="2" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="WinPowerCombo_SelectionChanged" Visibility="Collapsed" />
+                            <ComboBox x:Name="WinPowerDcCombo" Grid.Column="2" Grid.Row="1" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WinPowerDcLabel}"
+                                      SelectionChanged="WinPowerCombo_SelectionChanged" Visibility="Collapsed" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -242,8 +250,11 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="GpuModeCombo" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2" SelectionChanged="GpuModeCombo_SelectionChanged" />
+                            <ComboBox x:Name="GpuModeCombo" ItemTemplate="{StaticResource ModeDisplayTemplate}" Padding="8,2,24,2"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=GpuSwitchTitle}"
+                                      SelectionChanged="GpuModeCombo_SelectionChanged" />
                             <ui:Button x:Name="GpuApplyButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource AppButtonStyle}"
+                                   ToolTipService.ShowOnDisabled="True"
                                    Appearance="Primary" Click="GpuApplyButton_Click" />
                             </Grid>
                             <Grid x:Name="GpuStatusGrid" Visibility="Collapsed" Margin="0,8,0,0">
@@ -314,7 +325,9 @@
                                                 <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="BlueLightLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                            <Slider x:Name="BlueLightSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BlueLightSlider_ValueChanged" VerticalAlignment="Center" />
+                                            <Slider x:Name="BlueLightSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                    AutomationProperties.LabeledBy="{Binding ElementName=BlueLightLabel}"
+                                                    ValueChanged="BlueLightSlider_ValueChanged" VerticalAlignment="Center" />
                                             <TextBlock x:Name="BlueLightValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
@@ -327,7 +340,9 @@
                                                 <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="BrightnessLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" VerticalAlignment="Center" />
+                                            <Slider x:Name="BrightnessSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                    AutomationProperties.LabeledBy="{Binding ElementName=BrightnessLabel}"
+                                                    ValueChanged="BrightnessSlider_ValueChanged" VerticalAlignment="Center" />
                                             <TextBlock x:Name="BrightnessValue" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                                         </Grid>
                                     </StackPanel>
@@ -339,7 +354,9 @@
                                             <ColumnDefinition Width="Auto" SharedSizeGroup="DisplayMuteColumn"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="VolumeLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" />
-                                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
+                                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                AutomationProperties.LabeledBy="{Binding ElementName=VolumeLabel}"
+                                                ValueChanged="VolumeSlider_ValueChanged" VerticalAlignment="Center" />
                                         <TextBlock x:Name="VolumeValue" Grid.Column="2" TextAlignment="Right">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValueStyle}">
@@ -351,7 +368,9 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" Click="MuteToggle_Click" FocusVisualStyle="{x:Null}" />
+                                        <ui:ToggleSwitch x:Name="MuteToggle" Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                         AutomationProperties.LabeledBy="{Binding ElementName=VolumeLabel}"
+                                                         Click="MuteToggle_Click" FocusVisualStyle="{x:Null}" />
                                     </Grid>
                                 </StackPanel>
                             </Border>

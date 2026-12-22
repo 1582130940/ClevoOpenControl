@@ -41,10 +41,6 @@ internal static class BatteryRulesNative
     private const string Library = NativeRuntime.Library;
     private const int MaxCandidates = 16;
     internal const int PolicyOk = 0;
-    internal const int PolicyInvalidRange = -1;
-    internal const int PolicyStartNotAllowed = -2;
-    internal const int PolicyStopNotAllowed = -3;
-    internal const int PolicyInvalidArgs = -4;
 
     static BatteryRulesNative()
     {

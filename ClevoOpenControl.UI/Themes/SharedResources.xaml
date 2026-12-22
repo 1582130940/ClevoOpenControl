@@ -56,7 +56,7 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             </Style>
 
-            <!-- Legend markers: glyph ink sits slightly below the line-box centre, so markers shift down 1 px. -->
+            <!-- Legend markers: glyph ink sits slightly below the line-box center, so markers shift down 1 px. -->
             <Style x:Key="LegendDotStyle" TargetType="Border">
                 <Setter Property="Width" Value="8" />
                 <Setter Property="Height" Value="8" />
@@ -136,7 +136,7 @@
                 <Setter Property="Margin" Value="0,4" />
             </Style>
 
-            <!-- Unified header icon: 16x16 line glyph, 8 px gap, secondary colour, optically centred with the title. -->
+            <!-- Unified header icon: 16x16 line glyph, 8 px gap, secondary color, optically centered with the title. -->
             <Style x:Key="CardTitleIconStyle" TargetType="{x:Type controls:VectorIcon}">
                 <Setter Property="Width" Value="16" />
                 <Setter Property="Height" Value="16" />
@@ -177,7 +177,8 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}"
+                                    BorderBrush="Transparent" BorderThickness="1">
                                 <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFontFamily}" FontSize="10"
                                            Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
@@ -187,6 +188,12 @@
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -198,7 +205,8 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}"
+                                    BorderBrush="Transparent" BorderThickness="1">
                                 <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFontFamily}" FontSize="10"
                                            Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
@@ -210,6 +218,12 @@
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="#B12419" />
                                     <Setter Property="Foreground" Value="White" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -323,6 +337,10 @@
                                     <Setter TargetName="ContentBorder" Property="Border.Background" Value="{DynamicResource ButtonBackgroundDisabled}" />
                                     <Setter TargetName="ContentBorder" Property="Border.BorderBrush" Value="{DynamicResource ButtonBorderBrushDisabled}" />
                                     <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundDisabled}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="ContentBorder" Property="Border.BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                                    <Setter TargetName="ContentBorder" Property="Border.BorderThickness" Value="1" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

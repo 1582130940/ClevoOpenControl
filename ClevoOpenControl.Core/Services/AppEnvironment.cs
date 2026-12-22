@@ -215,7 +215,7 @@ public static class AppEnvironment
     {
         lock (LogOnceGate)
         {
-            // Bound the set so repeated unique keys cannot grow it without limit.
+            // Cap the key set at 1024 entries so repeated unique keys cannot grow it without limit.
             if (LoggedOnceKeys.Count >= 1024) return;
             if (!LoggedOnceKeys.Add(key)) return;
         }

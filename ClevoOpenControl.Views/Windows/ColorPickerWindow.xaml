@@ -44,7 +44,12 @@
                                 Background="#0000FF" />
                         <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
                         <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
-                                 Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper" TextChanged="HexBox_TextChanged" />
+                                 Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper"
+                                 AutomationProperties.LabeledBy="{Binding ElementName=HexLabel}"
+                                 TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" />
+                        <TextBlock x:Name="HexError" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" Margin="0,0,0,8"
+                                   Visibility="Collapsed" />
                         <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
                         <UniformGrid x:Name="PresetPanel" Columns="4" />

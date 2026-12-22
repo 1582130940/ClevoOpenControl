@@ -1,3 +1,11 @@
+## 0.0.5.27
+- Add keyboard focus visuals, accessible names and disabled-control tooltips across pages and dialogs.
+- Give first-run, hardware notice, color picker, changelog and setup helper dialogs predictable keyboard focus, default/cancel actions and localized validation.
+- Load imported fan curves into the editor for review instead of writing hardware, and export the curves currently shown in the editor.
+- Preview the OSD without enabling it, save opacity after the interaction ends, and clarify update check states and failure messages.
+- Distinguish ACPI device errors from unknown driver versions, localize file filters, and make the title-bar model control keyboard accessible with a full tooltip.
+- Remove verified unused commands, constants and helpers, and correct comments, documentation and historical translations.
+
 ## 0.0.5.26
 - Remove trailing ellipses from the fan curve Import and Export buttons.
 - Use regular weight for numeric inputs, selected dropdown items and ordinary metadata while keeping emphasis on key values and headings.
@@ -17,8 +25,8 @@
 - Set core unparking independently for supported CPU classes. Remember verified 100% and 0% choices across updates and repairs.
 - Keep fan selections and curves during updates. Initialize Automatic only for a new profile. Select a mode directly or enable active control or offset to switch to Custom.
 - Show RPM and duty per fan. Separate current limits, live power and power inputs, with Save on the right.
-- Keep both charge thresholds inside Custom. Align lighting controls and firmware details and remove per-field dividers.
-- Align buttons and numeric fields, match resolution and refresh rate widths, and remove trailing gaps in drop-down lists and fix caption tooltips.
+- Keep both charge thresholds inside Custom. Align lighting controls and firmware details, and remove per-field dividers.
+- Align buttons and numeric fields, match resolution and refresh rate widths, remove trailing gaps in drop-down lists and fix caption tooltips.
 - Keep unavailable display and keyboard color controls visible but disabled. Separate register-only limits and use regular text for system details and mute status.
 
 ## 0.0.5.23
@@ -121,7 +129,7 @@
 - Show legacy fan and charge modes in the UI, keep the EC-owned fan curve endpoints read-only and store legacy fan curves globally.
 - Classify battery condition as Healthy, Deteriorated or Replace from Control Center BatteryUtility thresholds without adding diagnostics or refresh features.
 - Move legacy fan curve encoding and battery condition classification into the Rust native core and update the native ABI to 21.
-- Migrate saved hardware settings when the model board or capability set changes and reset unsupported fan charge power and lighting settings with a startup notice.
+- Migrate saved hardware settings when the model, board or capability set changes and reset unsupported fan charge power and lighting settings with a startup notice.
 
 ## 0.0.4.3
 - Show battery manufacturer, device name, serial number, unique ID, chemistry and wear on the battery page.
@@ -135,7 +143,7 @@
 - Read the EPP range from the active Windows power plan and apply EPP to all processor efficiency classes.
 - Require administrator elevation for the app, setup helper and probe tool.
 - Hide the maximum processor frequency control when CPU turbo ratio limits cannot be read instead of using nominal clocks.
-- Unified card title sizes for the power trend, battery trend and temperature trend cards and arranged DCHU saved and reported PL values in one compact card.
+- Unified card title sizes for the power, battery and temperature trend cards, and arranged DCHU saved and reported PL values in one compact card.
 
 ## 0.0.4.1
 - Replayed the pre-suspend power and fan state when firmware resets it on resume.
@@ -457,7 +465,7 @@
 - Added the localized setup helper, memory and NPU telemetry, per-key RGB, color picker, Fn page and system info.
 
 ## 0.0.0.8
-- Switched to GPLv3, fixed hardware protocols, added PawnIO CPU telemetry and import cleanup.
+- Switched to GPLv3, fixed hardware protocols, added PawnIO CPU telemetry, import and cleanup.
 
 ## 0.0.0.7
 - Improved capability probing, keyboard and light bar previews, GPU state and Control Center shield.

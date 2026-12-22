@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using ClevoOpenControl.Controls;
@@ -372,6 +373,14 @@ public partial class PowerPage : UserControl
     {
         PlApplyButton.IsEnabled = TryPlInput(out _, out _, out _, out var error);
         PlApplyButton.ToolTip = error;
+        if (PlErrorText is not null)
+        {
+            PlErrorText.Text = error ?? string.Empty;
+            PlErrorText.Visibility = string.IsNullOrWhiteSpace(error) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        AutomationProperties.SetHelpText(Pl1Box, error ?? string.Empty);
+        AutomationProperties.SetHelpText(Pl2Box, error ?? string.Empty);
+        AutomationProperties.SetHelpText(Pl1TimeBox, error ?? string.Empty);
     }
 
     private void PlRefreshButton_Click(object sender, RoutedEventArgs e)

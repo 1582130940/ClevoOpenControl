@@ -38,17 +38,6 @@ public sealed class CcCompatibilityService
         public Dictionary<int, FanCurve> Curves { get; } = [];
     }
 
-    public bool IsControlCenterInstalled()
-    {
-        try
-        {
-            if (Directory.Exists(@"C:\Program Files (x86)\ControlCenter")) return true;
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\ControlCenter2.0");
-            return key is not null;
-        }
-        catch { return false; }
-    }
-
     public Snapshot ReadSnapshot()
     {
         var s = new Snapshot();

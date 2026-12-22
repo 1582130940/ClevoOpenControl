@@ -73,7 +73,7 @@ public sealed class HardwareCapabilities
 
     public bool HasFanControl { get; set; }
     public int FanCount { get; set; }
-    /// <summary>Present fan channel mask from cmd13[50] (bit 0 slot 1 .. bit 3 slot 4). 0 = no confirmed manual slots.</summary>
+    /// <summary>Present fan channel mask from cmd13[50] (bit 0 CPU, bit 1 GPU1, bit 2 GPU2, bit 3 SYS). 0 = no confirmed manual slots.</summary>
     public int FanChannelMask { get; set; }
     public bool HasCpuFan { get; set; }
     public bool HasGpuFan { get; set; }
@@ -165,7 +165,6 @@ public sealed class HardwareCapabilities
 
     public bool HasPowerReadings => HasCpuPower || (HasDiscreteGpu && HasGpuPower);
     public bool HasPowerControls => HasPl1Pl2 || HasPStateControl || HasEppControl || HasMaxFrequencyControl || HasGpuPowerLimit;
-    public bool HasAnyCoolingOrPower => HasFanControl || HasNoiselessMode || HasPowerControls;
 
     /// <summary>Returns a new capabilities instance sharing immutable collections for atomic publication.</summary>
     internal HardwareCapabilities CloneForUpdate() => (HardwareCapabilities)MemberwiseClone();

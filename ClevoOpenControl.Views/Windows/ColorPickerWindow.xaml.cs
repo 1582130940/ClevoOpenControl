@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ClevoOpenControl.Controls;
@@ -39,6 +40,7 @@ public partial class ColorPickerWindow : FluentWindow
         HueLabel.Text = loc["ColorPicker.Hue"];
         PreviewLabel.Text = loc["ColorPicker.Preview"];
         HexLabel.Text = loc["ColorPicker.Hex"];
+        HexError.Text = loc["ColorPicker.InvalidHex"];
         PresetsLabel.Text = loc["ColorPicker.Presets"];
         OkButton.Content = loc["Common.OK"];
         CancelButton.Content = loc["Common.Cancel"];
@@ -49,15 +51,17 @@ public partial class ColorPickerWindow : FluentWindow
         PresetPanel.Children.Clear();
         foreach (int color in Presets)
         {
+            string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
                 Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
-                ToolTip = AppEnvironment.HexColor(color),
+                ToolTip = hex,
                 Margin = new Thickness(0, 0, 0, 8),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            AutomationProperties.SetName(button, hex);
             button.Click += (_, _) => LoadColor(color);
             PresetPanel.Children.Add(button);
         }
@@ -111,7 +115,11 @@ public partial class ColorPickerWindow : FluentWindow
     private void HexBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updating) return;
-        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb)) return;
+        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb))
+        {
+            SetHexValidity(false);
+            return;
+        }
         _updating = true;
         try
         {
@@ -126,10 +134,42 @@ public partial class ColorPickerWindow : FluentWindow
         finally { _updating = false; }
     }
 
+    private void HexBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_updating || AppEnvironment.TryParseHexColor(HexBox.Text, out _)) return;
+        _updating = true;
+        try
+        {
+            HexBox.Text = AppEnvironment.HexColor(SelectedRgb);
+            UpdateVisuals();
+        }
+        finally { _updating = false; }
+    }
+
+    private void SetHexValidity(bool valid)
+    {
+        OkButton.IsEnabled = valid;
+        if (valid)
+        {
+            HexError.Visibility = Visibility.Collapsed;
+            AutomationProperties.SetHelpText(HexBox, string.Empty);
+            HexBox.ToolTip = null;
+            HexBox.ClearValue(Control.BorderBrushProperty);
+            return;
+        }
+        string message = AppServices.Loc["ColorPicker.InvalidHex"];
+        HexError.Text = message;
+        HexError.Visibility = Visibility.Visible;
+        AutomationProperties.SetHelpText(HexBox, message);
+        HexBox.ToolTip = message;
+        if (HexBox.TryFindResource("SystemFillColorCriticalBrush") is Brush brush) HexBox.BorderBrush = brush;
+    }
+
     private void UpdateVisuals()
     {
         PreviewSwatch.Background = new SolidColorBrush(RgbColor(SelectedRgb));
         RgbText.Text = $"R {ColorUtils.R(SelectedRgb)}   G {ColorUtils.G(SelectedRgb)}   B {ColorUtils.B(SelectedRgb)}";
+        SetHexValidity(true);
     }
 
     private void OkButton_Click(object sender, RoutedEventArgs e)

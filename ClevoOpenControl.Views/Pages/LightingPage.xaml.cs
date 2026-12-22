@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -42,7 +43,7 @@ public partial class LightingPage : UserControl
     private readonly Dictionary<LightBarEffect, (int Revision, int Color)> _pendingBarColors = [];
     private int _paintColor = 0x0000FF;
     private int _selectedZone;
-    private readonly List<Border> _zoneSwatches = [];
+    private readonly List<Button> _zoneSwatches = [];
     private InlineColorPicker? _picker;
     private RadioButton? _randomVariant, _customVariant;
 
@@ -509,31 +510,33 @@ public partial class LightingPage : UserControl
         _selectedZone = Math.Clamp(_selectedZone, 0, zones - 1);
         if (zones == 1) return; // The color picker already edits the only zone.
         ZoneEditTitle.Text = string.Format(AppServices.Loc["Lighting.Zones"], zones);
-        var radius = TryFindResource("ControlCornerRadius") is CornerRadius r ? r : new CornerRadius(4);
         for (int i = 0; i < zones; i++)
         {
             int zone = i;
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 8), VerticalAlignment = VerticalAlignment.Center };
-            var swatch = new Border
+            string zoneText = $"{AppServices.Loc["Lighting.Zone"]} {zone + 1}";
+            var swatch = new Button
             {
+                Style = (Style)FindResource("SwatchButtonStyle"),
                 Width = 28,
                 Height = 28,
-                CornerRadius = radius,
+                Margin = new Thickness(0),
                 Cursor = Cursors.Hand,
                 ToolTip = AppServices.Loc["Lighting.Color.Pick"],
             };
-            swatch.MouseLeftButtonDown += (_, e) =>
+            AutomationProperties.SetName(swatch, zoneText);
+            AutomationProperties.SetHelpText(swatch, AppServices.Loc["Lighting.Color.Pick"]);
+            swatch.Click += (_, _) =>
             {
                 if (!CanEdit || !ColorState.Zones) return;
                 _selectedZone = zone;
                 UpdateZoneSwatches();
                 UpdateColorEditor();
-                e.Handled = true;
             };
             panel.Children.Add(swatch);
             var label = new TextBlock
             {
-                Text = $"{AppServices.Loc["Lighting.Zone"]} {zone + 1}",
+                Text = zoneText,
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12,
@@ -555,7 +558,7 @@ public partial class LightingPage : UserControl
             bool selected = i == _selectedZone;
             swatch.Background = ColorBrush(_keyboard.ZoneColors[i]);
             swatch.BorderThickness = new Thickness(selected ? 2 : 1);
-            swatch.SetResourceReference(Border.BorderBrushProperty, selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush");
+            swatch.SetResourceReference(Control.BorderBrushProperty, selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush");
         }
     }
 
@@ -730,12 +733,14 @@ public partial class LightingPage : UserControl
     {
         foreach (int color in LightBarPalette.Colors)
         {
+            string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
                 Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = ColorBrush(color),
-                ToolTip = AppEnvironment.HexColor(color),
+                ToolTip = hex,
             };
+            AutomationProperties.SetName(button, hex);
             button.Click += (_, _) =>
             {
                 if (!CanEdit || !ColorState.BarColor || !button.IsEnabled || _bar.Color == color) return;
@@ -933,6 +938,7 @@ public partial class LightingPage : UserControl
         PerKeyClearButton.Content = loc["Lighting.PerKey.Clear"];
         PerKeyRowFillButton.Content = loc["Lighting.PerKey.FillRow"];
         PerKeyRowClearButton.Content = loc["Lighting.PerKey.ClearRow"];
+        AutomationProperties.SetName(PerKeyRowCombo, loc["Lighting.Row"]);
         ZoneFillAllButton.Content = loc["Lighting.Zone.FillAll"];
         KeyboardOffButton.Content = loc["Lighting.TurnOff"];
         KeyboardRestoreButton.Content = loc["Lighting.RestoreLast"];

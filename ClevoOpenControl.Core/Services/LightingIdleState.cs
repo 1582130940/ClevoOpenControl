@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Shared idle-time source for keyboard/light-bar sleep behaviour. The keyboard idle-off timer
+/// Shared idle-time source for keyboard/light-bar sleep behavior. The keyboard idle-off timer
 /// counts system input inactivity; the light bar has no timer of its own and follows the keyboard.
 /// </summary>
 public static class LightingIdleState

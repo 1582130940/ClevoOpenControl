@@ -594,6 +594,8 @@ public partial class CoolingPage : UserControl
                 Duty = p.Duty,
                 OffsetPercent = CurrentFanOffsetPreview,
                 IsReadOnly = readOnly,
+                TemperatureLabel = AppServices.Loc["Controls.Fan.Temp"],
+                DutyLabel = AppServices.Loc["Controls.Fan.Duty"],
             };
             row.Changed += (_, _) =>
             {
@@ -935,8 +937,9 @@ public partial class CoolingPage : UserControl
         await ChangeAsync(() => TryApplyCurveEdits(edits));
     }
 
-    // Apply and import share one commit point. Never publish a draft, a missing physical
-    // channel, or the endpoints taken from a file instead of the live EC response.
+    // Apply commits the editor draft to hardware; import only loads the draft for review.
+    // Never publish a draft, a missing physical channel, or endpoints taken from a file
+    // instead of the live EC response.
     private bool TryApplyCurveEdits(IReadOnlyDictionary<int, FanCurve> edits)
     {
         var hw = AppServices.Hardware;
@@ -1060,7 +1063,7 @@ public partial class CoolingPage : UserControl
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Title = AppServices.Loc["Fan.Curve.ExportTitle"],
-                Filter = "JSON (*.json)|*.json",
+                Filter = $"{AppServices.Loc["Common.JsonFileType"]} (*.json)|*.json",
                 FileName = IsLegacyFan ? "coc-fan-curves-legacy.json" : $"coc-fan-curves-{_powerMode}.json",
                 DefaultExt = ".json",
                 AddExtension = true,
@@ -1071,7 +1074,8 @@ public partial class CoolingPage : UserControl
             if (_powerMode is not { } power) { WarnFanFailure(); return; }
             string path = dialog.FileName;
             var layout = _layout;
-            if (await ChangeAsync(() => ExportCurves(path, layout, power), refresh: false))
+            var snapshot = CaptureCurveDrafts();
+            if (await ChangeAsync(() => ExportCurves(path, layout, power, snapshot), refresh: false))
                 FluentDialog.Info(AppServices.Loc["Fan.Curve.Exported"]);
         }
         catch (Exception ex)
@@ -1081,18 +1085,30 @@ public partial class CoolingPage : UserControl
         }
     }
 
-    private static bool ExportCurves(string path, FanLayout layout, PowerMode power)
+    private Dictionary<int, FanCurve> CaptureCurveDrafts()
     {
-        var hardware = AppServices.Hardware;
-        if (layout != hardware.FanLayout || !hardware.TryGetPowerMode(out var actual) || actual != power ||
-            !AppServices.TryGetFanCurvesForMode(power, out var snapshot)) return false;
+        var snapshot = new Dictionary<int, FanCurve>();
+        foreach (int slot in FanLayout.Slots(_layout.CurveMask))
+        {
+            if (!_fanCurves.TryGetValue(slot, out var curve)) continue;
+            if (slot == _selectedSlot && _fanRows.Count == CurvePointCount) curve = BuildCurveFromRows();
+            snapshot[slot] = new FanCurve(curve.Points
+                .Select(p => new FanCurvePoint { Temperature = p.Temperature, Duty = p.Duty }).ToList());
+        }
+        return snapshot;
+    }
+
+    private static bool ExportCurves(string path, FanLayout layout, PowerMode power, IReadOnlyDictionary<int, FanCurve> snapshot)
+    {
         var fans = new Dictionary<string, object?>();
         foreach (int slot in FanLayout.Slots(layout.CurveMask))
         {
-            var curve = layout.IsLegacy ? snapshot[slot] : snapshot[slot].Normalized();
+            if (!snapshot.TryGetValue(slot, out var draft)) continue;
+            var curve = layout.IsLegacy ? draft : draft.Normalized() ?? draft;
             fans[slot.ToString(CultureInfo.InvariantCulture)] = curve.Points
                 .Select(p => new { temperature = p.Temperature, duty = p.Duty }).ToList();
         }
+        if (fans.Count == 0) return false;
         var payload = new
         {
             schema = FanCurveFileSchema,
@@ -1111,7 +1127,7 @@ public partial class CoolingPage : UserControl
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = AppServices.Loc["Fan.Curve.ImportTitle"],
-                Filter = "JSON (*.json)|*.json",
+                Filter = $"{AppServices.Loc["Common.JsonFileType"]} (*.json)|*.json",
                 CheckFileExists = true,
                 Multiselect = false,
             };
@@ -1133,7 +1149,8 @@ public partial class CoolingPage : UserControl
             });
             if (revision != _revision || !IsLoaded) return;
             if (imported is null) { FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]); return; }
-            if (await ChangeAsync(() => TryApplyCurveEdits(imported))) FluentDialog.Info(AppServices.Loc["Fan.Curve.Imported"]);
+            if (!LoadImportedCurves(imported)) { FluentDialog.Warn(AppServices.Loc["Fan.Curve.ImportInvalid"]); return; }
+            FluentDialog.Info(AppServices.Loc["Fan.Curve.Imported"]);
         }
         catch (Exception ex)
         {
@@ -1141,6 +1158,29 @@ public partial class CoolingPage : UserControl
             if (IsLoaded) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
         }
         finally { if (IsLoaded) UpdateFanCurveEditingState(); }
+    }
+
+    private bool LoadImportedCurves(IReadOnlyDictionary<int, FanCurve> imported)
+    {
+        if (!TryGetDisplayedModes(out var power, out var mode) || mode != FanMode.Custom ||
+            !AppServices.TryGetFanCurvesForMode(power, out var current)) return false;
+        var accepted = new Dictionary<int, FanCurve>();
+        foreach (int slot in FanLayout.Slots(_layout.CurveMask))
+        {
+            if (!imported.TryGetValue(slot, out var draft) || !current.TryGetValue(slot, out var live)) continue;
+            var curve = IsLegacyFan ? draft.WithLegacyEndpoints(live) : draft.Normalized();
+            if (curve is not null) accepted[slot] = curve;
+        }
+        if (accepted.Count == 0) return false;
+        foreach (var (slot, curve) in accepted) _fanCurves[slot] = curve;
+        _selectedSlot = accepted.Keys.First();
+        FanSelectorCombo.SelectedValue = _selectedSlot;
+        ShowFanCurve(_selectedSlot);
+        _curveDirty = true;
+        _smoothHintShown = false;
+        UpdateFanCurveEditingState();
+        UpdateFanCurvePreview();
+        return true;
     }
 
     private static bool TryParseFanCurvesFile(string json, int expectedPointCount, bool legacy,
@@ -1302,6 +1342,13 @@ public partial class CoolingPage : UserControl
         FanCurveHint.Text = loc["Fan.Curve.CustomOnly"];
         FanCurveSmoothHint.Text = loc["Fan.Curve.Smoothed"];
         AutomationProperties.SetName(FanSelectorCombo, loc["Controls.Fan.Fan"]);
+        AutomationProperties.SetName(FanModeCombo, loc["Controls.FanMode"]);
+        AutomationProperties.SetName(FanOffsetToggle, loc["Fan.Offset"]);
+        AutomationProperties.SetName(FanOffsetSlider, loc["Fan.Offset"]);
+        AutomationProperties.SetName(FanOffsetBox, $"{loc["Fan.Offset"]} (%)");
+        AutomationProperties.SetName(ActiveFanToggle, loc["Controls.Fan.Active"]);
+        AutomationProperties.SetName(NoiselessToggle, loc["Fan.Noiseless"]);
+        AutomationProperties.SetName(TurboFanToggle, loc["Fan.TurboFan"]);
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
         FanActualHeader.Text = loc["Controls.Fan.Actual"];

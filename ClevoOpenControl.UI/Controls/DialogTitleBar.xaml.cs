@@ -11,12 +11,16 @@ namespace ClevoOpenControl.Controls;
 /// </summary>
 public partial class DialogTitleBar : UserControl
 {
+    private readonly string _closeText;
+    private string _closeDisabledToolTip = string.Empty;
+
     public DialogTitleBar()
     {
         InitializeComponent();
         var loc = LocalizationService.Instance;
         MinimizeButton.ToolTip = loc.TryGet("Window.Minimize", out var minimize) ? minimize : "Minimize";
-        CloseButton.ToolTip = loc.TryGet("Window.Close", out var close) ? close : "Close";
+        _closeText = loc.TryGet("Window.Close", out var close) ? close : "Close";
+        CloseButton.ToolTip = _closeText;
     }
 
     public string Title
@@ -29,6 +33,35 @@ public partial class DialogTitleBar : UserControl
     {
         get => MinimizeButton.Visibility == Visibility.Visible;
         set => MinimizeButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Text shown on the caption close button when it is disabled.</summary>
+    public string CloseDisabledToolTip
+    {
+        get => _closeDisabledToolTip;
+        set
+        {
+            _closeDisabledToolTip = value ?? string.Empty;
+            UpdateCloseToolTip();
+        }
+    }
+
+    /// <summary>Enables or disables the caption close button without hiding it.</summary>
+    public bool CloseEnabled
+    {
+        get => CloseButton.IsEnabled;
+        set
+        {
+            CloseButton.IsEnabled = value;
+            UpdateCloseToolTip();
+        }
+    }
+
+    private void UpdateCloseToolTip()
+    {
+        CloseButton.ToolTip = CloseEnabled || string.IsNullOrWhiteSpace(_closeDisabledToolTip)
+            ? _closeText
+            : _closeDisabledToolTip;
     }
 
     private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -60,8 +60,12 @@ public partial class AboutPage : UserControl
     {
         if (DeveloperName is null || DeveloperDesc is null || DeveloperButton is null) return;
         var loc = AppServices.Loc;
-        DeveloperName.Text = string.IsNullOrWhiteSpace(_profile.Login) ? AppEnvironment.GitHubOwner : _profile.Login;
-        DeveloperName.ToolTip = string.IsNullOrWhiteSpace(_profile.Name) ? null : _profile.Name;
+        string login = string.IsNullOrWhiteSpace(_profile.Login) ? AppEnvironment.GitHubOwner : _profile.Login;
+        DeveloperName.Text = login;
+        DeveloperName.ToolTip = string.IsNullOrWhiteSpace(_profile.Name) ||
+                                _profile.Name.Equals(login, StringComparison.OrdinalIgnoreCase)
+            ? login
+            : $"{_profile.Name} (@{login})";
         string desc = loc["About.DeveloperDesc"];
         DeveloperDesc.Text = string.IsNullOrWhiteSpace(_profile.Name) ||
                              _profile.Name.Equals(_profile.Login, StringComparison.OrdinalIgnoreCase)

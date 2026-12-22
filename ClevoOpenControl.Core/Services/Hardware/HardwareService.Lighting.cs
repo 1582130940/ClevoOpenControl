@@ -501,7 +501,7 @@ public sealed partial class HardwareService
 
     /// <summary>
     /// Applies the per-key dynamic effect. MCU-native effects are sent directly as before.
-    /// Blink is driven on the host with per-LED frames (matrix colours or random per-LED colours),
+    /// Blink is driven on the host with per-LED frames (matrix colors or random per-LED colors),
     /// and Ripple / FadeInOut are event-driven: a low-level keyboard hook forwards key presses to
     /// MCU commands 7/8 so the firmware animates the ripple/fade.
     /// </summary>
@@ -871,7 +871,7 @@ public sealed partial class HardwareService
         int palette = LightBarService.ColorToPaletteId(color);
         var plan = LightingRulesNative.BuildLightBarPlan(mode, brightness, speed, palette, original);
         if (!write.Expect(address, plan.State)) return false;
-        // Only static and scan send a colour packet. For other modes the palette argument
+        // Only static and scan send a color packet. For other modes the palette argument
         // is ignored by the HID plan. Restore the raw block afterwards, including both slots.
         bool Restore() => write.Io.SetBar(original[0], original[2], original[1],
             original[0] == 4 ? original[4] : original[3], restoring: true);

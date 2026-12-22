@@ -94,10 +94,12 @@
                                                            FontSize="13" HorizontalAlignment="Stretch" TextAlignment="Center" VerticalAlignment="Center" />
                                                 <TextBox Grid.Column="1" Style="{StaticResource FanCurveNumericBoxStyle}"
                                                          Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         AutomationProperties.Name="{Binding TemperatureLabel}"
                                                          IsReadOnly="{Binding IsReadOnly}"
                                                          Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" />
                                                 <TextBox Grid.Column="3" Style="{StaticResource FanCurveNumericBoxStyle}"
                                                          Margin="0,3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         AutomationProperties.Name="{Binding DutyLabel}"
                                                          IsReadOnly="{Binding IsReadOnly}"
                                                          Text="{Binding Duty, UpdateSourceTrigger=PropertyChanged}" />
                                                 <TextBlock Grid.Column="5" Text="{Binding EffectiveDuty}" FontSize="15" FontWeight="SemiBold"
@@ -164,7 +166,8 @@
                                 </Grid.ColumnDefinitions>
                                 <controls:CardHeaderControl x:Name="FanModeHeader" IconKind="Fan" VerticalAlignment="Center" />
                                 <Grid Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" Width="150">
-                                    <ComboBox x:Name="FanModeCombo" SelectionChanged="FanModeCombo_SelectionChanged" />
+                                    <ComboBox x:Name="FanModeCombo"
+                                              SelectionChanged="FanModeCombo_SelectionChanged" />
                                     <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,32,0"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource MetricLabelStyle}" />
                                 </Grid>
@@ -178,7 +181,9 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <controls:CardHeaderControl x:Name="FanOffsetHeader" IconKind="Sliders" VerticalAlignment="Center" />
-                                    <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Click="FanOffsetToggle_Click" FocusVisualStyle="{x:Null}" />
+                                    <ui:ToggleSwitch x:Name="FanOffsetToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                     ToolTipService.ShowOnDisabled="True"
+                                                     Click="FanOffsetToggle_Click" FocusVisualStyle="{x:Null}" />
                                 </Grid>
                                 <Grid x:Name="FanOffsetEditor" Margin="0,8,0,0" IsEnabled="False">
                                     <Grid.ColumnDefinitions>
@@ -204,7 +209,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <controls:CardHeaderControl x:Name="ActiveFanHeader" IconKind="Activity" VerticalAlignment="Center" />
-                                <ui:ToggleSwitch x:Name="ActiveFanToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Click="ActiveFanToggle_Click" FocusVisualStyle="{x:Null}" />
+                                <ui:ToggleSwitch x:Name="ActiveFanToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                 ToolTipService.ShowOnDisabled="True"
+                                                 Click="ActiveFanToggle_Click" FocusVisualStyle="{x:Null}" />
                             </Grid>
                         </Border>
                     </StackPanel>
@@ -220,7 +227,8 @@
                                     <controls:VectorIcon x:Name="NoiselessWarning" Kind="Warning" Width="16" Height="16" Margin="0,0,8,0"
                                                          Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
                                                          Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
-                                    <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center" Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                                    <ui:ToggleSwitch x:Name="NoiselessToggle" VerticalAlignment="Center"
+                                                     Click="NoiselessToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -235,7 +243,8 @@
                                     <controls:VectorIcon x:Name="TurboFanWarning" Kind="Warning" Width="16" Height="16" Margin="0,0,8,0"
                                                          Foreground="{DynamicResource SystemFillColorCautionBrush}" VerticalAlignment="Center"
                                                          Visibility="Collapsed" ToolTipService.ShowOnDisabled="True" />
-                                    <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center" Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
+                                    <ui:ToggleSwitch x:Name="TurboFanToggle" VerticalAlignment="Center"
+                                                     Click="TurboFanToggle_Click" FocusVisualStyle="{x:Null}" ToolTipService.ShowOnDisabled="True" />
                                 </StackPanel>
                             </Grid>
                         </Border>

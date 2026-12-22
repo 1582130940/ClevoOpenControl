@@ -105,11 +105,20 @@ public sealed class OsdService : IDisposable
     public void Show(string title, string subtitle = "", string glyph = "", bool disabled = false)
     {
         if (!_enabled) return;
+        ShowCore(title, subtitle, glyph, disabled, requireEnabled: true);
+    }
+
+    /// <summary>Shows a temporary preview without changing whether OSD notifications are enabled.</summary>
+    public void Preview(string title, string subtitle = "", string glyph = "", bool disabled = false) =>
+        ShowCore(title, subtitle, glyph, disabled, requireEnabled: false);
+
+    private void ShowCore(string title, string subtitle, string glyph, bool disabled, bool requireEnabled)
+    {
         var app = System.Windows.Application.Current;
         if (app is null) return;
         app.Dispatcher.BeginInvoke(() =>
         {
-            if (!_enabled) return;
+            if (requireEnabled && !_enabled) return;
             ApplicationResourceLoader.EnsureLoaded();
             _window ??= new OsdWindow();
             _window.OpacityPercent = _opacityPercent;
@@ -472,9 +481,9 @@ public sealed class OsdWindow : Window
     }
 
     /// <summary>
-    /// Sets the badge glyph and centres its ink bounds inside the badge. Fluent icon fonts and
+    /// Sets the badge glyph and centers its ink bounds inside the badge. Fluent icon fonts and
     /// Segoe UI have different ascender/descender metrics, so centring the layout box alone
-    /// leaves glyphs visually off-centre; measuring the rendered geometry fixes that for every icon.
+    /// leaves glyphs visually off-center; measuring the rendered geometry fixes that for every icon.
     /// </summary>
     private void ApplyDisabled(bool disabled)
     {
@@ -559,7 +568,7 @@ public sealed class OsdWindow : Window
     }
 
     /// <summary>
-    /// Places the overlay at the bottom centre of the active display work area. Physical pixel
+    /// Places the overlay at the bottom center of the active display work area. Physical pixel
     /// coordinates from the monitor API are used so mixed-DPI multi-monitor layouts stay correct.
     /// </summary>
     private void PositionBottomCenter()

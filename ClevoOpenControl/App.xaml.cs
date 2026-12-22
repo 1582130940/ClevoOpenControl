@@ -374,9 +374,10 @@ public partial class App : Application
         if (!AppEnvironment.IsSafeMode)
             AppServices.UpdateScheduler.Start();
 
-        // Clevo Fn hotkeys are delivered through DCHUService's OutLog Arg001 events. Handle the
-        // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
-        // and keep the dashboard in sync; brightness/volume keys are handled by Windows itself.
+        // FnHotkeyService observes Clevo Fn hotkeys through the ACPI event device, with an
+        // OutLog Arg001 fallback. Handle the software-driven actions (mode cycle, airplane,
+        // touchpad, Fn lock, keyboard backlight) and keep the dashboard in sync; brightness and
+        // volume keys are handled by Windows itself.
         AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
         if (_fnSupported)
         {

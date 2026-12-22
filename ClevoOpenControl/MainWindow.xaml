@@ -46,12 +46,36 @@
                 <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
                         Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
                         Click="CcWarningButton_Click" FocusVisualStyle="{x:Null}" />
-                <Border x:Name="ModelPill" CornerRadius="{DynamicResource ControlCornerRadius}" Padding="10,3" Margin="0,0,6,0"
-                        VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}"
+                <Button x:Name="ModelPill" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center"
+                        Background="{DynamicResource ControlFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                        Cursor="Hand" PreviewMouseLeftButtonDown="ModelPill_PreviewMouseLeftButtonDown">
-                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                </Border>
+                        Cursor="Hand" Click="ModelPill_Click" FocusVisualStyle="{x:Null}"
+                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="{DynamicResource ControlCornerRadius}"
+                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusStrokeColorOuterBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                </Button>
                 <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
                         Click="ThemeButton_Click" FocusVisualStyle="{x:Null}" />
             </StackPanel>

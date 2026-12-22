@@ -12,6 +12,8 @@ public sealed class FanPointRow : ObservableObject
     private int _offsetPercent;
     public event EventHandler? Changed;
     public int Index { get; init; }
+    public string TemperatureLabel { get; init; } = string.Empty;
+    public string DutyLabel { get; init; } = string.Empty;
     /// <summary>Compatibility fallback: legacy 4-point curves keep the first and last points firmware-owned.</summary>
     public bool IsReadOnly { get; init; }
     public int Temperature

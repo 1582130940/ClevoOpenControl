@@ -285,7 +285,7 @@ public static class HardwareConfigMigrator
             // one whole power mode, preferring the last mode with edits on a usable channel.
             var source = FindModernSourceMode(settings, mask);
             bool convert = source.HasValue && (hadPreviousCapabilitySnapshot ? !previousLegacyFanTable : !legacyCustom);
-            // A sparse modern profile must not inherit preinitialised classic templates
+            // A sparse modern profile must not inherit preinitialized classic templates
             // just because none of its remaining channels differ from the factory curve.
             bool fromModern = hadPreviousCapabilitySnapshot && !previousLegacyFanTable;
             var selected = source ?? settings.LastPowerMode;

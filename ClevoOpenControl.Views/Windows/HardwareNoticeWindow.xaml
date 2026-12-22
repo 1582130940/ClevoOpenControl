@@ -16,7 +16,7 @@
                  TextOptions.TextFormattingMode="Display"
                  TextOptions.TextRenderingMode="ClearType"
                  UseLayoutRounding="True">
-    <Grid>
+    <Grid FocusManager.FocusedElement="{Binding ElementName=OkButton}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -57,7 +57,7 @@
                 Background="{DynamicResource LayerFillColorDefaultBrush}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,14">
                 <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                           Click="OkButton_Click" />
+                           Click="OkButton_Click" IsDefault="True" />
             </StackPanel>
         </Border>
     </Grid>

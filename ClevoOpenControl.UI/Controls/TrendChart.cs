@@ -301,7 +301,7 @@ public sealed class TrendChart : FrameworkElement
         double px = plot.Left + Math.Clamp(fraction, 0, 1) * plot.Width;
         var primary = TryFindResource("TextFillColorPrimaryBrush") as Brush
                       ?? new SolidColorBrush(Color.FromArgb(255, 230, 230, 230));
-        // SolidBackgroundFillColor*Brush is an opaque theme colour; avoid translucent cards and blur.
+        // SolidBackgroundFillColor*Brush is an opaque theme color; avoid translucent cards and blur.
         var hoverBg = TryFindResource("SolidBackgroundFillColorTertiaryBrush") as Brush
                       ?? new SolidColorBrush(Color.FromRgb(0x28, 0x28, 0x28));
         var borderBrush = TryFindResource("ControlStrokeColorSecondaryBrush") as Brush

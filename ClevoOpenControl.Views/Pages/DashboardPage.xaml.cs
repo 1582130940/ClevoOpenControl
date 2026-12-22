@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -905,7 +906,7 @@ public partial class DashboardPage : UserControl
         UpdateGpuApplyState();
         _ = RefreshGpuActivityAsync();
         var loc = AppServices.Loc;
-        if (await FluentDialog.ConfirmAsync(loc["Controls.Gpu.RestartTitle"], loc["Controls.Gpu.RestartText"]))
+        if (await FluentDialog.ConfirmAsync(loc["Controls.Gpu.RestartTitle"], loc["Controls.Gpu.RestartText"], loc["Settings.RestartAction"], loc["Common.Cancel"]))
         {
             AppEnvironment.RestartSystem();
         }
@@ -992,8 +993,10 @@ public partial class DashboardPage : UserControl
 
     private void UpdateLockIndicator((Ellipse Dot, TextBlock Label, TextBlock State)? indicator, bool value)
     {
-        if (indicator is not var (dot, _, state)) return;
+        if (indicator is not var (dot, label, state)) return;
         state.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
+        AutomationProperties.SetLabeledBy(state, label);
+        AutomationProperties.SetName(state, $"{label.Text}: {state.Text}");
         dot.SetResourceReference(Shape.FillProperty,
             value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush");
     }
@@ -1050,6 +1053,8 @@ public partial class DashboardPage : UserControl
             OnContent = string.Empty,
             OffContent = string.Empty,
         };
+        AutomationProperties.SetLabeledBy(toggle, text);
+        AutomationProperties.SetName(toggle, label);
         toggle.Click += (_, _) =>
         {
             bool value = toggle.IsChecked == true;
@@ -1292,7 +1297,7 @@ public partial class DashboardPage : UserControl
         if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
         {
             string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
-            GpuNameText.Text = $"{loc[stateKey]} · {gpuName}";
+            GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
             GpuNameText.ToolTip = s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null;
         }
         else
@@ -1302,7 +1307,7 @@ public partial class DashboardPage : UserControl
         }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
-        CpuVoltageValue.Text = s.CpuVoltageV.HasValue ? $"{s.CpuVoltageV.Value:0.000} V" : loc["Common.NotAvailable"];
+        CpuVoltageValue.Text = s.CpuVoltageV.HasValue ? $"{s.CpuVoltageV.Value:0.000} V" : loc["Common.Dash"];
         CpuFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
         CpuTempValue.Text = Temp(s.CpuTemperatureC);
         CpuPowerValue.Text = Watt(s.CpuPowerW);
@@ -1315,7 +1320,7 @@ public partial class DashboardPage : UserControl
         double? vramClock = usingEffective ? s.GpuMemoryClockEffectiveMhz : s.GpuMemoryClockMhz;
         GpuMemClockValue.Text = vramClock.HasValue
             ? $"{vramClock.Value:0} MHz" + (usingEffective ? $" ({loc["Overview.EffectiveSuffix"]})" : string.Empty)
-            : loc["Common.NotAvailable"];
+            : loc["Common.Dash"];
         GpuMemClockValue.ToolTip = s.GpuMemoryClockMhz.HasValue && s.GpuMemoryClockEffectiveMhz.HasValue
             ? string.Format(loc["Overview.VramClockTooltip"], s.GpuMemoryClockMhz.Value, s.GpuMemoryClockEffectiveMhz.Value)
             : null;

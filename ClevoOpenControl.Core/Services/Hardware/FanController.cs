@@ -277,7 +277,7 @@ public sealed class FanController : IDisposable
 
     private void ReleaseAndNotify(bool wasActive)
     {
-        // A stop can time out waiting for this operation. Honour it before dropping the gate.
+        // A stop can time out waiting for this operation. Honor it before dropping the gate.
         if (_stopRequested || (_active && Volatile.Read(ref _disposed) != 0)) StopLocked();
         bool changed = wasActive != _active;
         _gate.Release();

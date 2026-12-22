@@ -43,15 +43,6 @@ public sealed class ColorSpectrum : FrameworkElement
 
     public int CurrentRgb => ColorUtils.HsvToRgb(_hue, _saturation, _value);
 
-    public void SetFromRgb(int rgb)
-    {
-        ColorUtils.RgbToHsv(rgb, out var h, out var s, out var v);
-        _hue = h;
-        _saturation = s;
-        _value = v;
-        InvalidateVisual();
-    }
-
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         CaptureMouse();

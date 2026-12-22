@@ -50,10 +50,6 @@ public sealed class FanCurve
     public static List<FanCurvePoint> CreateDefaultPoints() =>
         FanCurveNative.GetDefaultPoints(controlCenter: false).ToList();
 
-    /// <summary>The legacy Control Center default 10-point table (used only as a firmware fallback).</summary>
-    public static List<FanCurvePoint> CreateControlCenterDefaultPoints() =>
-        FanCurveNative.GetDefaultPoints(controlCenter: true).ToList();
-
     /// <summary>
     /// Compatibility default for the classic 4-point table, matching the CC3 FanSpeedSetting
     /// validation fallback (T1=40,D1=50; T2=60,D2=60; T3=80,D3=70; T4=100,D4=100).
@@ -188,10 +184,10 @@ public sealed class FanSelectionByMode
 
     public FanMode Get(PowerMode mode) => mode switch
     {
-        PowerMode.Quiet => parse(Quiet),
-        PowerMode.PowerSaving => parse(PowerSaving),
-        PowerMode.Entertainment => parse(Entertainment),
-        PowerMode.Performance => parse(Performance),
+        PowerMode.Quiet => Parse(Quiet),
+        PowerMode.PowerSaving => Parse(PowerSaving),
+        PowerMode.Entertainment => Parse(Entertainment),
+        PowerMode.Performance => Parse(Performance),
         _ => FanMode.Auto,
     };
 
@@ -206,5 +202,5 @@ public sealed class FanSelectionByMode
         }
     }
 
-    private static FanMode parse(string? s) => Enum.TryParse<FanMode>(s, true, out var m) ? m : FanMode.Auto;
+    private static FanMode Parse(string? s) => Enum.TryParse<FanMode>(s, true, out var m) ? m : FanMode.Auto;
 }

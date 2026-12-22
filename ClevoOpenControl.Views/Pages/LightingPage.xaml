@@ -69,14 +69,18 @@
                                         <TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                         <TextBlock x:Name="BrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
                                     </DockPanel>
-                                    <Slider x:Name="BrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="BrightnessSlider_ValueChanged" />
+                                    <Slider x:Name="BrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=BrightnessLabel}"
+                                            ValueChanged="BrightnessSlider_ValueChanged" />
                                 </StackPanel>
                                 <StackPanel x:Name="SpeedPanel" Grid.Column="2" Visibility="Collapsed">
                                     <DockPanel>
                                         <TextBlock x:Name="SpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                         <TextBlock x:Name="SpeedLabel" Style="{StaticResource MetricLabelStyle}" />
                                     </DockPanel>
-                                    <Slider x:Name="SpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SpeedSlider_ValueChanged" />
+                                    <Slider x:Name="SpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=SpeedLabel}"
+                                            ValueChanged="SpeedSlider_ValueChanged" />
                                 </StackPanel>
                             </Grid>
 
@@ -183,14 +187,18 @@
                                         <TextBlock x:Name="LightBarBrightnessValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                         <TextBlock x:Name="LightBarBrightnessLabel" Style="{StaticResource MetricLabelStyle}" />
                                     </DockPanel>
-                                    <Slider x:Name="LightBarBrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarBrightnessSlider_ValueChanged" />
+                                    <Slider x:Name="LightBarBrightnessSlider" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=LightBarBrightnessLabel}"
+                                            ValueChanged="LightBarBrightnessSlider_ValueChanged" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <DockPanel>
                                         <TextBlock x:Name="LightBarSpeedValue" DockPanel.Dock="Right" Style="{StaticResource MetricValueStyle}" />
                                         <TextBlock x:Name="LightBarSpeedLabel" Style="{StaticResource MetricLabelStyle}" />
                                     </DockPanel>
-                                    <Slider x:Name="LightBarSpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="LightBarSpeedSlider_ValueChanged" />
+                                    <Slider x:Name="LightBarSpeedSlider" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.LabeledBy="{Binding ElementName=LightBarSpeedLabel}"
+                                            ValueChanged="LightBarSpeedSlider_ValueChanged" />
                                 </StackPanel>
                             </Grid>
 
@@ -230,7 +238,9 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Timer" />
                                 <TextBlock x:Name="SleepTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
-                            <ui:ToggleSwitch x:Name="SleepToggle" Grid.Column="1" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" />
+                            <ui:ToggleSwitch x:Name="SleepToggle" Grid.Column="1" VerticalAlignment="Center"
+                                             AutomationProperties.LabeledBy="{Binding ElementName=SleepTitle}"
+                                             FocusVisualStyle="{x:Null}" />
                         </Grid>
                         <TextBlock x:Name="SleepNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>
@@ -239,11 +249,17 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
+                                <TextBox x:Name="SleepHoursBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
+                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepHoursLabel}"
+                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
                                 <TextBlock x:Name="SleepHoursLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
+                                <TextBox x:Name="SleepMinutesBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
+                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepMinutesLabel}"
+                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
                                 <TextBlock x:Name="SleepMinutesLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2" />
+                                <TextBox x:Name="SleepSecondsBox" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
+                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepSecondsLabel}"
+                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
                                 <TextBlock x:Name="SleepSecondsLabel" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             </StackPanel>
                             <ui:Button x:Name="SleepApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" Margin="12,0,0,0" />
