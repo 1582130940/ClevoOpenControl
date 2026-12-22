@@ -155,6 +155,16 @@ try {
         } else {
             [IO.File]::Move($setupExe, $target)
         }
+        # Remove older setup packages only after the new verified installer is in place.
+        Get-ChildItem -LiteralPath $distDir -Filter 'ClevoOpenControl-*-Setup.exe' -File |
+            Where-Object {
+                $_.FullName -ne $target -and $_.Name -match '^ClevoOpenControl-\d+\.\d+\.\d+\.\d+-Setup\.exe$'
+            } |
+            ForEach-Object {
+                Assert-NotLink $_.FullName
+                try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop }
+                catch { Write-Warning "Could not remove old installer $($_.FullName): $($_.Exception.Message)" }
+            }
         Write-Host "Installer: $target"
     } else {
         Write-Host 'To build an installer, run .\scripts\build.ps1 -Installer'
