@@ -8,8 +8,9 @@ The following third-party components are used or bundled:
 
 - **[WPF UI](https://github.com/lepoco/wpfui)** 4.3.0 — MIT License.
 - **Fluent System Icons** — MIT License. Embedded by WPF UI for `SymbolIcon` glyphs.
-- **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License. Line icons rendered by the shared `VectorIcon` control.
-- **[NAudio.Wasapi](https://github.com/naudio/NAudio)** 22.0.0 — MIT License.
+- **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License; Feather-derived icons are also covered by the
+  MIT License. Line icons rendered by the shared `VectorIcon` control.
+- **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
 - **[LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** 0.9.6 — Mozilla Public
@@ -75,3 +76,43 @@ The following community projects were studied for protocol details, hardware cap
   research.
 
 The complete reviewed list, absorption timeline and TUXEDO review are in `docs/UPSTREAMS.md`.
+
+## Lucide icons — ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## MIT License
+
+- [Feather-derived Lucide icons](https://github.com/lucide-icons/lucide/blob/1.94.0/LICENSE): Copyright (c) 2013-present Cole Bemis
+- [NAudio](https://github.com/naudio/NAudio/blob/v3.4.0/LICENSE): Copyright 2008-2026 Mark Heath
+- [System.Numerics.Tensors](https://github.com/dotnet/runtime): Copyright (c) .NET Foundation and Contributors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

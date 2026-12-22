@@ -372,14 +372,14 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | Native core build toolchain |
 | [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent controls, themes and dialogs |
-| [NAudio.Wasapi](https://github.com/naudio/NAudio) | 22.0.0 | MIT | Volume and mute control |
+| [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | Volume and mute control |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI queries and fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus and read-only AMD family 17h–1Ah telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI icon font |
-| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC | Line icon set rendered as vectors |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Vector icons, including icons derived from Feather |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or
