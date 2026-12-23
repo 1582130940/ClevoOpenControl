@@ -18,7 +18,4 @@
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
 </Project>

@@ -32,6 +32,10 @@ public static class ThemeService
         catch { }
     }
 
+    /// <summary>Applies the saved theme preference to a newly created window.</summary>
+    public static void ApplyToWindow(Window window) =>
+        WindowHelper.ApplyTheme(window, Resolve(AppServices.Settings.Current.Theme));
+
     public static void Apply(ThemePreference preference, Window? window = null)
     {
         try
@@ -45,7 +49,8 @@ public static class ThemeService
         {
             AppEnvironment.Log("Theme apply failed", ex);
         }
-        ThemeApplied?.Invoke(null, EventArgs.Empty);
+        try { ThemeApplied?.Invoke(null, EventArgs.Empty); }
+        catch (Exception ex) { AppEnvironment.Log("Theme event failed", ex); }
     }
 
     public static ElementTheme Resolve(ThemePreference preference) => preference switch
