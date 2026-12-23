@@ -1,15 +1,15 @@
-<Window x:Class="ClevoOpenControl.Views.ColorPickerWindow"
+﻿<Window x:Class="ClevoOpenControl.Views.ColorPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
-    <Grid Background="{ThemeResource ApplicationBackgroundBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="False">
             <Border Style="{StaticResource DialogCardStyle}" Margin="20,2,20,12">
@@ -33,7 +33,7 @@
                         <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
                         <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
                                  Margin="0,4,0,8" MaxLength="7"
-                                 AutomationProperties.LabeledBy="{Binding ElementName=HexLabel}"
+                                 AutomationProperties.LabeledBy="{x:Bind HexLabel}"
                                  TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" />
                         <TextBlock x:Name="HexError" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}" Margin="0,0,0,8"

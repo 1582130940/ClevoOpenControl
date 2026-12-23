@@ -11,24 +11,12 @@ public static class DialogPlacement
 {
     public static void Prepare(Window dialog, Window? owner = null)
     {
-        if (owner is { Visible: true })
-        {
+        if (owner is not null && WindowHelper.IsShown(owner) && !WindowHelper.IsMinimized(owner))
             WindowHelper.SetOwner(dialog, owner);
-            if (dialog.Content is FrameworkElement root)
-            {
-                if (root.IsLoaded) WindowHelper.CenterOnOwner(dialog, owner);
-                else
-                {
-                    void OnLoaded(object sender, RoutedEventArgs e)
-                    {
-                        root.Loaded -= OnLoaded;
-                        WindowHelper.CenterOnOwner(dialog, owner);
-                    }
-                    root.Loaded += OnLoaded;
-                }
-            }
-        }
     }
+
+    /// <summary>Shows a dialog with the owner and places it over the owner on the first frame.</summary>
+    public static void Show(Window dialog, Window? owner) => WindowHelper.ShowOwned(dialog, owner);
 
     internal static Size WorkAreaLimit(Rectangle work, double scaleX, double scaleY, Size maximum)
     {

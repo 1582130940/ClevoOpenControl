@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
 using ClevoOpenControl.Controls;
+using Windows.System;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
@@ -17,7 +19,7 @@ public partial class HardwareNoticeWindow : Window, IDialogResult
     {
         InitializeComponent();
         WindowHelper.Configure(this, 603, 520, 0, 0,
-            resizable: false, showInTaskbar: false, showMinimize: false, center: true, backdrop: true, border: true);
+            resizable: false, showInTaskbar: false, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         Title = DialogTitleBar.Title = title;
         HeadingText.Text = heading;
         SubtitleText.Text = subtitle;
@@ -26,9 +28,19 @@ public partial class HardwareNoticeWindow : Window, IDialogResult
         DetailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
         OkButton.Content = AppServices.Loc["Common.OK"];
         RootGrid.Loaded += (_, _) => OkButton.Focus(FocusState.Programmatic);
+        WindowHelper.FitHeightToContent(this, RootGrid, maxHeight: 728, minHeight: 260);
     }
 
     public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
+
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            OkButton_Click(sender, new RoutedEventArgs());
+        }
+    }
 
     private void OkButton_Click(object sender, RoutedEventArgs e)
     {

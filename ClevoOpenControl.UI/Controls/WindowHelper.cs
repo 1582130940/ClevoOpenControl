@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
@@ -7,6 +8,7 @@ using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics;
 using WinRT.Interop;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -16,24 +18,43 @@ public interface IDialogResult
 }
 
 /// <summary>
-/// Shared WinUI 3 window plumbing: custom title-bar hosts, sizing and minimum-size constraints,
-/// dialogs, monitors, system menu and Mica backdrop. Keeps window lifetime out of page code.
+/// Shared WinUI 3 window plumbing: TitleBar control integration, sizing and minimum-size
+/// constraints, dialogs, monitors and Mica backdrop. Keeps window lifetime out of page code.
 /// </summary>
 public static class WindowHelper
 {
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
     private const int GwlHwndParent = -8;
+    private const int WsSysMenu = 0x00080000;
+    private const int WsMaximizeBox = 0x00010000;
+    private const int WsMinimizeBox = 0x00020000;
+    private const int WsCaption = 0x00C00000;
+    private const int WsThickFrame = 0x00040000;
+    private const int WsBorder = 0x00800000;
+    private const int WsPopup = unchecked((int)0x80000000);
+    private const int WsExLayered = 0x00080000;
+    private const uint LwaAlpha = 0x00000002;
     private const int WmGetMinMaxInfo = 0x0024;
-    private const int WmNcLButtonDown = 0x00A1;
-    private const int WmNcRButtonUp = 0x00A5;
-    private const int WmSysCommand = 0x0112;
-    private const int HtCaption = 2;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpFramechanged = 0x0020;
+    private const int SwRestore = 9;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExAppWindow = 0x00040000;
     private const uint MonitorDefaultToNearest = 2;
-    private const uint TpmReturnCmd = 0x0100;
-    private const uint TpmLeftAlign = 0x0000;
-    private const uint TpmTopAlign = 0x0000;
+    private const int DwmwaNcRenderingPolicy = 2;
+    private const int DwmwaTransitionsForcedisabled = 3;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmNcRenderingDisabled = 1;
+    private const int DwmNcRenderingEnabled = 2;
+    private const int DwmWindowCornerRound = 2;
+    private const int DwmWindowCornerDoNotRound = 1;
+    private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
+    private const double BorderlessRadiusDip = 8;
 
     private delegate IntPtr SubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData);
 
@@ -42,6 +63,8 @@ public static class WindowHelper
     private static readonly List<WeakReference<Window>> AllWindows = new();
     private static readonly Dictionary<IntPtr, MinSize> MinSizes = new();
     private static readonly Dictionary<IntPtr, SubclassProc> Subclasses = new();
+    private static readonly Dictionary<IntPtr, IntPtr> OwnerHwnds = new();
+    private static readonly HashSet<IntPtr> BorderlessHwnds = new();
     private static readonly Dictionary<XamlRoot, WeakReference<Window>> RootMap = new();
 
     public static IntPtr GetHwnd(Window window)
@@ -61,46 +84,203 @@ public static class WindowHelper
     public static void Configure(Window window, double width, double height,
         double minWidth = 0, double minHeight = 0, bool resizable = true,
         bool showInTaskbar = true, bool showMinimize = false, bool center = true,
-        bool backdrop = true, bool border = true)
+        bool backdrop = true, bool border = true, TitleBar? titleBar = null)
     {
         Track(window);
+        try { ThemeService.ApplyToWindow(window); } catch { }
         var appWindow = window.AppWindow;
+        bool customTitleBar = border && titleBar is not null;
         if (appWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.SetBorderAndTitleBar(border && resizable, false);
+            if (!customTitleBar) presenter.SetBorderAndTitleBar(border, false);
             presenter.IsResizable = resizable;
             presenter.IsMaximizable = resizable;
             presenter.IsMinimizable = resizable && showMinimize;
         }
+        if (customTitleBar)
+        {
+            // Official WinUI 3 full title-bar customization: keep the system caption
+            // buttons (snap layouts, active/inactive states, accessibility) and let the
+            // TitleBar control manage drag and pass-through regions.
+            try
+            {
+                window.ExtendsContentIntoTitleBar = true;
+                window.SetTitleBar(titleBar);
+                if (AppWindowTitleBar.IsCustomizationSupported())
+                {
+                    appWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+                    appWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+                }
+                ApplyTitleBarTheme(window, ThemeService.Resolve(AppServices.Settings.Current.Theme));
+            }
+            catch { }
+        }
+        else if (!border)
+        {
+            try { window.ExtendsContentIntoTitleBar = true; } catch { }
+        }
+        try
+        {
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+            if (File.Exists(iconPath)) appWindow.SetIcon(iconPath);
+        }
+        catch { }
 
         IntPtr hwnd = GetHwnd(window);
         if (hwnd != IntPtr.Zero)
         {
-            try { int corner = 2; DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int)); } catch { }
-            int style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt32();
-            if (!showInTaskbar)
+            if (!border)
             {
-                style = (style & ~WsExAppWindow) | WsExToolWindow;
-                SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style));
+                BorderlessHwnds.Add(hwnd);
+                ApplyDwmChrome(hwnd, false);
+                ApplyBorderlessFrame(hwnd);
+            }
+            else
+            {
+                ApplyDwmChrome(hwnd, true);
+                // System caption buttons follow the window style bits even when the WinUI
+                // TitleBar control replaces the title bar. Keep a system menu for right-click
+                // and disable Minimize/Maximize exactly when the presenter does.
+                int windowStyle = GetWindowLongPtr(hwnd, GwlStyle).ToInt32();
+                windowStyle |= WsSysMenu;
+                if (resizable) windowStyle |= WsMaximizeBox; else windowStyle &= ~WsMaximizeBox;
+                if (resizable && showMinimize) windowStyle |= WsMinimizeBox; else windowStyle &= ~WsMinimizeBox;
+                SetWindowLongPtr(hwnd, GwlStyle, new IntPtr(windowStyle));
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFramechanged);
+                int style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt32();
+                if (!showInTaskbar)
+                {
+                    style = (style & ~WsExAppWindow) | WsExToolWindow;
+                    SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(style));
+                    SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                        SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFramechanged);
+                }
             }
             if (minWidth > 0 || minHeight > 0)
             {
                 MinSizes[hwnd] = new MinSize(minWidth, minHeight);
-                if (!Subclasses.ContainsKey(hwnd))
-                {
-                    SubclassProc proc = SubclassWndProc;
-                    Subclasses[hwnd] = proc;
-                    SetWindowSubclass(hwnd, proc, 1, IntPtr.Zero);
-                }
+                EnsureSubclass(hwnd);
             }
         }
 
         double scale = GetScale(window);
-        appWindow.Resize(new SizeInt32(
-            Math.Max(1, (int)Math.Round(width * scale)),
-            Math.Max(1, (int)Math.Round(height * scale))));
+        int pixelWidth = Math.Max(1, (int)Math.Round(width * scale));
+        int pixelHeight = Math.Max(1, (int)Math.Round(height * scale));
+        if (!border && hwnd != IntPtr.Zero)
+        {
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, pixelWidth, pixelHeight,
+                SwpNoMove | SwpNoZOrder | SwpNoActivate);
+            ApplyBorderlessRegion(hwnd);
+        }
+        else
+        {
+            appWindow.Resize(new SizeInt32(pixelWidth, pixelHeight));
+        }
         if (center) CenterOnScreen(window, null, width, height);
         if (backdrop) TryEnableMica(window);
+        // Re-assert after the presenter/style changes and Mica setup so the transitions
+        // policy cannot be dropped by the frame recreation triggered above.
+        if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, border);
+    }
+
+    /// <summary>
+    /// Makes a helper window a real borderless popup. Keeping WS_THICKFRAME/WS_CAPTION
+    /// lets DWM paint a frame and cast a shadow, which appears as a black line above the
+    /// tray menu. A layered WS_POPUP has no frame and no shadow; the rounded region clips
+    /// the corners consistently on every Windows version.
+    /// </summary>
+    private static void ApplyBorderlessFrame(IntPtr hwnd)
+    {
+        try
+        {
+            int style = GetWindowLongPtr(hwnd, GwlStyle).ToInt32();
+            style &= ~(WsCaption | WsThickFrame | WsBorder | WsMinimizeBox | WsMaximizeBox | WsSysMenu);
+            style |= WsPopup;
+            SetWindowLongPtr(hwnd, GwlStyle, new IntPtr(style));
+
+            int exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt32();
+            exStyle = (exStyle & ~WsExAppWindow) | WsExToolWindow | WsExLayered;
+            SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(exStyle));
+            SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFramechanged);
+        }
+        catch { }
+    }
+
+    private static void ApplyDwmChrome(IntPtr hwnd, bool border)
+    {
+        // WinUI's default window entrance transition is driven by DWM. The app paints
+        // its own layout synchronously before showing, so system transitions only add
+        // a visible pop/jank on the first frame.
+        TryDwmSet(hwnd, DwmwaTransitionsForcedisabled, 1);
+        try
+        {
+            int dark = ThemeService.Resolve(AppServices.Settings.Current.Theme) == ElementTheme.Dark ? 1 : 0;
+            TryDwmSet(hwnd, 20, dark);
+            TryDwmSet(hwnd, 19, dark);
+        }
+        catch { }
+        // Never let DWM paint an outline around the content. A bounded window otherwise
+        // keeps a dark 1px frame after switching to the light theme even though the client
+        // area and title bar have already repainted.
+        TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone);
+        if (border)
+        {
+            TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerRound);
+            return;
+        }
+        // DWM non-client rendering always paints a frame/shadow on a popup. Disable it
+        // completely and use the rounded window region for the visible shape.
+        TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerDoNotRound);
+        TryDwmSet(hwnd, DwmwaNcRenderingPolicy, DwmNcRenderingDisabled);
+        ApplyBorderlessRegion(hwnd);
+    }
+
+    private static void ApplyBorderlessRegion(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
+            int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+            if (width <= 0 || height <= 0) return;
+            double scale = GetDpiForWindow(hwnd) / 96.0;
+            if (scale <= 0) scale = 1.0;
+            int radius = Math.Max(1, (int)Math.Round(BorderlessRadiusDip * scale));
+            IntPtr region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            if (region != IntPtr.Zero && SetWindowRgn(hwnd, region, true) == 0) DeleteObject(region);
+        }
+        catch { }
+    }
+
+    /// <summary>Re-applies the rounded region of a borderless window after a size or DPI change.</summary>
+    public static void ApplyBorderlessRegion(Window window)
+    {
+        if (!IsWindowAlive(window)) return;
+        IntPtr hwnd = GetHwnd(window);
+        if (hwnd != IntPtr.Zero && BorderlessHwnds.Contains(hwnd)) ApplyBorderlessRegion(hwnd);
+    }
+
+    private static void EnsureSubclass(IntPtr hwnd)
+    {
+        if (Subclasses.ContainsKey(hwnd)) return;
+        SubclassProc proc = SubclassWndProc;
+        Subclasses[hwnd] = proc;
+        SetWindowSubclass(hwnd, proc, 1, IntPtr.Zero);
+    }
+
+    /// <summary>Re-applies the borderless DWM chrome after a popup has been shown.</summary>
+    public static void ApplyBorderlessChrome(Window window)
+    {
+        if (!IsWindowAlive(window)) return;
+        IntPtr hwnd = GetHwnd(window);
+        if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, false);
+    }
+
+    private static void TryDwmSet(IntPtr hwnd, int attribute, int value)
+    {
+        try { DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int)); } catch { }
     }
 
     public static void TryEnableMica(Window window)
@@ -144,6 +324,8 @@ public static class WindowHelper
         {
             if (Subclasses.Remove(hwnd, out var proc)) RemoveWindowSubclass(hwnd, proc, 1);
             MinSizes.Remove(hwnd);
+            OwnerHwnds.Remove(hwnd);
+            BorderlessHwnds.Remove(hwnd);
         }
         if (window.Content is FrameworkElement root && root.XamlRoot is { } xamlRoot) RootMap.Remove(xamlRoot);
         for (int i = AllWindows.Count - 1; i >= 0; i--)
@@ -192,53 +374,196 @@ public static class WindowHelper
 
     public static void CenterOnScreen(Window window, Window? owner = null, double? width = null, double? height = null)
     {
-        double scale = GetScale(window);
-        var appWindow = window.AppWindow;
-        var area = owner is not null && owner.Visible ? GetWorkArea(owner) : GetWorkArea(window);
-        double w = width ?? appWindow.Size.Width / scale;
-        double h = height ?? appWindow.Size.Height / scale;
-        double x = area.X + Math.Max(0, (area.Width - w) / 2);
-        double y = area.Y + Math.Max(0, (area.Height - h) / 2);
-        appWindow.Move(new PointInt32((int)Math.Round(x * scale), (int)Math.Round(y * scale)));
+        if (!IsWindowAlive(window)) return;
+        try
+        {
+            double scale = GetScale(window);
+            var appWindow = window.AppWindow;
+            var area = owner is not null && IsShown(owner) ? GetWorkArea(owner) : GetWorkArea(window);
+            double w = width ?? appWindow.Size.Width / scale;
+            double h = height ?? appWindow.Size.Height / scale;
+            double x = area.X + Math.Max(0, (area.Width - w) / 2);
+            double y = area.Y + Math.Max(0, (area.Height - h) / 2);
+            int px = (int)Math.Round(x * scale), py = (int)Math.Round(y * scale);
+            IntPtr hwnd = GetHwnd(window);
+            if (hwnd != IntPtr.Zero)
+                SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            else
+                appWindow.Move(new PointInt32(px, py));
+        }
+        catch { }
     }
 
     public static void CenterOnOwner(Window window, Window? owner)
     {
-        if (owner is null || !owner.Visible) { CenterOnScreen(window); return; }
-        double scale = GetScale(window);
-        var area = GetWorkArea(owner);
-        var ownerSize = owner.AppWindow.Size;
-        double ownerScale = GetScale(owner);
-        double ow = ownerSize.Width / ownerScale, oh = ownerSize.Height / ownerScale;
-        var ownerPos = owner.AppWindow.Position;
-        double ox = ownerPos.X / ownerScale, oy = ownerPos.Y / ownerScale;
-        double w = window.AppWindow.Size.Width / scale, h = window.AppWindow.Size.Height / scale;
-        double x = ox + (ow - w) / 2;
-        double y = oy + (oh - h) / 2;
-        x = Math.Clamp(x, area.X, Math.Max(area.X, area.X + area.Width - w));
-        y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Y + area.Height - h));
-        window.AppWindow.Move(new PointInt32((int)Math.Round(x * scale), (int)Math.Round(y * scale)));
+        if (owner is null || !IsShown(owner) || IsMinimized(owner)) { CenterOnScreen(window); return; }
+        IntPtr ownerHwnd = GetHwnd(owner);
+        if (ownerHwnd == IntPtr.Zero) { CenterOnScreen(window); return; }
+        CenterOnOwnerHwnd(window, ownerHwnd);
+    }
+
+    private static void CenterOnOwnerHwnd(Window window, IntPtr ownerHwnd)
+    {
+        if (!IsWindowAlive(window)) return;
+        if (ownerHwnd == IntPtr.Zero || !GetWindowRect(ownerHwnd, out var ownerRect))
+        {
+            CenterOnScreen(window);
+            return;
+        }
+        IntPtr monitor = MonitorFromWindow(ownerHwnd, MonitorDefaultToNearest);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info))
+        {
+            CenterOnScreen(window);
+            return;
+        }
+        // Work entirely in physical pixels so monitors with different DPI scales do not
+        // shift dialogs away from the owner window.
+        IntPtr dialogHwnd = GetHwnd(window);
+        if (dialogHwnd == IntPtr.Zero) return;
+        int width, height;
+        if (GetWindowRect(dialogHwnd, out var dialogRect))
+        {
+            width = Math.Max(1, dialogRect.Right - dialogRect.Left);
+            height = Math.Max(1, dialogRect.Bottom - dialogRect.Top);
+        }
+        else
+        {
+            var size = window.AppWindow.Size;
+            width = Math.Max(1, size.Width);
+            height = Math.Max(1, size.Height);
+        }
+        int x = ownerRect.Left + ((ownerRect.Right - ownerRect.Left) - width) / 2;
+        int y = ownerRect.Top + ((ownerRect.Bottom - ownerRect.Top) - height) / 2;
+        x = Math.Clamp(x, info.rcWork.Left, Math.Max(info.rcWork.Left, info.rcWork.Right - width));
+        y = Math.Clamp(y, info.rcWork.Top, Math.Max(info.rcWork.Top, info.rcWork.Bottom - height));
+        // Use Win32 directly: AppWindow.Move can be discarded by a pending WinUI show/layout pass.
+        SetWindowPos(dialogHwnd, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+    }
+
+    /// <summary>
+    /// Resizes a non-resizable dialog to the natural height of its root layout, clamped to
+    /// the current monitor work area, and keeps it centered on its owner when already visible.
+    /// WinUI has no SizeToContent equivalent, so fixed placeholder heights would otherwise
+    /// leave large empty cards or clip dynamically populated content.
+    /// </summary>
+    public static void FitHeightToContent(Window window, FrameworkElement root, double maxHeight = 0, double minHeight = 0)
+    {
+        if (!IsWindowAlive(window) || root is null) return;
+        try
+        {
+            var size = GetSize(window);
+            if (size.Width <= 1) return;
+            double scale = GetScale(window);
+            IntPtr windowHwnd = GetHwnd(window);
+            double clientWidth = 0, frameHeight = 0;
+            if (windowHwnd != IntPtr.Zero && GetWindowRect(windowHwnd, out var windowRect) &&
+                GetClientRect(windowHwnd, out var clientRect))
+            {
+                int clientPxWidth = Math.Max(0, clientRect.Right - clientRect.Left);
+                int clientPxHeight = Math.Max(0, clientRect.Bottom - clientRect.Top);
+                if (clientPxWidth > 1 && clientPxHeight > 1)
+                {
+                    clientWidth = clientPxWidth / Math.Max(0.01, scale);
+                    frameHeight = Math.Max(0,
+                        ((windowRect.Bottom - windowRect.Top) - clientPxHeight) / Math.Max(0.01, scale));
+                }
+            }
+            if (root.IsLoaded) root.UpdateLayout();
+            double width = root.ActualWidth > 1 ? root.ActualWidth : clientWidth > 1 ? clientWidth : size.Width;
+            root.InvalidateMeasure();
+            root.Measure(new Size(width, double.PositiveInfinity));
+            double desired = Math.Ceiling(root.DesiredSize.Height);
+            double chrome = root.ActualHeight > 1 ? Math.Max(0, size.Height - root.ActualHeight) : frameHeight;
+            double workMax = Math.Max(240, GetWorkArea(window).Height - 24);
+            double limit = maxHeight > 0 ? Math.Min(maxHeight, workMax) : workMax;
+            double lower = Math.Min(Math.Max(0, minHeight), limit);
+            double target = Math.Clamp(desired + chrome, lower, limit);
+            root.InvalidateMeasure();
+            bool changed = Math.Abs(target - size.Height) >= 0.5;
+            if (changed) Resize(window, size.Width, target);
+            if (!changed) return;
+            if (IsShown(window))
+            {
+                IntPtr hwnd = GetHwnd(window);
+                if (hwnd != IntPtr.Zero && OwnerHwnds.TryGetValue(hwnd, out var ownerHwnd) &&
+                    ownerHwnd != IntPtr.Zero && IsWindow(ownerHwnd) && IsWindowVisible(ownerHwnd) && !IsIconic(ownerHwnd))
+                    CenterOnOwnerHwnd(window, ownerHwnd);
+                else
+                    CenterOnScreen(window, null, size.Width, target);
+            }
+            else
+            {
+                CenterOnScreen(window, null, size.Width, target);
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>Fits the window height once its root layout has been realized.</summary>
+    public static void FitHeightOnLoaded(Window window, FrameworkElement root, double maxHeight = 0, double minHeight = 0)
+    {
+        void Apply()
+        {
+            window.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!IsWindowAlive(window)) return;
+                FitHeightToContent(window, root, maxHeight, minHeight);
+            });
+        }
+        if (root.IsLoaded)
+        {
+            Apply();
+            return;
+        }
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            root.Loaded -= OnLoaded;
+            Apply();
+        }
+        root.Loaded += OnLoaded;
     }
 
     public static void SetMinSize(Window window, double width, double height)
     {
         IntPtr hwnd = GetHwnd(window);
-        if (hwnd != IntPtr.Zero) MinSizes[hwnd] = new MinSize(width, height);
+        if (hwnd == IntPtr.Zero) return;
+        MinSizes[hwnd] = new MinSize(width, height);
+        EnsureSubclass(hwnd);
     }
 
     public static void Resize(Window window, double width, double height)
     {
-        double scale = GetScale(window);
-        window.AppWindow.Resize(new SizeInt32(
-            Math.Max(1, (int)Math.Round(width * scale)),
-            Math.Max(1, (int)Math.Round(height * scale))));
+        if (!IsWindowAlive(window)) return;
+        try
+        {
+            double scale = GetScale(window);
+            int pixelWidth = Math.Max(1, (int)Math.Round(width * scale));
+            int pixelHeight = Math.Max(1, (int)Math.Round(height * scale));
+            IntPtr hwnd = GetHwnd(window);
+            if (hwnd != IntPtr.Zero && BorderlessHwnds.Contains(hwnd))
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, pixelWidth, pixelHeight,
+                    SwpNoMove | SwpNoZOrder | SwpNoActivate);
+                ApplyBorderlessRegion(window);
+            }
+            else
+            {
+                window.AppWindow.Resize(new SizeInt32(pixelWidth, pixelHeight));
+            }
+        }
+        catch { }
     }
 
     public static Size GetSize(Window window)
     {
-        double scale = GetScale(window);
-        var size = window.AppWindow.Size;
-        return new Size(size.Width / scale, size.Height / scale);
+        try
+        {
+            double scale = GetScale(window);
+            var size = window.AppWindow.Size;
+            return new Size(size.Width / scale, size.Height / scale);
+        }
+        catch { return new Size(0, 0); }
     }
 
     public static void SetPosition(Window window, double x, double y)
@@ -247,76 +572,85 @@ public static class WindowHelper
         window.AppWindow.Move(new PointInt32((int)Math.Round(x * scale), (int)Math.Round(y * scale)));
     }
 
-    public static bool IsMaximized(Window window) =>
-        window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
-
-    public static bool IsMinimized(Window window) =>
-        window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
-
-    public static void Minimize(Window window)
+    public static bool IsMaximized(Window window)
     {
-        if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.Minimize();
+        try { return IsWindowAlive(window) && window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized }; }
+        catch { return false; }
     }
 
-    public static void ToggleMaximize(Window window)
+    public static bool IsMinimized(Window window)
     {
-        if (window.AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        if (presenter.State == OverlappedPresenterState.Maximized) presenter.Restore();
-        else if (presenter.IsMaximizable) presenter.Maximize();
+        try { return IsWindowAlive(window) && window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized }; }
+        catch { return false; }
     }
 
     public static void SetMaximized(Window window, bool maximized)
     {
-        if (window.AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        if (maximized) presenter.Maximize();
-        else presenter.Restore();
+        if (!IsWindowAlive(window)) return;
+        try
+        {
+            if (window.AppWindow.Presenter is not OverlappedPresenter presenter) return;
+            if (maximized) presenter.Maximize();
+            else presenter.Restore();
+        }
+        catch { }
     }
 
-    public static void Show(Window window)
+    public static bool IsWindowAlive(Window window)
     {
-        if (window.Visible) window.Activate();
-        else
+        try
         {
-            try { window.AppWindow.Show(); } catch { }
-            window.Activate();
+            IntPtr hwnd = GetHwnd(window);
+            return hwnd != IntPtr.Zero && IsWindow(hwnd);
         }
+        catch { return false; }
+    }
+
+    public static bool IsShown(Window window)
+    {
+        try
+        {
+            IntPtr hwnd = GetHwnd(window);
+            return hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd);
+        }
+        catch { return false; }
+    }
+
+    public static bool Show(Window window)
+    {
+        if (!IsWindowAlive(window)) return false;
+        try
+        {
+            // Window.Visible can stay stale after AppWindow.Hide; always ask the
+            // AppWindow to show, then explicitly bring the window to the foreground.
+            IntPtr hwnd = GetHwnd(window);
+            bool borderless = hwnd != IntPtr.Zero && BorderlessHwnds.Contains(hwnd);
+            if (borderless)
+            {
+                ApplyBorderlessFrame(hwnd);
+                ApplyDwmChrome(hwnd, false);
+            }
+            else if (hwnd != IntPtr.Zero)
+            {
+                ApplyDwmChrome(hwnd, true);
+            }
+            window.AppWindow.Show();
+            if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, !borderless);
+            window.Activate();
+            if (hwnd != IntPtr.Zero)
+            {
+                if (IsIconic(hwnd)) ShowWindow(hwnd, SwRestore);
+                SetForegroundWindow(hwnd);
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     public static void Hide(Window window)
     {
+        if (!IsWindowAlive(window)) return;
         try { window.AppWindow.Hide(); } catch { }
-    }
-
-    public static void DragMove(Window window)
-    {
-        IntPtr hwnd = GetHwnd(window);
-        if (hwnd == IntPtr.Zero) return;
-        ReleaseCapture();
-        SendMessage(hwnd, WmNcLButtonDown, new IntPtr(HtCaption), IntPtr.Zero);
-    }
-
-    public static void ShowSystemMenu(Window window)
-    {
-        IntPtr hwnd = GetHwnd(window);
-        if (hwnd == IntPtr.Zero) return;
-        GetCursorPos(out var pt);
-        ShowSystemMenuAt(hwnd, pt.X, pt.Y);
-    }
-
-    public static void ShowSystemMenuAt(Window window, int screenX, int screenY)
-    {
-        IntPtr hwnd = GetHwnd(window);
-        if (hwnd == IntPtr.Zero) return;
-        ShowSystemMenuAt(hwnd, screenX, screenY);
-    }
-
-    private static void ShowSystemMenuAt(IntPtr hwnd, int x, int y)
-    {
-        IntPtr menu = GetSystemMenu(hwnd, false);
-        if (menu == IntPtr.Zero) return;
-        SetForegroundWindow(hwnd);
-        uint command = TrackPopupMenuEx(menu, TpmReturnCmd | TpmLeftAlign | TpmTopAlign, x, y, hwnd, IntPtr.Zero);
-        if (command != 0) PostMessage(hwnd, WmSysCommand, new IntPtr((int)command), IntPtr.Zero);
     }
 
     public static void SetOwner(Window dialog, Window? owner)
@@ -324,43 +658,101 @@ public static class WindowHelper
         if (owner is null) return;
         IntPtr dialogHwnd = GetHwnd(dialog), ownerHwnd = GetHwnd(owner);
         if (dialogHwnd != IntPtr.Zero && ownerHwnd != IntPtr.Zero)
+        {
             SetWindowLongPtr(dialogHwnd, GwlHwndParent, ownerHwnd);
+            OwnerHwnds[dialogHwnd] = ownerHwnd;
+        }
     }
 
     public static async Task<bool?> ShowDialogAsync(Window dialog, Window? owner)
     {
         var tcs = new TaskCompletionSource<bool?>();
-        IntPtr ownerHwnd = owner is not null && owner.Visible ? GetHwnd(owner) : IntPtr.Zero;
-        if (owner is not null && owner.Visible)
+        bool hasOwner = owner is not null && IsShown(owner) && !IsMinimized(owner);
+        IntPtr ownerHwnd = hasOwner ? GetHwnd(owner!) : IntPtr.Zero;
+        if (hasOwner) SetOwner(dialog, owner!);
+        bool disabledOwner = ownerHwnd != IntPtr.Zero && IsWindowEnabled(ownerHwnd);
+        if (disabledOwner) EnableWindow(ownerHwnd, false);
+        void RestoreOwner()
         {
-            SetOwner(dialog, owner);
-            CenterOnOwner(dialog, owner);
+            if (disabledOwner && ownerHwnd != IntPtr.Zero)
+            {
+                EnableWindow(ownerHwnd, true);
+                ownerHwnd = IntPtr.Zero;
+            }
+            disabledOwner = false;
         }
-        if (ownerHwnd != IntPtr.Zero) EnableWindow(ownerHwnd, false);
         void OnClosed(object sender, WindowEventArgs args)
         {
             dialog.Closed -= OnClosed;
-            if (ownerHwnd != IntPtr.Zero) EnableWindow(ownerHwnd, true);
+            RestoreOwner();
             tcs.TrySetResult((dialog as IDialogResult)?.DialogResult);
         }
         dialog.Closed += OnClosed;
-        Show(dialog);
+        if (!ShowOwned(dialog, hasOwner ? owner : null))
+        {
+            dialog.Closed -= OnClosed;
+            RestoreOwner();
+            return null;
+        }
         return await tcs.Task;
     }
 
-    public static void ShowForOwner(Window dialog, Window? owner)
+    /// <summary>
+    /// Shows a dialog and centers it on its owner. The position is set both while hidden
+    /// and immediately after Show so no frame is presented at the default screen center.
+    /// </summary>
+    public static bool ShowOwned(Window dialog, Window? owner)
     {
-        if (owner is not null && owner.Visible)
+        bool owned = owner is not null && IsShown(owner) && !IsMinimized(owner);
+        if (owned)
         {
-            SetOwner(dialog, owner);
-            CenterOnOwner(dialog, owner);
+            SetOwner(dialog, owner!);
+            CenterOnOwner(dialog, owner!);
         }
-        Show(dialog);
+        bool shown = Show(dialog);
+        if (shown)
+        {
+            if (owned) CenterOnOwner(dialog, owner!);
+            else CenterOnScreen(dialog);
+        }
+        return shown;
     }
+
+    public static void ShowForOwner(Window dialog, Window? owner) => ShowOwned(dialog, owner);
 
     public static void ApplyTheme(Window window, ElementTheme theme)
     {
         if (window.Content is FrameworkElement root) root.RequestedTheme = theme;
+        IntPtr hwnd = GetHwnd(window);
+        if (hwnd != IntPtr.Zero)
+        {
+            int dark = theme == ElementTheme.Dark ? 1 : 0;
+            try { DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); } catch { }
+            try { DwmSetWindowAttribute(hwnd, 19, ref dark, sizeof(int)); } catch { }
+            // Re-assert corner preference, border color and borderless clipping after a theme
+            // change; DWM can restore a stale dark frame otherwise.
+            ApplyDwmChrome(hwnd, !BorderlessHwnds.Contains(hwnd));
+        }
+        ApplyTitleBarTheme(window, theme);
+    }
+
+    /// <summary>
+    /// Keeps the system caption buttons in sync with the app theme. The WinUI TitleBar
+    /// control and the system caption buttons have separate theming settings.
+    /// </summary>
+    private static void ApplyTitleBarTheme(Window window, ElementTheme theme)
+    {
+        try
+        {
+            if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+            window.AppWindow.TitleBar.PreferredTheme = theme switch
+            {
+                ElementTheme.Dark => TitleBarTheme.Dark,
+                ElementTheme.Light => TitleBarTheme.Light,
+                _ => TitleBarTheme.UseDefaultAppMode,
+            };
+        }
+        catch { }
     }
 
     private static IntPtr SubclassWndProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData)
@@ -409,16 +801,23 @@ public static class WindowHelper
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
-    [DllImport("user32.dll")] private static extern IntPtr GetSystemMenu(IntPtr hwnd, bool revert);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr reserved);
     [DllImport("user32.dll")] private static extern bool EnableWindow(IntPtr hwnd, bool enable);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id, IntPtr data);
     [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id);
     [DllImport("comctl32.dll")] private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 }

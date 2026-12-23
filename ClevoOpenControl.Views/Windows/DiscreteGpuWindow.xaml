@@ -11,14 +11,14 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="False">
             <StackPanel Margin="20,2,20,12">
                 <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
 
-                <InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+                <InfoBar Visibility="{x:Bind InfoBarVisibility(ResultBar.IsOpen), Mode=OneWay}" x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -32,9 +32,9 @@
                                 <ComboBox x:Name="AdapterCombo" Grid.Column="1" SelectionChanged="AdapterCombo_SelectionChanged"
                                           HorizontalAlignment="Stretch">
                                     <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Activity.Name}" TextTrimming="CharacterEllipsis"
-                                                       ToolTipService.ToolTip="{Binding Activity.Name}" />
+                                        <DataTemplate x:DataType="local:GpuAdapterOption">
+                                            <TextBlock Text="{x:Bind Activity.Name}" TextTrimming="CharacterEllipsis"
+                                                       ToolTipService.ToolTip="{x:Bind Activity.Name}" />
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
@@ -54,13 +54,15 @@
                                 </Grid.ColumnDefinitions>
                                 <controls:VectorIcon Grid.Column="0" Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
                                 <TextBlock x:Name="ProcessTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0"
-                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                                           VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                             </Grid>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                                 <ToggleSwitch x:Name="AutoRefreshToggle" IsOn="False" Toggled="AutoRefreshToggle_Toggled"
-                                              AutomationProperties.Name="{Binding Text, ElementName=AutoRefreshLabel}"
+                                              OnContent="" OffContent=""
+                                              AutomationProperties.Name="{x:Bind AutoRefreshLabel.Text, Mode=OneWay}"
                                               VerticalAlignment="Center" />
-                                <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
+                                <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
                             </StackPanel>
                             <controls:AppButton x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
@@ -69,7 +71,7 @@
                                       Margin="0,8,0,0" Visibility="Collapsed" MaxHeight="260" IsTabStop="False">
                             <ItemsControl x:Name="ProcessList" Margin="0,0,10,0">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
+                                    <DataTemplate x:DataType="local:GpuAppGroupItem">
                                         <local:GpuProcessRow PointerPressed="ProcessRow_PointerPressed">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -79,28 +81,28 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                <CheckBox Grid.Column="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
                                                           VerticalAlignment="Center" Margin="0,0,8,0"
-                                                          AutomationProperties.Name="{Binding DisplayName}" />
+                                                          AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}" />
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
+                                                    <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
                                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                                TextTrimming="CharacterEllipsis"
-                                                               ToolTipService.ToolTip="{Binding DisplayName}" />
-                                                    <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}"
+                                                               ToolTipService.ToolTip="{x:Bind DisplayName, Mode=OneWay}" />
+                                                    <TextBlock Text="{x:Bind DetailText, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}"
                                                                TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
-                                                               ToolTipService.ToolTip="{Binding DetailText}" />
+                                                               ToolTipService.ToolTip="{x:Bind DetailText, Mode=OneWay}" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="2" Text="{Binding UsageText}" Style="{StaticResource MetricLabelStyle}"
+                                                <TextBlock Grid.Column="2" Text="{x:Bind UsageText, Mode=OneWay}" Style="{StaticResource MetricLabelStyle}"
                                                            FontWeight="SemiBold" TextAlignment="Right" MinWidth="52"
                                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
-                                                           ToolTipService.ToolTip="{Binding UsageText}" />
-                                                <TextBlock Grid.Column="3" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
+                                                           ToolTipService.ToolTip="{x:Bind UsageText, Mode=OneWay}" />
+                                                <TextBlock Grid.Column="3" Text="{x:Bind PidText, Mode=OneWay}" Style="{StaticResource MetricLabelStyle}"
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
-                                                           ToolTipService.ToolTip="{Binding PidToolTip}" />
-                                                <controls:AppButton Grid.Column="4" Content="{Binding CloseLabel}"
-                                                                    ToolTipService.ToolTip="{Binding CloseToolTip}"
+                                                           ToolTipService.ToolTip="{x:Bind PidToolTip, Mode=OneWay}" />
+                                                <controls:AppButton Grid.Column="4" Content="{x:Bind CloseLabel, Mode=OneWay}"
+                                                                    ToolTipService.ToolTip="{x:Bind CloseToolTip, Mode=OneWay}"
                                                                     Style="{StaticResource CompactAppButtonStyle}" Click="CloseGroupButton_Click"
                                                                     VerticalAlignment="Center" Margin="12,0,0,0" />
                                             </Grid>
@@ -116,12 +118,12 @@
 
         <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                 Background="{ThemeResource LayerFillColorDefaultBrush}">
-            <controls:WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
-                <controls:AppButton x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click" Margin="8,8,0,0" />
-                <controls:AppButton x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click" Margin="8,8,0,0" />
+            <controls:WrapPanel HorizontalAlignment="Right" Margin="12,8,20,10">
+                <controls:AppButton x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click" Margin="0,0,8,4" />
+                <controls:AppButton x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click" Margin="0,0,8,4" />
                 <controls:AppButton x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                    Click="RestartGpuButton_Click" Margin="8,8,0,0" />
-                <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" Margin="8,8,0,0" />
+                                    Click="RestartGpuButton_Click" Margin="0,0,8,4" />
+                <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" Margin="0,0,0,4" />
             </controls:WrapPanel>
         </Border>
     </Grid>

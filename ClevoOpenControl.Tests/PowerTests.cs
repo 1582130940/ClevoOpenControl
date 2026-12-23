@@ -444,5 +444,46 @@ internal static class PowerTests
         Check(HardwareService.GpuLimitConfirmed(true, 150, limit) && !HardwareService.GpuLimitConfirmed(true, 130, limit) &&
             !HardwareService.GpuLimitConfirmed(false, 150, limit) && !HardwareService.GpuLimitConfirmed(true, 150.01, limit) &&
             !HardwareService.GpuLimitConfirmed(true, 150, null), "GPU request verification used an unrelated ceiling or failed command");
+
+        var enforcedOnly = new GpuPowerLimitInfo { RequestedW = null, EnforcedW = 175, CurrentW = 175, MinW = 5, MaxW = 175 };
+        Check(HardwareService.GpuLimitConfirmed(true, 175, enforcedOnly) && enforcedOnly.IsConfigurable &&
+              enforcedOnly.ActiveW == 175 && !enforcedOnly.HasDistinctRequest,
+            "An enforced-only read-back must verify 175 W and stay configurable");
+
+        var stale = new GpuPowerLimitInfo
+        {
+            RequestedW = 150, EnforcedW = 175, CurrentW = 175, DefaultW = 150, MinW = 5, MaxW = 175,
+        };
+        Check(stale.ActiveW == 175 && stale.HasDistinctRequest && stale.CanReset &&
+              stale.DiffersFromCurrent(150) && !stale.DiffersFromCurrent(175) &&
+              HardwareService.GpuLimitConfirmed(true, 150, stale) && !HardwareService.GpuLimitConfirmed(true, 175, stale),
+            "Current 175 W with a stale 150 W request must display 175, hide nothing, and confirm against the request");
+
+        var locked = new GpuPowerLimitInfo { CurrentW = 150, DefaultW = 150, MinW = 150, MaxW = 150 };
+        Check(!locked.IsConfigurable && !locked.HasDistinctRequest && !locked.CanReset,
+            "A locked min == max range must not be treated as configurable dynamic TDP");
+
+        var unsupported = new GpuPowerLimitInfo
+        {
+            CurrentW = 150, DefaultW = 150, MinW = 5, MaxW = 175, SupportsSoftwareLimit = false,
+        };
+        Check(!unsupported.IsConfigurable,
+            "A device whose driver has no software power-limit interface must not show the GPU power-limit card");
+
+        var clamped = new GpuPowerLimitInfo { CurrentW = 190, DefaultW = 150, MinW = 5, MaxW = 175 };
+        Check(clamped.ActiveW == 175, "Displayed active limit must stay inside the writable range");
+
+        var reset = new GpuPowerLimitInfo
+        {
+            RequestedW = 150, EnforcedW = 150, CurrentW = 150, DefaultW = 150, MinW = 5, MaxW = 175,
+        };
+        Check(reset.ActiveW == 150 && !reset.CanReset && !reset.HasDistinctRequest &&
+              reset.DiffersFromCurrent(175),
+            "Resetting the software request to 150 W must report 150 W as current even when the driver keeps power.limit N/A");
+
+        Check(OsHardwareProvider.NvidiaSmiReportedFailure("Changing power management limit is not supported for GPU: X") &&
+              OsHardwareProvider.NvidiaSmiReportedFailure("Adaptive TGP mode is not supported for GPU X.\nTreating as warning and moving on.") &&
+              !OsHardwareProvider.NvidiaSmiReportedFailure("Power limit for GPU 00000000:01:00.0 was set to 175.00 W from 150.00 W."),
+            "nvidia-smi warning output with exit code 0 must not be treated as a successful power limit write");
     }
 }

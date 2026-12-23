@@ -4,11 +4,12 @@
              xmlns:controls="using:ClevoOpenControl.Controls" IsTabStop="False">
     <UserControl.Resources>
         <Style x:Key="TrayAction" TargetType="controls:AppButton" BasedOn="{StaticResource AppButtonStyle}">
+            <Setter Property="Appearance" Value="Transparent" />
             <Setter Property="MinHeight" Value="34" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="10,6" />
             <Setter Property="Margin" Value="0,1" />
         </Style>
@@ -19,10 +20,9 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Width="233" Margin="10">
+    <Grid Width="233" Margin="0">
         <Border Background="{ThemeResource ContextMenuBackground}"
-                BorderBrush="{ThemeResource ContextMenuBorderBrush}"
-                BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+                BorderThickness="0" CornerRadius="{ThemeResource OverlayCornerRadius}" />
         <StackPanel Margin="5">
             <Grid Margin="9,6,9,5">
                 <Grid.ColumnDefinitions>

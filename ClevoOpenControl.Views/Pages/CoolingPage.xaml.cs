@@ -20,6 +20,8 @@ using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
 
+public sealed record FanReading(string Name, string? Rpm, string Duty);
+
 public partial class CoolingPage : UserControl
 {
     private bool _loading = true;
@@ -136,7 +138,7 @@ public partial class CoolingPage : UserControl
     {
         if (!_initialized) _initialized = true;
         ReloadAll();
-        PageScroll.ChangeView(null, 0d, null);
+        PageScroll.ChangeView(null, 0d, null, true);
     }
 
     private static CoolingSnapshot ReadCooling()
@@ -170,7 +172,7 @@ public partial class CoolingPage : UserControl
         {
             if (revision != _revision) return;
             var cap = AppServices.Hardware.Capabilities;
-            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode;
+            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode || cap.HasTurboFanSwitch || cap.HasFanOffsetControl;
             CoolingPanel.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
             UpdateRestoreWarning();
@@ -221,8 +223,6 @@ public partial class CoolingPage : UserControl
         ReloadFanExtras(snapshot);
         ShowFanReadings(AppServices.Telemetry?.Current.FanReadings);
     }
-
-    public sealed record FanReading(string Name, string? Rpm, string Duty);
 
     public void ShowFanReadings(FanStatus? sample)
     {
@@ -337,7 +337,7 @@ public partial class CoolingPage : UserControl
         bool canSelectCustom = _powerMode is { } power && _fanMode.HasValue && _missingCurves == 0 &&
             _fanCurves.Count > 0 && !_curveDirty && HardwareService.IsFanModeAllowed(power, FanMode.Custom);
         ActiveFanToggle.IsEnabled = ActiveFanToggle.IsOn || (_layout.CanSchedule && canSelectCustom);
-        FanOffsetToggle.IsEnabled = canSelectCustom;
+        FanOffsetToggle.IsEnabled = FanOffsetToggle.IsOn || canSelectCustom;
         FanImportButton.IsEnabled = editable && (!LocalOnly || AppServices.FanController?.IsActive != true);
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
         if (FanApplyButton is not null) FanApplyButton.IsEnabled = editable && _curveDirty &&
@@ -368,7 +368,7 @@ public partial class CoolingPage : UserControl
         try
         {
             FanModeGroup.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
-            FanExtrasGroup.Visibility = cap.HasNoiselessMode || cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
+            FanExtrasGroup.Visibility = cap.HasNoiselessMode || cap.HasTurboFanSwitch || cap.HasFanOffsetControl ? Visibility.Visible : Visibility.Collapsed;
             FanOffsetCard.Visibility = cap.HasFanOffsetControl && _layout.CurveMask != 0
                 ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasFanOffsetControl)
@@ -658,7 +658,7 @@ public partial class CoolingPage : UserControl
     {
         bool stack = e.NewSize.Width < 550;
         FanChartGap.Width = new GridLength(stack ? 0 : 14);
-        FanEditorColumn.Width = new GridLength(stack ? 0 : 236);
+        FanEditorColumn.Width = new GridLength(stack ? 0 : 284);
         Grid.SetRow(FanPointsPanel, stack ? 1 : 0);
         Grid.SetColumn(FanPointsPanel, stack ? 0 : 2);
         FanPointsPanel.Margin = new Thickness(0, stack ? 8 : 0, 0, 0);
@@ -697,15 +697,16 @@ public partial class CoolingPage : UserControl
             double plotH = height - top - bottom;
             if (plotW <= 10 || plotH <= 10) return;
 
-            var accentBrush = ThemeResources.Brush(FanCurveCanvas, "AccentFillColorDefaultBrush", Color.FromArgb(255, 0, 120, 212));
-            var accent = accentBrush is SolidColorBrush solidAccent ? solidAccent.Color : Color.FromArgb(255, 0, 120, 212);
+            var accent = ThemeResources.AccentFillColor(FanCurveCanvas);
             var labelBrush = ThemeResources.Brush(FanCurveCanvas, "TextFillColorSecondaryBrush",
                 ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(204, 255, 255, 255) : Color.FromArgb(204, 0, 0, 0));
             var surfaceBrush = ThemeResources.Brush(FanCurveCanvas, "CardBackgroundFillColorDefaultBrush",
                 ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x2B, 0x2B, 0x2B) : Color.FromArgb(255, 255, 255, 255));
-            var gridBrush = new SolidColorBrush(accent) { Opacity = 0.28 };
-            var verticalGridBrush = new SolidColorBrush(accent) { Opacity = 0.12 };
-            var axisBrush = new SolidColorBrush(accent) { Opacity = 0.45 };
+            var gridBrush = ThemeResources.Brush(FanCurveCanvas, "ControlStrokeColorDefaultBrush",
+                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
+            var verticalGridBrush = gridBrush;
+            var axisBrush = ThemeResources.Brush(FanCurveCanvas, "ControlStrongFillColorDefaultBrush",
+                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x9A, 0x9A, 0x9A) : Color.FromArgb(255, 0x8A, 0x8A, 0x8A));
             var accentLine = new SolidColorBrush(accent);
             var fillBrush = new LinearGradientBrush
             {
@@ -729,7 +730,6 @@ public partial class CoolingPage : UserControl
                     Y2 = y,
                     Stroke = gridBrush,
                     StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 3, 4 },
                 });
                 AddCanvasText($"{pct}%", 6, y - 8, labelBrush, 11.5);
             }

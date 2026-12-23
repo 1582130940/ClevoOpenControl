@@ -57,7 +57,7 @@ public static partial class SetupEngine
 
     internal static string ResolvePayloadRoot(string appDirectory)
     {
-        string baseDir = Path.GetFullPath(appDirectory);
+        string baseDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDirectory));
         if (File.Exists(Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll")) &&
             Directory.Exists(Path.Combine(baseDir, "drivers"))) return baseDir;
         string? parent = Path.GetDirectoryName(baseDir);

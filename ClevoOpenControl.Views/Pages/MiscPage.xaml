@@ -6,7 +6,7 @@
     <ScrollViewer x:Name="PageScroll" x:FieldModifier="internal" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
             <controls:AdaptiveCardPanel x:Name="MiscPanel" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="420" MaxColumns="2">
                 <Border Style="{StaticResource CardStyle}">

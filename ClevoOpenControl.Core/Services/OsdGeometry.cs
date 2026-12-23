@@ -1,0 +1,36 @@
+using System;
+using System.Drawing;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>Pure OSD placement and opacity math shared with offline regression tests.</summary>
+public static class OsdGeometry
+{
+    public const double BottomMarginDip = 68;
+
+    /// <summary>Maps the configured OSD opacity percent to a layered-window alpha.</summary>
+    public static byte WindowAlpha(int opacityPercent) =>
+        (byte)Math.Clamp((int)Math.Round(255 * Math.Clamp(opacityPercent, 0, 100) / 100.0), 0, 255);
+
+    /// <summary>
+    /// Computes the bottom-center rectangle in physical pixels for the target monitor. The card
+    /// size and the bottom margin are both scaled with the target monitor DPI, not the DPI of the
+    /// monitor the OSD window happened to be on before the move.
+    /// </summary>
+    public static (int X, int Y, int Width, int Height) BottomCenter(
+        Rectangle work, double widthDip, double heightDip, double scale)
+    {
+        if (scale <= 0) scale = 1.0;
+        int width = Math.Max(1, (int)Math.Ceiling(widthDip * scale));
+        int height = Math.Max(1, (int)Math.Ceiling(heightDip * scale));
+        int margin = (int)Math.Round(BottomMarginDip * scale);
+        int x = work.Left + (work.Width - width) / 2;
+        int y = work.Bottom - height - margin;
+        x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - width));
+        y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - height));
+        return (x, y, width, height);
+    }
+
+    public static (double Width, double Height) ClampCardSize(double widthDip, double heightDip) =>
+        (Math.Clamp(Math.Ceiling(widthDip), 108, 420), Math.Clamp(Math.Ceiling(heightDip), 68, 160));
+}

@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Text;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -69,7 +70,20 @@ public sealed class CardHeaderControl : Grid
         Children.Add(_notice);
 
         ActualThemeChanged += (_, _) => ApplyBrushes();
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            ApplyBrushes();
+        };
+        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
         ApplyBrushes();
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (UiThread.HasAccess) ApplyBrushes();
+        else UiThread.Post(ApplyBrushes);
     }
 
     private void ApplyBrushes()

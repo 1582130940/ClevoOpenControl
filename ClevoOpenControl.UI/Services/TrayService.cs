@@ -99,9 +99,24 @@ public sealed class TrayService : IDisposable
         if (service is not null)
         {
             try { if (service.HandleMessage(msg, wParam, lParam)) return IntPtr.Zero; }
-            catch { }
+            catch (Exception ex) { AppEnvironment.Log("Tray message failed", ex); }
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    private void Dispatch(Action action)
+    {
+        void Run()
+        {
+            try { action(); }
+            catch (Exception ex) { AppEnvironment.Log("Tray action failed", ex); }
+        }
+        if (_dispatcher is not null)
+        {
+            _dispatcher.TryEnqueue(Run);
+            return;
+        }
+        Run();
     }
 
     private bool HandleMessage(uint msg, IntPtr wParam, IntPtr lParam)
@@ -117,14 +132,15 @@ public sealed class TrayService : IDisposable
         switch ((int)(lParam.ToInt64() & 0xFFFF))
         {
             case WmLButtonDblClk:
-                ShowRequested?.Invoke(this, EventArgs.Empty);
+                Dispatch(() => ShowRequested?.Invoke(this, EventArgs.Empty));
                 return true;
             case WmRButtonUp:
                 GetCursorPos(out var pt);
-                MenuRequested?.Invoke(this, new TrayMenuEventArgs(pt.X, pt.Y));
+                var args = new TrayMenuEventArgs(pt.X, pt.Y);
+                Dispatch(() => MenuRequested?.Invoke(this, args));
                 return true;
             case NinBalloonUserClick:
-                ShowRequested?.Invoke(this, EventArgs.Empty);
+                Dispatch(() => ShowRequested?.Invoke(this, EventArgs.Empty));
                 return true;
         }
         return false;
@@ -138,10 +154,14 @@ public sealed class TrayService : IDisposable
             string? exe = Environment.ProcessPath;
             if (!string.IsNullOrEmpty(exe))
             {
-                if (ExtractIconExW(exe, 0, out _, out var small, 1) > 0 && small != IntPtr.Zero)
+                if (ExtractIconExW(exe, 0, out var large, out var small, 1) > 0)
                 {
-                    ownsIcon = true;
-                    return small;
+                    if (large != IntPtr.Zero) DestroyIcon(large);
+                    if (small != IntPtr.Zero)
+                    {
+                        ownsIcon = true;
+                        return small;
+                    }
                 }
             }
         }

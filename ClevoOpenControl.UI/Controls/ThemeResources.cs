@@ -1,20 +1,63 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
 /// <summary>Small helpers for resolving theme colours and brushes in code-created WinUI elements.</summary>
 public static class ThemeResources
 {
-    public static bool IsDark(FrameworkElement? element) =>
-        element?.ActualTheme == ElementTheme.Dark;
+    public static bool IsDark(FrameworkElement? element)
+    {
+        // The app theme is a single explicit preference. Reading it directly avoids a stale
+        // ActualTheme on elements inside a collapsed panel after a theme switch.
+        try
+        {
+            if (Application.Current is not null)
+                return ThemeService.Resolve(AppServices.Settings.Current.Theme) == ElementTheme.Dark;
+        }
+        catch { }
+        try { return element?.ActualTheme == ElementTheme.Dark; }
+        catch { return false; }
+    }
 
     public static Color AccentColor(FrameworkElement? element)
     {
         if (TryResource("SystemAccentColor", out Color color)) return color;
         return IsDark(element) ? Color.FromArgb(255, 0x60, 0xCD, 0xFF) : Color.FromArgb(255, 0x00, 0x78, 0xD4);
     }
+
+    private static readonly Lazy<Windows.UI.ViewManagement.UISettings> UiSettings =
+        new(() => new Windows.UI.ViewManagement.UISettings());
+
+    /// <summary>Fluent accent fill shade for the active theme (AccentLight2 in dark, AccentDark1 in light).</summary>
+    public static Color AccentFillColor(FrameworkElement? element) =>
+        AccentFillColorForTheme(IsDark(element));
+
+    private static Color AccentFillColorForTheme(bool dark)
+    {
+        try
+        {
+            Color color = UiSettings.Value.GetColorValue(dark
+                ? Windows.UI.ViewManagement.UIColorType.AccentLight2
+                : Windows.UI.ViewManagement.UIColorType.AccentDark1);
+            if (color.R != 0 || color.G != 0 || color.B != 0)
+                return Color.FromArgb(255, color.R, color.G, color.B);
+        }
+        catch { }
+        Color accent = AccentColor(null);
+        return dark ? Scale(accent, 1.35) : Scale(accent, 0.82);
+    }
+
+    /// <summary>Foreground colour paired with <see cref="AccentFillColor"/>.</summary>
+    public static Color OnAccentColor(FrameworkElement? element) =>
+        IsDark(element) ? Color.FromArgb(255, 0, 0, 0) : Color.FromArgb(255, 255, 255, 255);
+
+    private static Color Scale(Color color, double factor) => Color.FromArgb(color.A,
+        (byte)Math.Clamp(color.R * factor, 0, 255),
+        (byte)Math.Clamp(color.G * factor, 0, 255),
+        (byte)Math.Clamp(color.B * factor, 0, 255));
 
     public static Brush Brush(FrameworkElement? element, string key, Color fallback)
     {
@@ -37,6 +80,12 @@ public static class ThemeResources
             IsDark(element) ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xF9, 0xF9, 0xF9));
 
     public static Style? Style(string key) => TryResource(key, out Style style) ? style : null;
+
+    private static readonly FontFamily FallbackIconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    /// <summary>Icon font with the Windows 10 MDL2 fallback used by WinUI's SymbolThemeFontFamily.</summary>
+    public static FontFamily IconFont =>
+        TryResource("IconFontFamily", out FontFamily font) ? font : FallbackIconFont;
 
     public static bool TryResource<T>(string key, out T value)
     {
@@ -104,7 +153,7 @@ public static class ThemeResources
                 color = dark ? Color.FromArgb(255, 0x28, 0x28, 0x28) : Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
                 return true;
             case "AccentFillColorDefaultBrush":
-                color = AccentColor(null);
+                color = AccentFillColorForTheme(dark);
                 return true;
             case "AccentTextFillColorPrimaryBrush":
                 color = dark ? Color.FromArgb(255, 0x99, 0xEB, 0xFF) : Color.FromArgb(255, 0x00, 0x5F, 0xB8);

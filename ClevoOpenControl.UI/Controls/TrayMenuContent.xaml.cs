@@ -30,7 +30,9 @@ public partial class TrayMenuContent : UserControl
         HeaderModel.Text = string.IsNullOrWhiteSpace(model) ? loc["Common.Dash"] : model;
         ToolTipService.SetToolTip(HeaderModel, HeaderModel.Text);
         ShowRow.Content = BuildRowContent(new Row(loc["Tray.Show"], "\uE7C4"));
-        ExitRow.Content = BuildRowContent(new Row(loc["Tray.Exit"], "\uE7B1"));
+        ExitRow.Content = BuildRowContent(new Row(loc["Tray.Exit"], "\uE7E8"));
+        AutomationProperties.SetName(ShowRow, loc["Tray.Show"]);
+        AutomationProperties.SetName(ExitRow, loc["Tray.Exit"]);
 
         AutomationProperties.SetName(ModePanel, loc["Tray.SwitchMode"]);
         ModePanel.Children.Clear();
@@ -52,6 +54,7 @@ public partial class TrayMenuContent : UserControl
                 Tag = mode,
             };
             ToolTipService.SetToolTip(button, loc[$"Mode.{mode}"]);
+            AutomationProperties.SetName(button, loc[$"Mode.{mode}"]);
             button.Click += Mode_Click;
             ModePanel.Children.Add(button);
         }
@@ -65,7 +68,12 @@ public partial class TrayMenuContent : UserControl
             if (child is not AppButton button || button.Content is not Grid grid) continue;
             PowerMode? mode = button.Tag as PowerMode?;
             bool selected = mode == current;
-            var tick = grid.Children.OfType<FontIcon>().LastOrDefault();
+            var glyph = grid.Children.OfType<FontIcon>().FirstOrDefault();
+            if (glyph is not null)
+                glyph.Foreground = selected
+                    ? ThemeResources.Brush(this, "AccentTextFillColorPrimaryBrush", Color.FromArgb(255, 0x60, 0xCD, 0xFF))
+                    : ThemeResources.PrimaryText(this);
+            var tick = grid.Children.OfType<FontIcon>().Skip(1).FirstOrDefault();
             if (tick is not null) tick.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetItemStatus(button, selected ? loc["Tray.CurrentMode"] : string.Empty);
         }
@@ -80,7 +88,7 @@ public partial class TrayMenuContent : UserControl
 
         var glyph = new FontIcon
         {
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontFamily = ThemeResources.IconFont,
             Glyph = row.Glyph,
             FontSize = 16,
             VerticalAlignment = VerticalAlignment.Center,
@@ -95,7 +103,7 @@ public partial class TrayMenuContent : UserControl
         Grid.SetColumn(text, 1);
         var tick = new FontIcon
         {
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontFamily = ThemeResources.IconFont,
             Glyph = "\uE73E",
             FontSize = 15,
             Foreground = ThemeResources.Brush(this, "AccentTextFillColorPrimaryBrush", Color.FromArgb(255, 0x60, 0xCD, 0xFF)),

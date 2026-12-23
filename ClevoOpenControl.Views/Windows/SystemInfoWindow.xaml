@@ -9,12 +9,9 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="624"
-                          IsTabStop="False">
-                <StackPanel x:Name="RowsPanel" />
-            </ScrollViewer>
+            <StackPanel x:Name="RowsPanel" VerticalAlignment="Center" />
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
             <controls:AppButton x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" IsEnabled="False" />

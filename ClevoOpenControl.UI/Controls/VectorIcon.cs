@@ -1,9 +1,9 @@
 using System;
-using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using ClevoOpenControl.Services;
 using Microsoft.UI.Xaml.Shapes;
 
 namespace ClevoOpenControl.Controls;
@@ -82,7 +82,6 @@ public enum VectorIconKind
 /// </summary>
 public sealed class VectorIcon : Grid
 {
-    private static readonly Dictionary<VectorIconKind, Geometry?> GeometryCache = new();
     private readonly Path _path = new()
     {
         Stretch = Stretch.Uniform,
@@ -110,7 +109,13 @@ public sealed class VectorIcon : Grid
         Height = 16;
         IsHitTestVisible = false;
         Children.Add(_path);
-        Loaded += (_, _) => ApplyForeground();
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            ApplyForeground();
+        };
+        Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
         ActualThemeChanged += (_, _) => ApplyForeground();
         ApplyForeground();
         ApplyKind();
@@ -134,21 +139,25 @@ public sealed class VectorIcon : Grid
     private static void OnForegroundChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((VectorIcon)d).ApplyForeground();
 
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (UiThread.HasAccess) ApplyForeground();
+        else UiThread.Post(ApplyForeground);
+    }
+
     private void ApplyKind()
     {
-        if (!GeometryCache.TryGetValue(Kind, out var geometry))
+        // WinUI does not allow one Geometry instance to be assigned to multiple Path.Data
+        // properties, so every icon parses its own geometry instead of sharing a static cache.
+        Geometry? geometry = null;
+        if (Kind != VectorIconKind.None)
         {
-            geometry = null;
-            if (Kind != VectorIconKind.None)
+            string data = VectorIconData.Get(Kind);
+            if (!string.IsNullOrEmpty(data))
             {
-                string data = VectorIconData.Get(Kind);
-                if (!string.IsNullOrEmpty(data))
-                {
-                    try { geometry = XamlBindingHelper.ConvertValue(typeof(Geometry), data) as Geometry; }
-                    catch { geometry = null; }
-                }
+                try { geometry = XamlBindingHelper.ConvertValue(typeof(Geometry), data) as Geometry; }
+                catch { geometry = null; }
             }
-            GeometryCache[Kind] = geometry;
         }
         _path.Data = geometry;
     }

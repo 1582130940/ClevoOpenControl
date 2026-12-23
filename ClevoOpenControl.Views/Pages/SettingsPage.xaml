@@ -3,11 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:ClevoOpenControl.Controls"
              UseLayoutRounding="True">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar x:Name="ResultBar" x:FieldModifier="internal" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" x:FieldModifier="internal" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
 
             <controls:AdaptiveCardPanel x:Name="SettingsPanel" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="396" MaxColumns="4">
                 <!-- General -->
@@ -18,35 +18,35 @@
                             <TextBlock x:Name="GeneralTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LanguageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="LanguageCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"
+                            <ComboBox x:Name="LanguageCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind LanguageLabel}"
                                       SelectionChanged="LanguageCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="ThemeLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="ThemeCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=ThemeLabel}"
+                            <ComboBox x:Name="ThemeCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind ThemeLabel}"
                                       SelectionChanged="ThemeCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="IntervalLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="IntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=IntervalLabel}"
+                            <ComboBox x:Name="IntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind IntervalLabel}"
                                       SelectionChanged="IntervalCombo_SelectionChanged" />
                         </Grid>
                         <Grid x:Name="VramClockRow" x:FieldModifier="internal" Visibility="Collapsed" MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="VramClockLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="VramClockEffectiveToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=VramClockLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind VramClockLabel}"
                                           Toggled="VramClockEffectiveToggle_Click" />
                         </Grid>
                         <Grid x:Name="GpuSensorEnhancementRow" x:FieldModifier="internal" Visibility="Collapsed" MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="GpuSensorEnhancementLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="GpuSensorEnhancementToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=GpuSensorEnhancementLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind GpuSensorEnhancementLabel}"
                                           Toggled="GpuSensorEnhancementToggle_Click" />
                         </Grid>
                     </StackPanel>
@@ -60,30 +60,30 @@
                             <TextBlock x:Name="WindowTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="StartupBehaviorLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="StartupBehaviorCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=StartupBehaviorLabel}"
+                            <ComboBox x:Name="StartupBehaviorCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind StartupBehaviorLabel}"
                                       SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="CloseToTrayLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="CloseToTrayToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=CloseToTrayLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind CloseToTrayLabel}"
                                           Toggled="CloseToTrayToggle_Click" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="TrayStatusLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="TrayStatusToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=TrayStatusLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind TrayStatusLabel}"
                                           Toggled="TrayStatusToggle_Click" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoStartLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="AutoStartToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=AutoStartLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind AutoStartLabel}"
                                           Toggled="AutoStartToggle_Click" />
                         </Grid>
                     </StackPanel>
@@ -100,13 +100,13 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="AutoUpdateLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <ToggleSwitch x:Name="AutoUpdateToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=AutoUpdateLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind AutoUpdateLabel}"
                                           Toggled="AutoUpdateToggle_Click" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="UpdateIntervalLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="UpdateIntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=UpdateIntervalLabel}"
+                            <ComboBox x:Name="UpdateIntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind UpdateIntervalLabel}"
                                       SelectionChanged="UpdateIntervalCombo_SelectionChanged" />
                         </Grid>
                         <TextBlock x:Name="UpdateStatusText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8" />
@@ -132,7 +132,7 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <controls:AppButton x:Name="OsdPreviewButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
                                 <ToggleSwitch x:Name="OsdToggle" x:FieldModifier="internal" VerticalAlignment="Center"
-                                              AutomationProperties.LabeledBy="{Binding ElementName=OsdEnableLabel}"
+                                              AutomationProperties.LabeledBy="{x:Bind OsdEnableLabel}"
                                               Toggled="OsdToggle_Click" />
                             </StackPanel>
                         </Grid>
@@ -140,15 +140,15 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/><ColumnDefinition Width="50"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdOpacityLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
                             <Slider x:Name="OsdOpacitySlider" x:FieldModifier="internal" Grid.Column="1" Minimum="0" Maximum="100"
-                                    SmallChange="1" LargeChange="10" StepFrequency="1" TickFrequency="1" SnapsTo="StepValues"
-                                    AutomationProperties.LabeledBy="{Binding ElementName=OsdOpacityLabel}"
+                                    SmallChange="1" LargeChange="10" StepFrequency="1" SnapsTo="StepValues"
+                                    AutomationProperties.LabeledBy="{x:Bind OsdOpacityLabel}"
                                     ValueChanged="OsdOpacitySlider_ValueChanged" VerticalAlignment="Center" />
                             <TextBlock x:Name="OsdOpacityValue" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdDurationLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="OsdDurationCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=OsdDurationLabel}"
+                            <ComboBox x:Name="OsdDurationCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind OsdDurationLabel}"
                                       SelectionChanged="OsdDurationCombo_SelectionChanged" />
                         </Grid>
                     </StackPanel>
@@ -168,7 +168,7 @@
                                 <TextBlock x:Name="CcShieldDesc" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                             <ToggleSwitch x:Name="CcShieldToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=CcShieldLabel}"
+                                          AutomationProperties.LabeledBy="{x:Bind CcShieldLabel}"
                                           Toggled="CcShieldToggle_Click" />
                         </Grid>
                         <controls:UniformGrid Rows="1" HorizontalAlignment="Left">
@@ -221,9 +221,9 @@
                             <TextBlock x:Name="LogsTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="176"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LogRetentionLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="LogRetentionCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{Binding ElementName=LogRetentionLabel}"
+                            <ComboBox x:Name="LogRetentionCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind LogRetentionLabel}"
                                       SelectionChanged="LogRetentionCombo_SelectionChanged" />
                         </Grid>
                         <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,10,0,0">

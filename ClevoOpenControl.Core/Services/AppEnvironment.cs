@@ -165,7 +165,17 @@ public static class AppEnvironment
     {
         try
         {
-            var key = ex is null ? message : $"{message} | {ex.GetType().Name}: {ex.Message}";
+            string key = message;
+            if (ex is not null)
+            {
+                var chain = new StringBuilder();
+                for (var current = ex; current is not null; current = current.InnerException)
+                {
+                    if (chain.Length > 0) chain.Append(" -> ");
+                    chain.Append(current.GetType().Name).Append(": ").Append(current.Message);
+                }
+                key = $"{message} | {chain}";
+            }
             if (key.Length > 4096) key = key[..4096];
             key = key.Replace('\r', ' ').Replace('\n', ' ');
             lock (LogGate)
@@ -183,6 +193,7 @@ public static class AppEnvironment
                 }
                 RecentLogKeys[key] = now;
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
+                if (ex is not null) line += Environment.NewLine + ex;
                 if (IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
                 if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
                 var path = Path.Combine(LogDir, "app.log");

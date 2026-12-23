@@ -22,11 +22,14 @@ public partial class TemperaturePage : UserControl
     public TemperaturePage()
     {
         InitializeComponent();
-        TrendUi.InitializeRangeCombo(TemperatureTrendRangeCombo);
         _trendRangeInitializing = true;
-        TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, AppServices.Loc);
-        TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
-        _trendRangeInitializing = false;
+        try
+        {
+            TrendUi.InitializeRangeCombo(TemperatureTrendRangeCombo);
+            TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, AppServices.Loc);
+            TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        }
+        finally { _trendRangeInitializing = false; }
         _trendToggleUpdating = true;
         try { TemperatureTrendToggle.IsOn = AppServices.Settings.Current.ShowTemperatureTrend; }
         finally { _trendToggleUpdating = false; }
@@ -144,7 +147,7 @@ public partial class TemperaturePage : UserControl
     {
         ApplyLanguage();
         UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
-        PageScroll.ChangeView(null, 0, null);
+        PageScroll.ChangeView(null, 0, null, true);
     }
 
     public void UpdateTelemetry(TelemetrySnapshot? snapshot)

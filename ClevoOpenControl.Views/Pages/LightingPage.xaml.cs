@@ -46,6 +46,7 @@ public partial class LightingPage : UserControl
     private readonly List<Button> _zoneSwatches = [];
     private InlineColorPicker? _picker;
     private RadioButton? _randomVariant, _customVariant;
+    private int _shownBarPreviewColor = -1;
 
     private static HardwareCapabilities Caps => AppServices.Hardware.Capabilities;
     private static bool HasKeyboard => Caps.HasKeyboardLed && Caps.KeyboardBackend != KeyboardBackend.None &&
@@ -71,9 +72,18 @@ public partial class LightingPage : UserControl
         _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
         _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
         KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
-        Loaded += (_, _) => OnNavigatedTo();
+        Loaded += (_, _) =>
+        {
+            AppServices.Hardware.CapabilitiesChanged -= OnCapabilitiesChanged;
+            AppServices.Hardware.CapabilitiesChanged += OnCapabilitiesChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            OnNavigatedTo();
+        };
         Unloaded += (_, _) =>
         {
+            AppServices.Hardware.CapabilitiesChanged -= OnCapabilitiesChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
             // Only a real, still-debounced user edit needs flushing. A visit itself never saves.
             FlushKeyboardEdit();
             FlushBarEdit();
@@ -81,6 +91,20 @@ public partial class LightingPage : UserControl
             _ready = _reading = false;
             UpdateEditorVisibility();
         };
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (!IsLoaded || !_ready) return;
+        BuildEditors();
+        UpdateZoneSwatches();
+    }
+
+    private void OnCapabilitiesChanged(object? sender, EventArgs e)
+    {
+        if (!UiThread.HasAccess) { UiThread.Post(() => OnCapabilitiesChanged(sender, e)); return; }
+        if (!IsLoaded || _reading) return;
+        OnNavigatedTo();
     }
 
     // Enter the queue on the dispatcher in user-action order. Neither waiting for an earlier
@@ -112,16 +136,24 @@ public partial class LightingPage : UserControl
         int visit = ++_visit;
         _ready = false;
         _reading = true;
-        UpdateEditorVisibility();
-        bool unsupported = !HasKeyboard && !Caps.HasLightBar;
-        UnsupportedCard.Visibility = VisibleIf(unsupported);
-        if (unsupported) { _reading = false; return; }
+        try
+        {
+            UpdateEditorVisibility();
+            bool unsupported = !HasKeyboard && !Caps.HasLightBar;
+            UnsupportedCard.Visibility = VisibleIf(unsupported);
+            if (unsupported) return;
 
-        var snapshot = await RunAsync(AppServices.Hardware.ReadLightingSnapshot);
-        if (visit != _visit || !IsLoaded) return;
-        _reading = false;
-        if (snapshot is null) { ShowFailure(); return; }
-        ShowSnapshot(snapshot);
+            var snapshot = await RunAsync(AppServices.Hardware.ReadLightingSnapshot);
+            if (visit != _visit) return;
+            _reading = false;
+            if (!IsLoaded) return;
+            if (snapshot is null) { ShowFailure(); return; }
+            ShowSnapshot(snapshot);
+        }
+        finally
+        {
+            if (visit == _visit) _reading = false;
+        }
     }
 
     internal void ShowSnapshot(LightingHardwareSnapshot snapshot)
@@ -154,6 +186,7 @@ public partial class LightingPage : UserControl
             _barColors[_bar.Effect] = _bar.Color;
         }
         _ready = true;
+        UpdateEditorVisibility();
         BuildEditors();
     }
 
@@ -165,6 +198,7 @@ public partial class LightingPage : UserControl
         UpdateColorVisibility(ColorState);
         UpdateOffButtons();
         UpdateMemoryButtons();
+        LightingPanel.InvalidateMeasure();
     }
 
     // Use the live drafts, not the last successful write. Dragging to zero is not a
@@ -196,7 +230,9 @@ public partial class LightingPage : UserControl
 
     private static void SetPaletteEnabled(Panel panel, bool enabled)
     {
-        panel.Opacity = enabled ? 1 : 0.4;
+        double opacity = enabled ? 1 : 0.4;
+        if (panel.Opacity == opacity && panel.IsHitTestVisible == enabled) return;
+        panel.Opacity = opacity;
         panel.IsHitTestVisible = enabled;
         SetDescendantsEnabled(panel, enabled);
     }
@@ -692,7 +728,7 @@ public partial class LightingPage : UserControl
         // A newer draft may already be waiting for its debounce. Do not repaint it with
         // an older failure, confirmation or restore, or display its predecessor's OSD.
         if (revision != _keyboardRevision) return;
-        if (!ok || speedOnly) ShowAppliedKeyboard();
+        if (!ok) ShowAppliedKeyboard();
         if (!ok) ShowFailure();
         else if (showOsd) Notify("Lighting.Title", Legacy ? "Lighting.Legacy.Applied" :
             PerKey && request.Effect == KeyboardEffect.Custom ? "Lighting.Effect.PerKey" : $"Lighting.Effect.{request.Effect}");
@@ -734,8 +770,9 @@ public partial class LightingPage : UserControl
             _lastLitKeyboard = null;
             _paintColor = 0x0000FF;
             if (HasTimer) ShowTimer(defaults.SleepTimerEnabled, defaults.SleepTimerSeconds);
-            UpdateMemoryButtons();
         }
+        UpdateMemoryButtons();
+        UpdateOffButtons();
         ShowAppliedKeyboard();
         if (defaults is null) ShowFailure();
         else Notify("Lighting.Title", "Lighting.Reset");
@@ -823,14 +860,19 @@ public partial class LightingPage : UserControl
         UpdateBarPreview();
     }
 
-    private void UpdateBarPreview()
+    private void UpdateBarPreview(bool updateCapabilities = true)
     {
         UpdateOffButtons();
         var colors = ColorState;
-        UpdateColorVisibility(colors);
+        if (updateCapabilities) UpdateColorVisibility(colors);
         var loc = AppServices.Loc;
         // Disabled swatches show the retained Static selection, not an animation's app-only RGB.
-        LightBarColorPreview.Background = ColorBrush(colors.BarColor ? _bar.Color : RememberedBarColor(LightBarEffect.Static));
+        int previewColor = colors.BarColor ? _bar.Color : RememberedBarColor(LightBarEffect.Static);
+        if (_shownBarPreviewColor != previewColor)
+        {
+            _shownBarPreviewColor = previewColor;
+            LightBarColorPreview.Background = ColorBrush(previewColor);
+        }
         LightBarPreviewControl.UpdatePreview(_bar.Effect, _bar.Color, _bar.Brightness, _bar.Speed);
         string format = loc[colors.BarColor ? "Lighting.ConfigSummary" : "Lighting.ConfigSummaryNoColor"];
         LightBarSummary.Text = string.Format(format, loc[$"Lighting.LightBarEffect.{_bar.Effect}"],
@@ -865,7 +907,7 @@ public partial class LightingPage : UserControl
 
     private void ScheduleBarApply()
     {
-        UpdateBarPreview();
+        UpdateBarPreview(updateCapabilities: false);
         if (!IsLoaded) return;
         ++_barRevision;
         _lightBarApplyTimer.Stop();
@@ -952,8 +994,9 @@ public partial class LightingPage : UserControl
             };
             _barColors[_appliedBar.Effect] = _appliedBar.Color;
             _lastLitBar = null;
-            UpdateMemoryButtons();
         }
+        UpdateMemoryButtons();
+        UpdateOffButtons();
         ShowAppliedBar();
         if (!ok) ShowFailure();
         else Notify("Lighting.LightBar", "Lighting.Reset");

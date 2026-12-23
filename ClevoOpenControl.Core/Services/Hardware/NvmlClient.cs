@@ -86,6 +86,27 @@ internal sealed class NvmlClient : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int GetFieldValuesDelegate(IntPtr device, uint valuesCount, ref NvmlFieldValue values);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NvmlPowerLimitV2
+    {
+        public uint Version;
+        public byte Scope;
+        private byte Pad1, Pad2, Pad3;
+        public uint LimitMw;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SetPowerLimitV2Delegate(IntPtr device, ref NvmlPowerLimitV2 limit);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SetPowerLimitDelegate(IntPtr device, uint milliwatts);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetPowerManagementModeDelegate(IntPtr device, out int mode);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetPowerManagementLimitDelegate(IntPtr device, out uint milliwatts);
+
     internal struct NvmlSample
     {
         public double? Usage;
@@ -118,6 +139,10 @@ internal sealed class NvmlClient : IDisposable
     private GetMemoryBusWidthDelegate? _getMemoryBusWidth;
     private GetMemoryInfoDelegate? _getMemoryInfo;
     private GetFieldValuesDelegate? _getFieldValues;
+    private SetPowerLimitV2Delegate? _setPowerLimitV2;
+    private SetPowerLimitDelegate? _setPowerLimit;
+    private GetPowerManagementModeDelegate? _getPowerManagementMode;
+    private GetPowerManagementLimitDelegate? _getPowerManagementLimit;
     private bool _initialized;
     private bool _disposed;
     private DateTime _nextAttemptUtc = DateTime.MinValue;
@@ -173,6 +198,75 @@ internal sealed class NvmlClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Read-only capability probe: the driver must answer either the power management mode
+    /// or software requested limit query. Laptop drivers that expose only the enforced and
+    /// default ceiling report NOT_SUPPORTED here and reject every limit write.
+    /// </summary>
+    internal bool TryProbePowerLimitSupport()
+    {
+        lock (_gate)
+        {
+            if (_disposed || !EnsureInitialized() || _getHandle is null) return false;
+            try
+            {
+                if (_getHandle(0, out var device) != 0 || device == IntPtr.Zero) return false;
+                if (_getPowerManagementMode is not null &&
+                    _getPowerManagementMode(device, out int mode) == 0 && mode != 0) return true;
+                if (_getPowerManagementLimit is not null &&
+                    _getPowerManagementLimit(device, out _) == 0) return true;
+                return false;
+            }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>
+    /// Sets the GPU power limit directly through NVML. nvidia-smi's -pl path aborts when
+    /// the driver reports power.limit as N/A (some laptop drivers), while the v2 NVML call
+    /// with the documented scope/version payload can still apply the limit.
+    /// </summary>
+    internal int TrySetPowerLimit(double watts, out int nvmlError)
+    {
+        nvmlError = 0;
+        lock (_gate)
+        {
+            if (_disposed || !EnsureInitialized() || _getHandle is null)
+            {
+                nvmlError = 1;
+                return 1;
+            }
+            try
+            {
+                if (_getHandle(0, out var device) != 0 || device == IntPtr.Zero)
+                {
+                    nvmlError = 1;
+                    return 1;
+                }
+                uint milliwatts = (uint)Math.Round(Math.Clamp(watts, 0.0, 100000.0) * 1000.0);
+                if (_setPowerLimitV2 is not null)
+                {
+                    var limit = new NvmlPowerLimitV2 { Version = 0x200000c, Scope = 0, LimitMw = milliwatts };
+                    int result = _setPowerLimitV2(device, ref limit);
+                    if (result == 0) return 0;
+                    nvmlError = result;
+                }
+                if (_setPowerLimit is not null)
+                {
+                    int result = _setPowerLimit(device, milliwatts);
+                    if (result == 0) return 0;
+                    nvmlError = result;
+                }
+                return nvmlError == 0 ? 3 : nvmlError;
+            }
+            catch
+            {
+                nvmlError = 1;
+                return 1;
+            }
+        }
+    }
+
     private bool EnsureInitialized()
     {
         if (_disposed) return false;
@@ -198,6 +292,10 @@ internal sealed class NvmlClient : IDisposable
             _getMemoryBusWidth = BindFirst<GetMemoryBusWidthDelegate>(library, "nvmlDeviceGetMemoryBusWidth");
             _getMemoryInfo = BindFirst<GetMemoryInfoDelegate>(library, "nvmlDeviceGetMemoryInfo");
             _getFieldValues = BindFirst<GetFieldValuesDelegate>(library, "nvmlDeviceGetFieldValues");
+            _setPowerLimitV2 = BindFirst<SetPowerLimitV2Delegate>(library, "nvmlDeviceSetPowerManagementLimit_v2");
+            _setPowerLimit = BindFirst<SetPowerLimitDelegate>(library, "nvmlDeviceSetPowerManagementLimit");
+            _getPowerManagementMode = BindFirst<GetPowerManagementModeDelegate>(library, "nvmlDeviceGetPowerManagementMode");
+            _getPowerManagementLimit = BindFirst<GetPowerManagementLimitDelegate>(library, "nvmlDeviceGetPowerManagementLimit");
             if (_init is null || _getHandle is null || _init() != 0)
             {
                 ReleaseLibrary();
@@ -282,6 +380,10 @@ internal sealed class NvmlClient : IDisposable
         _getMemoryBusWidth = null;
         _getMemoryInfo = null;
         _getFieldValues = null;
+        _setPowerLimitV2 = null;
+        _setPowerLimit = null;
+        _getPowerManagementMode = null;
+        _getPowerManagementLimit = null;
         if (_library != IntPtr.Zero)
         {
             try { NativeLibrary.Free(_library); } catch { }

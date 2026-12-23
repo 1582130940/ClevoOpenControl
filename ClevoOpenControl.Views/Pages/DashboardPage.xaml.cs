@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
@@ -14,24 +15,30 @@ using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
 
-public sealed class WindowsPowerModeOption
+/// <summary>Common display contract for combo box items that share ModeDisplayTemplate.</summary>
+public interface IDisplayOption
+{
+    string Display { get; set; }
+}
+
+public sealed class WindowsPowerModeOption : IDisplayOption
 {
     public WindowsPowerMode Mode { get; init; }
     public string Display { get; set; } = string.Empty;
     public override string ToString() => Display;
 }
 
-public sealed class PowerModeOption
+public sealed class PowerModeOption : IDisplayOption
 {
     public PowerMode Mode { get; init; }
     public string Display { get; set; } = string.Empty;
     public override string ToString() => Display;
 }
 
-public sealed class GpuModeOption
+public sealed class GpuModeOption : IDisplayOption
 {
     public GpuMode Mode { get; init; }
-    public string Display { get; init; } = string.Empty;
+    public string Display { get; set; } = string.Empty;
     public override string ToString() => Display;
 }
 
@@ -80,8 +87,9 @@ public partial class DashboardPage : UserControl
     private DisplayModeSnapshot? _displaySnapshot;
     private bool _displayModeLoading;
     private bool _displayModeCanApply;
+    private Slider? _activeSlider;
 
-    private bool IsPageVisible => IsLoaded && Visibility == Visibility.Visible && (_window is null || _window.Visible);
+    private bool IsPageVisible => IsLoaded && Visibility == Visibility.Visible && (_window is null || WindowHelper.IsShown(_window));
 
     private readonly List<PowerModeOption> _powerModeOptions =
     [
@@ -110,12 +118,23 @@ public partial class DashboardPage : UserControl
         _statePollTimer.Tick += async (_, _) => await PollSystemStateAsync();
         _gpuActivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _gpuActivityTimer.Tick += async (_, _) => await RefreshGpuActivityAsync();
+        foreach (var slider in new[] { BlueLightSlider, BrightnessSlider, VolumeSlider })
+        {
+            slider.AddHandler(UIElement.PointerPressedEvent,
+                new PointerEventHandler((s, _) => _activeSlider = s as Slider), handledEventsToo: true);
+            slider.AddHandler(UIElement.PointerReleasedEvent,
+                new PointerEventHandler((s, _) => { if (ReferenceEquals(_activeSlider, s)) _activeSlider = null; }), handledEventsToo: true);
+            slider.AddHandler(UIElement.PointerCanceledEvent,
+                new PointerEventHandler((s, _) => { if (ReferenceEquals(_activeSlider, s)) _activeSlider = null; }), handledEventsToo: true);
+            slider.AddHandler(UIElement.PointerCaptureLostEvent,
+                new PointerEventHandler((s, _) => { if (ReferenceEquals(_activeSlider, s)) _activeSlider = null; }), handledEventsToo: true);
+        }
         Loaded += (_, _) =>
         {
             AppServices.Hardware.FullDutyStatusChanged += OnFanStatusChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanStatusChanged;
             _window = WindowHelper.FindWindow(this);
-            _windowActive = _window?.Visible == true;
+            _windowActive = _window is not null && WindowHelper.IsShown(_window);
             if (_window is not null)
             {
                 _window.VisibilityChanged -= OnWindowVisibilityChanged;
@@ -126,7 +145,10 @@ public partial class DashboardPage : UserControl
             try { SystemEventService.EnsureStarted(); } catch { }
             SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
-            if (!_initialized) { _initialized = true; ReloadAll(); }
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            if (!_initialized) _initialized = true;
+            ReloadAll();
             UpdateDashboardLayout(ActualWidth, force: true);
             UpdatePollingState();
             _ = RefreshGpuActivityAsync();
@@ -144,10 +166,37 @@ public partial class DashboardPage : UserControl
             _windowActive = false;
             StopPollingTimers();
             SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
         };
     }
 
     private void OnFanStatusChanged(object? sender, EventArgs e) => UiThread.Post(RefreshFanSelection);
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (!IsLoaded) return;
+        RefreshThemeBrushes();
+    }
+
+    private void RefreshThemeBrushes()
+    {
+        Brush primary = ThemeResources.PrimaryText(this);
+        Brush secondary = ThemeResources.SecondaryText(this);
+        foreach (var row in SystemTogglePanel.Children.OfType<Grid>())
+        {
+            foreach (var text in row.Children.OfType<TextBlock>())
+                text.Foreground = Grid.GetColumn(text) == 0 ? primary : secondary;
+        }
+        foreach (var panel in LockKeyPanel.Children.OfType<StackPanel>())
+        {
+            int index = 0;
+            foreach (var text in panel.Children.OfType<TextBlock>())
+                text.Foreground = index++ == 0 ? primary : secondary;
+        }
+        UpdateLockIndicator(_capsIndicator, _lastCapsLockState == true);
+        UpdateLockIndicator(_numIndicator, _lastNumLockState == true);
+        UpdateLockIndicator(_scrollIndicator, _lastScrollLockState == true);
+    }
 
     public void RefreshFanSelection()
     {
@@ -177,7 +226,7 @@ public partial class DashboardPage : UserControl
     private void UpdatePollingState()
     {
         var window = _window;
-        bool active = IsPageVisible && window is not null && window.Visible && _windowActive &&
+        bool active = IsPageVisible && window is not null && WindowHelper.IsShown(window) && _windowActive &&
                       !WindowHelper.IsMinimized(window);
         if (!active)
         {
@@ -200,10 +249,60 @@ public partial class DashboardPage : UserControl
 
     public void OnNavigatedTo()
     {
-        if (!_initialized) _initialized = true;
-        ReloadAll();
+        if (!_initialized)
+        {
+            _initialized = true;
+            PrepareInitialLayout();
+        }
+        if (IsLoaded) ReloadAll();
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
         UpdatePollingState();
+    }
+
+    /// <summary>
+    /// Builds the capability-gated card skeleton synchronously before the first window
+    /// measurement. The async hardware read then fills values without changing card
+    /// visibility, so the initial window height is fitted to the real dashboard layout
+    /// instead of falling back to the oversized default height.
+    /// </summary>
+    private void PrepareInitialLayout()
+    {
+        var cap = AppServices.Hardware.Capabilities;
+        _loading = true;
+        try
+        {
+            UpdatePowerRowLayout(cap);
+            GpuSwitchCard.Visibility = cap.HasGpuSwitch ? Visibility.Visible : Visibility.Collapsed;
+            if (cap.HasGpuSwitch)
+            {
+                var loc = AppServices.Loc;
+                GpuStatusGrid.Visibility = cap.HasIntegratedGpu || cap.HasDiscreteGpu ? Visibility.Visible : Visibility.Collapsed;
+                GpuCurrentModeLabel.Text = loc["Controls.Gpu.CurrentMode"];
+                GpuIntegratedLabel.Text = loc["Controls.Gpu.IntegratedGpu"];
+                GpuDiscreteLabel.Text = loc["Controls.Gpu.DiscreteGpu"];
+                GpuCurrentModeValue.Text = loc["Common.Dash"];
+                GpuIntegratedValue.Text = string.IsNullOrWhiteSpace(cap.IntegratedGpuName)
+                    ? loc["Controls.Gpu.StatusAbsent"] : cap.IntegratedGpuName;
+                GpuDiscreteValue.Text = string.IsNullOrWhiteSpace(cap.DiscreteGpuName)
+                    ? loc["Controls.Gpu.StatusAbsent"] : cap.DiscreteGpuName;
+            }
+            BlueLightPanel.Visibility = cap.HasBlueLightFilter ? Visibility.Visible : Visibility.Collapsed;
+            BrightnessPanel.Visibility = cap.HasBrightness ? Visibility.Visible : Visibility.Collapsed;
+            VolumePanel.Visibility = cap.HasVolume ? Visibility.Visible : Visibility.Collapsed;
+            ApplySystemToggles(cap, null, null, null, (false, false, false));
+            RefreshLockKeys(force: true);
+            UpdateDisplayCardLayout();
+            var loc2 = AppServices.Loc;
+            var missing = ComponentHealth.GetMissing(cap, AppServices.Settings.Current);
+            ComponentsBar.Title = loc2["Components.MissingTitle"];
+            ComponentsBar.Message = string.Format(loc2["Components.MissingMessage"], ComponentHealth.FormatMissing(missing, loc2));
+            ComponentsBar.IsOpen = !AppEnvironment.IsSafeMode && missing.Count > 0;
+        }
+        finally
+        {
+            _loading = false;
+        }
+        UpdateDashboardLayout(ActualWidth, force: true);
     }
 
     private void DashboardPage_SizeChanged(object sender, SizeChangedEventArgs e) =>
@@ -231,7 +330,9 @@ public partial class DashboardPage : UserControl
     private void UpdateDashboardLayout(double pageWidth, bool force = false)
     {
         if (PowerRow is null || ControlRow is null || WideControlPanel is null) return;
-        double contentWidth = Math.Max(0, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right);
+        var content = PageScroll.Content as FrameworkElement;
+        double contentWidth = Math.Max(0, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right -
+            (content is not null ? content.Margin.Left + content.Margin.Right : 0));
         int columns = contentWidth >= 1180 ? 3 : contentWidth >= 780 ? 2 : 1;
         if (!force && _dashboardColumns == columns) return;
         _dashboardColumns = columns;
@@ -321,7 +422,14 @@ public partial class DashboardPage : UserControl
     public double MeasureNaturalHeight(double pageWidth)
     {
         if (PageScroll?.Content is not FrameworkElement content) return double.NaN;
-        double available = Math.Max(200, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right - content.Margin.Left - content.Margin.Right);
+        // The page may not have been laid out yet when the window computes its initial
+        // height, so ActualWidth is still zero. Apply the responsive layout for the target
+        // width first; otherwise the measurement uses the single-column layout and the
+        // window opens far taller than the multi-column content it actually shows.
+        UpdateDashboardLayout(pageWidth, force: true);
+        // Measure subtracts content.Margin itself, so only remove the ScrollViewer padding here.
+        double available = Math.Max(200, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right);
+        content.InvalidateMeasure();
         content.Measure(new Size(available, double.PositiveInfinity));
         double height = content.DesiredSize.Height + PageScroll.Padding.Top + PageScroll.Padding.Bottom;
         content.InvalidateMeasure();
@@ -331,25 +439,85 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     // Load / reload
     // -----------------------------------------------------------------
-    private void ReloadAll()
+    private sealed record DashboardRead(
+        PowerMode? Power,
+        IReadOnlyList<PowerMode> AvailableModes,
+        bool WinPowerSupported,
+        WindowsPowerMode WinAc,
+        WindowsPowerMode WinDc,
+        DisplayModeSnapshot Display,
+        bool FanKnown,
+        FanMode? Fan,
+        bool FanSavedOnly,
+        bool FanHandedBack,
+        bool? TurboFan,
+        bool? Noiseless,
+        GpuSwitchInfo? GpuSwitch,
+        bool? Touchpad,
+        bool? Camera,
+        bool? Airplane,
+        (bool WinKeyLock, bool SwapWinFn, bool FnKeyLock) Keyboard,
+        double? BlueLight,
+        int? Brightness,
+        int? Volume,
+        bool? Muted);
+
+    private int _reloadVersion;
+
+    /// <summary>
+    /// Collects every slow hardware reading (DCHU, WMI, display modes) off the UI thread so
+    /// switching to the dashboard never blocks the frame while the device services respond.
+    /// </summary>
+    private static DashboardRead ReadDashboard()
     {
-        var cap = AppServices.Hardware.Capabilities;
-        _loading = true;
+        var hardware = AppServices.Hardware;
+        var cap = hardware.Capabilities;
+        PowerMode? power = hardware.TryGetPowerMode(out var mode) ? mode : null;
+        var available = cap.CanSwitchPowerMode ? hardware.GetAvailablePowerModes() : Array.Empty<PowerMode>();
+        bool winPower = WindowsPowerModeService.IsSupported;
+        var display = DisplayModeService.GetSnapshot();
+        FanMode fan = default;
+        bool fanSavedOnly = false, fanHandedBack = false;
+        bool fanKnown = cap.HasFanControl && hardware.TryGetFanMode(out fan, out fanSavedOnly, out fanHandedBack);
+        bool? turbo = cap.HasTurboFanSwitch && hardware.TryReadTurboFan(out var t) ? t : null;
+        bool? noiseless = cap.HasNoiselessMode && hardware.TryReadNoiselessMode(out var n) ? n : null;
+        GpuSwitchInfo? gpuSwitch = cap.HasGpuSwitch ? hardware.GetGpuSwitchInfo() : null;
+        bool? touchpad = cap.HasTouchpadControl ? hardware.ReadTouchpad() : null;
+        bool? camera = cap.HasCameraControl ? hardware.ReadCamera() : null;
+        bool? airplane = cap.HasAirplaneControl ? hardware.ReadAirplaneMode() : null;
+        var keyboard = cap.HasKeyboardSettings ? hardware.ReadKeyboardSettings() : (false, false, false);
+        double? blue = cap.HasBlueLightFilter && hardware.Os.TryGetBlueLightPercent(out var b) ? b : null;
+        int? brightness = cap.HasBrightness && hardware.Os.TryGetBrightness(out var br) ? br : null;
+        int? volume = null;
+        bool? muted = null;
+        if (cap.HasVolume && hardware.Os.TryGetVolume(out var v, out var m))
+        {
+            volume = v;
+            muted = m;
+        }
+        return new DashboardRead(power, available, winPower,
+            winPower ? WindowsPowerModeService.ReadAc() : default,
+            winPower ? WindowsPowerModeService.ReadDc() : default,
+            display, fanKnown, fanKnown ? fan : null, fanSavedOnly, fanHandedBack, turbo, noiseless,
+            gpuSwitch, touchpad, camera, airplane, keyboard, blue, brightness, volume, muted);
+    }
+
+    private void ApplyDashboard(DashboardRead read, HardwareCapabilities cap)
+    {
+        UpdatePowerRowLayout(cap);
+        _powerMode = read.Power;
+        ApplyPowerModeOptions(_powerMode, read.AvailableModes);
+        if (read.WinPowerSupported) ApplyWindowsPowerModes(read.WinAc, read.WinDc);
+        ShowDisplayModes(read.Display);
+        if (cap.HasFanControl)
+            ApplyFanRuleOptions(read.FanKnown, read.Fan, read.FanSavedOnly, read.FanHandedBack, read.TurboFan, read.Noiseless);
+        ApplyGpuSwitch(read.GpuSwitch);
+        ApplySystemToggles(cap, read.Touchpad, read.Camera, read.Airplane, read.Keyboard);
+
+        _suppressSliderWrites = true;
         try
         {
-            UpdatePowerRowLayout(cap);
-
-            _powerMode = AppServices.Hardware.TryGetPowerMode(out var power) ? power : null;
-            ReloadPowerModeOptions();
-            ReloadWindowsPowerModes();
-            ReloadDisplayModes();
-            if (cap.HasFanControl) ReloadFanRuleOptions();
-            ReloadGpuSwitch();
-            RefreshGpuStatus();
-            BuildSystemToggles();
-
-            _suppressSliderWrites = true;
-            if (cap.HasBlueLightFilter && AppServices.Hardware.Os.TryGetBlueLightPercent(out var blue))
+            if (cap.HasBlueLightFilter && read.BlueLight is double blue)
             {
                 BlueLightSlider.Value = Math.Clamp(blue, 0, 100);
                 BlueLightValue.Text = $"{BlueLightSlider.Value:0}%";
@@ -357,7 +525,7 @@ public partial class DashboardPage : UserControl
             }
             else BlueLightPanel.Visibility = Visibility.Collapsed;
 
-            if (cap.HasBrightness && AppServices.Hardware.Os.TryGetBrightness(out var bright))
+            if (cap.HasBrightness && read.Brightness is int bright)
             {
                 BrightnessSlider.Value = Math.Clamp(bright, 0, 100);
                 BrightnessValue.Text = $"{BrightnessSlider.Value:0}%";
@@ -365,7 +533,7 @@ public partial class DashboardPage : UserControl
             }
             else BrightnessPanel.Visibility = Visibility.Collapsed;
 
-            if (cap.HasVolume && AppServices.Hardware.Os.TryGetVolume(out var vol, out var muted))
+            if (cap.HasVolume && read.Volume is int vol && read.Muted is bool muted)
             {
                 VolumeSlider.Value = Math.Clamp(vol, 0, 100);
                 SetMuteToggle(muted);
@@ -375,11 +543,35 @@ public partial class DashboardPage : UserControl
             else VolumePanel.Visibility = Visibility.Collapsed;
             UpdateDisplayCardLayout();
         }
+        finally { _suppressSliderWrites = false; }
+    }
+
+    private async void ReloadAll()
+    {
+        if (!IsLoaded) return;
+        int version = ++_reloadVersion;
+        var cap = AppServices.Hardware.Capabilities;
+        _loading = true;
+        try
+        {
+            UpdatePowerRowLayout(cap);
+            var read = await Task.Run(ReadDashboard);
+            if (version != _reloadVersion || !IsLoaded) return;
+            ApplyDashboard(read, cap);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Dashboard refresh failed", ex);
+        }
         finally
         {
-            _loading = false;
-            _suppressSliderWrites = false;
+            if (version == _reloadVersion)
+            {
+                _loading = false;
+                _suppressSliderWrites = false;
+            }
         }
+        if (version != _reloadVersion || !IsLoaded) return;
         RefreshLockKeys();
         if (AppServices.Telemetry is not null) UpdateTelemetry(AppServices.Telemetry.Current);
         var loc = AppServices.Loc;
@@ -392,12 +584,15 @@ public partial class DashboardPage : UserControl
     private void ReloadWindowsPowerModes()
     {
         if (!WindowsPowerModeService.IsSupported) return;
+        ApplyWindowsPowerModes(WindowsPowerModeService.ReadAc(), WindowsPowerModeService.ReadDc());
+    }
+
+    private void ApplyWindowsPowerModes(WindowsPowerMode ac, WindowsPowerMode dc)
+    {
         bool previous = _loading;
         _loading = true;
         try
         {
-            var ac = WindowsPowerModeService.ReadAc();
-            var dc = WindowsPowerModeService.ReadDc();
             WinPowerAcCombo.ItemsSource = _winPowerOptions;
             WinPowerDcCombo.ItemsSource = _winPowerOptions;
             WinPowerAcCombo.SelectedItem = _winPowerOptions.FirstOrDefault(o => o.Mode == ac) ?? _winPowerOptions[1];
@@ -587,12 +782,17 @@ public partial class DashboardPage : UserControl
 
     private void ReloadPowerModeOptions()
     {
+        var hardware = AppServices.Hardware;
+        ApplyPowerModeOptions(_powerMode, hardware.Capabilities.CanSwitchPowerMode
+            ? hardware.GetAvailablePowerModes() : Array.Empty<PowerMode>());
+    }
+
+    private void ApplyPowerModeOptions(PowerMode? selectedMode, IReadOnlyList<PowerMode> available)
+    {
         var loc = AppServices.Loc;
         foreach (var option in _powerModeOptions)
             option.Display = loc[$"Mode.{option.Mode}"];
         // Only offer the power modes the firmware declares (same list as F3 and the tray menu).
-        var hardware = AppServices.Hardware;
-        var available = hardware.Capabilities.CanSwitchPowerMode ? hardware.GetAvailablePowerModes() : [];
         var visible = available
             .Select(mode => _powerModeOptions.FirstOrDefault(o => o.Mode == mode))
             .Where(o => o is not null)
@@ -604,7 +804,7 @@ public partial class DashboardPage : UserControl
         {
             PowerModeCombo.ItemsSource = null;
             PowerModeCombo.ItemsSource = visible;
-            PowerModeCombo.SelectedItem = visible.FirstOrDefault(o => o.Mode == _powerMode);
+            PowerModeCombo.SelectedItem = visible.FirstOrDefault(o => o.Mode == selectedMode);
         }
         finally { _loading = previous; }
     }
@@ -622,6 +822,7 @@ public partial class DashboardPage : UserControl
                 AppServices.FanController?.TryDeactivate() != false &&
                 AppServices.Hardware.SetPowerModeWithLinkedFan(mode, out var linkedFan) &&
                 AppServices.TrySyncFanController(linkedFan));
+            if (!IsLoaded) return;
             if (ok)
             {
                 if (!AppServices.Settings.Update(s => s.LastPowerMode = mode))
@@ -654,15 +855,23 @@ public partial class DashboardPage : UserControl
 
     private void ReloadFanRuleOptions()
     {
+        var hardware = AppServices.Hardware;
+        var cap = hardware.Capabilities;
+        bool known = hardware.TryGetFanMode(out var current, out bool savedOnly, out bool handedBack);
+        bool? turbo = cap.HasTurboFanSwitch && hardware.TryReadTurboFan(out var t) ? t : null;
+        bool? noiseless = cap.HasNoiselessMode && hardware.TryReadNoiselessMode(out var n) ? n : null;
+        ApplyFanRuleOptions(known, known ? current : null, savedOnly, handedBack, turbo, noiseless);
+    }
+
+    private void ApplyFanRuleOptions(bool known, FanMode? current, bool savedOnly, bool handedBack, bool? turbo, bool? noiseless)
+    {
         var loc = AppServices.Loc;
         var options = _powerMode is PowerMode power
             ? FanOptionBuilder.Build(power, loc, AppServices.Hardware.Capabilities.HasFanTurbo) : [];
         if (_powerMode is not { } profile || !AppServices.CanUseFanProfile(profile))
             options.RemoveAll(o => o.Mode == FanMode.Custom);
-        bool known = AppServices.Hardware.TryGetFanMode(out var current, out bool savedOnly, out bool handedBack);
         _displayedFan = known ? current : null;
-        bool hasOverlay = (AppServices.Hardware.TryReadTurboFan(out var turbo) && turbo) ||
-                          (AppServices.Hardware.TryReadNoiselessMode(out var noiseless) && noiseless);
+        bool hasOverlay = turbo == true || noiseless == true;
         bool previous = _loading;
         _loading = true;
         try
@@ -710,7 +919,12 @@ public partial class DashboardPage : UserControl
     private void ReloadGpuSwitch()
     {
         var cap = AppServices.Hardware.Capabilities;
-        _gpuInfo = cap.HasGpuSwitch ? AppServices.Hardware.GetGpuSwitchInfo() : null;
+        ApplyGpuSwitch(cap.HasGpuSwitch ? AppServices.Hardware.GetGpuSwitchInfo() : null);
+    }
+
+    private void ApplyGpuSwitch(GpuSwitchInfo? info)
+    {
+        _gpuInfo = info;
         bool show = _gpuInfo is not null &&
                     (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
         GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -718,6 +932,7 @@ public partial class DashboardPage : UserControl
         UpdateGpuActivityChrome();
         UpdateDashboardLayout(ActualWidth, force: true);
         if (show) BuildGpuOptions();
+        RefreshGpuStatus();
         _ = RefreshGpuActivityAsync();
     }
 
@@ -727,7 +942,7 @@ public partial class DashboardPage : UserControl
         _gpuActivityRefreshing = 1;
         try
         {
-            if (!IsPageVisible || (_window is not null && (!_window.Visible || !_windowActive)))
+            if (!IsPageVisible || (_window is not null && (!WindowHelper.IsShown(_window) || !_windowActive)))
             {
                 return;
             }
@@ -962,27 +1177,38 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     private void BuildSystemToggles()
     {
+        var hardware = AppServices.Hardware;
+        var cap = hardware.Capabilities;
+        bool? touchpad = cap.HasTouchpadControl ? hardware.ReadTouchpad() : null;
+        bool? camera = cap.HasCameraControl ? hardware.ReadCamera() : null;
+        bool? airplane = cap.HasAirplaneControl ? hardware.ReadAirplaneMode() : null;
+        var keyboard = cap.HasKeyboardSettings ? hardware.ReadKeyboardSettings() : (false, false, false);
+        ApplySystemToggles(cap, touchpad, camera, airplane, keyboard);
+    }
+
+    private void ApplySystemToggles(HardwareCapabilities cap, bool? touchpad, bool? camera, bool? airplane,
+        (bool WinKeyLock, bool SwapWinFn, bool FnKeyLock) keyboard)
+    {
         SystemTogglePanel.Children.Clear();
         SystemTogglePanel.RowDefinitions.Clear();
         LockKeyPanel.Children.Clear();
         _toggleStatus.Clear();
-        var cap = AppServices.Hardware.Capabilities;
         var loc = AppServices.Loc;
         if (cap.HasTouchpadControl)
-            AddToggleRow(SystemTogglePanel, loc["Controls.Touchpad"], AppServices.Hardware.ReadTouchpad(),
+            AddToggleRow(SystemTogglePanel, loc["Controls.Touchpad"], touchpad ?? false,
                 v => AppServices.Hardware.SetTouchpad(v),
                 v => AppServices.Osd.Show(loc["Osd.Touchpad"], loc[v ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !v));
         if (cap.HasCameraControl)
-            AddToggleRow(SystemTogglePanel, loc["Controls.Camera"], AppServices.Hardware.ReadCamera(),
+            AddToggleRow(SystemTogglePanel, loc["Controls.Camera"], camera ?? false,
                 v => AppServices.Hardware.SetCamera(v),
                 v => AppServices.Osd.Show(loc["Osd.Camera"], loc[v ? "Osd.CameraOn" : "Osd.CameraOff"], OsdGlyphs.Camera, !v));
         if (cap.HasAirplaneControl)
             // Airplane mode feedback is provided by the Windows system OSD, matching the F11 hotkey.
-            AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], AppServices.Hardware.ReadAirplaneMode(),
+            AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], airplane ?? false,
                 v => AppServices.Hardware.SetAirplaneMode(v));
         if (cap.HasKeyboardSettings)
         {
-            var (winLock, swap, fnLock) = AppServices.Hardware.ReadKeyboardSettings();
+            var (winLock, swap, fnLock) = keyboard;
             AddToggleRow(SystemTogglePanel, loc["Controls.WinKeyLock"], winLock, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
@@ -1038,6 +1264,8 @@ public partial class DashboardPage : UserControl
     private void UpdateLockIndicator((Ellipse Dot, TextBlock Label, TextBlock State)? indicator, bool value)
     {
         if (indicator is not var (dot, label, state)) return;
+        label.Foreground = ThemeResources.PrimaryText(this);
+        state.Foreground = ThemeResources.SecondaryText(this);
         state.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
         AutomationProperties.SetLabeledBy(state, label);
         AutomationProperties.SetName(state, $"{label.Text}: {state.Text}");
@@ -1216,7 +1444,8 @@ public partial class DashboardPage : UserControl
         VolumeValue.FontWeight = muted ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
     }
 
-    private static bool IsSliderDragging(Slider slider) => slider.PointerCaptures is { Count: > 0 };
+    private bool IsSliderDragging(Slider slider) =>
+        ReferenceEquals(_activeSlider, slider) || slider.PointerCaptures is { Count: > 0 };
 
     private bool ApplySystemSetting(Func<bool> apply, Action<AppSettings> save)
     {
@@ -1290,7 +1519,7 @@ public partial class DashboardPage : UserControl
         {
             if (!_initialized || !IsPageVisible) return;
             var window = _window;
-            if (window is null || !window.Visible || !_windowActive || WindowHelper.IsMinimized(window)) return;
+            if (window is null || !WindowHelper.IsShown(window) || !_windowActive || WindowHelper.IsMinimized(window)) return;
             var cap = AppServices.Hardware.Capabilities;
             bool needBrightness = cap.HasBrightness;
             bool needVolume = cap.HasVolume;

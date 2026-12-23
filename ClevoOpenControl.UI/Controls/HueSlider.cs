@@ -145,7 +145,9 @@ public sealed class HueSlider : Grid
         else
         {
             if (ActualWidth <= 0) return;
-            _value = Math.Clamp(p.X / ActualWidth, 0, 1) * 359.999;
+            double pad = 8;
+            double span = Math.Max(1, ActualWidth - pad * 2);
+            _value = Math.Clamp((p.X - pad) / span, 0, 1) * 359.999;
         }
         Refresh();
         ValueChanged?.Invoke(this, EventArgs.Empty);

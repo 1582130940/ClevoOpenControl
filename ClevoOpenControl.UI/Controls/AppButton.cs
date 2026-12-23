@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
@@ -34,8 +35,13 @@ public sealed class AppButton : Button
 
     public AppButton()
     {
-        Loaded += (_, _) => UpdateVisual();
-        Unloaded += (_, _) => { _pointerOver = _pressed = false; };
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            UpdateVisual();
+        };
+        Unloaded += (_, _) => { ThemeService.ThemeApplied -= OnThemeApplied; _pointerOver = _pressed = false; };
         ActualThemeChanged += (_, _) => UpdateVisual();
         IsEnabledChanged += (_, _) => UpdateVisual();
         PointerEntered += (_, _) => { _pointerOver = true; UpdateVisual(); };
@@ -43,6 +49,12 @@ public sealed class AppButton : Button
         PointerPressed += (_, _) => { _pressed = true; UpdateVisual(); };
         PointerReleased += (_, _) => { _pressed = false; UpdateVisual(); };
         PointerCaptureLost += (_, _) => { _pressed = false; UpdateVisual(); };
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (UiThread.HasAccess) UpdateVisual();
+        else UiThread.Post(UpdateVisual);
     }
 
     public AppButtonAppearance Appearance
@@ -57,7 +69,8 @@ public sealed class AppButton : Button
     private void UpdateVisual()
     {
         bool dark = ThemeResources.IsDark(this);
-        Color accent = ThemeResources.AccentColor(this);
+        Color accent = ThemeResources.AccentFillColor(this);
+        Color onAccent = ThemeResources.OnAccentColor(this);
         Color primaryText = dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 26, 26, 26);
         Color fill = dark ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xF9, 0xF9, 0xF9);
         Color hover = dark ? Color.FromArgb(255, 0x38, 0x38, 0x38) : Color.FromArgb(255, 0xF0, 0xF0, 0xF0);
@@ -70,8 +83,8 @@ public sealed class AppButton : Button
         switch (Appearance)
         {
             case AppButtonAppearance.Primary:
-                background = _pressed ? Darken(accent, 0.82) : _pointerOver ? Lighten(accent, 1.12) : accent;
-                foreground = Colors.White;
+                background = _pressed ? Darken(accent, 0.88) : _pointerOver ? Lighten(accent, 1.06) : accent;
+                foreground = onAccent;
                 border = background;
                 break;
             case AppButtonAppearance.Transparent:

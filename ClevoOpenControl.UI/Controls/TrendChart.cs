@@ -288,10 +288,13 @@ public sealed class TrendChart : Grid
             AddLabel(_axisCanvas, label, x, plot.Y + plot.Height + 5, secondary, fontFamily, axisFontSize, TextAlignment.Center);
         }
 
-        // Series lines clipped to the plot rectangle.
+        // Series lines clipped to the plot rectangle. Long ranges can hold thousands of
+        // samples; keep each pixel bucket's minimum and maximum so spikes survive while
+        // avoiding tens of thousands of polyline points on every telemetry update.
+        int sampleLimit = Math.Max(200, (int)(plot.Width * 2));
         foreach (var series in _series)
         {
-            var values = seriesValues[series];
+            var values = Decimate(seriesValues[series], sampleLimit);
             if (values.Count == 0) continue;
             var brush = new SolidColorBrush(series.Color);
             bool rightAxis = series.RightAxis;
@@ -302,10 +305,7 @@ public sealed class TrendChart : Grid
             {
                 double px = plot.X + values[0].X * plot.Width;
                 double py = plot.Y + plot.Height - (values[0].V - min) / span * plot.Height;
-                var dot = new Ellipse { Width = 5, Height = 5, Fill = brush };
-                Canvas.SetLeft(dot, px - 2.5);
-                Canvas.SetTop(dot, py - 2.5);
-                _plotCanvas.Children.Add(dot);
+                AddSeriesDot(_plotCanvas, new Point(px, py), brush);
                 continue;
             }
 
@@ -321,14 +321,14 @@ public sealed class TrendChart : Grid
                 double py = plot.Y + plot.Height - (v - min) / span * plot.Height;
                 if (!open || gap)
                 {
-                    if (run.Count > 0) AddSeriesRun(_plotCanvas, run, brush);
+                    AddSeriesRunOrDot(_plotCanvas, run, brush);
                     run.Clear();
                     open = true;
                 }
                 run.Add(new Point(px, py));
                 previousTime = timeSeconds;
             }
-            if (run.Count > 0) AddSeriesRun(_plotCanvas, run, brush);
+            AddSeriesRunOrDot(_plotCanvas, run, brush);
         }
 
         if (visible.Count == 0 && !string.IsNullOrWhiteSpace(EmptyText))
@@ -336,6 +336,39 @@ public sealed class TrendChart : Grid
             AddLabel(_plotCanvas, EmptyText, plot.X + plot.Width / 2, plot.Y + plot.Height / 2 - 7,
                 secondary, fontFamily, 12, TextAlignment.Center);
         }
+    }
+
+    private static List<(double X, double V)> Decimate(List<(double X, double V)> values, int limit)
+    {
+        if (values.Count <= limit) return values;
+        int buckets = Math.Max(1, limit / 2);
+        var result = new List<(double X, double V)>(limit + 2);
+        double first = values[0].X, last = values[^1].X;
+        double span = Math.Max(1e-9, last - first);
+        int index = 0;
+        for (int bucket = 0; bucket < buckets && index < values.Count; bucket++)
+        {
+            double edge = bucket == buckets - 1 ? double.PositiveInfinity : first + span * (bucket + 1) / buckets;
+            int minIndex = index, maxIndex = index;
+            while (index < values.Count && values[index].X <= edge)
+            {
+                if (values[index].V < values[minIndex].V) minIndex = index;
+                if (values[index].V > values[maxIndex].V) maxIndex = index;
+                index++;
+            }
+            if (minIndex < maxIndex)
+            {
+                result.Add(values[minIndex]);
+                result.Add(values[maxIndex]);
+            }
+            else
+            {
+                result.Add(values[maxIndex]);
+                if (minIndex != maxIndex) result.Add(values[minIndex]);
+            }
+        }
+        if (result.Count == 0 || !result[^1].Equals(values[^1])) result.Add(values[^1]);
+        return result;
     }
 
     private void UpdateSelection()
@@ -710,6 +743,20 @@ public sealed class TrendChart : Grid
         };
         if (dash is not null) line.StrokeDashArray = dash;
         canvas.Children.Add(line);
+    }
+
+    private static void AddSeriesRunOrDot(Canvas canvas, List<Point> points, Brush stroke)
+    {
+        if (points.Count == 1) AddSeriesDot(canvas, points[0], stroke);
+        else AddSeriesRun(canvas, points, stroke);
+    }
+
+    private static void AddSeriesDot(Canvas canvas, Point point, Brush stroke)
+    {
+        var dot = new Ellipse { Width = 5, Height = 5, Fill = stroke, IsHitTestVisible = false };
+        Canvas.SetLeft(dot, point.X - 2.5);
+        Canvas.SetTop(dot, point.Y - 2.5);
+        canvas.Children.Add(dot);
     }
 
     private static void AddSeriesRun(Canvas canvas, List<Point> points, Brush stroke)

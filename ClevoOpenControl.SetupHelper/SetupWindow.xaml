@@ -10,7 +10,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowMinimize="True" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="20,4,20,10">
@@ -90,8 +90,7 @@
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <controls:AppButton x:Name="CopyLogButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="CopyLogButton_Click" />
                         </Grid>
-                        <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        <TextBox x:Name="LogBox" Style="{StaticResource MultilineTextBoxStyle}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                                  MinHeight="150" MaxHeight="230" FontFamily="{StaticResource AppMonoFontFamily}"
                                  FontSize="12" />
                     </StackPanel>

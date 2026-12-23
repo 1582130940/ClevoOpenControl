@@ -1,6 +1,8 @@
 using System.IO;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
@@ -92,7 +94,7 @@ public partial class AboutPage : UserControl
     private void ShowAvatarFallback()
     {
         _avatarRequest++;
-        DeveloperAvatar.Source = null;
+        DeveloperAvatar.Fill = null;
         DeveloperAvatar.Visibility = Visibility.Collapsed;
         DeveloperAvatarFallback.Visibility = Visibility.Visible;
     }
@@ -113,7 +115,11 @@ public partial class AboutPage : UserControl
         UiThread.Post(() =>
         {
             if (request != _avatarRequest) return;
-            DeveloperAvatar.Source = bitmap;
+            DeveloperAvatar.Fill = bitmap is null ? null : new ImageBrush
+            {
+                ImageSource = bitmap,
+                Stretch = Stretch.UniformToFill,
+            };
             DeveloperAvatar.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
             DeveloperAvatarFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
         });
@@ -185,6 +191,15 @@ public partial class AboutPage : UserControl
         Faq4Q.Text = loc["About.Faq4Q"];
         Faq4A.Text = loc["About.Faq4A"];
         DisclaimerText.Text = loc["Settings.Disclaimer"];
+        AutomationProperties.SetName(GitHubButton, GitHubButtonText.Text);
+        AutomationProperties.SetName(IssuesButton, IssuesButtonText.Text);
+        AutomationProperties.SetName(SponsorButton, SponsorButtonText.Text);
+        AutomationProperties.SetName(ChangelogButton, ChangelogButtonText.Text);
+        AutomationProperties.SetName(DeveloperButton, DeveloperButtonText.Text);
+        AutomationProperties.SetName(LicenseButton, LicenseButtonText.Text);
+        AutomationProperties.SetName(ThirdPartyButton, ThirdPartyButtonText.Text);
+        AutomationProperties.SetName(UpstreamButton, UpstreamButtonText.Text);
+        AutomationProperties.SetName(CcReferenceButton, CcReferenceButtonText.Text);
         ApplyProfile();
     }
 }

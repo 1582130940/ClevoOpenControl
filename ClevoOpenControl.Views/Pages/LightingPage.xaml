@@ -5,13 +5,12 @@
              UseLayoutRounding="True">
     <UserControl.Resources>
         <Thickness x:Key="LightingGroupGap">0,16,0,0</Thickness>
-        <Thickness x:Key="LightingHeadingGap">0,16,0,8</Thickness>
-        <Style x:Key="LightingPaletteStyle" TargetType="Panel" />
+        <Thickness x:Key="LightingHeadingGap">0,16,0,6</Thickness>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
             <Border x:Name="UnsupportedCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
                 <TextBlock x:Name="UnsupportedText" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}" />
@@ -68,8 +67,8 @@
                                         <TextBlock x:Name="BrightnessLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="BrightnessValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                                     </Grid>
-                                    <Slider x:Name="BrightnessSlider" x:FieldModifier="internal" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" SnapsTo="Ticks" StepFrequency="1"
-                                            AutomationProperties.LabeledBy="{Binding ElementName=BrightnessLabel}"
+                                    <Slider x:Name="BrightnessSlider" x:FieldModifier="internal" Minimum="0" Maximum="4" TickPlacement="BottomRight" TickFrequency="1" SnapsTo="StepValues" StepFrequency="1"
+                                            AutomationProperties.LabeledBy="{x:Bind BrightnessLabel}"
                                             ValueChanged="BrightnessSlider_ValueChanged" />
                                 </StackPanel>
                                 <StackPanel x:Name="SpeedPanel" x:FieldModifier="internal" Grid.Column="2" Visibility="Collapsed">
@@ -81,8 +80,8 @@
                                         <TextBlock x:Name="SpeedLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="SpeedValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                                     </Grid>
-                                    <Slider x:Name="SpeedSlider" x:FieldModifier="internal" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" SnapsTo="Ticks" StepFrequency="1"
-                                            AutomationProperties.LabeledBy="{Binding ElementName=SpeedLabel}"
+                                    <Slider x:Name="SpeedSlider" x:FieldModifier="internal" Minimum="1" Maximum="3" TickPlacement="BottomRight" TickFrequency="1" SnapsTo="StepValues" StepFrequency="1"
+                                            AutomationProperties.LabeledBy="{x:Bind SpeedLabel}"
                                             ValueChanged="SpeedSlider_ValueChanged" />
                                 </StackPanel>
                             </Grid>
@@ -98,7 +97,7 @@
                                     CornerRadius="{ThemeResource ControlCornerRadius}" Background="{ThemeResource ControlFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
                                 <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
                                         <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Layers" />
                                         <TextBlock x:Name="ZoneEditTitle" x:FieldModifier="internal" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -122,9 +121,8 @@
                                     </controls:WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <StackPanel x:Name="ColorEditorPanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" Margin="{StaticResource LightingGroupGap}"
-                                        Style="{StaticResource LightingPaletteStyle}">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <StackPanel x:Name="ColorEditorPanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" Margin="{StaticResource LightingGroupGap}">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                     <TextBlock x:Name="ColorLabel" x:FieldModifier="internal" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
@@ -169,11 +167,11 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
                                         <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Bookmark" />
                                         <TextBlock x:Name="LightBarPresetTitle" x:FieldModifier="internal" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <ComboBox x:Name="LightBarPresetCombo" x:FieldModifier="internal" AutomationProperties.LabeledBy="{Binding ElementName=LightBarPresetTitle}" />
+                                    <ComboBox x:Name="LightBarPresetCombo" x:FieldModifier="internal" AutomationProperties.LabeledBy="{x:Bind LightBarPresetTitle}" />
                                 </StackPanel>
                                 <controls:AppButton x:Name="LightBarPresetApplyButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="LightBarPresetApplyButton_Click" VerticalAlignment="Bottom" Margin="8,0,0,0" />
                             </Grid>
@@ -194,8 +192,8 @@
                                         <TextBlock x:Name="LightBarBrightnessLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="LightBarBrightnessValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                                     </Grid>
-                                    <Slider x:Name="LightBarBrightnessSlider" x:FieldModifier="internal" TickPlacement="BottomRight" Minimum="0" Maximum="4" TickFrequency="1" SnapsTo="Ticks" StepFrequency="1"
-                                            AutomationProperties.LabeledBy="{Binding ElementName=LightBarBrightnessLabel}"
+                                    <Slider x:Name="LightBarBrightnessSlider" x:FieldModifier="internal" Minimum="0" Maximum="4" TickPlacement="BottomRight" TickFrequency="1" SnapsTo="StepValues" StepFrequency="1"
+                                            AutomationProperties.LabeledBy="{x:Bind LightBarBrightnessLabel}"
                                             ValueChanged="LightBarBrightnessSlider_ValueChanged" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
@@ -207,8 +205,8 @@
                                         <TextBlock x:Name="LightBarSpeedLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" />
                                         <TextBlock x:Name="LightBarSpeedValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                                     </Grid>
-                                    <Slider x:Name="LightBarSpeedSlider" x:FieldModifier="internal" TickPlacement="BottomRight" Minimum="1" Maximum="3" TickFrequency="1" SnapsTo="Ticks" StepFrequency="1"
-                                            AutomationProperties.LabeledBy="{Binding ElementName=LightBarSpeedLabel}"
+                                    <Slider x:Name="LightBarSpeedSlider" x:FieldModifier="internal" Minimum="1" Maximum="3" TickPlacement="BottomRight" TickFrequency="1" SnapsTo="StepValues" StepFrequency="1"
+                                            AutomationProperties.LabeledBy="{x:Bind LightBarSpeedLabel}"
                                             ValueChanged="LightBarSpeedSlider_ValueChanged" />
                                 </StackPanel>
                             </Grid>
@@ -220,7 +218,7 @@
                             <controls:UniformGrid x:Name="LightBarEffectPanel" x:FieldModifier="internal" Columns="3" Margin="-3,0,-3,0" />
 
                             <Grid x:Name="LightBarColorHeader" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False"
-                                  Style="{StaticResource LightingPaletteStyle}" Margin="{StaticResource LightingHeadingGap}">
+                                  Margin="{StaticResource LightingHeadingGap}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
@@ -233,7 +231,7 @@
                                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                                 <TextBlock x:Name="LightBarColorHint" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
-                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" Style="{StaticResource LightingPaletteStyle}" />
+                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" />
                             <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
                                 <controls:AppButton x:Name="LightBarOffButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,0" />
                                 <controls:AppButton x:Name="LightBarRestoreButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,0" />
@@ -246,7 +244,7 @@
                 <!-- Keyboard sleep timer -->
                 <Border x:Name="SleepTimerCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                     <StackPanel>
-                        <Grid Margin="0,0,0,2">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -261,7 +259,7 @@
                             </Grid>
                             <ToggleSwitch x:Name="SleepToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center" MinWidth="0"
                                           OnContent="" OffContent=""
-                                          AutomationProperties.LabeledBy="{Binding ElementName=SleepTitle}" />
+                                          AutomationProperties.LabeledBy="{x:Bind SleepTitle}" />
                         </Grid>
                         <TextBlock x:Name="SleepNote" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Grid>
@@ -271,16 +269,16 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBox x:Name="SleepHoursBox" x:FieldModifier="internal" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
-                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepHoursLabel}"
-                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
+                                         AutomationProperties.LabeledBy="{x:Bind SleepHoursLabel}"
+                                         AutomationProperties.HelpText="{x:Bind SleepTitle.Text, Mode=OneWay}" />
                                 <TextBlock x:Name="SleepHoursLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
                                 <TextBox x:Name="SleepMinutesBox" x:FieldModifier="internal" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
-                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepMinutesLabel}"
-                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
+                                         AutomationProperties.LabeledBy="{x:Bind SleepMinutesLabel}"
+                                         AutomationProperties.HelpText="{x:Bind SleepTitle.Text, Mode=OneWay}" />
                                 <TextBlock x:Name="SleepMinutesLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
                                 <TextBox x:Name="SleepSecondsBox" x:FieldModifier="internal" Style="{StaticResource NumericBoxStyle}" Margin="0,0,6,0" MaxLength="2"
-                                         AutomationProperties.LabeledBy="{Binding ElementName=SleepSecondsLabel}"
-                                         AutomationProperties.HelpText="{Binding Text, ElementName=SleepTitle}" />
+                                         AutomationProperties.LabeledBy="{x:Bind SleepSecondsLabel}"
+                                         AutomationProperties.HelpText="{x:Bind SleepTitle.Text, Mode=OneWay}" />
                                 <TextBlock x:Name="SleepSecondsLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" />
                             </StackPanel>
                             <controls:AppButton x:Name="SleepApplyButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" Margin="12,0,0,0" />

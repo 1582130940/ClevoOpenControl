@@ -88,7 +88,7 @@ internal static class UiCapabilityTests
             "Missing E-core turbo limit must neither borrow a clock nor create a dead frequency row");
         caps.HasCoreUnparkControl = true;
         page.ShowProcessorSwitches(WindowsProcessorPolicyService.ReadSwitches(caps));
-        var parking = page.CoreUnparkRows.Items.Cast<PowerPage.ParkingOption>().ToArray();
+        var parking = page.CoreUnparkRows.Items.Cast<ParkingOption>().ToArray();
         Check(parking.Length == 2 && parking[0].Caption == loc.Format("Power.MaxFreq.Performance", 4) &&
             parking[1].Caption == loc.Format("Power.MaxFreq.Efficiency", 8), "Parking labels lost their actual P/E classes");
         caps.ProcessorClasses = ProcessorFrequencyService.DescribeClasses([(0, 8, 3200)], false, 4500, 3500);
@@ -271,10 +271,10 @@ internal static class UiCapabilityTests
                 "An unknown fan mode enabled a retry or an unsafe selection");
         }
         finally { AppServices.ClearPendingCustom(); }
-        var fan1 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan1"], "3322 RPM", "54%");
-        var fan2 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan2"], "1849 RPM", "29%");
-        var fan3 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan3"], "0 RPM", "0%");
-        var fan4 = new CoolingPage.FanReading(AppServices.Loc["Controls.Fan.Fan4"], "5100 RPM", "100%");
+        var fan1 = new FanReading(AppServices.Loc["Controls.Fan.Fan1"], "3322 RPM", "54%");
+        var fan2 = new FanReading(AppServices.Loc["Controls.Fan.Fan2"], "1849 RPM", "29%");
+        var fan3 = new FanReading(AppServices.Loc["Controls.Fan.Fan3"], "0 RPM", "0%");
+        var fan4 = new FanReading(AppServices.Loc["Controls.Fan.Fan4"], "5100 RPM", "100%");
         FanStatus Sample(int mask, bool rpm = true) => new()
         {
             Generation = AppServices.Hardware.FanControlGeneration,
@@ -291,7 +291,7 @@ internal static class UiCapabilityTests
         };
         double Top(FrameworkElement item) => item.TranslatePoint(new Point(), page.CoolingPanel).Y;
         double gap = (double)page.FindResource("CardSpacing");
-        void Readings(int width, int columns, params CoolingPage.FanReading[] expected)
+        void Readings(int width, int columns, params FanReading[] expected)
         {
             Layout(page, width);
             var list = page.FanReadings;
@@ -299,7 +299,7 @@ internal static class UiCapabilityTests
                 Math.Abs(Top(page.FanReadingsCard) - page.FanCard.ActualHeight - gap) <= 1 &&
                 Math.Abs(Top(page.FanGroups) - Top(page.FanReadingsCard) - page.FanReadingsCard.ActualHeight - gap) <= 1,
                 "Expected the curve, live fans and switches in order with one gap each");
-            Check(list.Items.Cast<CoolingPage.FanReading>().SequenceEqual(expected), "Fan slots, RPM or duties do not match the sample");
+            Check(list.Items.Cast<FanReading>().SequenceEqual(expected), "Fan slots, RPM or duties do not match the sample");
             var cells = new Rect[expected.Length];
             for (int i = 0; i < expected.Length; ++i)
             {
@@ -404,7 +404,7 @@ internal static class UiCapabilityTests
         Layout(page, 480);
         Check(!Shown(page.FanCard) && !Shown(page.ActiveFanCard) && !Shown(page.FanOffsetCard) &&
             Shown(page.FanReadingsCard) && Math.Abs(Top(page.FanReadingsCard)) <= 1 &&
-            page.FanReadings.Items.Cast<CoolingPage.FanReading>().Single() == fan4,
+            page.FanReadings.Items.Cast<FanReading>().Single() == fan4,
             "Missing curve support must not hide or renumber a confirmed SYS reading");
         page.ShowFanReadings(new() { Generation = ~AppServices.Hardware.FanControlGeneration, ReportedMask = 8, Fan4Duty = 42 });
         Check(!Shown(page.FanReadingsCard), "An obsolete generation supplied a fan reading");

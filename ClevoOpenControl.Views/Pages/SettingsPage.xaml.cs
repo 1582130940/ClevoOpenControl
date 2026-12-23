@@ -69,6 +69,7 @@ public partial class SettingsPage : UserControl
     private static readonly Color CautionBrushFallback = Color.FromArgb(255, 0xCA, 0x50, 0x10);
 
     private bool _loading = true;
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     private bool _initialized;
     private bool _ccBusy;
     private readonly List<LangOption> _languages = [];
@@ -145,7 +146,17 @@ public partial class SettingsPage : UserControl
         };
     }
 
-    private void OnThemeApplied(object? sender, EventArgs e) => SyncThemeSelection();
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (!UiThread.HasAccess) { UiThread.Post(ApplyThemeChange); return; }
+        ApplyThemeChange();
+    }
+
+    private void ApplyThemeChange()
+    {
+        SyncThemeSelection();
+        RefreshAcpiStatus();
+    }
 
     public void OnNavigatedTo()
     {
@@ -438,25 +449,51 @@ public partial class SettingsPage : UserControl
         return false;
     }
 
-    private void LanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// Persists a dropdown choice on a worker thread so opening/closing the popup never
+    /// blocks the UI thread on JSON serialization, disk writes or tray notifications.
+    /// </summary>
+    private async Task<bool> SavePreferenceAsync(Action<AppSettings> edit)
     {
-        if (_loading || LanguageCombo.SelectedItem is not LangOption option) return;
-        if (!SavePreference(s => s.Language = option.Code)) return;
-        AppServices.Loc.ApplyPreference(option.Code);
+        await _saveGate.WaitAsync();
+        try
+        {
+            bool saved;
+            try { saved = await Task.Run(() => AppServices.Settings.Update(edit)); }
+            catch (Exception ex)
+            {
+                AppEnvironment.Log("Settings save failed", ex);
+                saved = false;
+            }
+            if (saved) return true;
+            LoadFromSettings();
+            ShowResult(false, AppServices.Loc["Common.Failed"], AppServices.Loc["Settings.SaveFailed"]);
+            return false;
+        }
+        finally { _saveGate.Release(); }
     }
 
-    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void LanguageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || LanguageCombo.SelectedItem is not LangOption option) return;
+        if (!await SavePreferenceAsync(s => s.Language = option.Code)) return;
+        // Let the popup finish closing before ApplyLanguage rebuilds the option lists.
+        if (!DispatcherQueue.TryEnqueue(() => AppServices.Loc.ApplyPreference(option.Code)))
+            AppServices.Loc.ApplyPreference(option.Code);
+    }
+
+    private async void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || ThemeCombo.SelectedItem is not ThemeOption option) return;
-        if (!SavePreference(s => s.Theme = option.Theme)) return;
+        if (!await SavePreferenceAsync(s => s.Theme = option.Theme)) return;
         if (WindowHelper.FindWindow(this) is { } window) ThemeService.Apply(option.Theme, window);
     }
 
-    private void OsdToggle_Click(object sender, RoutedEventArgs e)
+    private async void OsdToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = OsdToggle.IsOn;
-        if (!SavePreference(s => s.OsdEnabled = value)) return;
+        if (!await SavePreferenceAsync(s => s.OsdEnabled = value)) return;
         AppServices.Osd.Enabled = value;
     }
 
@@ -466,62 +503,62 @@ public partial class SettingsPage : UserControl
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
     }
 
-    private void CommitOsdOpacity()
+    private async void CommitOsdOpacity()
     {
         if (_loading) return;
         int value = Math.Clamp((int)Math.Round(OsdOpacitySlider.Value), 0, 100);
         if (value == AppServices.Settings.Current.OsdOpacity) return;
-        if (!SavePreference(s => s.OsdOpacity = value)) return;
+        if (!await SavePreferenceAsync(s => s.OsdOpacity = value)) return;
         AppServices.Osd.OpacityPercent = value;
     }
 
-    private void OsdDurationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void OsdDurationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || OsdDurationCombo.SelectedItem is not OsdDurationOption option) return;
         int value = option.Seconds * 1000;
-        if (!SavePreference(s => s.OsdDurationMs = value)) return;
+        if (!await SavePreferenceAsync(s => s.OsdDurationMs = value)) return;
         AppServices.Osd.DurationMs = value;
     }
 
     private void OsdPreviewButton_Click(object sender, RoutedEventArgs e) =>
         AppServices.Osd.Preview(AppServices.Loc["Controls.Brightness"], "65%", OsdGlyphs.Brightness);
 
-    private void StartupBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void StartupBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || StartupBehaviorCombo.SelectedItem is not StartupOption option) return;
-        if (!SavePreference(s => s.StartMinimized = option.MinimizeToTray)) return;
+        if (!await SavePreferenceAsync(s => s.StartMinimized = option.MinimizeToTray)) return;
     }
 
-    private void IntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void IntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || IntervalCombo.SelectedItem is not IntervalOption option) return;
-        if (!SavePreference(s => s.TelemetryIntervalMs = option.Milliseconds)) return;
+        if (!await SavePreferenceAsync(s => s.TelemetryIntervalMs = option.Milliseconds)) return;
         AppServices.Telemetry?.SetInterval(option.Milliseconds);
     }
 
-    private void LogRetentionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void LogRetentionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || LogRetentionCombo.SelectedItem is not LogRetentionOption option) return;
-        if (!SavePreference(s => s.LogRetentionDays = option.Days)) return;
+        if (!await SavePreferenceAsync(s => s.LogRetentionDays = option.Days)) return;
         AppEnvironment.LogRetentionDays = option.Days;
-        AppEnvironment.ApplyLogRetention();
+        _ = Task.Run(AppEnvironment.ApplyLogRetention);
     }
 
-    private void AutoUpdateToggle_Click(object sender, RoutedEventArgs e)
+    private async void AutoUpdateToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = AutoUpdateToggle.IsOn;
-        if (!SavePreference(s => s.AutoUpdateCheck = value)) return;
+        if (!await SavePreferenceAsync(s => s.AutoUpdateCheck = value)) return;
         UpdateIntervalCombo.IsEnabled = value;
         ToolTipService.SetToolTip(UpdateIntervalCombo,
             value ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"]);
         if (value) AppServices.UpdateScheduler.Wake();
     }
 
-    private void UpdateIntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void UpdateIntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || UpdateIntervalCombo.SelectedItem is not UpdateIntervalOption option) return;
-        if (!SavePreference(s => s.UpdateCheckIntervalHours = option.Hours)) return;
+        if (!await SavePreferenceAsync(s => s.UpdateCheckIntervalHours = option.Hours)) return;
         if (AppServices.Settings.Current.AutoUpdateCheck) AppServices.UpdateScheduler.Wake();
     }
 
@@ -570,30 +607,30 @@ public partial class SettingsPage : UserControl
     private void OpenUpdateButton_Click(object sender, RoutedEventArgs e) =>
         AppEnvironment.OpenUrl(ReleasePageUrl);
 
-    private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
+    private async void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.CloseToTray = CloseToTrayToggle.IsOn)) return;
+        if (!await SavePreferenceAsync(s => s.CloseToTray = CloseToTrayToggle.IsOn)) return;
     }
 
-    private void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
+    private async void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.TrayStatusEnabled = TrayStatusToggle.IsOn)) return;
+        if (!await SavePreferenceAsync(s => s.TrayStatusEnabled = TrayStatusToggle.IsOn)) return;
     }
 
-    private void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
+    private async void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         bool value = GpuSensorEnhancementToggle.IsOn;
-        if (!SavePreference(s => s.GpuSensorEnhancement = value)) return;
+        if (!await SavePreferenceAsync(s => s.GpuSensorEnhancement = value)) return;
         if (AppServices.Telemetry is not null) AppServices.Telemetry.GpuSensorEnhancementEnabled = value;
     }
 
-    private void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
+    private async void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.VramClockDisplay = VramClockEffectiveToggle.IsOn
+        if (!await SavePreferenceAsync(s => s.VramClockDisplay = VramClockEffectiveToggle.IsOn
             ? VramClockDisplayMode.Effective
             : VramClockDisplayMode.Frequency)) return;
     }

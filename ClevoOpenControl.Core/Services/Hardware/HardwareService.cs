@@ -129,7 +129,8 @@ public sealed partial class HardwareService : IDisposable
             bool setTemp = gpuTempC.HasValue && !current.HasGpuTemperature;
             bool setLimit = false;
             if (Interlocked.Exchange(ref _gpuCapabilitiesDeferred, 0) == 1)
-                setLimit = !current.HasGpuPowerLimit && Os.TryGetNvidiaPowerLimits(out _);
+                setLimit = !current.HasGpuPowerLimit && Os.TryGetNvidiaPowerLimits(out var nvidiaLimit) &&
+                    nvidiaLimit.IsConfigurable;
             if (setPower || setTemp || setLimit)
             {
                 // Publish a fresh snapshot copy instead of mutating fields that UI threads
@@ -292,7 +293,7 @@ public sealed partial class HardwareService : IDisposable
             {
                 // AMD/Intel-only systems must not spawn nvidia-smi or report NVIDIA limits.
                 nv = Os.TryGetNvidiaTelemetry(out _, out _, out gpuT, out gpuP, out _, out _, out _, out _);
-                gpuLimit = Os.TryGetNvidiaPowerLimits(out _);
+                gpuLimit = Os.TryGetNvidiaPowerLimits(out var nvidiaLimit) && nvidiaLimit.IsConfigurable;
             }
             bool clevoWmi = ClevoWmiService.IsAvailable();
             return (battery, brightness, volume, wireless, disk, nv, gpuT, gpuP, gpuLimit, clevoWmi, gpuInactive);

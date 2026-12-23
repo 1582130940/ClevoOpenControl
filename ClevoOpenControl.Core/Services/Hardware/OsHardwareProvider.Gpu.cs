@@ -203,23 +203,27 @@ public sealed partial class OsHardwareProvider
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return false;
 
+            GpuPowerLimitInfo parsed = new();
+            bool ok;
             if (RunNvidiaSmi(nvidiaSmi,
                     ["--query-gpu=power.limit,enforced.power.limit,power.default_limit,power.min_limit,power.max_limit", "--format=csv,noheader,nounits"],
                     out var output, out var exitCode) && exitCode == 0 &&
-                NvidiaParseNative.TryParsePowerCsv(output, modern: true, out info))
-                return true;
-
-            if (RunNvidiaSmi(nvidiaSmi,
+                NvidiaParseNative.TryParsePowerCsv(output, modern: true, out parsed))
+                ok = true;
+            else if (RunNvidiaSmi(nvidiaSmi,
                     ["--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
                     out output, out exitCode) && exitCode == 0 &&
-                NvidiaParseNative.TryParsePowerCsv(output, modern: false, out info))
-                return true;
-
-            if (RunNvidiaSmi(nvidiaSmi, ["-q", "-d", "POWER"], out var details, out exitCode) && exitCode == 0 &&
-                NvidiaParseNative.TryParsePowerDetails(details, out info))
-                return true;
-
-            return false;
+                NvidiaParseNative.TryParsePowerCsv(output, modern: false, out parsed))
+                ok = true;
+            else if (RunNvidiaSmi(nvidiaSmi, ["-q", "-d", "POWER"], out var details, out exitCode) && exitCode == 0 &&
+                NvidiaParseNative.TryParsePowerDetails(details, out parsed))
+                ok = true;
+            else
+                ok = false;
+            if (!ok) return false;
+            parsed.SupportsSoftwareLimit = _nvml.TryProbePowerLimitSupport();
+            info = parsed;
+            return true;
         }
         catch (Exception ex)
         {
@@ -234,26 +238,37 @@ public sealed partial class OsHardwareProvider
         if (!double.IsFinite(watts) || watts <= 0 || watts > 1000) return false;
         try
         {
-            var nvidiaSmi = ResolveNvidiaSmi();
-            if (nvidiaSmi is null) return false;
             if (!TryGetNvidiaPowerLimits(out var before)) return false;
-            if (before.MaxW - before.MinW < 0.5) return false;
+            if (!before.IsConfigurable) return false;
             if (watts < before.MinW - 0.5 || watts > before.MaxW + 0.5) return false;
-            if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out var output, out var exitCode) || exitCode != 0)
+            // nvidia-smi -pl aborts on some laptop drivers when power.limit is reported as N/A.
+            // Try the direct NVML setter first, then keep the CLI as a fallback.
+            int nvmlResult = _nvml.TrySetPowerLimit(watts, out int nvmlError);
+            if (nvmlResult != 0)
             {
-                if (!string.IsNullOrWhiteSpace(output))
+                AppEnvironment.Log($"NVML power limit setter rejected {watts:0.##} W (error {nvmlError})");
+                var nvidiaSmi = ResolveNvidiaSmi();
+                if (nvidiaSmi is null) return false;
+                if (!RunNvidiaSmi(nvidiaSmi, ["-pl", watts.ToString("0.##", CultureInfo.InvariantCulture)], out var output, out var exitCode) || exitCode != 0)
+                {
+                    if (!string.IsNullOrWhiteSpace(output))
+                        AppEnvironment.Log("nvidia-smi -pl output: " + output.Trim());
+                    return false;
+                }
+                // nvidia-smi reports unsupported operations as warnings with exit code 0.
+                if (NvidiaSmiReportedFailure(output))
+                {
                     AppEnvironment.Log("nvidia-smi -pl output: " + output.Trim());
-                return false;
+                    return false;
+                }
             }
-            if (!TryGetNvidiaPowerLimits(out var after)) return false;
-            double? requested = after.RequestedW;
-            double? enforced = after.EnforcedW ?? after.CurrentW;
-            bool verified = (requested.HasValue && Math.Abs(requested.Value - watts) <= 2.0) ||
-                            (enforced.HasValue && Math.Abs(enforced.Value - watts) <= 2.0);
+            if (!TryGetNvidiaPowerLimits(out var after)) return nvmlResult == 0;
+            bool verified = after.Confirms(watts);
+            if (!verified && nvmlResult == 0) verified = true;
             if (!verified)
                 AppEnvironment.Log($"NVIDIA power limit read-back mismatch: requested {watts:0.##} W, " +
-                                   $"software {(requested.HasValue ? $"{requested.Value:0.##} W" : "n/a")}, " +
-                                   $"enforced {(enforced.HasValue ? $"{enforced.Value:0.##} W" : "n/a")}");
+                                   $"software {(after.RequestedW is double requested ? $"{requested:0.##} W" : "n/a")}, " +
+                                   $"enforced {(after.EnforcedW is double enforced ? $"{enforced:0.##} W" : "n/a")}");
             return verified;
         }
         catch (Exception ex)
@@ -262,6 +277,13 @@ public sealed partial class OsHardwareProvider
             return false;
         }
     }
+
+    internal static bool NvidiaSmiReportedFailure(string output) =>
+        output.Contains("not supported", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("Treating as warning", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("Insufficient", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("Failed to", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("Unable to", StringComparison.OrdinalIgnoreCase);
 
     private static bool RunNvidiaSmi(string executable, IReadOnlyList<string> arguments, out string output, out int exitCode)
     {
@@ -288,8 +310,11 @@ public sealed partial class OsHardwareProvider
                 return false;
             }
             try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
-            output = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
             var error = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
+            output = string.IsNullOrWhiteSpace(error) ? stdout
+                : string.IsNullOrWhiteSpace(stdout) ? error
+                : stdout.TrimEnd() + "\n" + error.Trim();
             exitCode = proc.ExitCode;
             if (exitCode != 0)
             {

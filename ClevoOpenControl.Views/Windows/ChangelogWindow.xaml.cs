@@ -15,7 +15,7 @@ public partial class ChangelogWindow : Window
     {
         InitializeComponent();
         WindowHelper.Configure(this, 624, 541, 520, 395,
-            resizable: true, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
+            resizable: true, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
         RenderDocument();
@@ -23,9 +23,16 @@ public partial class ChangelogWindow : Window
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
+            RootGrid.ActualThemeChanged -= OnActualThemeChanged;
+            RootGrid.ActualThemeChanged += OnActualThemeChanged;
+            RenderDocument();
             ChangelogViewer.Focus(FocusState.Programmatic);
         };
-        Closed += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+        Closed += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            RootGrid.ActualThemeChanged -= OnActualThemeChanged;
+        };
     }
 
     private void OnThemeApplied(object? sender, EventArgs e)
@@ -34,12 +41,13 @@ public partial class ChangelogWindow : Window
         RenderDocument();
     }
 
+    private void OnActualThemeChanged(FrameworkElement sender, object args) => RenderDocument();
+
     private void RenderDocument() => MarkdownRenderer.RenderInto(ChangelogText, ChangelogService.LoadBuiltIn());
 
     public void ShowForOwner(Window? owner)
     {
-        DialogPlacement.Prepare(this, owner);
-        WindowHelper.Show(this);
+        DialogPlacement.Show(this, owner);
         ChangelogViewer.Focus(FocusState.Programmatic);
     }
 
@@ -49,6 +57,10 @@ public partial class ChangelogWindow : Window
         double page = Math.Max(LineStep, viewport - 24);
         switch (e.Key)
         {
+            case VirtualKey.Escape:
+                e.Handled = true;
+                Close();
+                break;
             case VirtualKey.PageDown: ScrollTo(ChangelogViewer.VerticalOffset + page); e.Handled = true; break;
             case VirtualKey.PageUp: ScrollTo(ChangelogViewer.VerticalOffset - page); e.Handled = true; break;
             case VirtualKey.Home: ScrollTo(0); e.Handled = true; break;

@@ -11,14 +11,18 @@ namespace ClevoOpenControl.Views;
 
 public partial class SystemInfoWindow : Window
 {
+    private const double WindowWidth = 499;
     private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private string _formattedText = string.Empty;
+    private bool _loaded;
+    private Task? _loadTask;
+    public bool IsClosed { get; private set; }
 
     public SystemInfoWindow()
     {
         InitializeComponent();
-        WindowHelper.Configure(this, 499, 440, 0, 0,
-            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
+        WindowHelper.Configure(this, WindowWidth, 360, 0, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
@@ -28,8 +32,7 @@ public partial class SystemInfoWindow : Window
             _copyResetTimer.Stop();
             CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
         };
-        Closed += (_, _) => _copyResetTimer.Stop();
-        RootGrid.Loaded += async (_, _) => await LoadAsync();
+        Closed += (_, _) => { IsClosed = true; _copyResetTimer.Stop(); };
     }
 
     private static bool Meaningful(string? value)
@@ -103,31 +106,68 @@ public partial class SystemInfoWindow : Window
         Add("SysInfo.Os", FormatOsVersion(info, loc));
         Add("SysInfo.Acpi", info.AcpiBridges);
 
+        // WinUI has no SharedSizeGroup, so measure the widest label first and use one fixed
+        // label column for every row. Otherwise each value starts at a different x position.
+        double labelWidth = Math.Ceiling(MeasureLabelWidth(entries));
         RowsPanel.Children.Clear();
         var sb = new StringBuilder();
         foreach (var (label, value) in entries)
         {
-            RowsPanel.Children.Add(CreateRow(label, value));
+            RowsPanel.Children.Add(CreateRow(label, value, labelWidth));
             sb.AppendLine($"{label}: {value}");
         }
         _formattedText = sb.ToString();
         CopyButton.IsEnabled = _formattedText.Length > 0;
+        _loaded = true;
+        FitToContent(entries.Count);
     }
 
-    internal static Grid CreateRow(string label, string value)
+    /// <summary>Fits the hidden window to all rows before the first frame is shown.</summary>
+    private void FitToContent(int rowCount)
+    {
+        // Layout: 48 title bar + 2/12 card margins + 2x14 padding + 2 border + 32 footer
+        // + 16 bottom margin = 140 DIP, plus 4-5 DIP rounding per row. Reserve a small
+        // margin so the content is fully visible and no scrollbar can ever be needed.
+        double height = Math.Clamp(146 + rowCount * 26, 240, 764);
+        WindowHelper.Resize(this, WindowWidth, height);
+    }
+
+    private static double MeasureLabelWidth(IReadOnlyList<(string Label, string Value)> entries)
+    {
+        double max = 0;
+        foreach (var (label, _) in entries)
+        {
+            var probe = new TextBlock
+            {
+                Text = label,
+                Style = ThemeResources.Style("MetricLabelStyle"),
+                FontSize = 13,
+                MaxWidth = 140,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            probe.Measure(new Windows.Foundation.Size(140, double.PositiveInfinity));
+            max = Math.Max(max, probe.DesiredSize.Width);
+        }
+        return max;
+    }
+
+    internal static Grid CreateRow(string label, string value, double labelWidth = 0)
     {
         var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = labelWidth > 0 ? new GridLength(labelWidth + 12) : GridLength.Auto,
+        });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var l = new TextBlock
         {
             Text = label,
             Style = ThemeResources.Style("MetricLabelStyle"),
             FontSize = 13,
-            MaxWidth = 140,
+            MaxWidth = labelWidth > 0 ? labelWidth : 140,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 0, 12, 0),
+            Margin = new Thickness(0, 0, labelWidth > 0 ? 0 : 12, 0),
         };
         var v = new TextBlock
         {
@@ -211,9 +251,14 @@ public partial class SystemInfoWindow : Window
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
-    public void ShowForOwner(Window? owner)
+    public async Task ShowForOwnerAsync(Window? owner)
     {
-        DialogPlacement.Prepare(this, owner);
-        WindowHelper.Show(this);
+        if (!_loaded)
+        {
+            _loadTask ??= LoadAsync();
+            try { await _loadTask; }
+            catch (Exception ex) { AppEnvironment.Log("System info load failed", ex); }
+        }
+        DialogPlacement.Show(this, owner);
     }
 }

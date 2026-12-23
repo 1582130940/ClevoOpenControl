@@ -20,14 +20,13 @@ public static class MarkdownRenderer
         @"(\*\*(?<bold>.+?)\*\*)|(\*(?<italic>[^*\n]+?)\*)|(`(?<code>[^`\n]+?)`)|(\[(?<text>[^\]]+)\]\((?<url>[^)\s]+)(?:\s+""[^""]*"")?\))",
         RegexOptions.Compiled);
 
-    public static RichTextBlock Render(string? markdown)
+    public static RichTextBlock Render(string? markdown, FrameworkElement? themeSource = null)
     {
         var target = new RichTextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             FontFamily = ResolveFont(),
             FontSize = 13,
-            Foreground = ResolveBrush("TextFillColorPrimaryBrush", ThemeResources.PrimaryText(null)),
         };
         RenderInto(target, markdown);
         return target;
@@ -36,7 +35,10 @@ public static class MarkdownRenderer
     public static void RenderInto(RichTextBlock target, string? markdown)
     {
         target.Blocks.Clear();
+        target.Foreground = ThemeResources.PrimaryText(target);
         if (string.IsNullOrWhiteSpace(markdown)) return;
+        var themeSource = target;
+        var secondary = ThemeResources.SecondaryText(themeSource);
         if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int i = 0;
@@ -59,7 +61,7 @@ public static class MarkdownRenderer
                 {
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),
                     FontSize = 12,
-                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", ThemeResources.SecondaryText(null)),
+                    Foreground = secondary,
                     Margin = new Thickness(0, 4, 0, 8),
                     LineHeight = 18,
                     TextAlignment = TextAlignment.Left,
@@ -82,7 +84,7 @@ public static class MarkdownRenderer
                     Margin = new Thickness(0, level <= 1 ? 2 : 10, 0, 4),
                     TextAlignment = TextAlignment.Left,
                 };
-                AddInlines(p, text);
+                AddInlines(p, text, themeSource);
                 target.Blocks.Add(p);
                 i++;
                 continue;
@@ -92,7 +94,7 @@ public static class MarkdownRenderer
             {
                 var p = new Paragraph
                 {
-                    Foreground = ResolveBrush("CardStrokeColorDefaultBrush", ThemeResources.SecondaryText(null)),
+                    Foreground = secondary,
                     Margin = new Thickness(0, 8, 0, 8),
                     TextAlignment = TextAlignment.Left,
                 };
@@ -112,11 +114,11 @@ public static class MarkdownRenderer
                 }
                 var p = new Paragraph
                 {
-                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", ThemeResources.SecondaryText(null)),
+                    Foreground = secondary,
                     Margin = new Thickness(14, 4, 0, 8),
                     TextAlignment = TextAlignment.Left,
                 };
-                AddInlines(p, "▎ " + string.Join(" ", quote));
+                AddInlines(p, "▎ " + string.Join(" ", quote), themeSource);
                 target.Blocks.Add(p);
                 continue;
             }
@@ -125,7 +127,7 @@ public static class MarkdownRenderer
             {
                 while (i < lines.Length && IsBullet(lines[i].TrimStart(), out var item))
                 {
-                    var p = BuildParagraph("• " + item);
+                    var p = BuildParagraph("• " + item, themeSource);
                     p.Margin = new Thickness(14, 2, 0, 6);
                     target.Blocks.Add(p);
                     i++;
@@ -138,7 +140,7 @@ public static class MarkdownRenderer
                 int number = 1;
                 while (i < lines.Length && IsOrdered(lines[i].TrimStart(), out var item))
                 {
-                    var p = BuildParagraph($"{number}. {item}");
+                    var p = BuildParagraph($"{number}. {item}", themeSource);
                     p.Margin = new Thickness(14, 2, 0, 6);
                     target.Blocks.Add(p);
                     number++;
@@ -159,11 +161,11 @@ public static class MarkdownRenderer
                 i++;
             }
             if (paragraphLines.Count > 0)
-                target.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines)));
+                target.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines), themeSource));
         }
     }
 
-    private static Paragraph BuildParagraph(string text)
+    private static Paragraph BuildParagraph(string text, FrameworkElement themeSource)
     {
         var p = new Paragraph
         {
@@ -171,7 +173,7 @@ public static class MarkdownRenderer
             LineHeight = 20,
             TextAlignment = TextAlignment.Left,
         };
-        AddInlines(p, text);
+        AddInlines(p, text, themeSource);
         return p;
     }
 
@@ -199,10 +201,11 @@ public static class MarkdownRenderer
         return false;
     }
 
-    private static void AddInlines(Paragraph paragraph, string text)
+    private static void AddInlines(Paragraph paragraph, string text, FrameworkElement themeSource)
     {
-        var primary = ResolveBrush("TextFillColorPrimaryBrush", ThemeResources.PrimaryText(null));
-        var accent = ResolveBrush("AccentTextFillColorPrimaryBrush", ThemeResources.PrimaryText(null));
+        var primary = ThemeResources.PrimaryText(themeSource);
+        var accent = ThemeResources.Brush(themeSource, "AccentTextFillColorPrimaryBrush",
+            ThemeResources.AccentColor(themeSource));
         int pos = 0;
         foreach (Match match in InlinePattern.Matches(text))
         {
@@ -254,9 +257,6 @@ public static class MarkdownRenderer
         }
         if (pos < text.Length) paragraph.Inlines.Add(new Run { Text = text[pos..], Foreground = primary });
     }
-
-    private static Brush ResolveBrush(string key, Brush fallback) =>
-        ThemeResources.TryResource(key, out Brush brush) ? brush : fallback;
 
     private static FontFamily ResolveFont() =>
         ThemeResources.TryResource("AppFontFamily", out FontFamily font)

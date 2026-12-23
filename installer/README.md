@@ -47,6 +47,7 @@ no logs or user data. Both original driver packages ship unchanged, regardless o
 ## Installer actions
 
 - Installs the app, setup helper and dependencies into `%ProgramFiles%\Clevo Open Control`.
+- Allows replacing a newer installed version with this package instead of stopping at the downgrade check.
 - Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` first; missing ACPI hardware cancels and rolls back the install.
 - Runs `ClevoOpenControl.SetupHelper.exe --silent` to check the app-private `DCHU\InsydeDCHU.dll`, the
   detected bridges and their drivers, `CCDCHUService` for CLV0002 and PawnIO (Intel CPUs and

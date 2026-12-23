@@ -25,38 +25,57 @@ public partial class MiscPage : UserControl
     private string? _ecVersion;
     private bool _fnLockSupported;
     private bool _fnLocked;
-    private bool _firmwareRead;
+    private bool _firmwareLoading;
+    private int _firmwareReadVersion;
 
     public MiscPage()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (!_firmwareRead) ReadFirmware();
             ApplyLanguage();
+            _ = ReadFirmwareAsync();
         };
     }
 
     public void OnNavigatedTo()
     {
-        ReadFirmware();
         ApplyLanguage();
-        PageScroll.ChangeView(null, 0, null);
+        PageScroll.ChangeView(null, 0, null, true);
+        _ = ReadFirmwareAsync();
     }
 
-    private void RefreshButton_Click(object sender, RoutedEventArgs e)
-    {
-        ReadFirmware();
-        UpdateReadResult();
-    }
+    private void RefreshButton_Click(object sender, RoutedEventArgs e) => _ = ReadFirmwareAsync();
 
-    /// <summary>Reads the EC version and Fn-lock state through read-only DCHU package calls.</summary>
-    private void ReadFirmware()
+    /// <summary>Reads the EC version and Fn-lock state through read-only DCHU package calls off the UI thread.</summary>
+    private async Task ReadFirmwareAsync()
     {
-        _firmwareRead = true;
-        _ecVersion = AppServices.Hardware.TryReadEcVersion(out var version) ? version : null;
-        _fnLockSupported = AppServices.Hardware.TryReadFnLock(out var supported, out var locked);
-        _fnLocked = _fnLockSupported && locked;
+        if (_firmwareLoading) return;
+        _firmwareLoading = true;
+        int version = ++_firmwareReadVersion;
+        var hardware = AppServices.Hardware;
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                string? ec = hardware.TryReadEcVersion(out var ecVersion) ? ecVersion : null;
+                bool supported = hardware.TryReadFnLock(out _, out var locked);
+                return (Ec: ec, Supported: supported, Locked: supported && locked);
+            });
+            if (version != _firmwareReadVersion || !IsLoaded) return;
+            _ecVersion = result.Ec;
+            _fnLockSupported = result.Supported;
+            _fnLocked = result.Locked;
+            UpdateReadResult();
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Firmware read failed", ex);
+        }
+        finally
+        {
+            if (version == _firmwareReadVersion) _firmwareLoading = false;
+        }
     }
 
     private void UpdateReadResult()

@@ -28,6 +28,8 @@ public partial class App : Application
     private bool _setupProfileOnly;
     private volatile bool _exitRequested;
     private int _powerGeneration;
+    private volatile bool _startupComplete;
+    private volatile bool _pendingShowRequest;
     private bool _suspended;
     private PowerMode? _acceptedBeforeSuspend;
     private bool _keepFanOnExit;
@@ -54,6 +56,7 @@ public partial class App : Application
     {
         base.OnLaunched(args);
         UiThread.Initialize();
+        PopupChrome.Install();
         UnhandledException += OnUnhandledException;
         try
         {
@@ -413,6 +416,12 @@ public partial class App : Application
         {
             AppServices.Tray.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
         }
+        _startupComplete = true;
+        if (_pendingShowRequest)
+        {
+            _pendingShowRequest = false;
+            if (!shouldShow) EnsureMainWindow().ShowFromTray();
+        }
 
         // Show the built-in changelog once after the application version changes (skipped on first install
         // and on autostart launches; a later manual launch will show both the window and the changelog).
@@ -424,7 +433,7 @@ public partial class App : Application
                 {
                     ApplicationResourceLoader.EnsureLoaded();
                     var changelog = new ChangelogWindow();
-                    changelog.ShowForOwner(_mainWindow is { Visible: true } owner ? owner : null);
+                    changelog.ShowForOwner(_mainWindow is { IsClosed: false } owner && WindowHelper.IsShown(owner) ? owner : null);
                     if (!AppServices.Settings.Update(s => s.LastNotifiedVersion = currentVersion))
                         AppEnvironment.Log("Could not save changelog acknowledgement");
                 }
@@ -442,11 +451,19 @@ public partial class App : Application
     /// </summary>
     private MainWindow EnsureMainWindow()
     {
-        if (_mainWindow is not null) return _mainWindow;
+        if (_mainWindow is { IsClosed: false }) return _mainWindow;
         ApplicationResourceLoader.EnsureLoaded();
         var window = new MainWindow();
         _mainWindow = window;
         AppServices.Shell = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_mainWindow, window))
+            {
+                _mainWindow = null;
+                if (ReferenceEquals(AppServices.Shell, window)) AppServices.Shell = null;
+            }
+        };
         window.AppWindow.Changed += (_, e) =>
         {
             if (e.DidVisibilityChange || e.DidPresenterChange) UpdateTelemetryActivity();
@@ -691,7 +708,14 @@ public partial class App : Application
 
     public void ShowMainWindow()
     {
-        EnsureMainWindow().ShowFromTray();
+        if (_exitRequested) return;
+        if (!_startupComplete)
+        {
+            _pendingShowRequest = true;
+            return;
+        }
+        try { EnsureMainWindow().ShowFromTray(); }
+        catch (Exception ex) { AppEnvironment.Log("Show main window failed", ex); }
     }
 
     private void ShowTrayMenu(int screenX, int screenY)
@@ -1087,8 +1111,12 @@ public partial class App : Application
         try { AppServices.Hardware.Dispose(restoreFanAuto: restoreFanAuto); } catch { }
     }
 
-    private static bool IsWindowVisible(MainWindow? window) =>
-        window is { Visible: true } && !WindowHelper.IsMinimized(window);
+    private static bool IsWindowVisible(MainWindow? window)
+    {
+        if (window is null || window.IsClosed) return false;
+        try { return WindowHelper.IsShown(window) && !WindowHelper.IsMinimized(window); }
+        catch { return false; }
+    }
 
     private void Shutdown(int exitCode)
     {

@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using ClevoOpenControl.Controls;
@@ -10,11 +12,13 @@ namespace ClevoOpenControl.Services;
 /// <summary>WinUI ContentDialog based message and confirmation dialogs.</summary>
 public static class FluentDialog
 {
-    public static void Warn(string message) => _ = ShowAlertAsync(AppEnvironment.AppName, message);
+    private static readonly SemaphoreSlim DialogGate = new(1, 1);
 
-    public static void Info(string message) => _ = ShowAlertAsync(AppEnvironment.AppName, message);
+    public static void Warn(string message) => _ = ShowAlertCoreAsync(AppEnvironment.AppName, message, warning: true);
 
-    public static void Info(string title, string message) => _ = ShowAlertAsync(title, message);
+    public static void Info(string message) => _ = ShowAlertCoreAsync(AppEnvironment.AppName, message, warning: false);
+
+    public static void Info(string title, string message) => _ = ShowAlertCoreAsync(title, message, warning: false);
 
     public static async Task<bool> ConfirmAsync(string title, string message, string? primaryText = null, string? secondaryText = null)
     {
@@ -26,32 +30,39 @@ public static class FluentDialog
     }
 
     public static Task ShowAlertAsync(string title, string message) =>
-        ShowAlertCoreAsync(title, message);
+        ShowAlertCoreAsync(title, message, warning: false);
 
-    private static async Task ShowAlertCoreAsync(string title, string message)
+    private static async Task ShowAlertCoreAsync(string title, string message, bool warning)
     {
         try
         {
             if (!UiThread.HasAccess)
             {
-                UiThread.Post(() => _ = ShowAlertCoreAsync(title, message));
+                if (!UiThread.TryPost(() => _ = ShowAlertCoreAsync(title, message, warning)))
+                    MessageBoxW(IntPtr.Zero, message, title, 0x00000000 | (warning ? 0x30u : 0x40u));
                 return;
             }
-            var root = FindXamlRoot();
+            var (root, theme) = FindDialogTarget();
             if (root is null)
             {
-                MessageBoxW(IntPtr.Zero, message, title, 0x00000000 | 0x00000040);
+                MessageBoxW(IntPtr.Zero, message, title, 0x00000000 | (warning ? 0x30u : 0x40u));
                 return;
             }
-            var dialog = new ContentDialog
+            await DialogGate.WaitAsync();
+            try
             {
-                XamlRoot = root,
-                Title = title,
-                Content = CreateContent(message),
-                CloseButtonText = AppServices.Loc["Common.OK"],
-                DefaultButton = ContentDialogButton.Close,
-            };
-            await dialog.ShowAsync();
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = root,
+                    RequestedTheme = theme,
+                    Title = title,
+                    Content = CreateContent(message),
+                    CloseButtonText = AppServices.Loc["Common.OK"],
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                await dialog.ShowAsync();
+            }
+            finally { DialogGate.Release(); }
         }
         catch (Exception ex)
         {
@@ -67,29 +78,35 @@ public static class FluentDialog
             if (!UiThread.HasAccess)
             {
                 var tcs = new TaskCompletionSource<bool>();
-                UiThread.Post(async () =>
+                if (!UiThread.TryPost(async () =>
                 {
                     try { tcs.TrySetResult(await ShowInternalAsync(title, message, primaryText, secondaryText, closeText, canPrimary, canSecondary)); }
                     catch (Exception ex) { tcs.TrySetException(ex); }
-                });
+                })) return false;
                 return await tcs.Task;
             }
-            var root = FindXamlRoot();
+            var (root, theme) = FindDialogTarget();
             if (root is null) return false;
-            var dialog = new ContentDialog
+            await DialogGate.WaitAsync();
+            try
             {
-                XamlRoot = root,
-                Title = title,
-                Content = CreateContent(message),
-                PrimaryButtonText = primaryText,
-                SecondaryButtonText = secondaryText,
-                CloseButtonText = closeText,
-                IsPrimaryButtonEnabled = canPrimary,
-                IsSecondaryButtonEnabled = canSecondary,
-                DefaultButton = ContentDialogButton.Primary,
-            };
-            var result = await dialog.ShowAsync();
-            return result == ContentDialogResult.Primary;
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = root,
+                    RequestedTheme = theme,
+                    Title = title,
+                    Content = CreateContent(message),
+                    PrimaryButtonText = primaryText,
+                    SecondaryButtonText = secondaryText,
+                    CloseButtonText = closeText,
+                    IsPrimaryButtonEnabled = canPrimary,
+                    IsSecondaryButtonEnabled = canSecondary,
+                    DefaultButton = ContentDialogButton.Primary,
+                };
+                var result = await dialog.ShowAsync();
+                return result == ContentDialogResult.Primary;
+            }
+            finally { DialogGate.Release(); }
         }
         catch (Exception ex)
         {
@@ -107,18 +124,40 @@ public static class FluentDialog
         Margin = new Thickness(0, 0, 0, 2),
     };
 
-    private static XamlRoot? FindXamlRoot()
+    private static (XamlRoot? Root, ElementTheme Theme) FindDialogTarget()
     {
-        var owner = AppServices.Shell?.OwnerWindow;
-        if (owner?.Content is FrameworkElement ownerRoot && ownerRoot.XamlRoot is { } ownerXamlRoot)
-            return ownerXamlRoot;
+        IntPtr foreground = GetForegroundWindow();
+        XamlRoot? fallback = null;
+        ElementTheme fallbackTheme = ElementTheme.Default;
         foreach (var window in WindowHelper.OpenWindows())
         {
-            if (window.Content is FrameworkElement root && root.XamlRoot is { } xamlRoot)
-                return xamlRoot;
+            if (!WindowHelper.IsShown(window) || WindowHelper.IsMinimized(window)) continue;
+            if (window.Content is not FrameworkElement root || root.XamlRoot is not { } xamlRoot) continue;
+            if (window.AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: true }) continue;
+            IntPtr hwnd = WindowHelper.GetHwnd(window);
+            if (hwnd != IntPtr.Zero && IsPopupWindow(hwnd)) continue;
+            if (hwnd != IntPtr.Zero && hwnd == foreground)
+                return (xamlRoot, root.ActualTheme);
+            if (fallback is null)
+            {
+                fallback = xamlRoot;
+                fallbackTheme = root.ActualTheme;
+            }
         }
-        return null;
+        return (fallback, fallbackTheme);
     }
+
+    private static bool IsPopupWindow(IntPtr hwnd)
+    {
+        long style = GetWindowLongPtrW(hwnd, -20).ToInt64();
+        return (style & 0x00000080L) != 0 || (style & 0x08000000L) != 0;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);

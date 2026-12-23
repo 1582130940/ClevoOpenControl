@@ -6,8 +6,8 @@
     <ScrollViewer x:Name="PageScroll" x:FieldModifier="internal" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar x:Name="SensorHintBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SensorHintBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SensorHintBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Responsive masonry: cards are packed into the shortest column. -->
             <controls:AdaptiveCardPanel x:Name="CardsGrid" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
@@ -22,6 +22,10 @@
                                 <TextBlock x:Name="CpuNameText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                             <Grid x:Name="CpuPackageGrid" x:FieldModifier="internal" Style="{StaticResource MetricRowStyle}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="CpuPackageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="CpuPackageValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
@@ -112,13 +116,15 @@
                             <TextBlock x:Name="TemperatureTrendTitle" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </Grid>
                         <controls:AppButton x:Name="TemperatureTrendResetButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click"
-                                   Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
+                                   Visibility="{x:Bind TemperatureTrendBody.Visibility, Mode=OneWay}" />
                         <TextBlock x:Name="TemperatureTrendToggleLabel" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <ComboBox x:Name="TemperatureTrendRangeCombo" x:FieldModifier="internal" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
-                                  Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
+                                  Visibility="{x:Bind TemperatureTrendBody.Visibility, Mode=OneWay}"
+                                  AutomationProperties.LabeledBy="{x:Bind TemperatureTrendToggleLabel}" />
                         <ToggleSwitch x:Name="TemperatureTrendToggle" x:FieldModifier="internal" Grid.Column="4" VerticalAlignment="Center" MinWidth="0"
                                       OnContent="" OffContent=""
-                                      Toggled="TrendToggle_Click" />
+                                      Toggled="TrendToggle_Click"
+                                      AutomationProperties.LabeledBy="{x:Bind TemperatureTrendToggleLabel}" />
                     </Grid>
                     <StackPanel x:Name="TemperatureTrendBody" x:FieldModifier="internal" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">

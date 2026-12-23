@@ -48,6 +48,7 @@ public partial class InlineColorPicker : UserControl
             string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
+                Style = ThemeResources.Style("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
                 Width = 24,
                 Height = 24,
@@ -123,12 +124,18 @@ public partial class InlineColorPicker : UserControl
     {
         if (_updating) return;
         string text = HexBox.Text ?? string.Empty;
-        if (text.ToUpperInvariant() != text)
+        string upper = text.ToUpperInvariant();
+        if (!string.Equals(text, upper, StringComparison.Ordinal))
         {
+            int caret = HexBox.SelectionStart;
             _updating = true;
-            HexBox.Text = text.ToUpperInvariant();
-            _updating = false;
-            return;
+            try
+            {
+                HexBox.Text = upper;
+                HexBox.SelectionStart = Math.Min(caret, upper.Length);
+            }
+            finally { _updating = false; }
+            text = upper;
         }
         if (!AppEnvironment.TryParseHexColor(text, out var rgb))
         {

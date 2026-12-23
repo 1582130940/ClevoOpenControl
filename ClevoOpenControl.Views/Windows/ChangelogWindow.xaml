@@ -9,16 +9,20 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <ScrollViewer x:Name="ChangelogViewer" Grid.Row="1"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="True"
                       PreviewKeyDown="ChangelogViewer_PreviewKeyDown">
-            <RichTextBlock x:Name="ChangelogText" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="20,2,8,12" />
+            <RichTextBlock x:Name="ChangelogText" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="20,2,8,24" />
         </ScrollViewer>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}"
-                                Appearance="Primary" Click="CloseButton_Click" />
-        </StackPanel>
+        <Border Grid.Row="2" Background="{ThemeResource ApplicationBackgroundBrush}"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+                Padding="20,10,20,14">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}"
+                                    Appearance="Primary" Click="CloseButton_Click" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

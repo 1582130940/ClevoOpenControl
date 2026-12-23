@@ -60,8 +60,19 @@ public sealed class GpuProcessRow : Grid
         PointerEntered += (_, _) => { _pointerOver = true; UpdateVisual(); };
         PointerExited += (_, _) => { _pointerOver = false; UpdateVisual(); };
         DataContextChanged += (_, e) => Attach(e.NewValue as GpuAppGroupItem);
-        Loaded += (_, _) => { Attach(DataContext as GpuAppGroupItem); UpdateVisual(); };
-        Unloaded += (_, _) => { Attach(null); _pointerOver = false; };
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            Attach(DataContext as GpuAppGroupItem);
+            UpdateVisual();
+        };
+        Unloaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            Attach(null);
+            _pointerOver = false;
+        };
         ActualThemeChanged += (_, _) => UpdateVisual();
     }
 
@@ -72,6 +83,12 @@ public sealed class GpuProcessRow : Grid
         _item = item;
         if (_item is not null) _item.PropertyChanged += OnItemPropertyChanged;
         UpdateVisual();
+    }
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (UiThread.HasAccess) UpdateVisual();
+        else UiThread.Post(UpdateVisual);
     }
 
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -123,8 +140,8 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
     public DiscreteGpuWindow()
     {
         InitializeComponent();
-        WindowHelper.Configure(this, 624, 580, 562, 0,
-            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
+        WindowHelper.Configure(this, 624, 480, 562, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         ApplyLanguage();
         _autoRefreshTimer.Tick += async (_, _) =>
         {
@@ -139,7 +156,7 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
             await RefreshInternalAsync(includeProcesses: false);
             if (!_closing) await LoadSelectedProcessesAsync();
         };
-        Closed += (_, _) => _autoRefreshTimer.Stop();
+        Closed += (_, _) => { _closing = true; _autoRefreshTimer.Stop(); };
         AppWindow.Closing += (_, args) =>
         {
             if (_busy)
@@ -151,6 +168,8 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
             _autoRefreshTimer.Stop();
         };
     }
+
+    public Visibility InfoBarVisibility(bool open) => open ? Visibility.Visible : Visibility.Collapsed;
 
     private void ApplyLanguage()
     {
@@ -433,6 +452,11 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
             foreach (var item in _groupItems) item.IsSelected = true;
             e.Handled = true;
         }
+        else if (e.Key == VirtualKey.Escape && !_busy && !_closing)
+        {
+            e.Handled = true;
+            RequestClose();
+        }
     }
 
     private static bool IsControlDown() => IsModifierDown(VirtualKey.Control);
@@ -564,5 +588,13 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
         }
     }
 
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+    private void RequestClose()
+    {
+        if (_closing || _busy) return;
+        _closing = true;
+        _autoRefreshTimer.Stop();
+        Close();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => RequestClose();
 }

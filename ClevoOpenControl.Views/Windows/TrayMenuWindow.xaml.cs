@@ -21,8 +21,8 @@ public partial class TrayMenuWindow : Window
     private const int MdtEffectiveDpi = 0;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
-    private const double MenuWidth = 253;
-    private const double MenuBaseHeight = 160;
+    private const double MenuWidth = 233;
+    private const double MenuBaseHeight = 140;
     private const double ModeRowHeight = 36;
     private const double ModeDividerHeight = 9;
 
@@ -31,7 +31,9 @@ public partial class TrayMenuWindow : Window
     private bool _placed;
     private bool _placing;
     private bool _closing;
+    private double _menuWidth = MenuWidth;
     private double _menuHeight = MenuBaseHeight;
+    private Action? _afterClose;
     private XamlRoot? _xamlRoot;
     private double _lastRasterizationScale = 1.0;
 
@@ -43,35 +45,47 @@ public partial class TrayMenuWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
         MenuContent.IsTabStop = true;
         MenuContent.PowerModeRequested += (_, mode) =>
-        {
-            if (_closing) return;
-            Close();
-            PowerModeRequested?.Invoke(this, mode);
-        };
+            CloseThen(() => PowerModeRequested?.Invoke(this, mode));
         MenuContent.ShowRequested += (_, _) =>
-        {
-            if (_closing) return;
-            Close();
-            ShowRequested?.Invoke(this, EventArgs.Empty);
-        };
+            CloseThen(() => ShowRequested?.Invoke(this, EventArgs.Empty));
         MenuContent.ExitRequested += (_, _) =>
-        {
-            if (_closing) return;
-            Close();
-            ExitRequested?.Invoke(this, EventArgs.Empty);
-        };
+            CloseThen(() => ExitRequested?.Invoke(this, EventArgs.Empty));
         Activated += OnActivated;
         AppWindow.Closing += (_, _) => _closing = true;
         Closed += (_, _) =>
         {
             if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
             _xamlRoot = null;
+            var afterClose = _afterClose;
+            _afterClose = null;
+            if (afterClose is not null)
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    try { afterClose(); }
+                    catch (Exception ex) { AppEnvironment.Log("Tray menu action failed", ex); }
+                });
         };
+    }
+
+    /// <summary>
+    /// Runs a menu action only after the popup window has actually closed, so the popup
+    /// cannot keep foreground/activation away from the main window or another dialog.
+    /// </summary>
+    private void CloseThen(Action action)
+    {
+        if (_closing) return;
+        _closing = true;
+        _afterClose = action;
+        Close();
     }
 
     private void OnActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs e)
     {
-        if (e.WindowActivationState == WindowActivationState.Deactivated && !_closing) Close();
+        if (e.WindowActivationState == WindowActivationState.Deactivated && !_closing)
+        {
+            _closing = true;
+            Close();
+        }
     }
 
     /// <summary>
@@ -87,17 +101,16 @@ public partial class TrayMenuWindow : Window
         MenuContent.Populate(AppServices.Loc, caps.Model, AppEnvironment.VersionOnly, modes);
         _anchorX = (int)Math.Round(screenX);
         _anchorY = (int)Math.Round(screenY);
-        int modeCount = modes.Distinct().Count(IsTrayMode);
-        double height = MenuBaseHeight + modeCount * ModeRowHeight + (modeCount > 0 ? ModeDividerHeight : 0);
-        _menuHeight = height;
-        WindowHelper.Resize(this, MenuWidth, height);
-        // Show hidden for a frame, position on the target monitor, then reveal to avoid flashing
-        // at the previous/default location.
-        RootGrid.Opacity = 0;
-        WindowHelper.Show(this);
-        RootGrid.UpdateLayout();
+        MenuContent.Measure(new Windows.Foundation.Size(MenuWidth, double.PositiveInfinity));
+        var desired = MenuContent.DesiredSize;
+        _menuWidth = Math.Max(MenuWidth, desired.Width > 0 ? Math.Ceiling(desired.Width) : MenuWidth);
+        _menuHeight = desired.Height > 0 ? Math.Ceiling(desired.Height) : MenuBaseHeight;
+        WindowHelper.Resize(this, _menuWidth, _menuHeight);
+        // Position both before and immediately after Show: WinUI can re-apply its stored
+        // placement during Show, so the post-show call guarantees the tray anchor frame.
         PlaceAtAnchor();
-        RootGrid.Opacity = 1;
+        WindowHelper.Show(this);
+        PlaceAtAnchor();
         MenuContent.Focus(FocusState.Programmatic);
         if (!_closing && modes.Count > 0) _ = ReadCurrentModeAsync();
     }
@@ -110,7 +123,7 @@ public partial class TrayMenuWindow : Window
         try
         {
             var mode = await Task.Run(() => AppServices.Hardware.TryGetPowerMode(out var value) ? (PowerMode?)value : null);
-            if (!_closing && Visible) MenuContent.SetCurrentMode(mode, AppServices.Loc);
+            if (!_closing && WindowHelper.IsShown(this)) MenuContent.SetCurrentMode(mode, AppServices.Loc);
         }
         catch (Exception ex) { AppEnvironment.Log("Tray mode query failed", ex); }
     }
@@ -141,8 +154,8 @@ public partial class TrayMenuWindow : Window
             IntPtr hwnd = WindowHelper.GetHwnd(this);
             if (hwnd == IntPtr.Zero) return;
 
-            double widthDip = RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : MenuWidth;
-            double heightDip = RootGrid.ActualHeight > 0 ? RootGrid.ActualHeight : _menuHeight;
+            double widthDip = _menuWidth;
+            double heightDip = _menuHeight;
 
             var anchor = new POINT { X = _anchorX, Y = _anchorY };
             IntPtr monitor = MonitorFromPoint(anchor, MonitorDefaultToNearest);
@@ -185,6 +198,7 @@ public partial class TrayMenuWindow : Window
             y = Math.Clamp(y, work.Top, maxY);
 
             SetWindowPos(hwnd, IntPtr.Zero, x, y, widthPx, heightPx, SwpNoZOrder | SwpNoActivate);
+            WindowHelper.ApplyBorderlessRegion(this);
             _placed = true;
         }
         finally
@@ -199,6 +213,7 @@ public partial class TrayMenuWindow : Window
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
+            _closing = true;
             Close();
         }
         else if (!IsModifierDown(VirtualKey.Control) && !IsModifierDown(VirtualKey.Menu) && !IsModifierDown(VirtualKey.Shift) &&

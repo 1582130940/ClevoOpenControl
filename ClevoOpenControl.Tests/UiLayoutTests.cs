@@ -209,7 +209,7 @@ internal static class UiLayoutTests
         page.PStateToggle.Click += (_, _) => ++clicks;
         page.CoreUnparkRows.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
             new RoutedEventHandler((_, _) => ++clicks));
-        PowerPage.ParkingOption Parking() => (PowerPage.ParkingOption)page.CoreUnparkRows.Items[0];
+        ParkingOption Parking() => (ParkingOption)page.CoreUnparkRows.Items[0];
         page.ApplyLanguage();
         page.CpuFeatureCard.Visibility = page.PStateRow.Visibility = page.WindowsFeaturesCard.Visibility =
             page.CoreUnparkRow.Visibility = Visibility.Visible;

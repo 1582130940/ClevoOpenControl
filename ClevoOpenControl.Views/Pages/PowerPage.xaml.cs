@@ -11,11 +11,20 @@ using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
 
+public sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status)
+{
+    public bool IsOn => Reading.Preset == true;
+    // WPF ProcessorSwitch showed the centered dash whenever an enabled switch had no
+    // preset: mixed AC/DC or a custom equal pair.
+    public bool IsMixed => Reading.Editable && Reading.Preset is null;
+}
+
 public partial class PowerPage : UserControl
 {
     private readonly DispatcherTimer _livePowerTimer;
     private readonly HashSet<TextBox> _focusedInputs = new();
     private int _generation;
+    private int _policyRequest;
     private bool _writing;
     private bool _policiesBusy;
     private bool _trendRangeInitializing;
@@ -50,7 +59,7 @@ public partial class PowerPage : UserControl
         _livePowerTimer.Tick += (_, _) =>
         {
             if (!_liveBusy && IsLoaded && Visibility == Visibility.Visible &&
-                WindowHelper.FindWindow(this) is { Visible: true } window && !WindowHelper.IsMinimized(window))
+                WindowHelper.FindWindow(this) is { } window && WindowHelper.IsShown(window) && !WindowHelper.IsMinimized(window))
                 _ = RefreshLivePowerAsync();
         };
         Loaded += (_, _) =>
@@ -83,7 +92,7 @@ public partial class PowerPage : UserControl
     public void OnNavigatedTo()
     {
         if (IsLoaded) ReloadAll();
-        PageScroll.ChangeView(null, 0d, null);
+        PageScroll.ChangeView(null, 0d, null, true);
     }
 
     private static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
@@ -169,7 +178,7 @@ public partial class PowerPage : UserControl
             _ => "Power.Write.Partial",
         }], WriteTarget(title, result.Target));
         ResultBar.IsOpen = true;
-        ResultBar.StartBringIntoView();
+        ResultBar.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         return result;
     }
 
@@ -202,9 +211,10 @@ public partial class PowerPage : UserControl
     {
         bool cpu = caps.HasCpuPower;
         bool gpu = caps.HasGpuPower && caps.HasDiscreteGpu;
-        PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || caps.HasPowerReadings);
+        bool hasChannels = cpu || gpu;
+        PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || (caps.HasPowerReadings && hasChannels));
         PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
-        LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings);
+        LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings && hasChannels);
         PkgPowerRow.Visibility = VisibleIf(cpu);
         GpuPowerRow.Visibility = VisibleIf(gpu);
         TotalPowerRow.Visibility = VisibleIf(cpu && gpu);
@@ -228,7 +238,7 @@ public partial class PowerPage : UserControl
         ResultBar.Title = AppServices.Loc["Common.PreferenceNotSaved"];
         ResultBar.Message = detail;
         ResultBar.IsOpen = true;
-        ResultBar.StartBringIntoView();
+        ResultBar.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
     }
 
     private void PowerTrendToggle_Click(object sender, RoutedEventArgs e)
@@ -517,24 +527,19 @@ public partial class PowerPage : UserControl
         return source is null ? title : $"{title} · {AppServices.Loc[source == "AC" ? "PowerModeWindows.Ac" : "PowerModeWindows.Dc"]}";
     }
 
-    public sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status)
-    {
-        public bool IsOn => Reading.Preset == true;
-        public string OffMark => Reading.Preset is null && Reading.Editable ? "—" : string.Empty;
-    }
-
     internal void ShowProcessorSwitches(ProcessorSwitchReading? state)
     {
         var loc = AppServices.Loc;
         string Status(bool known, bool mixed, bool? preset, string ac, string dc) => !known ? loc["Common.NotAvailable"]
             : mixed ? loc.Format("Power.Policy.Mixed", ac, dc)
             : loc.Format(preset.HasValue ? "Power.Policy.Both" : "Power.Policy.Custom", ac);
-        static string Range(int? min, int? max) => min == max ? $"{min}%" : $"{min}–{max}%";
+        static string Range(int? min, int? max) => min is null || max is null ? "—" : min == max ? $"{min}%" : $"{min}–{max}%";
 
         _switches = state;
         PStateToggle.IsEnabled = state?.CanChangeDynamic == true;
         SetToggle(PStateToggle, state?.DynamicPreset == true);
-        PStateToggle.OffContent = state is { CanChangeDynamic: true, DynamicPreset: null } ? "—" : string.Empty;
+        ToggleSwitchMixed.SetIsMixed(PStateToggle,
+            state is { CanChangeDynamic: true, DynamicPreset: null });
         PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true, state?.DynamicPreset,
             Range(state?.MinAc, state?.MaxAc), Range(state?.MinDc, state?.MaxDc));
         var classes = AppServices.Hardware.Capabilities.ProcessorClasses;
@@ -554,6 +559,7 @@ public partial class PowerPage : UserControl
     private async Task RefreshPoliciesAsync(IReadOnlyList<ProcessorPolicyChange>? applied = null)
     {
         int generation = _generation;
+        int request = ++_policyRequest;
         var hardware = AppServices.Hardware;
         var cap = hardware.Capabilities;
         _policiesBusy = true;
@@ -571,7 +577,7 @@ public partial class PowerPage : UserControl
                 var policies = hardware.ReadProcessorPolicies();
                 return (hagsSupported, hags, switches, policies);
             });
-            if (!Current(generation)) return;
+            if (!Current(generation) || request != _policyRequest) return;
             _hags = data.hags;
             SetToggle(HagsToggle, _hags == true);
             HagsToggle.IsEnabled = _hags.HasValue;
@@ -590,15 +596,23 @@ public partial class PowerPage : UserControl
         catch (Exception ex)
         {
             AppEnvironment.Log("Windows policy read failed", ex);
-            if (!Current(generation)) return;
+            if (!Current(generation) || request != _policyRequest) return;
             ShowPolicyEditors([], cap, null);
             ShowProcessorSwitches(null);
             SetToggle(HagsToggle, false);
             HagsToggle.IsEnabled = false;
+            bool parking = cap.HasCoreUnparkControl;
+            CoreUnparkRow.Visibility = VisibleIf(parking);
+            HagsRow.Visibility = Visibility.Collapsed;
+            WindowsFeaturesDivider.Visibility = Visibility.Collapsed;
+            WindowsFeaturesCard.Visibility = VisibleIf(parking);
+            bool available = parking || cap.HasPowerControls || cap.HasPowerReadings;
+            UnsupportedCard.Visibility = VisibleIf(!available);
+            PowerPanel.Visibility = VisibleIf(available);
         }
         finally
         {
-            if (Current(generation))
+            if (request == _policyRequest)
             {
                 _policiesBusy = false;
                 CpuFeatureCard.IsHitTestVisible = true;
@@ -742,7 +756,9 @@ public partial class PowerPage : UserControl
             GpuLimitCard.Visibility = Visibility.Collapsed;
             return;
         }
-        GpuLimitCard.Visibility = Visibility.Visible;
+        // Keep the card collapsed while the first read is in flight; only configurable
+        // dynamic-TDP hardware may reveal it.
+        if (_gpuInfo is null) GpuLimitCard.Visibility = Visibility.Collapsed;
         GpuLimitCard.IsHitTestVisible = false;
         GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = GpuDefaultButton.IsEnabled = GpuApplyButton.IsEnabled = false;
         GpuPowerLimitInfo? found = null;
@@ -752,36 +768,46 @@ public partial class PowerPage : UserControl
         ApplyGpuLimitInfo(found);
     }
 
-    // CurrentW can fall back to an enforced or default limit; it is not evidence of a driver request.
-    private static double? RequestedLimit(GpuPowerLimitInfo? info) =>
-        info?.RequestedW is double watts && double.IsFinite(watts) && watts > 0 && watts >= info.MinW && watts <= info.MaxW
-            ? watts : null;
-
     internal void ApplyGpuLimitInfo(GpuPowerLimitInfo? info)
     {
-        GpuLimitCard.IsHitTestVisible = true;
-        _gpuInfo = info;
+        _gpuInfo = info is { IsConfigurable: true } ? info : null;
         _updatingGpu = true;
         try
         {
-            bool editable = info is not null && info.MaxW - info.MinW >= 0.5;
-            GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = editable;
-            GpuDefaultButton.IsEnabled = editable && info!.DefaultW >= info.MinW && info.DefaultW <= info.MaxW;
+            if (_gpuInfo is not { } limit)
+            {
+                GpuLimitCard.Visibility = Visibility.Collapsed;
+                GpuLimitCard.IsHitTestVisible = true;
+                GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = GpuDefaultButton.IsEnabled = GpuApplyButton.IsEnabled = false;
+                GpuRequestedLimitRow.Visibility = Visibility.Collapsed;
+                GpuRequestedLimitValue.Text = string.Empty;
+                GpuCurrentLimitValue.Text = GpuMaxLimitValue.Text = GpuDefaultLimitValue.Text = string.Empty;
+                GpuLimitBox.Text = string.Empty;
+                ToolTipService.SetToolTip(GpuLimitSlider, null);
+                ToolTipService.SetToolTip(GpuLimitBox, null);
+                return;
+            }
+            GpuLimitCard.Visibility = Visibility.Visible;
+            GpuLimitCard.IsHitTestVisible = true;
+            GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = true;
+            GpuDefaultButton.IsEnabled = limit.CanReset;
             GpuApplyButton.IsEnabled = false;
-            double? requested = RequestedLimit(info);
-            GpuRequestedLimitRow.Visibility = VisibleIf(requested.HasValue);
-            GpuRequestedLimitValue.Text = requested.HasValue ? FormatWatts(requested) : string.Empty;
-            GpuCurrentLimitValue.Text = FormatWatts(info?.EnforcedW);
-            GpuDefaultLimitValue.Text = FormatWatts(info?.DefaultW);
-            string? tip = info is null ? null : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
+            double current = limit.ActiveW;
+            bool showRequested = limit.HasDistinctRequest;
+            GpuRequestedLimitRow.Visibility = VisibleIf(showRequested);
+            GpuRequestedLimitValue.Text = showRequested ? FormatWatts(limit.RequestedW) : string.Empty;
+            // The active ceiling is what the GPU enforces right now; Maximum is the
+            // highest dynamic TDP value the driver exposes.
+            GpuCurrentLimitValue.Text = FormatWatts(current);
+            GpuMaxLimitValue.Text = FormatWatts(limit.MaxW);
+            GpuDefaultLimitValue.Text = FormatWatts(limit.DefaultW);
+            string tip = $"{limit.MinW:0.##}–{limit.MaxW:0.##} W";
             ToolTipService.SetToolTip(GpuLimitSlider, tip);
             ToolTipService.SetToolTip(GpuLimitBox, tip);
-            if (info is null) { GpuLimitBox.Text = string.Empty; return; }
-            GpuLimitSlider.Minimum = info.MinW;
-            GpuLimitSlider.Maximum = info.MaxW;
-            double value = requested ?? info.CurrentW;
-            GpuLimitSlider.Value = value;
-            GpuLimitBox.Text = $"{value:0.##}";
+            GpuLimitSlider.Minimum = limit.MinW;
+            GpuLimitSlider.Maximum = limit.MaxW;
+            GpuLimitSlider.Value = current;
+            GpuLimitBox.Text = $"{current:0.##}";
         }
         finally { _updatingGpu = false; }
     }
@@ -793,14 +819,14 @@ public partial class PowerPage : UserControl
         return (double.TryParse(text, style, CultureInfo.CurrentCulture, out watts) ||
                 double.TryParse(text, style, CultureInfo.InvariantCulture, out watts)) &&
             double.IsFinite(watts) && watts is > 0 and <= 1000 && Math.Round(watts, 2) == watts &&
-            _gpuInfo is { } info && info.MaxW - info.MinW >= 0.5 && watts >= info.MinW && watts <= info.MaxW;
+            _gpuInfo is { } info && info.IsConfigurable && watts >= info.MinW && watts <= info.MaxW;
     }
 
     private void GpuLimitBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updatingGpu || GpuApplyButton is null) return;
         bool valid = TryGpuInput(out var watts);
-        GpuApplyButton.IsEnabled = valid && watts != Math.Round(RequestedLimit(_gpuInfo) ?? _gpuInfo!.CurrentW, 2);
+        GpuApplyButton.IsEnabled = valid && _gpuInfo is { } info && info.DiffersFromCurrent(watts);
         if (!valid) return;
         _updatingGpu = true;
         try { GpuLimitSlider.Value = watts; }
@@ -815,17 +841,28 @@ public partial class PowerPage : UserControl
     private async void GpuApplyButton_Click(object sender, RoutedEventArgs e)
     {
         if (_gpuInfo is not { } expected || !TryGpuInput(out var watts)) return;
+        await ApplyGpuLimitAsync(watts, expected);
+    }
+
+    private async Task ApplyGpuLimitAsync(double watts, GpuPowerLimitInfo expected)
+    {
         int request = ++_gpuRequest;
         GpuPowerLimitInfo? current = null;
         var result = await WriteAsync(() => AppServices.Hardware.ApplyGpuPowerLimit(watts, expected, out current),
             GpuLimitTitle.Text, $"{GpuLimitTitle.Text} · {watts:0.##} W", request);
-        if (result is not null && request == _gpuRequest) ApplyGpuLimitInfo(current);
+        if (result is not null && request == _gpuRequest && current is not null) ApplyGpuLimitInfo(current);
     }
 
     private void GpuDefaultButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_writing) return;
-        if (_gpuInfo is { } info) GpuLimitBox.Text = $"{info.DefaultW:0.##}";
+        // Matches the WPF card: Reset moves the draft back to the default limit; Apply
+        // commits it through the verified write path.
+        if (_writing || _gpuInfo is not { } info) return;
+        double value = Math.Clamp(info.DefaultW, info.MinW, info.MaxW);
+        if (Math.Abs(GpuLimitSlider.Value - value) >= 0.005)
+            GpuLimitSlider.Value = value;
+        else
+            GpuLimitBox.Text = $"{value:0.##}";
     }
 
     public void ApplyLanguage()
@@ -872,6 +909,7 @@ public partial class PowerPage : UserControl
         GpuLimitTitle.Text = loc["Power.GpuLimit"];
         GpuRequestedLimitLabel.Text = loc["Power.GpuRequestedLimit"];
         GpuCurrentLimitLabel.Text = loc["Power.GpuCurrentLimit"];
+        GpuMaxLimitLabel.Text = loc["Power.GpuMaxLimit"];
         GpuDefaultLimitLabel.Text = loc["Power.GpuDefaultLimit"];
         EppApplyButton.Content = MaxFreqApplyButton.Content = GpuApplyButton.Content = loc["Common.Apply"];
         GpuDefaultButton.Content = loc["Power.GpuDefault"];

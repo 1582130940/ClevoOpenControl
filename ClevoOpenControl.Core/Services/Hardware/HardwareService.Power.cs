@@ -118,6 +118,7 @@ public sealed partial class HardwareService
     // so they cannot block EC fan control while waiting for the driver.
     private readonly object _gpuLimitGate = new();
     private double? _previewGpuLimit;
+    private double? _softwareGpuLimitW;
 
     public bool TryGetGpuPowerLimit(out GpuPowerLimitInfo info)
     {
@@ -140,7 +141,18 @@ public sealed partial class HardwareService
             if (!Capabilities.HasGpuPowerLimit || !Capabilities.HasNvidiaGpu) return false;
             if (Capabilities.HasDiscreteGpu &&
                 DiscreteGpu.GetDiscretePowerState() is GpuPowerState.D3Sleep or GpuPowerState.Disabled) return false;
-            return Os.TryGetNvidiaPowerLimits(out info);
+            if (!Os.TryGetNvidiaPowerLimits(out info) || !info.IsConfigurable)
+            {
+                info = new();
+                return false;
+            }
+            // A verified software limit survives refreshes even when the driver keeps
+            // power.limit N/A and reports the default enforced ceiling.
+            if (info.RequestedW is null && _softwareGpuLimitW is double software &&
+                software >= info.MinW && software <= info.MaxW &&
+                (info.EnforcedW is null || Math.Abs(info.EnforcedW.Value - info.DefaultW) < 0.05))
+                info.RequestedW = software;
+            return true;
         }
     }
 
@@ -153,13 +165,19 @@ public sealed partial class HardwareService
                 !TryGetGpuPowerLimit(out var before)) return new(PowerWriteStatus.NotWritten);
             current = before;
             if (expected is not null && (expected.MinW != before.MinW || expected.MaxW != before.MaxW ||
-                expected.RequestedW != before.RequestedW || (before.RequestedW is null && expected.CurrentW != before.CurrentW)))
+                expected.DefaultW != before.DefaultW || expected.RequestedW != before.RequestedW ||
+                expected.EnforcedW != before.EnforcedW || Math.Abs(expected.CurrentW - before.CurrentW) >= 0.005))
                 return new(PowerWriteStatus.Stale);
             if (!PowerRulesNative.ValidateGpuPowerLimit(watts, before.MinW, before.MaxW))
                 return new(PowerWriteStatus.NotWritten);
             if (AppEnvironment.IsSafeMode) _previewGpuLimit = watts;
             bool ok = AppEnvironment.IsSafeMode || Os.SetNvidiaPowerLimit(watts);
-            current = TryGetGpuPowerLimit(out var after) ? after : null;
+            current = TryGetGpuPowerLimit(out var after) ? after : before;
+            if (ok)
+            {
+                _softwareGpuLimitW = watts;
+                if (current is not null && current.RequestedW is null) current.RequestedW = watts;
+            }
             return GpuLimitConfirmed(ok, watts, current)
                 ? new(PowerWriteStatus.Verified) : new(PowerWriteStatus.Partial, "NVIDIA");
         }
@@ -168,8 +186,7 @@ public sealed partial class HardwareService
     // nvidia-smi uses two decimal places. Never accept an unchanged request just
     // because a separate, firmware-enforced ceiling happens to match the input.
     internal static bool GpuLimitConfirmed(bool accepted, double watts, GpuPowerLimitInfo? current) =>
-        accepted && (current?.RequestedW ?? current?.EnforcedW) is double reported &&
-        Math.Abs(reported - watts) < 0.005;
+        accepted && current?.Confirms(watts) == true;
 
     // ---------------------------------------------------------------------
     // GPU switch (package 21 read / 22 write)

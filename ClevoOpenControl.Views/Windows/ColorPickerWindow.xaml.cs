@@ -1,9 +1,11 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
+using Windows.System;
 using Windows.UI;
 
 namespace ClevoOpenControl.Views;
@@ -26,13 +28,14 @@ public partial class ColorPickerWindow : Window, IDialogResult
     {
         InitializeComponent();
         WindowHelper.Configure(this, 520, 460, 0, 0,
-            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         SelectedRgb = initialRgb & 0xFFFFFF;
         ApplyTexts();
         BuildPresets();
         LoadColor(SelectedRgb);
         Spectrum.ColorChanged += (_, _) => SyncFromSpectrum();
         HueBar.ValueChanged += (_, _) => SyncFromHue();
+        WindowHelper.FitHeightToContent(this, RootGrid, minHeight: 320);
     }
 
     public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
@@ -200,6 +203,20 @@ public partial class ColorPickerWindow : Window, IDialogResult
         PreviewSwatch.Background = new SolidColorBrush(RgbColor(SelectedRgb));
         RgbText.Text = $"R {ColorUtils.R(SelectedRgb)}   G {ColorUtils.G(SelectedRgb)}   B {ColorUtils.B(SelectedRgb)}";
         SetHexValidity(true);
+    }
+
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CancelButton_Click(sender, new RoutedEventArgs());
+        }
+        else if (e.Key == VirtualKey.Enter && OkButton.IsEnabled)
+        {
+            e.Handled = true;
+            OkButton_Click(sender, new RoutedEventArgs());
+        }
     }
 
     private void OkButton_Click(object sender, RoutedEventArgs e)

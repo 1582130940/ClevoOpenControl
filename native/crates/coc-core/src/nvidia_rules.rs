@@ -117,34 +117,34 @@ pub fn parse_telemetry_csv(output: &str, fields: i32) -> Option<NvidiaTelemetry>
     Some(telemetry)
 }
 
+impl GpuPowerLimit {
+    pub fn is_configurable(&self) -> bool {
+        self.max_w - self.min_w >= 0.5
+    }
+}
+
 pub fn build_gpu_power_limit(
-    current: Option<f64>,
     min: Option<f64>,
     max: Option<f64>,
     def: Option<f64>,
     requested: Option<f64>,
     enforced: Option<f64>,
 ) -> Option<GpuPowerLimit> {
-    let current = current?;
     let min = min?;
     let max = max?;
-    if max <= 0.0 || min < 0.0 || min > max {
+    if !min.is_finite() || !max.is_finite() || max <= 0.0 || min < 0.0 || min > max {
         return None;
     }
-    if current < min - 0.5 || current > max + 0.5 {
-        return None;
-    }
-    let default_w = match def {
-        Some(d) if d >= min && d <= max => d,
-        _ => current,
-    };
-    let requested_w = requested.filter(|&r| r >= min && r <= max);
-    let enforced_w = enforced.filter(|&e| e >= min && e <= max);
+    let valid = |v: Option<f64>| v.filter(|x| x.is_finite() && *x >= min - 0.5 && *x <= max + 0.5);
+    let requested_w = valid(requested);
+    let enforced_w = valid(enforced);
+    let default_filtered = valid(def);
+    let current_w = enforced_w.or(requested_w).or(default_filtered)?;
     Some(GpuPowerLimit {
-        current_w: current,
+        current_w,
         min_w: min,
         max_w: max,
-        default_w,
+        default_w: default_filtered.unwrap_or(current_w),
         requested_w,
         enforced_w,
     })
@@ -184,14 +184,7 @@ pub fn parse_power_csv(output: &str, modern: bool) -> Option<GpuPowerLimit> {
             parse_double_or_null(parts[2]),
         )
     };
-    build_gpu_power_limit(
-        enforced.or(requested).or(def),
-        min,
-        max,
-        def,
-        requested,
-        enforced,
-    )
+    build_gpu_power_limit(min, max, def, requested, enforced)
 }
 
 /// Parses `nvidia-smi -q -d POWER` output, reading only the "GPU Power Readings" block.
@@ -240,7 +233,7 @@ pub fn parse_power_details(output: &str) -> Option<GpuPowerLimit> {
             max = value;
         }
     }
-    build_gpu_power_limit(current.or(requested).or(def), min, max, def, requested, current)
+    build_gpu_power_limit(min, max, def, requested, current)
 }
 
 #[cfg(test)]
@@ -282,10 +275,35 @@ mod tests {
         assert_eq!(limit.requested_w, Some(150.0));
         assert_eq!(limit.enforced_w, Some(175.0));
         assert_eq!(limit.default_w, 150.0);
+        assert!(limit.is_configurable());
+
+        let external = "175.00, 175.00, 150.00, 5.00, 175.00";
+        let limit = parse_power_csv(external, true).unwrap();
+        assert_eq!(limit.current_w, 175.0);
+        assert_eq!(limit.requested_w, Some(175.0));
+        assert_eq!(limit.enforced_w, Some(175.0));
+
+        let unset = "N/A, 150.00, 150.00, 5.00, 175.00";
+        let limit = parse_power_csv(unset, true).unwrap();
+        assert_eq!(limit.current_w, 150.0);
+        assert_eq!(limit.requested_w, None);
+        assert_eq!(limit.enforced_w, Some(150.0));
+
         let legacy = "N/A, 5.00, 175.00, 150.00";
         let limit = parse_power_csv(legacy, false).unwrap();
         assert_eq!(limit.current_w, 150.0);
         assert_eq!(limit.requested_w, None);
+
+        let locked = "150.00, 150.00, 150.00, 150.00, 150.00";
+        let limit = parse_power_csv(locked, true).unwrap();
+        assert_eq!(limit.current_w, 150.0);
+        assert!(!limit.is_configurable());
+
+        let bad_enforced = "150.00, 0.00, 150.00, 5.00, 175.00";
+        let limit = parse_power_csv(bad_enforced, true).unwrap();
+        assert_eq!(limit.current_w, 150.0);
+        assert_eq!(limit.requested_w, Some(150.0));
+        assert_eq!(limit.enforced_w, None);
 
         let details = "\
 GPU Power Readings
@@ -304,6 +322,19 @@ Power Samples
         assert_eq!(limit.default_w, 150.0);
         assert_eq!(limit.min_w, 5.0);
         assert_eq!(limit.max_w, 175.0);
+
+        let details = "\
+GPU Power Readings
+    Current Power Limit         : 175.00 W
+    Requested Power Limit       : 150.00 W
+    Default Power Limit         : 150.00 W
+    Min Power Limit             : 5.00 W
+    Max Power Limit             : 175.00 W
+";
+        let limit = parse_power_details(details).unwrap();
+        assert_eq!(limit.current_w, 175.0);
+        assert_eq!(limit.requested_w, Some(150.0));
+        assert_eq!(limit.enforced_w, Some(175.0));
     }
 
     #[test]

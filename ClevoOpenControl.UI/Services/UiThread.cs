@@ -24,7 +24,8 @@ public static class UiThread
     public static void Post(Action action)
     {
         var dispatcher = Dispatcher;
-        if (dispatcher is null || dispatcher.HasThreadAccess)
+        if (dispatcher is null) return;
+        if (dispatcher.HasThreadAccess)
         {
             action();
             return;

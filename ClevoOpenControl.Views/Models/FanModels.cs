@@ -19,7 +19,7 @@ public sealed class FanPointRow : ObservableObject
     public int Temperature
     {
         get => _temperature;
-        set { if (SetProperty(ref _temperature, Math.Clamp(value, 0, 120))) Changed?.Invoke(this, EventArgs.Empty); }
+        set { if (SetProperty(ref _temperature, Math.Clamp(value, 0, FanCurve.MaxTemperatureC))) Changed?.Invoke(this, EventArgs.Empty); }
     }
     public int Duty
     {

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -62,6 +63,7 @@ public partial class MainWindow : Window, IShellWindow
     }
 
     private string _currentTag = "dashboard";
+    private readonly HashSet<FrameworkElement> _pendingLanguagePages = new();
     private bool _initialized;
     private bool _reallyClose;
     private readonly DispatcherTimer _ccWatchTimer;
@@ -70,18 +72,16 @@ public partial class MainWindow : Window, IShellWindow
     private string _updateTitle = string.Empty;
     private string _updateUrl = AppEnvironment.ReleaseUrl;
 
-    private bool _initialCentered;
     private bool _placementRestored;
+    public bool IsClosed { get; private set; }
     private bool _lastMaximized;
     private bool _fittedOnLoad;
     private Size? _autoFitSize;
-    private double _preferredHeight = 936;
+    private double _preferredHeight = 720;
     private double _minWidth = 1061;
     private double _minHeight = 582;
-    private long _lastTitleClickTicks;
-    private Point _lastTitlePoint;
     private const double DefaultWidth = 1123;
-    private const double DefaultHeight = 936;
+    private const double DefaultHeight = 720;
     private const double TitleBarHeight = 48;
     private const double MinimumContentHeight = 582;
 
@@ -90,7 +90,8 @@ public partial class MainWindow : Window, IShellWindow
         InitializeComponent();
         PageHost.IsTabStop = false;
         WindowHelper.Configure(this, DefaultWidth, DefaultHeight, 1061, 582,
-            resizable: true, showInTaskbar: true, showMinimize: true, center: true, backdrop: true, border: true);
+            resizable: true, showInTaskbar: true, showMinimize: true, center: true, backdrop: true, border: true,
+            titleBar: AppTitleBar);
         var workArea = WindowHelper.GetWorkArea(this);
         double maxWidth = Math.Max(640, workArea.Width - 24);
         double maxHeight = Math.Max(480, workArea.Height - 24);
@@ -102,23 +103,17 @@ public partial class MainWindow : Window, IShellWindow
 
         _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _ccWatchTimer.Tick += (_, _) => RefreshCcWarningState();
-        RootGrid.Loaded += (_, _) =>
-        {
-            if (!_fittedOnLoad)
-            {
-                _fittedOnLoad = true;
-                ApplyPreferredHeight(force: true);
-            }
-            if (_initialCentered) return;
-            _initialCentered = true;
-            CenterOnCurrentMonitor();
-        };
         Closed += (_, _) =>
         {
+            IsClosed = true;
             _ccWatchTimer.Stop();
             LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
             SystemEventService.SessionEnding -= OnSessionEnding;
-            AppWindow.Changed -= OnAppWindowChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            try { AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged; } catch { }
+            try { AppServices.Telemetry.Updated -= OnTelemetryUpdated; } catch { }
+            try { AppWindow.Changed -= OnAppWindowChanged; } catch { }
+            try { AppWindow.Closing -= OnAppWindowClosing; } catch { }
         };
         try
         {
@@ -128,9 +123,11 @@ public partial class MainWindow : Window, IShellWindow
         catch { }
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnAppWindowClosing;
-        ThemeService.ThemeApplied += (_, _) => UpdateThemeVisuals();
+        ThemeService.ThemeApplied += OnThemeApplied;
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => UpdateThemeVisuals();
 
     private void OnLanguageChanged(object? sender, EventArgs e) => ApplyLanguage();
 
@@ -141,22 +138,36 @@ public partial class MainWindow : Window, IShellWindow
     {
         if (!args.DidVisibilityChange && !args.DidPresenterChange) return;
         if (!WindowHelper.IsMinimized(this)) _lastMaximized = WindowHelper.IsMaximized(this);
-        UpdateWindowStateVisuals();
         UpdateCcWatchTimer();
     }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (_reallyClose) return;
+        args.Cancel = true;
+        // Defer until the closing event has returned before hiding or exiting.
+        DispatcherQueue.TryEnqueue(RequestClose);
+    }
+
+    /// <summary>
+    /// Handles the caption close button and system close requests alike. Window.Close() does
+    /// not raise AppWindow.Closing, so the caption button must call this explicitly.
+    /// </summary>
+    private void RequestClose()
+    {
+        if (IsClosed) return;
+        if (_reallyClose)
+        {
+            Close();
+            return;
+        }
         if (AppServices.Settings.Current.CloseToTray)
         {
-            args.Cancel = true;
             WindowHelper.Hide(this);
             AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
             return;
         }
-        args.Cancel = true;
-        UiThread.Post(() => (Application.Current as App)?.RequestExit());
+        (Application.Current as App)?.RequestExit();
     }
 
     public void Initialize()
@@ -165,7 +176,6 @@ public partial class MainWindow : Window, IShellWindow
         _initialized = true;
         ApplyCapabilities();
         ApplyLanguage();
-        UpdateWindowStateVisuals();
         TitleVersion.Text = AppEnvironment.VersionDisplay;
         Title = AppEnvironment.AppName;
         ThemeService.Apply(AppServices.Settings.Current.Theme, this);
@@ -178,7 +188,6 @@ public partial class MainWindow : Window, IShellWindow
         Closed += (_, _) => AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
         var snapshot = AppServices.Telemetry.Current;
         Dashboard.UpdateTelemetry(snapshot);
-        _awaitingTelemetryFit = !HasUsageReading(snapshot);
         NavList.SelectedItem = NavDashboard;
         if (PageHost.Content is null) Navigate("dashboard");
     }
@@ -206,15 +215,15 @@ public partial class MainWindow : Window, IShellWindow
 
     private void ApplyLanguage()
     {
-        _autoFitSize = null;
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
         UpdateModelDisplay(caps.Model);
-        TitleAppName.Text = loc["App.Name"];
+        AppTitleBar.Title = loc["App.Name"];
         TitleAltName.Text = loc["Title.AltName"];
         TitleVersion.Text = AppEnvironment.VersionDisplay;
         Title = AppEnvironment.AppName;
         ToolTipService.SetToolTip(CcWarningButton, loc["CcWarning.Tip"]);
+        AutomationProperties.SetName(CcWarningButton, loc["CcWarning.Tip"]);
         UpdateThemeVisuals();
         NavDashboardText.Text = loc["Nav.Dashboard"];
         NavCoolingText.Text = loc["Nav.Cooling"];
@@ -234,17 +243,51 @@ public partial class MainWindow : Window, IShellWindow
         ToolTipService.SetToolTip(NavMisc, loc["Nav.Misc"]);
         ToolTipService.SetToolTip(NavSettings, loc["Nav.Settings"]);
         ToolTipService.SetToolTip(NavAbout, loc["Nav.About"]);
-        UpdateWindowStateVisuals();
-        _dashboardPage?.ApplyLanguage();
-        _coolingPage?.ApplyLanguage();
-        _powerPage?.ApplyLanguage();
-        _lightingPage?.ApplyLanguage();
-        _temperaturePage?.ApplyLanguage();
-        _batteryPage?.ApplyLanguage();
-        _miscPage?.ApplyLanguage();
-        _settingsPage?.ApplyLanguage();
-        _aboutPage?.ApplyLanguage();
+        AutomationProperties.SetName(NavDashboard, loc["Nav.Dashboard"]);
+        AutomationProperties.SetName(NavCooling, loc["Nav.Cooling"]);
+        AutomationProperties.SetName(NavPower, loc["Nav.Power"]);
+        AutomationProperties.SetName(NavLighting, loc["Nav.Lighting"]);
+        AutomationProperties.SetName(NavTemperature, loc["Nav.Temperature"]);
+        AutomationProperties.SetName(NavBattery, loc["Nav.Battery"]);
+        AutomationProperties.SetName(NavMisc, loc["Nav.Misc"]);
+        AutomationProperties.SetName(NavSettings, loc["Nav.Settings"]);
+        AutomationProperties.SetName(NavAbout, loc["Nav.About"]);
+        // Refresh only the visible page during a live language switch. Hidden pages can
+        // re-read hardware or rebuild charts in ApplyLanguage; doing that for every cached
+        // page blocked the UI thread long enough to show a busy cursor when the language
+        // dropdown closed. They are updated when next navigated to.
+        var visiblePage = PageHost.Content as FrameworkElement;
+        foreach (var page in new FrameworkElement?[]
+                 {
+                     _dashboardPage, _coolingPage, _powerPage, _lightingPage,
+                     _temperaturePage, _batteryPage, _miscPage, _settingsPage, _aboutPage,
+                 })
+        {
+            if (page is null) continue;
+            if (ReferenceEquals(page, visiblePage)) _pendingLanguagePages.Remove(page);
+            else _pendingLanguagePages.Add(page);
+        }
+        ApplyPageLanguage(visiblePage);
+        if (visiblePage is not null) _pendingLanguagePages.Remove(visiblePage);
+        if (_initialized && visiblePage is DashboardPage && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this))
+            DispatcherQueue.TryEnqueue(() => ApplyPreferredHeight(force: true));
         RefreshUpdateBannerText();
+    }
+
+    private static void ApplyPageLanguage(FrameworkElement? page)
+    {
+        switch (page)
+        {
+            case DashboardPage p: p.ApplyLanguage(); break;
+            case CoolingPage p: p.ApplyLanguage(); break;
+            case PowerPage p: p.ApplyLanguage(); break;
+            case LightingPage p: p.ApplyLanguage(); break;
+            case TemperaturePage p: p.ApplyLanguage(); break;
+            case BatteryPage p: p.ApplyLanguage(); break;
+            case MiscPage p: p.ApplyLanguage(); break;
+            case SettingsPage p: p.ApplyLanguage(); break;
+            case AboutPage p: p.ApplyLanguage(); break;
+        }
     }
 
     /// <summary>Shows the non-modal update banner above the current page.</summary>
@@ -306,51 +349,23 @@ public partial class MainWindow : Window, IShellWindow
         ToolTipService.SetToolTip(ModelPill, known ? $"{loc["SysInfo.Tooltip"]} · {model}" : loc["SysInfo.Tooltip"]);
     }
 
-    private void ModelPill_Click(object sender, RoutedEventArgs e)
+    private SystemInfoWindow? _systemInfoWindow;
+
+    private async void ModelPill_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            new SystemInfoWindow().ShowForOwner(this);
+            if (_systemInfoWindow is { IsClosed: false } existing)
+            {
+                try { if (WindowHelper.IsShown(existing)) existing.Activate(); } catch { }
+                return;
+            }
+            var dialog = new SystemInfoWindow();
+            _systemInfoWindow = dialog;
+            dialog.Closed += (_, _) => { if (ReferenceEquals(_systemInfoWindow, dialog)) _systemInfoWindow = null; };
+            await dialog.ShowForOwnerAsync(this);
         }
         catch (Exception ex) { AppEnvironment.Log("System info window failed", ex); }
-    }
-
-    private void TitleBarHost_PointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
-        var point = e.GetCurrentPoint(TitleBarHost);
-        if (!point.Properties.IsLeftButtonPressed) return;
-        long now = Environment.TickCount64;
-        bool doubleClick = now - _lastTitleClickTicks < 400 &&
-                           Math.Abs(point.Position.X - _lastTitlePoint.X) < 6 &&
-                           Math.Abs(point.Position.Y - _lastTitlePoint.Y) < 6;
-        _lastTitleClickTicks = doubleClick ? 0 : now;
-        _lastTitlePoint = point.Position;
-        if (doubleClick)
-        {
-            e.Handled = true;
-            WindowHelper.ToggleMaximize(this);
-            return;
-        }
-        e.Handled = true;
-        WindowHelper.DragMove(this);
-    }
-
-    private void TitleBarHost_RightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
-        e.Handled = true;
-        WindowHelper.ShowSystemMenu(this);
-    }
-
-    private static bool IsInsideButton(DependencyObject? node)
-    {
-        while (node is not null)
-        {
-            if (node is ButtonBase) return true;
-            node = VisualTreeHelper.GetParent(node);
-        }
-        return false;
     }
 
     // -----------------------------------------------------------------
@@ -392,7 +407,9 @@ public partial class MainWindow : Window, IShellWindow
             ThemePreference.Light => loc["Settings.Theme.Light"],
             _ => loc["Settings.Theme.System"],
         };
-        ToolTipService.SetToolTip(ThemeButton, string.Format(loc["Theme.SwitchTooltip"], label));
+        string tip = string.Format(loc["Theme.SwitchTooltip"], label);
+        ToolTipService.SetToolTip(ThemeButton, tip);
+        AutomationProperties.SetName(ThemeButton, tip);
     }
 
     private bool _ccWatchRunning;
@@ -400,7 +417,7 @@ public partial class MainWindow : Window, IShellWindow
     private void UpdateCcWatchTimer()
     {
         if (AppEnvironment.IsSafeMode) { _ccWatchTimer.Stop(); return; }
-        bool visible = Visible && !WindowHelper.IsMinimized(this);
+        bool visible = !IsClosed && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this);
         if (visible)
         {
             if (!_ccWatchTimer.IsEnabled) _ccWatchTimer.Start();
@@ -448,22 +465,6 @@ public partial class MainWindow : Window, IShellWindow
         else Navigate("settings");
     }
 
-    private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowHelper.Minimize(this);
-
-    private void MaximizeButton_Click(object sender, RoutedEventArgs e) => WindowHelper.ToggleMaximize(this);
-
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
-
-    private void UpdateWindowStateVisuals()
-    {
-        bool maximized = WindowHelper.IsMaximized(this);
-        MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
-        var loc = AppServices.Loc;
-        ToolTipService.SetToolTip(MinimizeButton, loc["Window.Minimize"]);
-        ToolTipService.SetToolTip(MaximizeButton, maximized ? loc["Window.Restore"] : loc["Window.Maximize"]);
-        ToolTipService.SetToolTip(CloseButton, loc["Window.Close"]);
-    }
-
     // -----------------------------------------------------------------
     // Sidebar navigation
     // -----------------------------------------------------------------
@@ -488,6 +489,9 @@ public partial class MainWindow : Window, IShellWindow
             _ => Dashboard,
         };
         PageHost.Content = page;
+        if (page.FindName("PageScroll") is ScrollViewer pageScroll)
+            pageScroll.ChangeView(null, 0d, null, true);
+        if (_pendingLanguagePages.Remove(page)) ApplyPageLanguage(page);
         switch (page)
         {
             case DashboardPage p: p.OnNavigatedTo(); break;
@@ -504,22 +508,13 @@ public partial class MainWindow : Window, IShellWindow
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
     }
 
-    private bool _awaitingTelemetryFit;
-
-    private static bool HasUsageReading(TelemetrySnapshot snapshot) =>
-        snapshot.CpuUsagePercent is not null || snapshot.MemoryUsagePercent is not null;
-
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
         UiThread.Post(() =>
         {
-            bool firstReading = _awaitingTelemetryFit && HasUsageReading(snapshot);
-            if (firstReading) _awaitingTelemetryFit = false;
-
             if (ReferenceEquals(PageHost.Content, _dashboardPage))
             {
                 _dashboardPage?.UpdateTelemetry(snapshot);
-                if (firstReading) RefreshContentHeight();
             }
             else if (ReferenceEquals(PageHost.Content, _coolingPage))
             {
@@ -534,6 +529,7 @@ public partial class MainWindow : Window, IShellWindow
 
     public void ShowFromTray(bool resetPlacement = false)
     {
+        if (IsClosed) return;
         if (!_initialized) Initialize();
         bool reset = resetPlacement || !_placementRestored;
         if (reset)
@@ -544,7 +540,6 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.Show(this);
         if (!reset)
             WindowHelper.SetMaximized(this, _lastMaximized);
-        Activate();
     }
 
     /// <summary>Restores the default window size and centers it on the current monitor.</summary>
@@ -561,11 +556,13 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.SetMinSize(this, _minWidth, _minHeight);
         double width = Math.Clamp(DefaultWidth, _minWidth, maxWidth);
         WindowHelper.Resize(this, width, Math.Min(_preferredHeight, maxHeight));
+        _fittedOnLoad = true;
         ApplyPreferredHeight(force: true);
         double height = Math.Clamp(_preferredHeight, _minHeight, maxHeight);
         WindowHelper.Resize(this, width, height);
+        _autoFitSize = new Size(width, height);
         WindowHelper.CenterOnScreen(this, null, width, height);
-        if (Visible) CenterOnCurrentMonitor();
+        if (WindowHelper.IsShown(this)) CenterOnCurrentMonitor();
     }
 
     // -----------------------------------------------------------------
@@ -579,7 +576,17 @@ public partial class MainWindow : Window, IShellWindow
         {
             double pageHeight = _dashboardPage is null ? double.NaN : _dashboardPage.MeasureNaturalHeight(pageWidth);
             if (double.IsFinite(pageHeight) && pageHeight >= 120)
-                return Math.Ceiling(TitleBarHeight + pageHeight);
+            {
+                double bannerHeight = 0;
+                if (UpdateBanner is { Visibility: Visibility.Visible })
+                {
+                    UpdateBanner.InvalidateMeasure();
+                    UpdateBanner.Measure(new Size(Math.Max(200, windowWidth - sidebar), double.PositiveInfinity));
+                    bannerHeight = UpdateBanner.DesiredSize.Height;
+                    UpdateBanner.InvalidateMeasure();
+                }
+                return Math.Ceiling(TitleBarHeight + bannerHeight + pageHeight);
+            }
         }
         catch { }
         return _preferredHeight;

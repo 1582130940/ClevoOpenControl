@@ -318,7 +318,7 @@ public sealed class GpuSwitchInfo
 
 public sealed class GpuPowerLimitInfo
 {
-    /// <summary>Effective ceiling: enforced limit when reported, otherwise the requested limit.</summary>
+    /// <summary>Active ceiling: enforced limit when reported, otherwise the requested or default limit.</summary>
     public double CurrentW { get; set; }
     public double MinW { get; set; }
     public double MaxW { get; set; }
@@ -327,6 +327,48 @@ public sealed class GpuPowerLimitInfo
     public double? RequestedW { get; set; }
     /// <summary>Power-management ceiling reported by the driver (enforced.power.limit / Current Power Limit).</summary>
     public double? EnforcedW { get; set; }
+    /// <summary>True when the NVIDIA driver exposes a software-writable board power limit.</summary>
+    public bool SupportsSoftwareLimit { get; set; } = true;
+
+    /// <summary>Dynamic TDP is configurable only when the driver exposes a writable limit interface and range.</summary>
+    public bool IsConfigurable => SupportsSoftwareLimit && double.IsFinite(MinW) && double.IsFinite(MaxW) &&
+        MinW >= 0 && MaxW > 0 && MaxW - MinW >= 0.5;
+
+    /// <summary>
+    /// The active power ceiling shown to the user. An enforced limit that differs from the
+    /// default (for example a Dynamic Boost ceiling) wins; otherwise a software request is
+    /// used; when the driver reports no request (N/A) and the GPU exposes headroom above the
+    /// default, the maximum dynamic TGP is the current ceiling.
+    /// </summary>
+    public double ActiveW
+    {
+        get
+        {
+            if (!IsConfigurable) return CurrentW;
+            if (EnforcedW is double enforced && double.IsFinite(enforced) &&
+                enforced >= MinW && enforced <= MaxW && Math.Abs(enforced - DefaultW) >= 0.05)
+                return enforced;
+            if (RequestedW is double requested && double.IsFinite(requested) &&
+                requested >= MinW && requested <= MaxW)
+                return requested;
+            if (MaxW > DefaultW && DefaultW >= MinW && DefaultW <= MaxW)
+                return MaxW;
+            return Math.Clamp(CurrentW, MinW, MaxW);
+        }
+    }
+
+    public bool HasDistinctRequest => IsConfigurable && RequestedW is double requested &&
+        double.IsFinite(requested) && requested >= MinW && requested <= MaxW &&
+        Math.Abs(requested - ActiveW) >= 0.05;
+
+    public bool DiffersFromCurrent(double watts) => Math.Abs(watts - ActiveW) >= 0.005;
+
+    public bool CanReset => IsConfigurable && DefaultW >= MinW && DefaultW <= MaxW &&
+        Math.Abs(DefaultW - ActiveW) >= 0.005;
+
+    /// <summary>nvidia-smi reports two decimals; prefer the software request over an unrelated enforced ceiling.</summary>
+    public bool Confirms(double watts) => (RequestedW ?? EnforcedW) is double reported &&
+        double.IsFinite(reported) && Math.Abs(reported - watts) < 0.005;
 }
 
 public sealed class KeyboardState

@@ -133,8 +133,9 @@ interface details in the screenshots may predate the current release; the curren
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
   1–330 W with PL1 ≤ PL2. Enter a supported PL1 time in seconds (for example, `96`) or leave it blank to keep
   the saved time. Hover over the input for accepted values. Gray hints are not saved. PL2 time and the PL4
-  peak limit in watts are read-only. NVIDIA's requested limit appears only when the driver reports it;
-  it can differ from the enforced limit.
+  peak limit in watts are read-only. The GPU power-limit card shows the active current limit, the maximum
+  writable limit and the default limit; the NVIDIA software request appears only when it differs from the current
+  limit. It is hidden when the driver does not expose a software-writable power-limit interface or range.
   Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
   On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
@@ -155,8 +156,8 @@ interface details in the screenshots may predate the current release; the curren
   use DCHU command 103 with a `CLEVO_GET` WMI fallback. Modern four- to six-zone keyboards use package 44.
   Per-key RGB and the light bar each require a matching HID device and can be reset separately. The RGB idle timer
   appears only with a valid cached switch and duration. This indicates compatibility, not a live timer reading.
-  Per-key effects include Blink, Key ripple and FadeInOut. Previews reflect the selected settings
-  and respect Windows animation settings. The inline color picker provides a color field, hue strip, 16-color palette
+  Per-key effects include Blink, Key ripple and FadeInOut. Previews show a static snapshot of
+  the selected settings without running UI-thread animation loops. The inline color picker provides a color field, hue strip, 16-color palette
   and R/G/B/HEX inputs. It stays visible but disabled when the effect does not support color editing.
   Switching back to Custom restores the previous color. Per-key row
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /

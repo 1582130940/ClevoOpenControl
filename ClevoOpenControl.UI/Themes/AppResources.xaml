@@ -6,6 +6,30 @@
         <ResourceDictionary Source="ms-appx:///Themes/SharedResources.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+            <Color x:Key="GlyphButtonBackgroundPointerOverColor">#24FFFFFF</Color>
+            <Color x:Key="GlyphButtonBackgroundPressedColor">#38FFFFFF</Color>
+            <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FF383838" />
+            <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FF252525" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="GlyphButtonBackgroundPointerOverColor">#24FFFFFF</Color>
+            <Color x:Key="GlyphButtonBackgroundPressedColor">#38FFFFFF</Color>
+            <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FF383838" />
+            <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FF252525" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="GlyphButtonBackgroundPointerOverColor">#1A000000</Color>
+            <Color x:Key="GlyphButtonBackgroundPressedColor">#2E000000</Color>
+            <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FFE9E9E9" />
+            <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FFDFDFDF" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
     <themes:BoolToVisibilityConverter x:Key="BoolToVis" />
     <themes:BoolToVisibilityConverter x:Key="InvBoolToVis" Invert="True" />
 
@@ -13,6 +37,9 @@
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="28" />
         <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -32,7 +59,7 @@
         <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
     </Style>
 
-    <Style x:Key="SwatchButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Style x:Key="SwatchButtonStyle" TargetType="Button">
         <Setter Property="Width" Value="24" />
         <Setter Property="Height" Value="24" />
         <Setter Property="MinWidth" Value="0" />
@@ -41,6 +68,36 @@
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent" Control.IsTemplateFocusTarget="True">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Swatch.Opacity" Value="0.85" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Swatch.Opacity" Value="0.7" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Swatch"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="SelectionCardStyle" TargetType="RadioButton">
@@ -52,13 +109,17 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
         <Setter Property="Padding" Value="10,8" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Grid>
-                        <Border x:Name="Root"
+                        <Border x:Name="Root" Control.IsTemplateFocusTarget="True"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
@@ -67,7 +128,12 @@
                             <ContentPresenter HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                               Content="{TemplateBinding Content}"
-                                              ContentTemplate="{TemplateBinding ContentTemplate}" />
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
+                                              FontFamily="{TemplateBinding FontFamily}"
+                                              FontSize="{TemplateBinding FontSize}"
+                                              FontWeight="{TemplateBinding FontWeight}"
+                                              Foreground="{TemplateBinding Foreground}" />
                         </Border>
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CommonStates">
@@ -119,17 +185,91 @@
         <Setter Property="FontSize" Value="10" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,3,0,0" />
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <Style x:Key="NavItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource DefaultListBoxItemStyle}">
+    <Style x:Key="NavItemStyle" TargetType="ListBoxItem">
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="52" />
-        <Setter Property="Padding" Value="4,6" />
+        <Setter Property="Padding" Value="4,7" />
         <Setter Property="Margin" Value="0,2,0,2" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid Background="Transparent">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemPointerOverBackgroundBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemPressedBackgroundBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Selected">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemSelectedBackgroundBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        <Setter Target="Indicator.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="SelectedUnfocused">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemSelectedBackgroundBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        <Setter Target="Indicator.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="SelectedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemPointerOverBackgroundBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        <Setter Target="Indicator.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="SelectedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource NavItemPressedBackgroundBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                        <Setter Target="Indicator.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                                Control.IsTemplateFocusTarget="True"
+                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
+                            <Grid>
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
+                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                <Border x:Name="Indicator" Width="3" Height="26" CornerRadius="2"
+                                        Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="NavListStyle" TargetType="ListBox">
@@ -142,20 +282,23 @@
 
     <Style x:Key="SidebarToggleStyle" TargetType="Button" BasedOn="{StaticResource ThemeGlyphButtonStyle}" />
 
-    <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+    <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource AppTextBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="Width" Value="{StaticResource NumericFieldWidth}" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
         <Setter Property="Height" Value="{StaticResource ControlHeight}" />
-        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="TextAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="HorizontalContentAlignment" Value="Right" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="AppCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="24" />
     </Style>
 

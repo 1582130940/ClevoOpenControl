@@ -1,3 +1,10 @@
+## 0.0.6.1
+- Fixed startup, packaging and page loading issues after the WinUI 3 migration.
+- Restored the original window sizing, control styling, navigation, spacing and theme switching.
+- Fixed title bars, tray menus, dialogs, dropdowns and system-information layout.
+- Fixed OSD sizing, positioning, opacity and borders.
+- Fixed GPU power-limit capability detection, lighting previews, sliders and fan curves.
+
 ## 0.0.6.0
 - Migrated the UI from WPF to WinUI 3 while preserving existing features and localization.
 - Slimmed down installer components.

@@ -1,4 +1,4 @@
-<Window x:Class="ClevoOpenControl.MainWindow"
+﻿<Window x:Class="ClevoOpenControl.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
@@ -9,52 +9,45 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Custom title bar: app name/version, clickable DMI model, caption buttons. -->
-        <Grid x:Name="TitleBarHost" Grid.Row="0" Background="Transparent"
-              PointerPressed="TitleBarHost_PointerPressed"
-              RightTapped="TitleBarHost_RightTapped">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="ms-appx:///Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
-                <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="12"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           VerticalAlignment="Center" Margin="8,0,0,0" />
-            </StackPanel>
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
-                        Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
-                        Click="CcWarningButton_Click" />
-                <Button x:Name="ModelPill" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center"
-                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                        CornerRadius="{ThemeResource ControlCornerRadius}"
-                        Click="ModelPill_Click">
-                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
-                </Button>
-                <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
-                        Click="ThemeButton_Click" />
-            </StackPanel>
-
-            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
-                <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE921;"
-                        Click="MinimizeButton_Click" />
-                <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButtonStyle}" Content="&#xE922;"
-                        Click="MaximizeButton_Click" />
-                <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
-                        Click="CloseButton_Click" />
-            </StackPanel>
-        </Grid>
+        <TitleBar x:Name="AppTitleBar" Grid.Row="0" Title="Clevo Open Control">
+            <TitleBar.Resources>
+                <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+                <VerticalAlignment x:Key="TitleBarContentVerticalAlignment">Center</VerticalAlignment>
+                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource GlyphButtonBackgroundPointerOverColor}" />
+                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource GlyphButtonBackgroundPressedColor}" />
+                <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/logo.png" />
+            </TitleBar.IconSource>
+            <TitleBar.Content>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                    <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" />
+                </StackPanel>
+            </TitleBar.Content>
+            <TitleBar.RightHeader>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
+                            Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
+                            Click="CcWarningButton_Click" />
+                    <Button x:Name="ModelPill" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center"
+                            Background="{ThemeResource ControlFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="{ThemeResource ControlCornerRadius}"
+                            Click="ModelPill_Click">
+                        <TextBlock x:Name="ModelText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                    </Button>
+                    <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
+                            Click="ThemeButton_Click" />
+                </StackPanel>
+            </TitleBar.RightHeader>
+        </TitleBar>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -67,64 +60,55 @@
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Home" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Home" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavCooling" Tag="cooling">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Pulse" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Pulse" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavCoolingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavPower" Tag="power">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Power" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Power" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavPowerText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavTemperature" Tag="temperature">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Temperature" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Temperature" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavTemperatureText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Lightbulb" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Lightbulb" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Battery" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Battery" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavMisc" Tag="misc">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Keyboard" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Keyboard" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavMiscText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Settings" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Settings" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavSettingsText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavAbout" Tag="about">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Info" Width="20" Height="20" HorizontalAlignment="Center"
-                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <controls:VectorIcon Kind="Info" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavAboutText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
@@ -155,7 +139,11 @@
                     </Grid>
                 </Border>
                 <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0"
-                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <ContentControl.ContentTransitions>
+                        <TransitionCollection />
+                    </ContentControl.ContentTransitions>
+                </ContentControl>
             </Grid>
         </Grid>
     </Grid>

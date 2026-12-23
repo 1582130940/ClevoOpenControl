@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:ClevoOpenControl.Controls"
              UseLayoutRounding="True">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
             <Border Style="{StaticResource CardStyle}">
@@ -59,7 +59,7 @@
                                         StretchRows="True" Margin="0,12,0,0">
                 <Border x:Name="DeveloperCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="User" />
                             <TextBlock x:Name="DeveloperTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
@@ -71,7 +71,7 @@
                             <Grid Width="44" Height="44" VerticalAlignment="Center">
                                 <Ellipse Fill="{ThemeResource ControlFillColorSecondaryBrush}"
                                          Stroke="{ThemeResource ControlStrokeColorDefaultBrush}" StrokeThickness="1" />
-                                <Image x:Name="DeveloperAvatar" x:FieldModifier="internal" Stretch="UniformToFill" Visibility="Collapsed" />
+                                <Ellipse x:Name="DeveloperAvatar" x:FieldModifier="internal" Visibility="Collapsed" />
                                 <controls:VectorIcon x:Name="DeveloperAvatarFallback" x:FieldModifier="internal" Kind="User" Width="22" Height="22"
                                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -131,7 +131,7 @@
 
             <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Question" />
                         <TextBlock x:Name="FaqTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                     </StackPanel>

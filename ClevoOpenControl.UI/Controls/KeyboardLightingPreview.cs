@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -13,14 +12,12 @@ namespace ClevoOpenControl.Controls;
 
 /// <summary>
 /// Illustrated 6-row Clevo per-key keyboard deck. Keycaps are blank blocks laid out from the
-/// 120-LED matrix geometry (no printed legends). Supports animated lighting effects and, when
-/// per-key editing is active, click/drag painting of individual key colors.
+/// 120-LED matrix geometry (no printed legends). Shows a static snapshot of the selected
+/// lighting effect and, when per-key editing is active, supports click/drag painting.
 /// </summary>
 public sealed class KeyboardLightingPreview : Grid
 {
     private const int LedCount = 120;
-    private const int IdlePollIntervalMs = 500;
-    private const int FrameIntervalMs = 30;
 
     private sealed class KeyVisual
     {
@@ -33,16 +30,16 @@ public sealed class KeyboardLightingPreview : Grid
         public double YNorm { get; init; }
         public int Zone { get; init; }
         public int[] Leds { get; init; } = Array.Empty<int>();
+        public Color LastFace { get; set; } = Color.FromArgb(0, 0, 0, 0);
+        public Color LastStroke { get; set; } = Color.FromArgb(0, 0, 0, 0);
+        public Color LastGlow { get; set; } = Color.FromArgb(0, 0, 0, 0);
+        public Color LastBevel { get; set; } = Color.FromArgb(0, 0, 0, 0);
+        public Color LastGloss { get; set; } = Color.FromArgb(0, 0, 0, 0);
+        public bool GlowVisible { get; set; }
     }
 
     private readonly Canvas _keyCanvas = new() { IsHitTestVisible = false };
-    private readonly DispatcherTimer _frameTimer;
-    private readonly DispatcherTimer _sleepTimer;
 
-    private Window? _window;
-    private bool _windowActivated;
-    private double _phase; // animation clock in seconds
-    private long _lastRenderTick;
     private double _scale = 1;
     private double _offsetX;
     private double _offsetY;
@@ -151,9 +148,19 @@ public sealed class KeyboardLightingPreview : Grid
         get => _zoneColors;
         set
         {
+            if (ZoneColorsEqual(_zoneColors, value)) return;
             _zoneColors = value;
             OnVisualStateChanged();
         }
+    }
+
+    private static bool ZoneColorsEqual(int[]? left, int[]? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null || left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++)
+            if (left[i] != right[i]) return false;
+        return true;
     }
 
     /// <summary>When true, renders and edits <see cref="PerKeyColors"/> instead of an animated effect.</summary>
@@ -198,12 +205,6 @@ public sealed class KeyboardLightingPreview : Grid
         _keyCanvas.VerticalAlignment = VerticalAlignment.Stretch;
         Children.Add(_keyCanvas);
 
-        _frameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FrameIntervalMs) };
-        _frameTimer.Tick += (_, _) => OnFrameTick();
-        _sleepTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IdlePollIntervalMs) };
-        _sleepTimer.Tick += (_, _) => OnSleepTick();
-
-        RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateAnimationState());
         SizeChanged += (_, _) =>
         {
             UpdateClip();
@@ -229,46 +230,12 @@ public sealed class KeyboardLightingPreview : Grid
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        DetachWindow();
-        _window = WindowHelper.FindWindow(this);
-        if (_window is not null)
-        {
-            _windowActivated = true;
-            _window.Activated += OnWindowActivated;
-            _window.VisibilityChanged += OnWindowVisibilityChanged;
-        }
         ThemeService.ThemeApplied -= OnThemeApplied;
         ThemeService.ThemeApplied += OnThemeApplied;
-        UpdateAnimationState();
         UpdateVisuals();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
-    {
-        DetachWindow();
-        ThemeService.ThemeApplied -= OnThemeApplied;
-        StopFrameTimer();
-        _sleepTimer.Stop();
-    }
-
-    private void DetachWindow()
-    {
-        if (_window is not null)
-        {
-            _window.Activated -= OnWindowActivated;
-            _window.VisibilityChanged -= OnWindowVisibilityChanged;
-        }
-        _window = null;
-    }
-
-    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
-    {
-        _windowActivated = args.WindowActivationState != WindowActivationState.Deactivated;
-        UiThread.Post(UpdateAnimationState);
-    }
-
-    private void OnWindowVisibilityChanged(object sender, WindowVisibilityChangedEventArgs args) =>
-        UiThread.Post(UpdateAnimationState);
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ThemeService.ThemeApplied -= OnThemeApplied;
 
     private void OnThemeApplied(object? sender, EventArgs e) => UiThread.Post(() =>
     {
@@ -282,104 +249,7 @@ public sealed class KeyboardLightingPreview : Grid
         Clip = w > 0 && h > 0 ? new RectangleGeometry { Rect = new Rect(0, 0, w, h) } : null;
     }
 
-    private void OnVisualStateChanged()
-    {
-        UpdateVisuals();
-        if (IsLoaded) UpdateAnimationState();
-    }
-
-    private void StartFrameTimer()
-    {
-        if (_frameTimer.IsEnabled) return;
-        _lastRenderTick = Stopwatch.GetTimestamp();
-        _frameTimer.Start();
-    }
-
-    private void StopFrameTimer() => _frameTimer.Stop();
-
-    private void OnFrameTick()
-    {
-        if (!IsAnimated) { UpdateAnimationState(); return; }
-        if (IsLightingAsleepNow())
-        {
-            // Pause the preview together with the keyboard/light bar sleep timer and poll slowly.
-            StopFrameTimer();
-            if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
-            return;
-        }
-        long now = Stopwatch.GetTimestamp();
-        double dt = (now - _lastRenderTick) / (double)Stopwatch.Frequency;
-        _lastRenderTick = now;
-        if (dt > 0.2) dt = 0.2;
-        _phase += dt;
-        UpdateVisuals();
-    }
-
-    private void OnSleepTick()
-    {
-        if (!IsLoaded)
-        {
-            _sleepTimer.Stop();
-            return;
-        }
-        if (IsAnimated && !IsLightingAsleepNow())
-        {
-            _sleepTimer.Stop();
-            StartFrameTimer();
-        }
-    }
-
-    private static bool IsLightingAsleepNow()
-    {
-        try { return AppServices.Hardware.IsLightingAsleep; }
-        catch { return false; }
-    }
-
-    /// <summary>Only dynamic effects redraw each frame; static/custom/off states stay idle.</summary>
-    private bool IsAnimated =>
-        !_whiteOnly && IsEffectivelyVisible() && IsWindowActive &&
-        (!_editingPerKey || _previewEffect == KeyboardEffect.Blink) && _brightness > 0 &&
-        _previewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn);
-
-    private bool IsWindowActive =>
-        _window is null || (_windowActivated && _window.Visible && !WindowHelper.IsMinimized(_window));
-
-    private bool IsEffectivelyVisible()
-    {
-        if (!IsLoaded || Visibility != Visibility.Visible) return false;
-        DependencyObject? current = VisualTreeHelper.GetParent(this);
-        while (current is not null)
-        {
-            if (current is UIElement element && element.Visibility != Visibility.Visible) return false;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return true;
-    }
-
-    private void UpdateAnimationState()
-    {
-        if (IsAnimated && !IsLightingAsleepNow())
-        {
-            _sleepTimer.Stop();
-            StartFrameTimer();
-        }
-        else if (IsAnimated)
-        {
-            StopFrameTimer();
-            if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
-        }
-        else
-        {
-            StopFrameTimer();
-            if (IsLoaded)
-            {
-                if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
-            }
-            else _sleepTimer.Stop();
-            if (!IsEffectivelyVisible()) _phase = 0;
-            UpdateVisuals();
-        }
-    }
+    private void OnVisualStateChanged() => UpdateVisuals();
 
     public void UpdateWhitePreview(int brightness, int maximum)
     {
@@ -394,6 +264,7 @@ public sealed class KeyboardLightingPreview : Grid
         _isPerKey = false;
         _randomVariant = false;
         SetPerKeyEditing(null, _colorRgb, false);
+        UpdateVisuals();
     }
 
     public void UpdatePreview(KeyboardEffect effect, int colorRgb, int brightness, int speed, bool perKey, bool randomVariant)
@@ -406,17 +277,26 @@ public sealed class KeyboardLightingPreview : Grid
         _speed = Math.Clamp(speed, 1, 3);
         _isPerKey = perKey;
         _randomVariant = randomVariant;
-        UpdateAnimationState();
         UpdateVisuals();
     }
 
     public void SetPerKeyEditing(int[]? colors, int paintColor, bool editing)
     {
+        paintColor &= 0xFFFFFF;
+        if (_editingPerKey == editing && _paintColor == paintColor && PerKeyColorsEqual(_perKeyColors, colors)) return;
         _perKeyColors = colors;
-        _paintColor = paintColor & 0xFFFFFF;
+        _paintColor = paintColor;
         _editingPerKey = editing;
-        UpdateAnimationState();
         UpdateVisuals();
+    }
+
+    private static bool PerKeyColorsEqual(int[]? a, int[]? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) return false;
+        return true;
     }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
@@ -530,7 +410,9 @@ public sealed class KeyboardLightingPreview : Grid
         _offsetY = padY + (availH - drawnH) / 2;
         EnsureVisuals(w, h);
 
-        double time = _phase * (0.65 + 0.35 * _speed);
+        // Deterministic snapshot phase: the speed slider still changes the visible pattern
+        // without running a continuous UI-thread frame timer.
+        double time = (_speed - 1) * 0.4;
         bool lit = _brightness > 0;
         double brightnessScale = _brightness / (double)_brightnessMax;
         Color baseColor = ColorFromRgb(_colorRgb);
@@ -541,8 +423,9 @@ public sealed class KeyboardLightingPreview : Grid
         }
         bool dark = _darkTheme;
         Color deckDim = dark ? Color.FromArgb(255, 0x27, 0x2B, 0x33) : Color.FromArgb(255, 0xE7, 0xEB, 0xF2);
-        Color bevelColor = dark ? Color.FromArgb(255, 0x0D, 0x0F, 0x13) : Color.FromArgb(255, 0xC8, 0xCF, 0xDA);
-        Color idleBorder = dark ? Color.FromArgb(255, 0x3A, 0x3F, 0x49) : Color.FromArgb(255, 0xB5, 0xBD, 0xCA);
+        Color bevelColor = UiRenderCache.Quantize(dark ? Color.FromArgb(255, 0x0D, 0x0F, 0x13) : Color.FromArgb(255, 0xC8, 0xCF, 0xDA));
+        Color idleBorder = UiRenderCache.Quantize(dark ? Color.FromArgb(255, 0x3A, 0x3F, 0x49) : Color.FromArgb(255, 0xB5, 0xBD, 0xCA));
+        Color glossColor = UiRenderCache.Quantize(Color.FromArgb(28, 255, 255, 255));
         // Static per-key editing renders the matrix directly; Blink (custom variant) keeps
         // animating the on/off phase while using each key's matrix color.
         int[]? perKey = _editingPerKey && _previewEffect == KeyboardEffect.Custom ? _perKeyColors : null;
@@ -602,25 +485,53 @@ public sealed class KeyboardLightingPreview : Grid
 
             if (intensity > 0.04)
             {
-                var glow = Color.FromArgb((byte)Math.Clamp(58 * intensity, 0, 255), litColor.R, litColor.G, litColor.B);
-                visual.Glow.Visibility = Visibility.Visible;
-                visual.Glow.Fill = UiRenderCache.Brush(glow);
+                var glow = UiRenderCache.Quantize(Color.FromArgb(
+                    (byte)Math.Clamp(58 * intensity, 0, 255), litColor.R, litColor.G, litColor.B));
+                if (!visual.GlowVisible)
+                {
+                    visual.Glow.Visibility = Visibility.Visible;
+                    visual.GlowVisible = true;
+                }
+                if (glow != visual.LastGlow)
+                {
+                    visual.Glow.Fill = UiRenderCache.Brush(glow);
+                    visual.LastGlow = glow;
+                }
             }
-            else visual.Glow.Visibility = Visibility.Collapsed;
-            visual.Bevel.Fill = UiRenderCache.Brush(bevelColor);
+            else if (visual.GlowVisible)
+            {
+                visual.Glow.Visibility = Visibility.Collapsed;
+                visual.GlowVisible = false;
+            }
+            if (bevelColor != visual.LastBevel)
+            {
+                visual.Bevel.Fill = UiRenderCache.Brush(bevelColor);
+                visual.LastBevel = bevelColor;
+            }
+            if (glossColor != visual.LastGloss)
+            {
+                visual.Gloss.Fill = UiRenderCache.Brush(glossColor);
+                visual.LastGloss = glossColor;
+            }
 
             Color faceBase = _whiteOnly
                 ? Blend(deckDim, Color.FromArgb(255, 255, 255, 255), brightnessScale)
                 : intensity > 0.02 ? Blend(deckDim, litColor, 0.26 + 0.70 * intensity) : deckDim;
             if (lit && !_whiteOnly) faceBase = ScaleValue(faceBase, 0.78 + 0.22 * brightnessScale);
-            visual.Face.Fill = UiRenderCache.Brush(faceBase);
-            // Glossy top highlight replaces a per-key LinearGradientBrush allocation each frame.
-            visual.Gloss.Fill = UiRenderCache.Brush(Color.FromArgb(
-                (byte)Math.Clamp(22 + 26 * intensity, 0, 255), 255, 255, 255));
-            Color border = intensity > 0.02
+            Color face = UiRenderCache.Quantize(faceBase);
+            if (face != visual.LastFace)
+            {
+                visual.Face.Fill = UiRenderCache.Brush(face);
+                visual.LastFace = face;
+            }
+            Color border = UiRenderCache.Quantize(intensity > 0.02
                 ? Color.FromArgb((byte)Math.Clamp(70 + 150 * intensity, 0, 255), litColor.R, litColor.G, litColor.B)
-                : idleBorder;
-            visual.Face.Stroke = UiRenderCache.Brush(border);
+                : idleBorder);
+            if (border != visual.LastStroke)
+            {
+                visual.Face.Stroke = UiRenderCache.Brush(border);
+                visual.LastStroke = border;
+            }
         }
     }
 

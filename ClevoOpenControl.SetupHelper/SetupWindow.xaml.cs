@@ -24,7 +24,7 @@ public partial class SetupWindow : Window
         InitializeComponent();
         WindowHelper.Configure(this, 749, 645, 624, 520,
             resizable: true, showInTaskbar: true, showMinimize: true,
-            center: true, backdrop: true, border: true);
+            center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         DialogPlacement.Prepare(this);
         _copyResetTimer.Tick += (_, _) =>
         {
@@ -51,7 +51,6 @@ public partial class SetupWindow : Window
         AcpiTitle.Text = SetupText.T("AcpiTitle");
         RerunButton.Content = SetupText.T("Rerun");
         CloseButton.Content = SetupText.T("Close");
-        DialogTitleBar.CloseDisabledToolTip = SetupText.T("ClosingBlocked");
         CopyLogButton.Content = SetupText.T("CopyLog");
         SetInfo(AdminBar, true,
             SetupEngine.IsAdministrator() ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
@@ -78,7 +77,6 @@ public partial class SetupWindow : Window
         RerunButton.IsEnabled = false;
         CloseButton.IsEnabled = false;
         ToolTipService.SetToolTip(CloseButton, SetupText.T("ClosingBlocked"));
-        DialogTitleBar.CloseEnabled = false;
         ActivityBar.Visibility = Visibility.Visible;
         ActivityBar.IsIndeterminate = true;
         SetStatus(ComponentGlyph, ComponentStatusText, null, SetupText.T("Ready"));
@@ -106,7 +104,6 @@ public partial class SetupWindow : Window
             RerunButton.IsEnabled = true;
             CloseButton.IsEnabled = true;
             ToolTipService.SetToolTip(CloseButton, null);
-            DialogTitleBar.CloseEnabled = true;
             if (_exitCode == 0 && _rebootRequired)
             {
                 SetInfo(AdminBar, true, InfoBarSeverity.Warning,

@@ -6,16 +6,16 @@
              UseLayoutRounding="True">
     <UserControl.Resources>
         <local:BatteryPercentConverter x:Key="BatteryPercentConverter" />
-        <DataTemplate x:Key="PercentItemTemplate">
-            <TextBlock Text="{Binding Converter={StaticResource BatteryPercentConverter}}" />
+        <DataTemplate x:Key="PercentItemTemplate" x:DataType="x:Int32">
+            <TextBlock Text="{x:Bind Converter={StaticResource BatteryPercentConverter}}" />
         </DataTemplate>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
 
-            <InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
 
             <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
@@ -179,26 +179,26 @@
                             <TextBlock x:Name="ChargeTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <controls:AppButton x:Name="ChargeApplyButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                   Visibility="{Binding Visibility, ElementName=ChargeOptionsPanel}"
+                                   Visibility="{x:Bind ChargeOptionsPanel.Visibility, Mode=OneWay}"
                                    Click="ChargeApplyButton_Click" VerticalAlignment="Center" />
                     </Grid>
                     <TextBlock x:Name="ChargeLegacyNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" />
                     <TextBlock x:Name="ChargeUnavailableText" TextWrapping="Wrap" Style="{StaticResource SubtleTextStyle}" Visibility="Collapsed" />
                     <StackPanel x:Name="ChargeOptionsPanel">
                         <controls:UniformGrid Columns="3">
-                            <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
+                            <RadioButton x:Name="RbMaximum" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0,0,4,0" Padding="10,10">
                                 <StackPanel HorizontalAlignment="Center">
                                     <TextBlock x:Name="RbMaximumTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbMaximumDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Padding="10,10">
+                            <RadioButton x:Name="RbRecommended" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="4,0" Padding="10,10">
                                 <StackPanel HorizontalAlignment="Center">
                                     <TextBlock x:Name="RbRecommendedTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbRecommendedDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="0" Padding="10,10">
+                            <RadioButton x:Name="RbCustom" Style="{StaticResource SelectionCardStyle}" GroupName="ChargeMode" Checked="ChargeMode_Checked" Margin="4,0,0,0" Padding="10,10">
                                 <StackPanel>
                                     <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbCustomDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
@@ -239,12 +239,14 @@
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
                             <TextBlock x:Name="BatteryTrendTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </Grid>
-                        <controls:AppButton x:Name="BatteryTrendResetButton" Visibility="{Binding Visibility, ElementName=BatteryTrendBody}" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="BatteryTrendResetButton_Click" />
+                        <controls:AppButton x:Name="BatteryTrendResetButton" Visibility="{x:Bind BatteryTrendBody.Visibility, Mode=OneWay}" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="BatteryTrendResetButton_Click" />
                         <TextBlock x:Name="BatteryTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="BatteryTrendRangeCombo" Visibility="{Binding Visibility, ElementName=BatteryTrendBody}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged" />
+                        <ComboBox x:Name="BatteryTrendRangeCombo" Visibility="{x:Bind BatteryTrendBody.Visibility, Mode=OneWay}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
+                                      AutomationProperties.LabeledBy="{x:Bind BatteryTrendToggleLabel}" />
                         <ToggleSwitch x:Name="BatteryTrendToggle" Grid.Column="4" VerticalAlignment="Center" MinWidth="0"
                                       OnContent="" OffContent=""
-                                      Toggled="TrendToggle_Click" />
+                                      Toggled="TrendToggle_Click"
+                                      AutomationProperties.LabeledBy="{x:Bind BatteryTrendToggleLabel}" />
                     </Grid>
                     <StackPanel x:Name="BatteryTrendBody" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">

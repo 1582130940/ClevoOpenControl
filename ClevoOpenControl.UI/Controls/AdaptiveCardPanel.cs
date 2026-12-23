@@ -39,6 +39,7 @@ public sealed class AdaptiveCardPanel : Panel
         new PropertyMetadata(1, OnSpanChanged));
 
     private readonly Dictionary<UIElement, Rect> _placements = new();
+    private readonly Dictionary<UIElement, long> _visibilityCallbacks = new();
 
     public double Spacing
     {
@@ -73,8 +74,11 @@ public sealed class AdaptiveCardPanel : Panel
 
     private static void OnSpanChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is UIElement child && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(child) is AdaptiveCardPanel panel)
+        if (d is not FrameworkElement child) return;
+        if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(child) is AdaptiveCardPanel panel)
             panel.InvalidateMeasure();
+        else if (child.Parent is AdaptiveCardPanel parent)
+            parent.InvalidateMeasure();
     }
 
     /// <summary>Computes how many columns fit into <paramref name="width"/>.</summary>
@@ -91,6 +95,7 @@ public sealed class AdaptiveCardPanel : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        SyncChildVisibilityCallbacks();
         _placements.Clear();
         var children = new List<UIElement>();
         foreach (UIElement child in Children)
@@ -191,6 +196,27 @@ public sealed class AdaptiveCardPanel : Panel
 
         return new Size(width, totalHeight);
     }
+
+    private void SyncChildVisibilityCallbacks()
+    {
+        if (_visibilityCallbacks.Count > 0)
+        {
+            var stale = _visibilityCallbacks.Keys.Where(child => !Children.Contains(child)).ToArray();
+            foreach (var child in stale)
+            {
+                child.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, _visibilityCallbacks[child]);
+                _visibilityCallbacks.Remove(child);
+            }
+        }
+        foreach (UIElement child in Children)
+        {
+            if (_visibilityCallbacks.ContainsKey(child)) continue;
+            _visibilityCallbacks[child] = child.RegisterPropertyChangedCallback(
+                UIElement.VisibilityProperty, OnChildVisibilityChanged);
+        }
+    }
+
+    private void OnChildVisibilityChanged(DependencyObject sender, DependencyProperty dp) => InvalidateMeasure();
 
     protected override Size ArrangeOverride(Size finalSize)
     {
