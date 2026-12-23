@@ -20,7 +20,7 @@
 > associated with Clevo, Insyde, Intel, NVIDIA, or any notebook OEM**. All product names, trademarks, drivers and binary
 > payloads belong to their respective owners. Use at your own risk.
 
-Clevo Open Control is an open-source control panel for Clevo laptops, built with .NET 11 and WPF UI. It drives the same
+Clevo Open Control is an open-source control panel for Clevo laptops, built with .NET 11 and WinUI 3 (Windows App SDK 2.7.2). It drives the same
 EC, ACPI and DCHU interfaces as the original Control Center. Depending on the capabilities detected, unavailable
 controls are hidden, disabled or read-only.
 
@@ -321,7 +321,7 @@ app and generates the installer. With the toolchain already available, rebuild t
 .\scripts\build.ps1 -Installer
 ```
 
-Run the offline checks, including off-screen WPF controls, without starting the app:
+Run the offline checks, without starting the app:
 
 ```powershell
 .\.tools\dotnet\dotnet.exe build ClevoOpenControl.slnx -c Release
@@ -374,16 +374,15 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 
 | Component | Version | License | Use |
 |---|---|---|---|
-| [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
+| [.NET SDK / .NET 11 Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | Native core build toolchain |
-| [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent controls, themes and dialogs |
+| [Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/) | 2.7.2 | MIT | WinUI 3 controls, windows and theming |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | Volume and mute control |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI queries and fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus and read-only AMD family 17h–1Ah telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement |
-| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI icon font |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Vector icons, including icons derived from Feather |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 

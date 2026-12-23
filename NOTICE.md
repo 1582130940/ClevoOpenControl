@@ -6,8 +6,7 @@ any other OEM or ODM. All product names and trademarks belong to their respectiv
 
 The following third-party components are used or bundled:
 
-- **[WPF UI](https://github.com/lepoco/wpfui)** 4.3.0 — MIT License.
-- **Fluent System Icons** — MIT License. Embedded by WPF UI for `SymbolIcon` glyphs.
+- **[Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/)** 2.7.2 — MIT License.
 - **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License; Feather-derived icons are also covered by the
   MIT License. Line icons rendered by the shared `VectorIcon` control.
 - **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
@@ -25,7 +24,7 @@ The following third-party components are used or bundled:
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules
   `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin`, `SmbusI801.bin` and `AMDFamily17.bin` are distributed
   in `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
-- **[.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
+- **[.NET Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** by y4Nkk — GPL-3.0-or-later. The keycap
   geometry and 120-LED layout facts in `Controls/PerKeyLayout.cs` and related protocol notes were derived from this

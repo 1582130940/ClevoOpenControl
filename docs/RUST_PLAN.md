@@ -1,8 +1,8 @@
 # Rust migration plan
 
-The WPF client remains the shipping application. Portable Rust modules live in `native/` and are
+The WinUI 3 client is the shipping application. Portable Rust modules live in `native/` and are
 built as a C ABI library (`coc_native.dll`) loaded by `ClevoOpenControl.Core`. UI, XAML and
-WPF-coupled services stay managed. The toolchain stays inside `.tools`; nothing is installed
+UI-coupled services stay managed. The toolchain stays inside `.tools`; nothing is installed
 system-wide.
 
 ## Workspace
@@ -22,7 +22,7 @@ system-wide.
    implementation with read-only tests and golden vectors before wiring it in.
 2. Keep UI output, Fluent styling, system animation settings, JSON localization and the
    installer layout unchanged during conversion.
-3. Do not convert WPF pages/controls, themes or other UI-facing code that would make upstream
+3. Do not convert WinUI pages/controls, themes or other UI-facing code that would make upstream
    syncing harder.
 4. Keep Win32/DLL/process/WMI adapters in C#; only pure, deterministic rules cross into Rust.
    For Control Center cleanup, native name and path matches identify candidates only. The

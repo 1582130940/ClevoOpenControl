@@ -1,3 +1,7 @@
+## 0.0.6.0
+- Migrated the UI from WPF to WinUI 3 while preserving existing features and localization.
+- Slimmed down installer components.
+
 ## 0.0.5.28
 - Preserve battery health readings above 100% instead of clamping them to 100%.
 - Resume an active software fan curve automatically on launch, reboot and resume when the saved Custom profile and controller state still match.
