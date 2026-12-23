@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>ClevoOpenControl.Views</RootNamespace>
     <AssemblyName>ClevoOpenControl.Views</AssemblyName>
@@ -12,11 +14,11 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ClevoOpenControl.Tests" />
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets\**\*" />
+    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

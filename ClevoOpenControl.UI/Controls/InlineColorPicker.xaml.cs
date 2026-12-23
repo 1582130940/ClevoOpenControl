@@ -1,9 +1,13 @@
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
+using System;
+using System.Globalization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Services;
+using Windows.System;
+using Windows.UI;
 
 namespace ClevoOpenControl.Controls;
 
@@ -44,13 +48,17 @@ public partial class InlineColorPicker : UserControl
             string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
-                Style = (Style)FindResource("SwatchButtonStyle"),
                 Background = new SolidColorBrush(RgbColor(color)),
-                ToolTip = hex,
                 Width = 24,
                 Height = 24,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
                 Margin = new Thickness(0, 0, 6, 6),
             };
+            ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);
             button.Click += (_, _) => ApplyColor(color, raiseEvent: true);
             PresetPanel.Children.Add(button);
@@ -73,9 +81,9 @@ public partial class InlineColorPicker : UserControl
             Spectrum.Saturation = s;
             Spectrum.Value = v;
             HueBar.Value = h;
-            RBox.Text = ColorUtils.R(rgb).ToString();
-            GBox.Text = ColorUtils.G(rgb).ToString();
-            BBox.Text = ColorUtils.B(rgb).ToString();
+            RBox.Text = ColorUtils.R(rgb).ToString(CultureInfo.InvariantCulture);
+            GBox.Text = ColorUtils.G(rgb).ToString(CultureInfo.InvariantCulture);
+            BBox.Text = ColorUtils.B(rgb).ToString(CultureInfo.InvariantCulture);
             HexBox.Text = AppEnvironment.HexColor(rgb);
             PreviewSwatch.Background = new SolidColorBrush(RgbColor(rgb));
             ClearValidation();
@@ -114,10 +122,18 @@ public partial class InlineColorPicker : UserControl
     private void HexBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updating) return;
-        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb))
+        string text = HexBox.Text ?? string.Empty;
+        if (text.ToUpperInvariant() != text)
         {
-            string message = LocalizationService.Instance.TryGet("ColorPicker.InvalidHex", out var text)
-                ? text : "Enter a valid #RRGGBB color.";
+            _updating = true;
+            HexBox.Text = text.ToUpperInvariant();
+            _updating = false;
+            return;
+        }
+        if (!AppEnvironment.TryParseHexColor(text, out var rgb))
+        {
+            string message = LocalizationService.Instance.TryGet("ColorPicker.InvalidHex", out var textValue)
+                ? textValue : "Enter a valid #RRGGBB color.";
             SetError(HexBox, message);
             return;
         }
@@ -128,9 +144,9 @@ public partial class InlineColorPicker : UserControl
     private void ChannelBox_LostFocus(object sender, RoutedEventArgs e) => NormalizeText();
     private void HexBox_LostFocus(object sender, RoutedEventArgs e) => NormalizeText();
 
-    private void Box_KeyDown(object sender, KeyEventArgs e)
+    private void Box_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
+        if (e.Key != VirtualKey.Enter) return;
         NormalizeText();
         e.Handled = true;
     }
@@ -140,9 +156,9 @@ public partial class InlineColorPicker : UserControl
         _updating = true;
         try
         {
-            RBox.Text = ColorUtils.R(SelectedRgb).ToString();
-            GBox.Text = ColorUtils.G(SelectedRgb).ToString();
-            BBox.Text = ColorUtils.B(SelectedRgb).ToString();
+            RBox.Text = ColorUtils.R(SelectedRgb).ToString(CultureInfo.InvariantCulture);
+            GBox.Text = ColorUtils.G(SelectedRgb).ToString(CultureInfo.InvariantCulture);
+            BBox.Text = ColorUtils.B(SelectedRgb).ToString(CultureInfo.InvariantCulture);
             HexBox.Text = AppEnvironment.HexColor(SelectedRgb);
             ClearValidation();
         }
@@ -165,14 +181,14 @@ public partial class InlineColorPicker : UserControl
 
     private static void SetError(TextBox box, string message)
     {
-        box.ToolTip = message;
+        ToolTipService.SetToolTip(box, message);
         AutomationProperties.SetHelpText(box, message);
-        if (box.TryFindResource("SystemFillColorCriticalBrush") is Brush brush) box.BorderBrush = brush;
+        box.BorderBrush = ThemeResources.Brush(box, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
     }
 
     private static void ClearError(TextBox box)
     {
-        box.ToolTip = null;
+        ToolTipService.SetToolTip(box, null);
         box.ClearValue(AutomationProperties.HelpTextProperty);
         box.ClearValue(Control.BorderBrushProperty);
     }
@@ -184,5 +200,5 @@ public partial class InlineColorPicker : UserControl
     }
 
     private static Color RgbColor(int rgb) =>
-        Color.FromRgb(ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb));
+        Color.FromArgb(255, ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb));
 }

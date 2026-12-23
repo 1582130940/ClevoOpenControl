@@ -1,4 +1,4 @@
-using System.Windows;
+using Microsoft.UI.Xaml;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services;

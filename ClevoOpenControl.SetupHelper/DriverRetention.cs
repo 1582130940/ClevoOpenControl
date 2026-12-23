@@ -56,7 +56,7 @@ internal static class DriverRetention
                     if (field.Contains('\\')) hardware.Add(field.Trim('"'));
             }
         }
-        if (!hardware.SetEquals([family.HardwareId]) || !services.SetEquals([family.Service]) ||
+        if (!hardware.SetEquals(new[] { family.HardwareId }) || !services.SetEquals(new[] { family.Service }) ||
             !Guid.TryParse(version.GetValueOrDefault("ClassGuid"), out var classId) || classId != family.ClassId ||
             !version.TryGetValue("Provider", out var provider) || !version.TryGetValue("DriverVer", out var driverVer)) return null;
         if (provider.StartsWith('%') && provider.EndsWith('%')) provider = strings.GetValueOrDefault(provider.Trim('%')) ?? "";

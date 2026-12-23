@@ -1,17 +1,15 @@
 using System.Text;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace ClevoOpenControl.Views;
 
-public partial class SystemInfoWindow : FluentWindow
+public partial class SystemInfoWindow : Window
 {
     private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private string _formattedText = string.Empty;
@@ -19,6 +17,8 @@ public partial class SystemInfoWindow : FluentWindow
     public SystemInfoWindow()
     {
         InitializeComponent();
+        WindowHelper.Configure(this, 499, 440, 0, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
@@ -29,7 +29,7 @@ public partial class SystemInfoWindow : FluentWindow
             CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
         };
         Closed += (_, _) => _copyResetTimer.Stop();
-        Loaded += async (_, _) => await LoadAsync();
+        RootGrid.Loaded += async (_, _) => await LoadAsync();
     }
 
     private static bool Meaningful(string? value)
@@ -117,18 +117,18 @@ public partial class SystemInfoWindow : FluentWindow
     internal static Grid CreateRow(string label, string value)
     {
         var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SysInfoLabel" });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var l = new TextBlock
         {
             Text = label,
+            Style = ThemeResources.Style("MetricLabelStyle"),
             FontSize = 13,
             MaxWidth = 140,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 0, 12, 0),
         };
-        l.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         var v = new TextBlock
         {
             Text = value,
@@ -137,7 +137,6 @@ public partial class SystemInfoWindow : FluentWindow
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Top,
         };
-        v.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
         Grid.SetColumn(v, 1);
         row.Children.Add(l);
         row.Children.Add(v);
@@ -192,16 +191,19 @@ public partial class SystemInfoWindow : FluentWindow
         if (string.IsNullOrEmpty(_formattedText)) return;
         try
         {
-            Clipboard.SetText(_formattedText);
+            var package = new DataPackage();
+            package.SetText(_formattedText);
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
         }
         catch
         {
             _copyResetTimer.Stop();
             CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
-            CopyButton.ToolTip = AppServices.Loc["Common.Failed"];
+            ToolTipService.SetToolTip(CopyButton, AppServices.Loc["Common.Failed"]);
             return;
         }
-        CopyButton.ToolTip = null;
+        ToolTipService.SetToolTip(CopyButton, null);
         CopyButton.Content = AppServices.Loc["SysInfo.Copied"];
         _copyResetTimer.Stop();
         _copyResetTimer.Start();
@@ -212,7 +214,6 @@ public partial class SystemInfoWindow : FluentWindow
     public void ShowForOwner(Window? owner)
     {
         DialogPlacement.Prepare(this, owner);
-        Show();
-        Activate();
+        WindowHelper.Show(this);
     }
 }

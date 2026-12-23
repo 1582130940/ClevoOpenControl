@@ -1,15 +1,14 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using ClevoOpenControl.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Text;
 
 namespace ClevoOpenControl.Controls;
 
 /// <summary>
-/// Title + subtitle header used inside WPF UI CardControl rows, matching the
+/// Title + subtitle header used inside card rows, matching the
 /// Lenovo Legion Toolkit card layout (icon / title+description / accessory control).
 /// </summary>
-public sealed class CardHeaderControl : StackPanel
+public sealed class CardHeaderControl : Grid
 {
     public static readonly DependencyProperty IconKindProperty = DependencyProperty.Register(
         nameof(IconKind),
@@ -52,24 +51,34 @@ public sealed class CardHeaderControl : StackPanel
 
     public CardHeaderControl()
     {
-        Orientation = Orientation.Vertical;
         VerticalAlignment = VerticalAlignment.Center;
-        UseLayoutRounding = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
-        _icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorSecondaryBrush");
-        _title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        _notice.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
-        var titleRow = new DockPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var titleRow = new Grid();
+        titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_title, 1);
         titleRow.Children.Add(_icon);
         titleRow.Children.Add(_title);
         Children.Add(titleRow);
+        Grid.SetRow(_subtitle, 1);
+        Grid.SetRow(_notice, 2);
         Children.Add(_subtitle);
         Children.Add(_notice);
+
+        ActualThemeChanged += (_, _) => ApplyBrushes();
+        ApplyBrushes();
+    }
+
+    private void ApplyBrushes()
+    {
+        _icon.Foreground = ThemeResources.SecondaryText(this);
+        _title.Foreground = ThemeResources.PrimaryText(this);
+        _subtitle.Foreground = ThemeResources.SecondaryText(this);
+        _notice.Foreground = ThemeResources.Brush(this, "SystemFillColorCautionBrush",
+            Windows.UI.Color.FromArgb(255, 0xCA, 0x50, 0x10));
     }
 
     public VectorIconKind IconKind

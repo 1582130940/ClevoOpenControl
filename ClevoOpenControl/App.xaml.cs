@@ -1,7 +1,8 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
@@ -43,12 +44,21 @@ public partial class App : Application
     private FanMode? _fanModeBeforeSuspend;
     private bool _fanControllerWasActiveBeforeSuspend;
 
-    protected override async void OnStartup(StartupEventArgs e)
+    public App()
     {
-        base.OnStartup(e);
+        InitializeComponent();
+        DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+    }
+
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        base.OnLaunched(args);
+        UiThread.Initialize();
+        UnhandledException += OnUnhandledException;
         try
         {
-            await RunStartupAsync(e);
+            var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            await RunStartupAsync(cliArgs);
         }
         catch (Exception ex)
         {
@@ -57,16 +67,16 @@ public partial class App : Application
         }
     }
 
-    private async Task RunStartupAsync(StartupEventArgs e)
+    private async Task RunStartupAsync(string[] args)
     {
-        AppEnvironment.ParseArgs(e.Args);
+        AppEnvironment.ParseArgs(args);
         // Handle even malformed combinations before other CLI actions. Setup only stages a
         // marker next to this executable; the normal application services must never run here.
-        _setupProfileOnly = e.Args.Contains(ProfileInstallation.SetupSwitch, StringComparer.OrdinalIgnoreCase);
+        _setupProfileOnly = args.Contains(ProfileInstallation.SetupSwitch, StringComparer.OrdinalIgnoreCase);
         if (_setupProfileOnly)
         {
             if (!AppEnvironment.IsAdministrator()) { Shutdown(5); return; }
-            Shutdown(!AppEnvironment.IsSafeMode && ProfileInstallation.Record(e.Args) ? 0 : 1);
+            Shutdown(!AppEnvironment.IsSafeMode && ProfileInstallation.Record(args) ? 0 : 1);
             return;
         }
         // The manifest requires elevation, but keep a runtime fail-closed guard for hosts that
@@ -75,7 +85,7 @@ public partial class App : Application
         if (!AppEnvironment.IsAdministrator())
         {
             AppEnvironment.Log("Startup refused: administrator privileges are required");
-            bool maintenanceCli = e.Args.Any(a =>
+            bool maintenanceCli = args.Any(a =>
                 a.Equals("--exit", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("--setup-logon", StringComparison.OrdinalIgnoreCase) ||
@@ -83,40 +93,40 @@ public partial class App : Application
                 a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase));
             if (!maintenanceCli)
             {
-                MessageBox.Show(
+                MessageBoxW(IntPtr.Zero,
                     "Clevo Open Control requires administrator privileges. Run it as administrator.",
-                    AppEnvironment.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+                    AppEnvironment.AppName, 0x00000000 | 0x00000010);
             }
             Shutdown(5);
             return;
         }
         // Installer/maintenance CLI switches: run silently and exit without showing a window.
-        if (e.Args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
+        if (args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase)))
         {
-            bool keepFan = e.Args.Any(a => a.Equals("--handoff", StringComparison.OrdinalIgnoreCase));
+            bool keepFan = args.Any(a => a.Equals("--handoff", StringComparison.OrdinalIgnoreCase));
             Shutdown(RequestRunningInstanceExit(keepFan) ? 0 : 1);
             return;
         }
-        if (e.Args.Any(a => a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase)))
+        if (args.Any(a => a.Equals("--fan-handoff-check", StringComparison.OrdinalIgnoreCase)))
         {
-            Shutdown(await FanHandoffService.RecoverAsync(e.Args) ? 0 : 1);
+            Shutdown(await FanHandoffService.RecoverAsync(args) ? 0 : 1);
             return;
         }
-        if (e.Args.Contains("--setup-logon", StringComparer.OrdinalIgnoreCase))
+        if (args.Contains("--setup-logon", StringComparer.OrdinalIgnoreCase))
         {
             AppServices.Loc.ApplyPreference(AppServices.Settings.Current.Language);
-            Shutdown(e.Args is ["--setup-logon", var step] &&
+            Shutdown(args is ["--setup-logon", var step] &&
                 AutoStartService.ApplyInstallerChoice(step, AppServices.Settings) ? 0 : 1);
             return;
         }
         // Compatibility with installers that launch the registration step directly.
-        if (e.Args.Contains("--install-autostart", StringComparer.OrdinalIgnoreCase))
+        if (args.Contains("--install-autostart", StringComparer.OrdinalIgnoreCase))
         {
             AppServices.Loc.ApplyPreference(AppServices.Settings.Current.Language);
             Shutdown(AutoStartService.SaveChoice(AppServices.Settings, true) ? 0 : 1);
             return;
         }
-        if (e.Args.Any(a => a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase)))
+        if (args.Any(a => a.Equals("--remove-autostart", StringComparison.OrdinalIgnoreCase)))
         {
             if (AppEnvironment.IsSafeMode || !RequestRunningInstanceExit(keepFan: false))
             {
@@ -139,7 +149,7 @@ public partial class App : Application
             Shutdown(removed ? 0 : 1);
             return;
         }
-        _forceShow = e.Args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
+        _forceShow = args.Any(a => a.Equals("--show", StringComparison.OrdinalIgnoreCase));
 
         // Single instance per user session; safe mode uses its own mutex so UI tests can run alongside.
         // Acquire it before touching logs or history so a second launch cannot rewrite files the
@@ -170,7 +180,6 @@ public partial class App : Application
         AppServices.Trends.Load();
         AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
-        DispatcherUnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += (_, args) => { AppEnvironment.Log("Unobserved task exception", args.Exception); args.SetObserved(); };
 
         var settings = AppServices.Settings.Current;
@@ -201,7 +210,7 @@ public partial class App : Application
                 ApplicationResourceLoader.EnsureLoaded();
                 var notice = new FirstRunNoticeWindow();
                 ThemeService.Apply(settings.Theme, notice);
-                if (notice.ShowDialog() != true)
+                if (await notice.ShowDialogAsync() != true)
                 {
                     AppEnvironment.Log("First-run safety notice declined; exiting");
                     Shutdown(0);
@@ -302,7 +311,7 @@ public partial class App : Application
             sameHardware = hardwareReport.HadPreviousSnapshot && !identityChanged && !bridgeChanged;
             initializeFans = AppEnvironment.IsInstalledCopy && ProfileInstallation.NeedsInitialAuto(firstRun,
                 hardwareReport.HadPreviousSnapshot, settings.CcConfigImported || noCcSettingsToImport, settings, caps);
-            ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
+            await ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
@@ -354,8 +363,9 @@ public partial class App : Application
         }
         AppServices.Osd = new OsdService { Enabled = settings.OsdEnabled, OpacityPercent = settings.OsdOpacity, DurationMs = settings.OsdDurationMs };
         _lastAirplaneState = AppEnvironment.IsSafeMode ? false : AppServices.Hardware.ReadAirplaneMode();
-        Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEventService.EnsureStarted();
+        SystemEventService.PowerModeChanged += OnSystemPowerModeChanged;
+        SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
         ApplySavedBlueLight();
 
         UpdateTelemetryActivity();
@@ -363,7 +373,7 @@ public partial class App : Application
         AppServices.Tray = new TrayService();
         AppServices.TrayStatus = new TrayStatusService(AppServices.Hardware, AppServices.Telemetry, AppServices.Settings);
         AppServices.TrayStatus.Attach(AppServices.Tray);
-        AppServices.TrayStatus.SetForeground(_mainWindow is { IsVisible: true, WindowState: not WindowState.Minimized });
+        AppServices.TrayStatus.SetForeground(IsWindowVisible(_mainWindow));
         AppServices.Tray.ShowRequested += (_, _) => ShowMainWindow();
         AppServices.Tray.MenuRequested += (_, args) => ShowTrayMenu(args.ScreenX, args.ScreenY);
         AppServices.Osd.Initialize();
@@ -414,7 +424,7 @@ public partial class App : Application
                 {
                     ApplicationResourceLoader.EnsureLoaded();
                     var changelog = new ChangelogWindow();
-                    changelog.ShowForOwner(_mainWindow is { IsVisible: true } owner ? owner : null);
+                    changelog.ShowForOwner(_mainWindow is { Visible: true } owner ? owner : null);
                     if (!AppServices.Settings.Update(s => s.LastNotifiedVersion = currentVersion))
                         AppEnvironment.Log("Could not save changelog acknowledgement");
                 }
@@ -422,13 +432,13 @@ public partial class App : Application
             }
         }
 
-        if (AppEnvironment.IsSafeMode && e.Args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
+        if (AppEnvironment.IsSafeMode && args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
             ShowTrayMenu(520, 520);
     }
 
     /// <summary>
     /// Creates the main window on first use. A logon/tray start keeps the process without a
-    /// WPF window or page visual trees until the user actually opens it.
+    /// WinUI window or page visual trees until the user actually opens it.
     /// </summary>
     private MainWindow EnsureMainWindow()
     {
@@ -437,9 +447,10 @@ public partial class App : Application
         var window = new MainWindow();
         _mainWindow = window;
         AppServices.Shell = window;
-        MainWindow = window;
-        window.IsVisibleChanged += (_, _) => UpdateTelemetryActivity();
-        window.StateChanged += (_, _) => UpdateTelemetryActivity();
+        window.AppWindow.Changed += (_, e) =>
+        {
+            if (e.DidVisibilityChange || e.DidPresenterChange) UpdateTelemetryActivity();
+        };
         var settings = AppServices.Settings.Current;
         if (!AppEnvironment.IsSafeMode &&
             !string.IsNullOrWhiteSpace(settings.LastKnownUpdateVersion) &&
@@ -453,13 +464,13 @@ public partial class App : Application
 
     private void OnFanActivityChanged(object? sender, EventArgs e)
     {
-        if (!_exitRequested) Dispatcher.BeginInvoke(new Action(UpdateTelemetryActivity));
+        if (!_exitRequested) UiThread.Post(UpdateTelemetryActivity);
     }
 
     private void UpdateTelemetryActivity()
     {
         if (AppServices.Telemetry is null || _exitRequested) return;
-        bool active = _mainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+        bool active = IsWindowVisible(_mainWindow);
         // The fan scheduler shares this process. Do not throttle it when hiding the UI.
         if (!AppEnvironment.IsSafeMode)
             ProcessPowerService.SetBackgroundMode(ProcessPowerService.ShouldThrottle(active,
@@ -474,7 +485,7 @@ public partial class App : Application
     private static string JoinHardwareIds(IEnumerable<string> ids) =>
         string.Join(AppServices.Loc["Common.ListSeparator"], ids);
 
-    private static void ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings,
+    private static async Task ShowHardwareNoticeIfNeeded(HardwareEnvironmentReport report, AppSettings settings,
         HardwareConfigMigrationResult? migration, bool capabilityChanged)
     {
         bool missing = report.MissingAcpiIds.Count > 0;
@@ -549,16 +560,16 @@ public partial class App : Application
             ApplicationResourceLoader.EnsureLoaded();
             var notice = new HardwareNoticeWindow(title, heading, subtitle, body, detail);
             ThemeService.Apply(settings.Theme, notice);
-            notice.ShowDialog();
+            await notice.ShowDialogAsync();
         }
         catch (Exception ex) { AppEnvironment.Log("Hardware notice failed", ex); }
     }
 
     private void OnFnHotkey(object? sender, FnHotkeyEventArgs e)
     {
-        if (!Dispatcher.CheckAccess())
+        if (!UiThread.HasAccess)
         {
-            Dispatcher.BeginInvoke(new Action(() => OnFnHotkey(sender, e)));
+            UiThread.Post(() => OnFnHotkey(sender, e));
             return;
         }
         _ = HandleFnHotkeyAsync(e);
@@ -691,11 +702,6 @@ public partial class App : Application
             _trayMenu?.Close();
             ApplicationResourceLoader.EnsureLoaded();
             var menu = new TrayMenuWindow();
-            if (_mainWindow is null)
-                menu.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary
-                {
-                    Theme = ThemeService.Resolve(AppServices.Settings.Current.Theme),
-                });
             _trayMenu = menu;
             menu.Closed += (_, _) => { if (_trayMenu == menu) _trayMenu = null; };
             menu.PowerModeRequested += async (_, mode) => await ApplyModeFromTrayAsync(mode);
@@ -727,7 +733,7 @@ public partial class App : Application
         bool saved = AppServices.Settings.Update(s => s.LastPowerMode = mode);
         AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"],
             AppServices.Loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], OsdGlyphs.PowerMode);
-        _ = Dispatcher.BeginInvoke(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
+        UiThread.Post(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
     }
 
     public void RequestExit() => ExitApplication();
@@ -736,8 +742,8 @@ public partial class App : Application
     {
         if (_exitRequested) return;
         _exitRequested = true;
-        try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
-        try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try { SystemEventService.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+        try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }
@@ -761,13 +767,21 @@ public partial class App : Application
         try { AppServices.Trends.Save(); } catch { }
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
         try { AppServices.Shell?.PrepareExit(); } catch { }
-        Shutdown(0);
+        try { _exitWait?.Unregister(null); } catch { }
+        try { _showWait?.Unregister(null); } catch { }
+        try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
+        _mutex?.Dispose();
+        try { _exitedEvent?.Set(); } catch { }
+        try { _exitRequestEvent?.Dispose(); } catch { }
+        try { _showRequestEvent?.Dispose(); } catch { }
+        try { _exitedEvent?.Dispose(); } catch { }
+        Environment.Exit(0);
     }
 
     private void OnUpdateChecked(object? sender, UpdateCheckResult result)
     {
         if (AppEnvironment.IsSafeMode) return;
-        Dispatcher.BeginInvoke(new Action(() => HandleUpdateResult(result)));
+        UiThread.Post(() => HandleUpdateResult(result));
     }
 
     private void HandleUpdateResult(UpdateCheckResult result)
@@ -788,7 +802,7 @@ public partial class App : Application
 
         if (!AppServices.Settings.Update(s => s.LastNotifiedUpdateVersion = latest))
             AppEnvironment.Log("Could not save update notification acknowledgement");
-        bool windowVisible = window is { IsVisible: true, WindowState: not WindowState.Minimized };
+        bool windowVisible = IsWindowVisible(window);
         if (!windowVisible)
         {
             AppServices.Tray?.ShowBalloon(AppServices.Loc["Update.TrayTitle"],
@@ -849,16 +863,15 @@ public partial class App : Application
         }
     }
 
-    private void OnSystemPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    private void OnSystemPowerModeChanged(object? sender, bool resume)
     {
-        if (AppEnvironment.IsSafeMode || _exitRequested ||
-            e.Mode is not (Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)) return;
+        if (AppEnvironment.IsSafeMode || _exitRequested) return;
         lock (_suspendStateGate)
         {
             if (_exitRequested) return;
             DchuProtocol.InvalidateSamples();
             var hw = AppServices.Hardware;
-            if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+            if (!resume)
             {
                 if (_suspended) return;
                 _suspended = true;
@@ -905,15 +918,15 @@ public partial class App : Application
                     }
                     try { RestoreStateAfterResume(savedPower, accepted, savedFan, controllerWasActive); }
                     catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    UiThread.Post(() =>
                     {
                         if (!_exitRequested && !_suspended && generation == _powerGeneration)
                             _mainWindow?.RefreshFanSelection();
-                    }));
+                    });
                 }
             });
         }
-        Dispatcher.BeginInvoke(new Action(() => { if (!_exitRequested) ApplySavedBlueLight(); }));
+        UiThread.Post(() => { if (!_exitRequested) ApplySavedBlueLight(); });
     }
 
     private void RestoreStateAfterResume(PowerMode? savedPower, PowerMode? accepted, FanMode? savedFan, bool wasActive)
@@ -935,7 +948,7 @@ public partial class App : Application
                 }
                 if (!AppServices.Settings.Update(s => s.LastPowerMode = power))
                     AppEnvironment.Log("Could not save the restored power mode");
-                Dispatcher.BeginInvoke(new Action(() => AppServices.Shell?.OnPowerModeChangedExternally(power)));
+                UiThread.Post(() => AppServices.Shell?.OnPowerModeChangedExternally(power));
             }
         }
         if (_exitRequested || !hw.Capabilities.HasFanControl) return;
@@ -971,7 +984,7 @@ public partial class App : Application
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
         if (AppEnvironment.IsSafeMode) return;
-        try { Dispatcher.BeginInvoke(new Action(ApplySavedBlueLight)); } catch { }
+        try { UiThread.Post(ApplySavedBlueLight); } catch { }
     }
 
     /// <summary>Re-applies the saved blue-light gamma ramp after display changes or resume.</summary>
@@ -986,7 +999,7 @@ public partial class App : Application
         catch (Exception ex) { AppEnvironment.Log("Blue light reapply failed", ex); }
     }
 
-    private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
     {
         AppEnvironment.Log("Unhandled UI exception", e.Exception);
         e.Handled = true;
@@ -1035,11 +1048,11 @@ public partial class App : Application
                     }
                 }
                 catch { }
-                Dispatcher.BeginInvoke(() => ExitApplication(keepFan));
+                UiThread.Post(() => ExitApplication(keepFan));
             }, null, Timeout.Infinite, executeOnlyOnce: false);
             _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequestEvent, (_, timedOut) =>
             {
-                if (!timedOut) Dispatcher.BeginInvoke(ShowMainWindow);
+                if (!timedOut) UiThread.Post(ShowMainWindow);
             }, null, Timeout.Infinite, executeOnlyOnce: false);
         }
         catch (Exception ex) { AppEnvironment.Log("Single-instance events failed", ex); }
@@ -1074,36 +1087,23 @@ public partial class App : Application
         try { AppServices.Hardware.Dispose(restoreFanAuto: restoreFanAuto); } catch { }
     }
 
-    protected override void OnExit(ExitEventArgs e)
+    private static bool IsWindowVisible(MainWindow? window) =>
+        window is { Visible: true } && !WindowHelper.IsMinimized(window);
+
+    private void Shutdown(int exitCode)
     {
-        if (_setupProfileOnly)
-        {
-            // Normal cleanup would initialize AppServices and dispose hardware during setup.
-            base.OnExit(e);
-            return;
-        }
-        _exitRequested = true;
-        try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
-        try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
-        try { AppServices.UpdateScheduler.Dispose(); } catch { }
-        try { AppServices.FnHotkeys.Dispose(); } catch { }
-        try { AppServices.CcGuard.Dispose(); } catch { }
-        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !_keepFanOnExit); } catch { }
-        bool telemetryStopped = DisposeTelemetryAndCheckIdle();
-        try { AppServices.Osd?.Dispose(); } catch { }
-        try { AppServices.TrayStatus?.Dispose(); } catch { }
-        try { AppServices.Tray?.Dispose(); } catch { }
-        try { AppServices.Trends.Save(); } catch { }
-        DisposeHardwareAfterTelemetry(restoreFanAuto: !_keepFanOnExit, telemetryStopped);
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
         _mutex?.Dispose();
-        // Signal the installer's closeCommand helper only after cleanup has completed.
         try { _exitedEvent?.Set(); } catch { }
         try { _exitRequestEvent?.Dispose(); } catch { }
         try { _showRequestEvent?.Dispose(); } catch { }
         try { _exitedEvent?.Dispose(); } catch { }
-        base.OnExit(e);
+        Environment.ExitCode = exitCode;
+        Environment.Exit(exitCode);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }

@@ -1,11 +1,13 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Threading;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace ClevoOpenControl.Views;
 
@@ -19,16 +21,27 @@ public partial class TrayMenuWindow : Window
     private const int MdtEffectiveDpi = 0;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+    private const double MenuWidth = 253;
+    private const double MenuBaseHeight = 160;
+    private const double ModeRowHeight = 36;
+    private const double ModeDividerHeight = 9;
 
     private int _anchorX;
     private int _anchorY;
     private bool _placed;
     private bool _placing;
     private bool _closing;
+    private double _menuHeight = MenuBaseHeight;
+    private XamlRoot? _xamlRoot;
+    private double _lastRasterizationScale = 1.0;
 
     public TrayMenuWindow()
     {
         InitializeComponent();
+        WindowHelper.Configure(this, MenuWidth, MenuBaseHeight, 0, 0,
+            resizable: false, showInTaskbar: false, showMinimize: false, center: false, backdrop: false, border: false);
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        MenuContent.IsTabStop = true;
         MenuContent.PowerModeRequested += (_, mode) =>
         {
             if (_closing) return;
@@ -47,19 +60,18 @@ public partial class TrayMenuWindow : Window
             Close();
             ExitRequested?.Invoke(this, EventArgs.Empty);
         };
-        Deactivated += OnDeactivated;
-        DpiChanged += OnDpiChanged;
+        Activated += OnActivated;
+        AppWindow.Closing += (_, _) => _closing = true;
+        Closed += (_, _) =>
+        {
+            if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
+            _xamlRoot = null;
+        };
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    private void OnActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs e)
     {
-        _closing = true;
-        base.OnClosing(e);
-    }
-
-    private void OnDeactivated(object? sender, EventArgs e)
-    {
-        if (!_closing) Close();
+        if (e.WindowActivationState == WindowActivationState.Deactivated && !_closing) Close();
     }
 
     /// <summary>
@@ -75,32 +87,49 @@ public partial class TrayMenuWindow : Window
         MenuContent.Populate(AppServices.Loc, caps.Model, AppEnvironment.VersionOnly, modes);
         _anchorX = (int)Math.Round(screenX);
         _anchorY = (int)Math.Round(screenY);
+        int modeCount = modes.Distinct().Count(IsTrayMode);
+        double height = MenuBaseHeight + modeCount * ModeRowHeight + (modeCount > 0 ? ModeDividerHeight : 0);
+        _menuHeight = height;
+        WindowHelper.Resize(this, MenuWidth, height);
         // Show hidden for a frame, position on the target monitor, then reveal to avoid flashing
         // at the previous/default location.
-        Opacity = 0;
-        Show();
-        UpdateLayout();
+        RootGrid.Opacity = 0;
+        WindowHelper.Show(this);
+        RootGrid.UpdateLayout();
         PlaceAtAnchor();
-        Opacity = 1;
-        Activate();
-        Focus();
+        RootGrid.Opacity = 1;
+        MenuContent.Focus(FocusState.Programmatic);
         if (!_closing && modes.Count > 0) _ = ReadCurrentModeAsync();
     }
+
+    private static bool IsTrayMode(PowerMode mode) =>
+        mode is PowerMode.Quiet or PowerMode.Performance or PowerMode.Entertainment or PowerMode.PowerSaving;
 
     private async Task ReadCurrentModeAsync()
     {
         try
         {
             var mode = await Task.Run(() => AppServices.Hardware.TryGetPowerMode(out var value) ? (PowerMode?)value : null);
-            if (!_closing && IsVisible) MenuContent.SetCurrentMode(mode, AppServices.Loc);
+            if (!_closing && Visible) MenuContent.SetCurrentMode(mode, AppServices.Loc);
         }
         catch (Exception ex) { AppEnvironment.Log("Tray mode query failed", ex); }
     }
 
-    private void OnDpiChanged(object? sender, DpiChangedEventArgs e)
+    private void RootGrid_Loaded(object sender, RoutedEventArgs e)
     {
-        if (!_placed) return;
-        Dispatcher.BeginInvoke(PlaceAtAnchor, DispatcherPriority.Loaded);
+        _xamlRoot = RootGrid.XamlRoot;
+        if (_xamlRoot is null) return;
+        _lastRasterizationScale = _xamlRoot.RasterizationScale;
+        _xamlRoot.Changed += OnXamlRootChanged;
+    }
+
+    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (_closing) return;
+        double scale = sender.RasterizationScale;
+        if (Math.Abs(scale - _lastRasterizationScale) < 0.001) return;
+        _lastRasterizationScale = scale;
+        if (_placed) UiThread.Post(PlaceAtAnchor);
     }
 
     private void PlaceAtAnchor()
@@ -109,8 +138,11 @@ public partial class TrayMenuWindow : Window
         _placing = true;
         try
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            IntPtr hwnd = WindowHelper.GetHwnd(this);
             if (hwnd == IntPtr.Zero) return;
+
+            double widthDip = RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : MenuWidth;
+            double heightDip = RootGrid.ActualHeight > 0 ? RootGrid.ActualHeight : _menuHeight;
 
             var anchor = new POINT { X = _anchorX, Y = _anchorY };
             IntPtr monitor = MonitorFromPoint(anchor, MonitorDefaultToNearest);
@@ -122,12 +154,14 @@ public partial class TrayMenuWindow : Window
             }
             else
             {
+                var area = WindowHelper.GetWorkArea(this);
+                double windowScale = WindowHelper.GetScale(this);
                 work = new RECT
                 {
-                    Left = 0,
-                    Top = 0,
-                    Right = (int)Math.Ceiling(SystemParameters.PrimaryScreenWidth),
-                    Bottom = (int)Math.Ceiling(SystemParameters.PrimaryScreenHeight),
+                    Left = (int)Math.Round(area.X * windowScale),
+                    Top = (int)Math.Round(area.Y * windowScale),
+                    Right = (int)Math.Round((area.X + area.Width) * windowScale),
+                    Bottom = (int)Math.Round((area.Y + area.Height) * windowScale),
                 };
             }
 
@@ -136,8 +170,8 @@ public partial class TrayMenuWindow : Window
                 GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
                 scale = dpiX / 96.0;
 
-            int widthPx = (int)Math.Ceiling(Math.Max(1, ActualWidth) * scale);
-            int heightPx = (int)Math.Ceiling(Math.Max(1, ActualHeight) * scale);
+            int widthPx = (int)Math.Ceiling(Math.Max(1, widthDip) * scale);
+            int heightPx = (int)Math.Ceiling(Math.Max(1, heightDip) * scale);
             int offset = (int)Math.Round(12 * scale);
             int gap = (int)Math.Round(8 * scale);
 
@@ -159,19 +193,24 @@ public partial class TrayMenuWindow : Window
         }
     }
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (_closing) return;
-        if (e.Key == Key.Escape)
+        if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
             Close();
         }
-        else if (Keyboard.Modifiers == ModifierKeys.None)
+        else if (!IsModifierDown(VirtualKey.Control) && !IsModifierDown(VirtualKey.Menu) && !IsModifierDown(VirtualKey.Shift) &&
+                 !IsModifierDown(VirtualKey.LeftWindows) && !IsModifierDown(VirtualKey.RightWindows))
         {
-            e.Handled = MenuContent.NavigationTarget(e.Key, Keyboard.FocusedElement)?.Focus() == true;
+            var target = MenuContent.NavigationTarget(e.Key, FocusManager.GetFocusedElement());
+            if (target is not null) e.Handled = target.Focus(FocusState.Programmatic);
         }
     }
+
+    private static bool IsModifierDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT

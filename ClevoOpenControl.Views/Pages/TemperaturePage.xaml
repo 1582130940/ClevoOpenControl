@@ -1,102 +1,99 @@
 <UserControl x:Class="ClevoOpenControl.Views.TemperaturePage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-             TextOptions.TextFormattingMode="Display"
-             TextOptions.TextRenderingMode="ClearType"
+             xmlns:controls="using:ClevoOpenControl.Controls"
              UseLayoutRounding="True">
-    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{StaticResource PagePadding}"
-                  Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel Style="{StaticResource PageContentStyle}">
-            <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <ui:InfoBar x:Name="SensorHintBar" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
+    <ScrollViewer x:Name="PageScroll" x:FieldModifier="internal" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  IsTabStop="False">
+        <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
+            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+            <InfoBar x:Name="SensorHintBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
 
             <!-- Responsive masonry: cards are packed into the shortest column. -->
-            <controls:AdaptiveCardPanel x:Name="CardsGrid" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
+            <controls:AdaptiveCardPanel x:Name="CardsGrid" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
                     <!-- CPU: package + per-core temperatures -->
-                    <Border x:Name="CpuCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" controls:AdaptiveCardPanel.Span="2" SizeChanged="CpuCard_SizeChanged">
+                    <Border x:Name="CpuCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed" controls:AdaptiveCardPanel.Span="2" SizeChanged="CpuCard_SizeChanged">
                         <StackPanel>
                             <StackPanel Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Cpu" />
-                                    <TextBlock x:Name="CpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="CpuTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <TextBlock x:Name="CpuNameText" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <TextBlock x:Name="CpuNameText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
-                            <Grid x:Name="CpuPackageGrid" Style="{StaticResource MetricRowStyle}">
-                                <TextBlock x:Name="CpuPackageLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="CpuPackageValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                            <Grid x:Name="CpuPackageGrid" x:FieldModifier="internal" Style="{StaticResource MetricRowStyle}">
+                                <TextBlock x:Name="CpuPackageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="CpuPackageValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
-                            <Grid x:Name="CpuCorePanel" />
+                            <Grid x:Name="CpuCorePanel" x:FieldModifier="internal" />
                         </StackPanel>
                     </Border>
 
                     <!-- Installed memory modules -->
-                    <Border x:Name="MemoryCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                    <Border x:Name="MemoryCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Memory" />
-                                <TextBlock x:Name="MemoryTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="MemoryTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <StackPanel x:Name="MemoryRowsPanel" />
+                            <StackPanel x:Name="MemoryRowsPanel" x:FieldModifier="internal" />
                         </StackPanel>
                     </Border>
 
                     <!-- Mainboard / PCH temperature -->
-                    <Border x:Name="BoardCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                    <Border x:Name="BoardCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <StackPanel Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Board" />
-                                    <TextBlock x:Name="BoardTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="BoardTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <TextBlock x:Name="BoardNameText" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <TextBlock x:Name="BoardNameText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
                             <Grid Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="BoardTempLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="BoardTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="BoardTempLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="BoardTempValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </StackPanel>
                     </Border>
                     <!-- GPU: core + VRAM temperatures -->
-                    <Border x:Name="GpuCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                    <Border x:Name="GpuCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <StackPanel Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
-                                    <TextBlock x:Name="GpuTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="GpuTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <TextBlock x:Name="GpuNameText" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <TextBlock x:Name="GpuNameText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
-                            <Grid x:Name="GpuCoreTempRow" Style="{StaticResource MetricRowStyle}">
+                            <Grid x:Name="GpuCoreTempRow" x:FieldModifier="internal" Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="GpuCoreTempLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="GpuCoreTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="GpuCoreTempLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="GpuCoreTempValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
-                            <Grid x:Name="GpuMemoryTempRow" Visibility="Collapsed" Style="{StaticResource MetricRowStyle}">
+                            <Grid x:Name="GpuMemoryTempRow" x:FieldModifier="internal" Visibility="Collapsed" Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="GpuMemoryTempLabel" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
-                                <TextBlock x:Name="GpuMemoryTempValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="GpuMemoryTempLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="GpuMemoryTempValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
                     <!-- Installed disks -->
-                    <Border x:Name="StorageCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                    <Border x:Name="StorageCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Disk" />
-                                <TextBlock x:Name="StorageTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="StorageTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <StackPanel x:Name="DiskRowsPanel" />
+                            <StackPanel x:Name="DiskRowsPanel" x:FieldModifier="internal" />
                         </StackPanel>
                     </Border>
             </controls:AdaptiveCardPanel>
 
             <!-- Toggleable temperature / fan RPM trend -->
-            <Border x:Name="TemperatureTrendCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,12,0,0">
+            <Border x:Name="TemperatureTrendCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,12,0,0">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -106,41 +103,47 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <DockPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Grid Margin="0,0,8,0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Temperature" />
-                            <TextBlock x:Name="TemperatureTrendTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        </DockPanel>
-                        <ui:Button x:Name="TemperatureTrendResetButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click"
+                            <TextBlock x:Name="TemperatureTrendTitle" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                        <controls:AppButton x:Name="TemperatureTrendResetButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click"
                                    Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
-                        <TextBlock x:Name="TemperatureTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="TemperatureTrendRangeCombo" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
+                        <TextBlock x:Name="TemperatureTrendToggleLabel" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="TemperatureTrendRangeCombo" x:FieldModifier="internal" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
                                   Visibility="{Binding Visibility, ElementName=TemperatureTrendBody}" />
-                        <ui:ToggleSwitch x:Name="TemperatureTrendToggle" Grid.Column="4" VerticalAlignment="Center" Click="TrendToggle_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
+                        <ToggleSwitch x:Name="TemperatureTrendToggle" x:FieldModifier="internal" Grid.Column="4" VerticalAlignment="Center" MinWidth="0"
+                                      OnContent="" OffContent=""
+                                      Toggled="TrendToggle_Click" />
                     </Grid>
-                    <StackPanel x:Name="TemperatureTrendBody" Margin="0,8,0,0">
+                    <StackPanel x:Name="TemperatureTrendBody" x:FieldModifier="internal" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
-                            <WrapPanel VerticalAlignment="Center">
-                                <StackPanel x:Name="TrendCpuTempItem" Orientation="Horizontal" Margin="0,0,16,0">
+                            <controls:WrapPanel VerticalAlignment="Center">
+                                <StackPanel x:Name="TrendCpuTempItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#2B7FFF" />
-                                    <TextBlock x:Name="TrendCpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TrendCpuTempLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel x:Name="TrendGpuTempItem" Orientation="Horizontal" Margin="0,0,16,0">
+                                <StackPanel x:Name="TrendGpuTempItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#F97316" />
-                                    <TextBlock x:Name="TrendGpuTempLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TrendGpuTempLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel x:Name="TrendCpuFanItem" Orientation="Horizontal" Margin="0,0,16,0">
+                                <StackPanel x:Name="TrendCpuFanItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#10B981" />
-                                    <TextBlock x:Name="TrendCpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TrendCpuFanLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel x:Name="TrendGpuFanItem" Orientation="Horizontal">
+                                <StackPanel x:Name="TrendGpuFanItem" x:FieldModifier="internal" Orientation="Horizontal">
                                     <Border Style="{StaticResource LegendDotStyle}" Background="#06B6D4" />
-                                    <TextBlock x:Name="TrendGpuFanLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TrendGpuFanLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </WrapPanel>
-                            <TextBlock x:Name="TemperatureTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextAlignment="Right" TextWrapping="Wrap" />
+                            </controls:WrapPanel>
+                            <TextBlock x:Name="TemperatureTrendHint" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextAlignment="Right" TextWrapping="Wrap" />
                         </Grid>
-                        <controls:TrendChart x:Name="TemperatureTrendChart" Height="200" />
+                        <controls:TrendChart x:Name="TemperatureTrendChart" x:FieldModifier="internal" Height="200" />
                     </StackPanel>
                 </StackPanel>
             </Border>

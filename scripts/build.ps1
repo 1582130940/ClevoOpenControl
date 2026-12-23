@@ -115,6 +115,26 @@ try {
     # Remove debug symbols and anything not required at runtime.
     Get-ChildItem $appPublish -Recurse -Include *.pdb, *.xml -File | Remove-Item -Force
 
+    # Keep only the cultures used by the app and WinUI resources. The Windows App SDK ships
+    # MUI satellites for every Windows language and they dominate the payload size.
+    $keepCultures = @('en', 'en-us', 'zh-cn', 'zh-tw', 'zh-hans', 'zh-hant')
+    Get-ChildItem -LiteralPath $appPublish -Recurse -Directory | Where-Object {
+        $_.Name -match '^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$' -and
+        $keepCultures -notcontains $_.Name.ToLowerInvariant()
+    } | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+        if (Test-Path -LiteralPath $_.FullName) { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+    }
+
+    # COC does not host WebView2; drop the transitive component copied by the WinUI package.
+    $webViewFiles = @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Core.Projection.dll',
+        'Microsoft.Web.WebView2.WinForms.dll', 'Microsoft.Web.WebView2.Wpf.dll', 'WebView2Loader.dll')
+    Get-ChildItem -LiteralPath $appPublish -Recurse -File | Where-Object {
+        $webViewFiles -contains $_.Name
+    } | Remove-Item -Force
+
+    $payloadBytes = (Get-ChildItem -LiteralPath $appPublish -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    Write-Host ("Payload size: {0:N1} MB" -f ($payloadBytes / 1MB))
+
     if ($Installer) {
         $fsDll = Join-Path $toolsRoot "fluentsetup\pkg\tools\net10.0\any\fsetup.dll"
         if (-not (Test-Path $fsDll)) {

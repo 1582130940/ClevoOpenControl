@@ -19,7 +19,7 @@
 > Clevo Open Control（简称 COC）是一个独立的社区项目，与 Clevo、Insyde、Intel、NVIDIA 或任何笔记本 OEM
 > 厂商均无关联，也未获得其认可、赞助或授权。所有产品名称、商标、驱动与二进制载荷均归各自所有者所有，使用风险自负。
 
-Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使用 .NET 11 与 WPF UI 构建。它使用与原版 Control Center
+Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使用 .NET 11 与 WinUI 3（Windows App SDK 2.7.2）构建。它使用与原版 Control Center
 相同的 EC、ACPI 与 DCHU 接口控制硬件；根据检测到的硬件能力，不可用的控件会隐藏、禁用或变为只读。
 
 ## 截图
@@ -251,7 +251,7 @@ scripts\                      环境与构建脚本
 .\scripts\build.ps1 -Installer
 ```
 
-运行离线回归测试（含离屏 WPF 控件），无需启动主程序：
+运行离线回归测试，无需启动主程序：
 
 ```powershell
 .\.tools\dotnet\dotnet.exe build ClevoOpenControl.slnx -c Release
@@ -300,16 +300,15 @@ scripts\                      环境与构建脚本
 
 | 组件 | 版本 | 许可证 | 用途 |
 |---|---|---|---|
-| [.NET SDK / .NET 11 Desktop Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
+| [.NET SDK / .NET 11 Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | 原生内核编译工具链 |
-| [WPF UI](https://github.com/lepoco/wpfui) | 4.3.0 | MIT | Fluent 控件、主题与弹窗 |
+| [Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/) | 2.7.2 | MIT | WinUI 3 控件、窗口与主题 |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | 音量与静音控制 |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 自启动任务 |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查询与回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 与只读 AMD 17h–1Ah 遥测 |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 可选 GPU 传感器增强 |
-| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | WPF UI 图标字体 |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | 矢量线条图标，包含源自 Feather 的图标 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 

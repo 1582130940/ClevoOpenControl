@@ -1,76 +1,75 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using Windows.System;
 
 namespace ClevoOpenControl.Views;
 
-public partial class ChangelogWindow : FluentWindow
+public partial class ChangelogWindow : Window
 {
+    private const double LineStep = 40;
+
     public ChangelogWindow()
     {
         InitializeComponent();
+        WindowHelper.Configure(this, 624, 541, 520, 395,
+            resizable: true, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
         Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
         RenderDocument();
-        Loaded += (_, _) =>
+        RootGrid.Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
-            ChangelogViewer.Focus();
+            ChangelogViewer.Focus(FocusState.Programmatic);
         };
         Closed += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
     }
 
     private void OnThemeApplied(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RenderDocument); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(RenderDocument); return; }
         RenderDocument();
     }
 
-    private void RenderDocument() => ChangelogViewer.Document = MarkdownRenderer.Render(ChangelogService.LoadBuiltIn());
+    private void RenderDocument() => MarkdownRenderer.RenderInto(ChangelogText, ChangelogService.LoadBuiltIn());
 
     public void ShowForOwner(Window? owner)
     {
         DialogPlacement.Prepare(this, owner);
-        Show();
-        Activate();
-        ChangelogViewer.Focus();
+        WindowHelper.Show(this);
+        ChangelogViewer.Focus(FocusState.Programmatic);
     }
 
-    private void ChangelogViewer_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void ChangelogViewer_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        ChangelogViewer.ApplyTemplate();
-        var viewer = FindScrollViewer(ChangelogViewer);
-        if (viewer is null) return;
+        double viewport = Math.Max(1, ChangelogViewer.ViewportHeight);
+        double page = Math.Max(LineStep, viewport - 24);
         switch (e.Key)
         {
-            case Key.PageDown: viewer.PageDown(); e.Handled = true; break;
-            case Key.PageUp: viewer.PageUp(); e.Handled = true; break;
-            case Key.Home: viewer.ScrollToTop(); e.Handled = true; break;
-            case Key.End: viewer.ScrollToBottom(); e.Handled = true; break;
-            case Key.Down: viewer.LineDown(); e.Handled = true; break;
-            case Key.Up: viewer.LineUp(); e.Handled = true; break;
-            case Key.Right: viewer.LineRight(); e.Handled = true; break;
-            case Key.Left: viewer.LineLeft(); e.Handled = true; break;
+            case VirtualKey.PageDown: ScrollTo(ChangelogViewer.VerticalOffset + page); e.Handled = true; break;
+            case VirtualKey.PageUp: ScrollTo(ChangelogViewer.VerticalOffset - page); e.Handled = true; break;
+            case VirtualKey.Home: ScrollTo(0); e.Handled = true; break;
+            case VirtualKey.End: ScrollTo(ChangelogViewer.ScrollableHeight); e.Handled = true; break;
+            case VirtualKey.Down: ScrollVertical(LineStep); e.Handled = true; break;
+            case VirtualKey.Up: ScrollVertical(-LineStep); e.Handled = true; break;
+            case VirtualKey.Right:
+                ChangelogViewer.ChangeView(ChangelogViewer.HorizontalOffset + LineStep, null, null, true);
+                e.Handled = true;
+                break;
+            case VirtualKey.Left:
+                ChangelogViewer.ChangeView(ChangelogViewer.HorizontalOffset - LineStep, null, null, true);
+                e.Handled = true;
+                break;
         }
     }
 
-    private static ScrollViewer? FindScrollViewer(DependencyObject root)
-    {
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is ScrollViewer viewer) return viewer;
-            if (FindScrollViewer(child) is { } nested) return nested;
-        }
-        return null;
-    }
+    private void ScrollTo(double offset) =>
+        ChangelogViewer.ChangeView(null, Math.Clamp(offset, 0, ChangelogViewer.ScrollableHeight), null, true);
+
+    private void ScrollVertical(double delta) => ScrollTo(ChangelogViewer.VerticalOffset + delta);
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 }

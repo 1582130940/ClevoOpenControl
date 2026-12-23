@@ -1,22 +1,10 @@
-<ui:FluentWindow x:Class="ClevoOpenControl.Views.DiscreteGpuWindow"
-                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-                 Title="Clevo Open Control"
-                 Width="624" MinWidth="562" SizeToContent="Height"
-                 ResizeMode="NoResize"
-                 WindowStartupLocation="CenterScreen"
-                 ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 WindowCornerPreference="Round"
-                 FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}"
-                 PreviewKeyDown="Window_PreviewKeyDown"
-                 TextOptions.TextFormattingMode="Display"
-                 TextOptions.TextRenderingMode="ClearType"
-                 UseLayoutRounding="True">
-    <Grid>
+<Window x:Class="ClevoOpenControl.Views.DiscreteGpuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ClevoOpenControl.Controls"
+        xmlns:local="using:ClevoOpenControl.Views"
+        Title="Clevo Open Control">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -26,26 +14,31 @@
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
-            <StackPanel>
+                      IsTabStop="False">
+            <StackPanel Margin="20,2,20,12">
                 <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
 
-                <ui:InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+                <InfoBar x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <StackPanel x:Name="AdapterRow" Visibility="Collapsed">
-                            <DockPanel>
-                                <TextBlock x:Name="AdapterLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" />
-                                <ComboBox x:Name="AdapterCombo" SelectionChanged="AdapterCombo_SelectionChanged"
-                                          ToolTip="{Binding SelectedItem.Activity.Name, RelativeSource={RelativeSource Self}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="AdapterLabel" Grid.Column="0" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                <ComboBox x:Name="AdapterCombo" Grid.Column="1" SelectionChanged="AdapterCombo_SelectionChanged"
+                                          HorizontalAlignment="Stretch">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Activity.Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Activity.Name}" />
+                                            <TextBlock Text="{Binding Activity.Name}" TextTrimming="CharacterEllipsis"
+                                                       ToolTipService.ToolTip="{Binding Activity.Name}" />
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                            </DockPanel>
+                            </Grid>
                             <Border Style="{StaticResource SectionDividerStyle}" />
                         </StackPanel>
                         <Grid>
@@ -54,43 +47,30 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <DockPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
-                                <TextBlock x:Name="ProcessTitle" Style="{StaticResource SectionTitleStyle}" Margin="0"
+                            <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <controls:VectorIcon Grid.Column="0" Style="{StaticResource CardTitleIconStyle}" Kind="Gpu" />
+                                <TextBlock x:Name="ProcessTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0"
                                            VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
+                            </Grid>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <ui:ToggleSwitch x:Name="AutoRefreshToggle" IsChecked="False" Click="AutoRefreshToggle_Click"
-                                                 AutomationProperties.Name="{Binding Text, ElementName=AutoRefreshLabel}"
-                                                 VerticalAlignment="Center" FocusVisualStyle="{StaticResource AppFocusVisualStyle}" />
+                                <ToggleSwitch x:Name="AutoRefreshToggle" IsOn="False" Toggled="AutoRefreshToggle_Toggled"
+                                              AutomationProperties.Name="{Binding Text, ElementName=AutoRefreshLabel}"
+                                              VerticalAlignment="Center" />
                                 <TextBlock x:Name="AutoRefreshLabel" Style="{StaticResource MetricLabelStyle}" Margin="8,0,0,0" />
                             </StackPanel>
-                            <ui:Button x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                            <controls:AppButton x:Name="RefreshButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
                         </Grid>
                         <TextBlock x:Name="NoProcessesText" Style="{StaticResource SubtleTextStyle}" Margin="0,8,0,0" Visibility="Collapsed" />
                         <ScrollViewer x:Name="ProcessScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                      Margin="0,8,0,0" Visibility="Collapsed" MaxHeight="260" Focusable="False" FocusVisualStyle="{x:Null}">
+                                      Margin="0,8,0,0" Visibility="Collapsed" MaxHeight="260" IsTabStop="False">
                             <ItemsControl x:Name="ProcessList" Margin="0,0,10,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Margin="0,0,0,4" Padding="6,5" CornerRadius="4" Cursor="Hand"
-                                                MouseLeftButtonDown="ProcessRow_MouseLeftButtonDown">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="BorderBrush" Value="Transparent" />
-                                                    <Setter Property="BorderThickness" Value="1" />
-                                                    <Style.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                                                        </Trigger>
-                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
+                                        <local:GpuProcessRow PointerPressed="ProcessRow_PointerPressed">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
@@ -104,24 +84,27 @@
                                                           AutomationProperties.Name="{Binding DisplayName}" />
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
+                                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTipService.ToolTip="{Binding DisplayName}" />
                                                     <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}"
-                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding DetailText}" />
+                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                                               ToolTipService.ToolTip="{Binding DetailText}" />
                                                 </StackPanel>
                                                 <TextBlock Grid.Column="2" Text="{Binding UsageText}" Style="{StaticResource MetricLabelStyle}"
                                                            FontWeight="SemiBold" TextAlignment="Right" MinWidth="52"
-                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
-                                                           ToolTip="{Binding UsageText}" />
+                                                           ToolTipService.ToolTip="{Binding UsageText}" />
                                                 <TextBlock Grid.Column="3" Text="{Binding PidText}" Style="{StaticResource MetricLabelStyle}"
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
-                                                           ToolTip="{Binding PidToolTip}" />
-                                                <ui:Button Grid.Column="4" Content="{Binding CloseLabel}" ToolTip="{Binding CloseToolTip}"
-                                                           Style="{StaticResource CompactAppButtonStyle}" Click="CloseGroupButton_Click"
-                                                           VerticalAlignment="Center" Margin="12,0,0,0" />
+                                                           ToolTipService.ToolTip="{Binding PidToolTip}" />
+                                                <controls:AppButton Grid.Column="4" Content="{Binding CloseLabel}"
+                                                                    ToolTipService.ToolTip="{Binding CloseToolTip}"
+                                                                    Style="{StaticResource CompactAppButtonStyle}" Click="CloseGroupButton_Click"
+                                                                    VerticalAlignment="Center" Margin="12,0,0,0" />
                                             </Grid>
-                                        </Border>
+                                        </local:GpuProcessRow>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -131,17 +114,15 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Border Grid.Row="2" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
-                Background="{DynamicResource LayerFillColorDefaultBrush}">
-            <WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
-                <ui:Button x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click"
-                           ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
-                <ui:Button x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click"
-                           ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
-                <ui:Button x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                           Click="RestartGpuButton_Click" ToolTipService.ShowOnDisabled="True" Margin="8,8,0,0" />
-                <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" Margin="8,8,0,0" />
-            </WrapPanel>
+        <Border Grid.Row="2" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+                Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <controls:WrapPanel HorizontalAlignment="Right" Margin="12,4,20,14">
+                <controls:AppButton x:Name="CloseSelectedButton" Style="{StaticResource AppButtonStyle}" Click="CloseSelectedButton_Click" Margin="8,8,0,0" />
+                <controls:AppButton x:Name="CloseAppsButton" Style="{StaticResource AppButtonStyle}" Click="CloseAppsButton_Click" Margin="8,8,0,0" />
+                <controls:AppButton x:Name="RestartGpuButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                                    Click="RestartGpuButton_Click" Margin="8,8,0,0" />
+                <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Click="CloseButton_Click" Margin="8,8,0,0" />
+            </controls:WrapPanel>
         </Border>
     </Grid>
-</ui:FluentWindow>
+</Window>

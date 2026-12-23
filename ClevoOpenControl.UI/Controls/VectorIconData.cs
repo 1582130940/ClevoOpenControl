@@ -64,6 +64,8 @@ internal static class VectorIconData
         VectorIconKind.BookCheck => "M12 5v16 M 16 12 2 2 4-4 M22 6V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2h4.001A2 2 0 0 0 22 17v-1.344",
         VectorIconKind.Check => "M20 6 9 17l-5-5",
         VectorIconKind.CircleCheck => "M 2 12 A 10 10 0 1 0 22 12 A 10 10 0 1 0 2 12 Z M 16 9 l -5.5 5.5 L 8 12",
+        VectorIconKind.Home => "M3 10.5 12 3l9 7.5V20h-6v-6H9v6H3z",
+        VectorIconKind.Pulse => "M3 12h4l3-7 4 14 3-7h4",
         _ => "",
     };
 }

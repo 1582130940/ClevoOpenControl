@@ -1,12 +1,16 @@
 using System.Diagnostics;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using Microsoft.Win32;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using Windows.Storage.Pickers;
+using Windows.UI;
+using WinRT.Interop;
 
 namespace ClevoOpenControl.Views;
 
@@ -61,6 +65,9 @@ public sealed class OsdDurationOption
 
 public partial class SettingsPage : UserControl
 {
+    private static readonly Color SuccessBrushFallback = Color.FromArgb(255, 0x0F, 0x7B, 0x0F);
+    private static readonly Color CautionBrushFallback = Color.FromArgb(255, 0xCA, 0x50, 0x10);
+
     private bool _loading = true;
     private bool _initialized;
     private bool _ccBusy;
@@ -76,7 +83,8 @@ public partial class SettingsPage : UserControl
     {
         InitializeComponent();
         OsdOpacitySlider.LostFocus += (_, _) => CommitOsdOpacity();
-        OsdOpacitySlider.PreviewMouseLeftButtonUp += (_, _) => CommitOsdOpacity();
+        OsdOpacitySlider.AddHandler(UIElement.PointerReleasedEvent,
+            new PointerEventHandler((_, _) => CommitOsdOpacity()), handledEventsToo: true);
         OsdOpacitySlider.PreviewKeyUp += (_, _) => CommitOsdOpacity();
         _languages.Add(new LangOption { Code = "auto" });
         foreach (var language in AppServices.Loc.AvailableLanguages)
@@ -145,6 +153,15 @@ public partial class SettingsPage : UserControl
         LoadFromSettings();
     }
 
+    private void SetToggleState(ToggleSwitch toggle, bool value)
+    {
+        if (toggle.IsOn == value) return;
+        bool previous = _loading;
+        _loading = true;
+        try { toggle.IsOn = value; }
+        finally { _loading = previous; }
+    }
+
     private void LoadFromSettings()
     {
         _loading = true;
@@ -166,23 +183,24 @@ public partial class SettingsPage : UserControl
             int updateHours = s.UpdateCheckIntervalHours is 12 or 24 or 72 or 168
                 ? s.UpdateCheckIntervalHours
                 : AppSettings.DefaultUpdateCheckIntervalHours;
-            AutoUpdateToggle.IsChecked = s.AutoUpdateCheck;
+            AutoUpdateToggle.IsOn = s.AutoUpdateCheck;
             UpdateIntervalCombo.SelectedItem = _updateIntervalOptions.First(o => o.Hours == updateHours);
             UpdateIntervalCombo.IsEnabled = s.AutoUpdateCheck;
-            UpdateIntervalCombo.ToolTip = s.AutoUpdateCheck ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"];
+            ToolTipService.SetToolTip(UpdateIntervalCombo,
+                s.AutoUpdateCheck ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"]);
             RefreshUpdateStatus();
-            CloseToTrayToggle.IsChecked = s.CloseToTray;
-            TrayStatusToggle.IsChecked = s.TrayStatusEnabled;
-            OsdToggle.IsChecked = s.OsdEnabled;
+            CloseToTrayToggle.IsOn = s.CloseToTray;
+            TrayStatusToggle.IsOn = s.TrayStatusEnabled;
+            OsdToggle.IsOn = s.OsdEnabled;
             OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 0, 100);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
             int durationSeconds = Math.Clamp((int)Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
             OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
-            AutoStartToggle.IsChecked = s.AutoStart;
-            CcShieldToggle.IsChecked = CanManageCc && s.CcShieldEnabled;
+            AutoStartToggle.IsOn = s.AutoStart;
+            CcShieldToggle.IsOn = CanManageCc && s.CcShieldEnabled;
             UpdateCcActions();
-            GpuSensorEnhancementToggle.IsChecked = s.GpuSensorEnhancement;
-            VramClockEffectiveToggle.IsChecked = s.VramClockDisplay == VramClockDisplayMode.Effective;
+            GpuSensorEnhancementToggle.IsOn = s.GpuSensorEnhancement;
+            VramClockEffectiveToggle.IsOn = s.VramClockDisplay == VramClockDisplayMode.Effective;
             RefreshAcpiStatus();
             OpenDriversButton.IsEnabled = HasDriverFolder;
         }
@@ -198,8 +216,9 @@ public partial class SettingsPage : UserControl
         var missing = ComponentHealth.GetMissing(caps, AppServices.Settings.Current);
         bool ready = !caps.AcpiQueryFailed && missing.Count == 0;
         ComponentsStatusGlyph.Kind = ready ? VectorIconKind.CircleCheck : VectorIconKind.Warning;
-        ComponentsStatusGlyph.SetResourceReference(VectorIcon.ForegroundProperty,
-            ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+        ComponentsStatusGlyph.Foreground = ready
+            ? ThemeResources.Brush(this, "SystemFillColorSuccessBrush", SuccessBrushFallback)
+            : ThemeResources.Brush(this, "SystemFillColorCautionBrush", CautionBrushFallback);
         ComponentsStatusText.Text = caps.AcpiQueryFailed ? loc["HardwareNotice.Body.QueryFailed"] : ready
             ? loc["Components.StatusOk"]
             : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
@@ -225,14 +244,14 @@ public partial class SettingsPage : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var idText = new TextBlock { Text = deviceId, FontSize = 13, FontWeight = FontWeights.Normal };
-        idText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        idText.Foreground = ThemeResources.PrimaryText(this);
         var nameText = new TextBlock
         {
             Text = device?.Name ?? loc["Settings.AcpiMissing"],
-            Style = (Style)FindResource("CaptionTextStyle"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 0),
         };
+        if (ThemeResources.Style("CaptionTextStyle") is { } captionStyle) nameText.Style = captionStyle;
         var namePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         namePanel.Children.Add(idText);
         namePanel.Children.Add(nameText);
@@ -255,11 +274,13 @@ public partial class SettingsPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 2, 6, 0),
         };
-        glyph.SetResourceReference(VectorIcon.ForegroundProperty,
-            ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+        glyph.Foreground = ok
+            ? ThemeResources.Brush(this, "SystemFillColorSuccessBrush", SuccessBrushFallback)
+            : ThemeResources.Brush(this, "SystemFillColorCautionBrush", CautionBrushFallback);
         var status = new TextBlock { Text = statusText, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-        status.SetResourceReference(TextBlock.ForegroundProperty,
-            ok ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
+        status.Foreground = ok
+            ? ThemeResources.Brush(this, "SystemFillColorSuccessBrush", SuccessBrushFallback)
+            : ThemeResources.SecondaryText(this);
         var statusPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -272,10 +293,10 @@ public partial class SettingsPage : UserControl
         var versionText = new TextBlock
         {
             Text = version,
-            Style = (Style)FindResource("MetricLabelStyle"),
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 2, 0, 0),
         };
+        if (ThemeResources.Style("MetricLabelStyle") is { } metricStyle) versionText.Style = metricStyle;
 
         var rightPanel = new StackPanel
         {
@@ -335,9 +356,9 @@ public partial class SettingsPage : UserControl
 
     private void OnUpdateCheckCompleted(object? sender, UpdateCheckResult result)
     {
-        if (!Dispatcher.CheckAccess())
+        if (!UiThread.HasAccess)
         {
-            Dispatcher.BeginInvoke(new Action(RefreshUpdateStatus));
+            UiThread.Post(RefreshUpdateStatus);
             return;
         }
         RefreshUpdateStatus();
@@ -358,20 +379,21 @@ public partial class SettingsPage : UserControl
         if (hasUpdate)
         {
             UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusAvailable"], knownVersion);
-            UpdateStatusText.ToolTip = string.IsNullOrWhiteSpace(s.LastKnownUpdateTitle) ? null : s.LastKnownUpdateTitle;
+            ToolTipService.SetToolTip(UpdateStatusText,
+                string.IsNullOrWhiteSpace(s.LastKnownUpdateTitle) ? null : s.LastKnownUpdateTitle);
         }
         else if (s.LastUpdateCheckUtc != default)
         {
             UpdateStatusText.Text = string.Format(loc["Settings.UpdateStatusChecked"],
                 s.LastUpdateCheckUtc.ToLocalTime().ToString("g"), AppEnvironment.VersionOnly);
-            UpdateStatusText.ToolTip = null;
+            ToolTipService.SetToolTip(UpdateStatusText, null);
         }
         else
         {
             UpdateStatusText.Text = loc["Settings.UpdateNeverChecked"];
-            UpdateStatusText.ToolTip = null;
+            ToolTipService.SetToolTip(UpdateStatusText, null);
         }
-        OpenUpdateButton.ToolTip = ReleasePageUrl;
+        ToolTipService.SetToolTip(OpenUpdateButton, ReleasePageUrl);
     }
 
     private void SyncThemeSelection()
@@ -387,14 +409,14 @@ public partial class SettingsPage : UserControl
     }
 
     private void ShowResult(bool success, string title, string message) =>
-        ShowResult(success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning, title, message);
+        ShowResult(success ? InfoBarSeverity.Success : InfoBarSeverity.Warning, title, message);
 
-    private void ShowResult(Wpf.Ui.Controls.InfoBarSeverity severity, string title, string message)
+    private void ShowResult(InfoBarSeverity severity, string title, string message)
     {
         ResultBar.Severity = severity;
         ResultBar.Title = title;
         ResultBar.Message = message;
-        ResultBar.ToolTip = null;
+        ToolTipService.SetToolTip(ResultBar, null);
         ResultBar.IsOpen = true;
     }
 
@@ -427,18 +449,18 @@ public partial class SettingsPage : UserControl
     {
         if (_loading || ThemeCombo.SelectedItem is not ThemeOption option) return;
         if (!SavePreference(s => s.Theme = option.Theme)) return;
-        if (Window.GetWindow(this) is { } window) ThemeService.Apply(option.Theme, window);
+        if (WindowHelper.FindWindow(this) is { } window) ThemeService.Apply(option.Theme, window);
     }
 
     private void OsdToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool value = OsdToggle.IsChecked == true;
+        bool value = OsdToggle.IsOn;
         if (!SavePreference(s => s.OsdEnabled = value)) return;
         AppServices.Osd.Enabled = value;
     }
 
-    private void OsdOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OsdOpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (OsdOpacityValue is null) return;
         OsdOpacityValue.Text = $"{e.NewValue:0}%";
@@ -488,10 +510,11 @@ public partial class SettingsPage : UserControl
     private void AutoUpdateToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool value = AutoUpdateToggle.IsChecked == true;
+        bool value = AutoUpdateToggle.IsOn;
         if (!SavePreference(s => s.AutoUpdateCheck = value)) return;
         UpdateIntervalCombo.IsEnabled = value;
-        UpdateIntervalCombo.ToolTip = value ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"];
+        ToolTipService.SetToolTip(UpdateIntervalCombo,
+            value ? null : AppServices.Loc["Settings.UpdateIntervalAutoOnly"]);
         if (value) AppServices.UpdateScheduler.Wake();
     }
 
@@ -519,13 +542,13 @@ public partial class SettingsPage : UserControl
             if (!result.Success)
                 ShowResult(false, loc["Settings.UpdateFailed"], loc["Common.Failed"]);
             else if (!result.HasRelease)
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
+                ShowResult(InfoBarSeverity.Informational, loc["Settings.NoReleaseYet"], loc["Settings.NoReleaseHint"]);
             else if (result.UpdateAvailable)
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational,
+                ShowResult(InfoBarSeverity.Informational,
                     string.Format(loc["Settings.UpdateAvailable"], result.LatestVersion ?? string.Empty),
                     result.ReleaseTitle ?? string.Empty);
             else
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Success,
+                ShowResult(InfoBarSeverity.Success,
                     string.Format(loc["Settings.UpToDate"], result.CurrentVersion),
                     result.ReleaseTitle ?? string.Empty);
         }
@@ -550,19 +573,19 @@ public partial class SettingsPage : UserControl
     private void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.CloseToTray = CloseToTrayToggle.IsChecked == true)) return;
+        if (!SavePreference(s => s.CloseToTray = CloseToTrayToggle.IsOn)) return;
     }
 
     private void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.TrayStatusEnabled = TrayStatusToggle.IsChecked == true)) return;
+        if (!SavePreference(s => s.TrayStatusEnabled = TrayStatusToggle.IsOn)) return;
     }
 
     private void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool value = GpuSensorEnhancementToggle.IsChecked == true;
+        bool value = GpuSensorEnhancementToggle.IsOn;
         if (!SavePreference(s => s.GpuSensorEnhancement = value)) return;
         if (AppServices.Telemetry is not null) AppServices.Telemetry.GpuSensorEnhancementEnabled = value;
     }
@@ -570,7 +593,7 @@ public partial class SettingsPage : UserControl
     private void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!SavePreference(s => s.VramClockDisplay = VramClockEffectiveToggle.IsChecked == true
+        if (!SavePreference(s => s.VramClockDisplay = VramClockEffectiveToggle.IsOn
             ? VramClockDisplayMode.Effective
             : VramClockDisplayMode.Frequency)) return;
     }
@@ -578,7 +601,7 @@ public partial class SettingsPage : UserControl
     private async void AutoStartToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool value = AutoStartToggle.IsChecked == true;
+        bool value = AutoStartToggle.IsOn;
         AutoStartToggle.IsEnabled = false;
         try
         {
@@ -588,13 +611,13 @@ public partial class SettingsPage : UserControl
                 return (saved, !saved && AutoStartService.TryReadEnabled(out var enabled)
                     ? enabled : AppServices.Settings.Current.AutoStart);
             });
-            AutoStartToggle.IsChecked = actual;
+            SetToggleState(AutoStartToggle, actual);
             ShowResult(ok, AppServices.Loc[ok ? "Settings.Saved" : "Common.Failed"], string.Empty);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Auto start toggle failed", ex);
-            AutoStartToggle.IsChecked = AppServices.Settings.Current.AutoStart;
+            SetToggleState(AutoStartToggle, AppServices.Settings.Current.AutoStart);
             ShowResult(false, AppServices.Loc["Settings.AutoStart"], AppServices.Loc["Common.Failed"]);
         }
         finally { AutoStartToggle.IsEnabled = true; }
@@ -615,15 +638,15 @@ public partial class SettingsPage : UserControl
         if (!CanManageCc)
         {
             string reason = AppServices.Loc["Settings.CcUnavailable"];
-            CcShieldToggle.ToolTip = reason;
-            ImportCcButton.ToolTip = reason;
-            CleanCcButton.ToolTip = reason;
+            ToolTipService.SetToolTip(CcShieldToggle, reason);
+            ToolTipService.SetToolTip(ImportCcButton, reason);
+            ToolTipService.SetToolTip(CleanCcButton, reason);
         }
         else
         {
-            CcShieldToggle.ToolTip = AppServices.Loc["Settings.CcShield.Desc"];
-            ImportCcButton.ToolTip = AppServices.Loc["Settings.ImportCc.Desc"];
-            CleanCcButton.ToolTip = AppServices.Loc["Settings.CleanCc.Desc"];
+            ToolTipService.SetToolTip(CcShieldToggle, AppServices.Loc["Settings.CcShield.Desc"]);
+            ToolTipService.SetToolTip(ImportCcButton, AppServices.Loc["Settings.ImportCc.Desc"]);
+            ToolTipService.SetToolTip(CleanCcButton, AppServices.Loc["Settings.CleanCc.Desc"]);
         }
     }
 
@@ -636,14 +659,14 @@ public partial class SettingsPage : UserControl
     private async void CcShieldToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading || _ccBusy) return;
-        bool value = CcShieldToggle.IsChecked == true;
+        bool value = CcShieldToggle.IsOn;
         var loc = AppServices.Loc;
         SetCcBusy(true);
         try
         {
             if (!CanManageCc || !AppServices.Settings.TryCommit(s => { s.CcShieldEnabled = value; return true; }))
             {
-                CcShieldToggle.IsChecked = AppServices.Settings.Current.CcShieldEnabled;
+                SetToggleState(CcShieldToggle, AppServices.Settings.Current.CcShieldEnabled);
                 ShowResult(false, loc["Settings.CcShield"], loc["Common.Failed"]);
                 return;
             }
@@ -717,7 +740,7 @@ public partial class SettingsPage : UserControl
                 : result.RemovedOrphanLinks > 0 ? loc.Format("Settings.CleanCc.Links", result.RemovedOrphanLinks)
                 : loc["Settings.CleanCc.NoMatch"];
             ShowResult(clean && (result.UninstallConfirmed || result.RemovedOrphanLinks > 0), loc["Settings.CleanCc"], message);
-            ResultBar.ToolTip = AppEnvironment.LogDir;
+            ToolTipService.SetToolTip(ResultBar, AppEnvironment.LogDir);
             if (result.RestartRecommended)
                 await AskRestart(message + "\n\n" + loc["Settings.CleanCc.Restart"]);
         }
@@ -789,14 +812,30 @@ public partial class SettingsPage : UserControl
     private async void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
-        var dialog = new SaveFileDialog
+        string target;
+        try
         {
-            FileName = $"ClevoOpenControl-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
-            Filter = $"{loc["Common.ZipArchiveFileType"]} (*.zip)|*.zip",
-            Title = loc["Settings.ExportDiagnostics"],
-        };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        string target = dialog.FileName;
+            var window = WindowHelper.FindWindow(this) ?? AppServices.Shell?.OwnerWindow;
+            if (window is null) return;
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = $"ClevoOpenControl-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ".zip",
+            };
+            picker.FileTypeChoices.Add($"{loc["Common.ZipArchiveFileType"]} (*.zip)", new List<string> { ".zip" });
+            InitializeWithWindow.Initialize(picker, WindowHelper.GetHwnd(window));
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+            target = file.Path;
+            if (string.IsNullOrEmpty(target)) return;
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Diagnostic package export failed", ex);
+            if (IsLoaded) ShowResult(false, loc["Settings.ExportDiagnosticsFailed"], loc["Common.Failed"]);
+            return;
+        }
         var hardware = AppServices.Hardware;
         var telemetry = AppServices.Telemetry?.Current;
         var settings = AppServices.Settings;
@@ -826,17 +865,18 @@ public partial class SettingsPage : UserControl
         ThemeLabel.Text = loc["Settings.Theme"];
         IntervalLabel.Text = loc["Settings.Interval"];
         VramClockLabel.Text = loc["Settings.VramClock"];
-        VramClockLabel.ToolTip = loc["Settings.VramClock.Desc"];
-        VramClockEffectiveToggle.ToolTip = loc["Settings.VramClock.Desc"];
+        ToolTipService.SetToolTip(VramClockLabel, loc["Settings.VramClock.Desc"]);
+        ToolTipService.SetToolTip(VramClockEffectiveToggle, loc["Settings.VramClock.Desc"]);
         GpuSensorEnhancementLabel.Text = loc["Settings.GpuSensorEnhancement"];
-        GpuSensorEnhancementLabel.ToolTip = loc["Settings.GpuSensorEnhancement.Desc"];
-        GpuSensorEnhancementToggle.ToolTip = loc["Settings.GpuSensorEnhancement.Desc"];
+        ToolTipService.SetToolTip(GpuSensorEnhancementLabel, loc["Settings.GpuSensorEnhancement.Desc"]);
+        ToolTipService.SetToolTip(GpuSensorEnhancementToggle, loc["Settings.GpuSensorEnhancement.Desc"]);
         UpdateTitle.Text = loc["Settings.Updates"];
-        UpdateTitle.ToolTip = loc["Settings.Updates.Desc"];
+        ToolTipService.SetToolTip(UpdateTitle, loc["Settings.Updates.Desc"]);
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];
-        AutoUpdateToggle.ToolTip = loc["Settings.AutoUpdate.Desc"];
+        ToolTipService.SetToolTip(AutoUpdateToggle, loc["Settings.AutoUpdate.Desc"]);
         UpdateIntervalLabel.Text = loc["Settings.UpdateInterval"];
-        UpdateIntervalCombo.ToolTip = UpdateIntervalCombo.IsEnabled ? null : loc["Settings.UpdateIntervalAutoOnly"];
+        ToolTipService.SetToolTip(UpdateIntervalCombo,
+            UpdateIntervalCombo.IsEnabled ? null : loc["Settings.UpdateIntervalAutoOnly"]);
         CheckUpdateButton.Content = loc[CheckUpdateButton.IsEnabled ? "Settings.CheckUpdateNow" : "Common.Checking"];
         OpenUpdateButton.Content = loc["Settings.OpenRelease"];
         RefreshUpdateStatus();
@@ -848,33 +888,33 @@ public partial class SettingsPage : UserControl
         WindowTitle.Text = loc["Settings.Window"];
         StartupBehaviorLabel.Text = loc["Settings.Startup"];
         CloseToTrayLabel.Text = loc["Settings.CloseToTray"];
-        CloseToTrayToggle.ToolTip = loc["Settings.CloseToTray.Desc"];
+        ToolTipService.SetToolTip(CloseToTrayToggle, loc["Settings.CloseToTray.Desc"]);
         TrayStatusLabel.Text = loc["Settings.TrayStatus"];
-        TrayStatusLabel.ToolTip = loc["Settings.TrayStatus.Desc"];
-        TrayStatusToggle.ToolTip = loc["Settings.TrayStatus.Desc"];
+        ToolTipService.SetToolTip(TrayStatusLabel, loc["Settings.TrayStatus.Desc"]);
+        ToolTipService.SetToolTip(TrayStatusToggle, loc["Settings.TrayStatus.Desc"]);
         AutoStartLabel.Text = loc["Settings.AutoStart"];
-        AutoStartToggle.ToolTip = loc["Settings.AutoStart.Desc"];
+        ToolTipService.SetToolTip(AutoStartToggle, loc["Settings.AutoStart.Desc"]);
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];
         ImportCcButton.Content = loc["Settings.ImportCc"];
-        ImportCcButton.ToolTip = loc["Settings.ImportCc.Desc"];
+        ToolTipService.SetToolTip(ImportCcButton, loc["Settings.ImportCc.Desc"]);
         CleanCcButton.Content = loc["Settings.CleanCc"];
-        CleanCcButton.ToolTip = loc["Settings.CleanCc.Desc"];
+        ToolTipService.SetToolTip(CleanCcButton, loc["Settings.CleanCc.Desc"]);
         UpdateCcActions();
         DriversTitle.Text = loc["Settings.Drivers"];
-        DriversTitle.ToolTip = loc["Settings.Drivers.Desc"];
+        ToolTipService.SetToolTip(DriversTitle, loc["Settings.Drivers.Desc"]);
         RefreshAcpiStatus();
         SetupHelperButton.Content = loc["Settings.RunSetupHelper"];
         OpenDriversButton.Content = loc["Settings.OpenDriverFolder"];
-        OpenDriversButton.ToolTip = AppEnvironment.DriverDirectory;
+        ToolTipService.SetToolTip(OpenDriversButton, AppEnvironment.DriverDirectory);
         OpenDriversButton.IsEnabled = HasDriverFolder;
         LogsTitle.Text = loc["Settings.Logs"];
         LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
-        OpenLogsButton.ToolTip = AppEnvironment.LogDir;
+        ToolTipService.SetToolTip(OpenLogsButton, AppEnvironment.LogDir);
         ExportDiagnosticsButton.Content = loc["Settings.ExportDiagnostics"];
-        ExportDiagnosticsButton.ToolTip = loc["Settings.ExportDiagnosticsTip"];
+        ToolTipService.SetToolTip(ExportDiagnosticsButton, loc["Settings.ExportDiagnosticsTip"]);
 
         bool previous = _loading;
         _loading = true;

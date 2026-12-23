@@ -1,48 +1,51 @@
 <UserControl x:Class="ClevoOpenControl.Views.MiscPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-             TextOptions.TextFormattingMode="Display"
-             TextOptions.TextRenderingMode="ClearType"
+             xmlns:controls="using:ClevoOpenControl.Controls"
              UseLayoutRounding="True">
-    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                  Padding="{StaticResource PagePadding}" Focusable="False" FocusVisualStyle="{x:Null}">
-        <StackPanel Style="{StaticResource PageContentStyle}">
-            <ui:InfoBar x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+    <ScrollViewer x:Name="PageScroll" x:FieldModifier="internal" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  IsTabStop="False">
+        <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
+            <InfoBar x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
-            <controls:AdaptiveCardPanel x:Name="MiscPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="420" MaxColumns="2">
+            <controls:AdaptiveCardPanel x:Name="MiscPanel" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="420" MaxColumns="2">
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <!-- Device firmware readout -->
-                        <DockPanel>
-                            <ui:Button x:Name="RefreshButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"
-                                       Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Info" />
-                                    <TextBlock x:Name="FirmwareTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="FirmwareTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <WrapPanel>
-                                    <TextBlock Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,28,0">
-                                        <Run x:Name="EcVersionLabel" /><Run Text="&#x2002;" /><Run x:Name="EcVersionValue" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    </TextBlock>
-                                    <TextBlock Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap">
-                                        <Run x:Name="FnLockLabel" /><Run Text="&#x2002;" /><Run x:Name="FnLockValue" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                    </TextBlock>
-                                </WrapPanel>
+                                <controls:WrapPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,28,0">
+                                        <TextBlock x:Name="EcVersionLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="EcVersionValue" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="4,0,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="FnLockLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="FnLockValue" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="4,0,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </controls:WrapPanel>
                             </StackPanel>
-                        </DockPanel>
+                            <controls:AppButton x:Name="RefreshButton" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                        </Grid>
 
-                        <Border x:Name="FirmwareDivider" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
+                        <Border x:Name="FirmwareDivider" x:FieldModifier="internal" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
 
                         <!-- Firmware-defined Fn shortcuts -->
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Keyboard" />
-                            <TextBlock x:Name="MappingTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="MappingTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock x:Name="RemapNote" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <controls:AdaptiveCardPanel x:Name="MappingPanel" Spacing="8"
+                        <TextBlock x:Name="RemapNote" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <controls:AdaptiveCardPanel x:Name="MappingPanel" x:FieldModifier="internal" Spacing="8"
                                                     MinColumnWidth="170" MaxColumns="5" StretchRows="True" />
                     </StackPanel>
                 </Border>

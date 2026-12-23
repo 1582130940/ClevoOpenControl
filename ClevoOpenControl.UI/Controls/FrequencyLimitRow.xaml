@@ -1,12 +1,9 @@
 <UserControl x:Class="ClevoOpenControl.Controls.FrequencyLimitRow"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             TextOptions.TextFormattingMode="Display"
-             TextOptions.TextRenderingMode="ClearType"
-             UseLayoutRounding="True">
+             xmlns:controls="using:ClevoOpenControl.Controls">
     <StackPanel Margin="0,0,0,10">
-        <TextBlock x:Name="RowTitle" Style="{StaticResource MetricLabelStyle}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+        <TextBlock x:Name="RowTitle" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
         <Grid Margin="0,6,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -15,11 +12,11 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Slider x:Name="ValueSlider" Grid.Column="0" Minimum="0" Maximum="5000" SmallChange="100" LargeChange="500"
-                    TickFrequency="100" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="ValueSlider_ValueChanged" />
+                    StepFrequency="100" SnapsTo="StepValues" VerticalAlignment="Center" ValueChanged="ValueSlider_ValueChanged" />
             <TextBox x:Name="ValueBox" Grid.Column="1" Style="{StaticResource NumericBoxStyle}" Margin="8,0,0,0" MaxLength="5"
                      LostFocus="ValueBox_LostFocus" KeyDown="ValueBox_KeyDown" />
             <TextBlock Grid.Column="2" Text="MHz" Style="{StaticResource MetricLabelStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
-            <ui:Button x:Name="ApplyButton" Grid.Column="3" Style="{StaticResource AppButtonStyle}" Click="ApplyButton_Click" Margin="8,0,0,0" />
+            <controls:AppButton x:Name="ApplyButton" Grid.Column="3" Style="{StaticResource AppButtonStyle}" Click="ApplyButton_Click" Margin="8,0,0,0" />
         </Grid>
     </StackPanel>
 </UserControl>

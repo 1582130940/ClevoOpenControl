@@ -1,14 +1,12 @@
-using System.Globalization;
+using System;
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
-using System.Windows.Shapes;
-using System.Windows.Threading;
-using Microsoft.Win32;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.UI;
+using ClevoOpenControl.Controls;
 
 namespace ClevoOpenControl.Services;
 
@@ -21,7 +19,7 @@ public static class OsdGlyphs
     public const string Tuning = "\uE9D9";
     public const string Info = "\uE946";
     public const string Airplane = "\uE709";
-    public const string Touchpad = "touchpad"; // drawn as a vector pad icon
+    public const string Touchpad = "touchpad";
     public const string Camera = "\uE722";
     public const string Lock = "\uE72E";
     public const string Unlock = "\uE785";
@@ -36,25 +34,21 @@ public sealed class OsdService : IDisposable
     private readonly LowLevelKeyboardHook _hook;
     private bool _enabled;
     private bool _disposed;
+    private int _durationMs = 2000;
+    private int _opacityPercent = 50;
 
     public event EventHandler? CapsLockPressed;
 
-    private int _durationMs = 2000;
-
-    /// <summary>How long the OSD stays visible after the last update, in milliseconds (1000..5000).</summary>
     public int DurationMs
     {
         get => _durationMs;
         set
         {
             _durationMs = Math.Clamp(value, 1000, 5000);
-            var app = System.Windows.Application.Current;
-            if (app is null) { _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs); return; }
-            app.Dispatcher.BeginInvoke(() => _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs));
+            UiThread.Post(() => _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs));
         }
     }
 
-    private int _opacityPercent = 50;
     /// <summary>OSD card opacity in percent (0..100). Defaults to 50.</summary>
     public int OpacityPercent
     {
@@ -62,9 +56,7 @@ public sealed class OsdService : IDisposable
         set
         {
             _opacityPercent = Math.Clamp(value, 0, 100);
-            var app = System.Windows.Application.Current;
-            if (app is null) return;
-            app.Dispatcher.BeginInvoke(() => { if (_window is not null) _window.OpacityPercent = _opacityPercent; });
+            UiThread.Post(() => { if (_window is not null) _window.OpacityPercent = _opacityPercent; });
         }
     }
 
@@ -90,16 +82,17 @@ public sealed class OsdService : IDisposable
             else
             {
                 _hook.Uninstall();
-                _hideTimer.Stop();
-                _window?.HideImmediate();
+                UiThread.Post(() =>
+                {
+                    _hideTimer.Stop();
+                    _window?.HideImmediate();
+                });
             }
         }
     }
 
     public void Initialize()
     {
-        // The layered transparent OSD window is created on first Show() so tray-only sessions
-        // do not pay for a hidden layered window at startup.
     }
 
     public void Show(string title, string subtitle = "", string glyph = "", bool disabled = false)
@@ -114,9 +107,7 @@ public sealed class OsdService : IDisposable
 
     private void ShowCore(string title, string subtitle, string glyph, bool disabled, bool requireEnabled)
     {
-        var app = System.Windows.Application.Current;
-        if (app is null) return;
-        app.Dispatcher.BeginInvoke(() =>
+        UiThread.Post(() =>
         {
             if (requireEnabled && !_enabled) return;
             ApplicationResourceLoader.EnsureLoaded();
@@ -134,27 +125,25 @@ public sealed class OsdService : IDisposable
         var loc = LocalizationService.Instance;
         switch (vk)
         {
-            case 0x14: // Caps Lock
+            case 0x14:
                 {
                     bool caps = (GetKeyState(0x14) & 1) != 0;
                     Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "A");
                     CapsLockPressed?.Invoke(this, EventArgs.Empty);
                     break;
                 }
-            case 0x90: // Num Lock
+            case 0x90:
                 {
                     bool num = (GetKeyState(0x90) & 1) != 0;
                     Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "1");
                     break;
                 }
-            case 0x91: // Scroll Lock
+            case 0x91:
                 {
                     bool scroll = (GetKeyState(0x91) & 1) != 0;
                     Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "S");
                     break;
                 }
-                // Volume/mute media keys are handled by Windows, which shows its own native volume OSD.
-                // Do not draw a second custom overlay for those keys.
         }
     }
 
@@ -242,15 +231,16 @@ public sealed class LowLevelKeyboardHook : IDisposable
     [DllImport("user32.dll")]
     private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? lpModuleName);
 
     public void Dispose() => Uninstall();
 }
 
-/// <summary>Borderless, non-activating bottom-center Fluent OSD with fade/slide animation.</summary>
+/// <summary>Borderless, non-activating bottom-center Fluent OSD card.</summary>
 public sealed class OsdWindow : Window
 {
+    private readonly Grid _root;
     private readonly Border _card;
     private readonly Border _iconBadge;
     private readonly TextBlock _title;
@@ -258,11 +248,14 @@ public sealed class OsdWindow : Window
     private readonly TextBlock _icon;
     private readonly Path _iconPath;
     private readonly Path _iconSlash;
-    private readonly TranslateTransform _slide = new();
+    private readonly DispatcherTimer _fadeTimer;
+    private double _fadeFrom, _fadeTo, _fadeDuration, _fadeElapsed;
+    private bool _fadeIn;
     private int _animationVersion;
+    private int _fadeVersion;
     private int _opacityPercent = 50;
+    private bool _shown;
 
-    /// <summary>OSD opacity in percent (0..100). Defaults to 50; values below 20 fade the 20% baseline to transparent.</summary>
     public int OpacityPercent
     {
         get => _opacityPercent;
@@ -277,57 +270,42 @@ public sealed class OsdWindow : Window
     {
         double ratio = Math.Clamp(_opacityPercent, 0, 100) / 100.0;
         double fade = ratio >= 0.2 ? 1.0 : ratio / 0.2;
-        _card.Opacity = fade;
         byte alpha = (byte)Math.Clamp((int)Math.Round(255 * ratio), 48, 255);
         _card.Background = new SolidColorBrush(Color.FromArgb(alpha, 0x1A, 0x1E, 0x27));
-        if (_card.Effect is DropShadowEffect shadow)
-            shadow.Opacity = 0.2 + 0.35 * ratio;
         double textOpacity = 0.72 + 0.28 * ratio;
         _title.Opacity = textOpacity;
         _subtitle.Opacity = textOpacity;
         _iconBadge.Opacity = textOpacity;
+        if (fade <= 0) _root.Opacity = 0;
     }
 
     public OsdWindow()
     {
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
-        Topmost = true;
-        ShowInTaskbar = false;
-        ShowActivated = false;
-        Focusable = false;
-        ResizeMode = ResizeMode.NoResize;
-        SizeToContent = SizeToContent.WidthAndHeight;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        IsHitTestVisible = false;
-        Opacity = 0;
-        UseLayoutRounding = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+        Title = "Clevo Open Control OSD";
+        WindowHelper.Configure(this, 320, 68, resizable: false, showInTaskbar: false, showMinimize: false,
+            center: false, backdrop: false, border: false);
 
         _icon = new TextBlock
         {
-            FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
             FontSize = 19,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
+            Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
         };
-        // Touchpad is a real pad outline rather than a font glyph (the Fluent icon fonts have
-        // no laptop touchpad symbol; their closest glyph is a touch pointer).
         _iconPath = new Path
         {
             Width = 22,
             Height = 19,
             Stretch = Stretch.Uniform,
-            Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
+            Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             StrokeThickness = 1.7,
             StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
-            Data = Geometry.Parse("M5.5,4 H18.5 A2.5,2.5 0 0 1 21,6.5 V17.5 A2.5,2.5 0 0 1 18.5,20 H5.5 A2.5,2.5 0 0 1 3,17.5 V6.5 A2.5,2.5 0 0 1 5.5,4 Z M3,15.5 H21"),
+            Data = XamlBindingHelper.ConvertValue(typeof(Geometry),
+                "M5.5,4 H18.5 A2.5,2.5 0 0 1 21,6.5 V17.5 A2.5,2.5 0 0 1 18.5,20 H5.5 A2.5,2.5 0 0 1 3,17.5 V6.5 A2.5,2.5 0 0 1 5.5,4 Z M3,15.5 H21") as Geometry,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
@@ -337,11 +315,12 @@ public sealed class OsdWindow : Window
             Width = 27,
             Height = 27,
             Stretch = Stretch.Uniform,
-            Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF)),
+            Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             StrokeThickness = 2.1,
+            StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
-            Data = Geometry.Parse("M2,2 L22,22"),
+            Data = XamlBindingHelper.ConvertValue(typeof(Geometry), "M2,2 L22,22") as Geometry,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
@@ -355,8 +334,8 @@ public sealed class OsdWindow : Window
         {
             Width = 38,
             Height = 38,
-            CornerRadius = GetRadius("ControlCornerRadius", 4),
-            Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x6C, 0xBD)),
+            CornerRadius = new CornerRadius(4),
+            Background = new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x6C, 0xBD)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
             Child = iconHost,
@@ -368,15 +347,15 @@ public sealed class OsdWindow : Window
         _title = new TextBlock
         {
             FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 280,
         };
         _subtitle = new TextBlock
         {
             FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0xBD, 0xCA)),
+            Foreground = new SolidColorBrush(Color.FromArgb(255, 0xB4, 0xBD, 0xCA)),
             Margin = new Thickness(0, 2, 0, 0),
             MaxWidth = 280,
         };
@@ -395,54 +374,71 @@ public sealed class OsdWindow : Window
 
         _card = new Border
         {
-            // Hug the content: the card should stay compact for short lock-key messages.
             MinWidth = 108,
-            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x1A, 0x1E, 0x27)),
+            Background = new SolidColorBrush(Color.FromArgb(128, 0x1A, 0x1E, 0x27)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
-            CornerRadius = GetRadius("PopupCornerRadius", 8),
-            Padding = new Thickness(14, 10, 14, 10),
-            Margin = new Thickness(18),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 10, 28, 10),
             Child = panel,
-            RenderTransform = _slide,
-            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = 0.45, Color = Colors.Black },
         };
-        Content = _card;
-        TextOptions.SetTextFormattingMode(_card, TextFormattingMode.Display);
-        TextOptions.SetTextRenderingMode(_card, TextRenderingMode.ClearType);
-        _card.UseLayoutRounding = true;
-        ApplyOpacity();
-
-        SourceInitialized += (_, _) =>
+        _root = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1E, 0x27)) };
+        _root.Children.Add(_card);
+        Content = _root;
+        _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        _fadeTimer.Tick += OnFadeTick;
+        try
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            int style = GetWindowLong(hwnd, GwlExStyle);
-            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000 | 0x00000080 | 0x00000020); // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT
-            PositionBottomCenter();
+            SystemEventService.EnsureStarted();
+            SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        }
+        catch { }
+        Closed += (_, _) =>
+        {
+            _fadeTimer.Stop();
+            SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         };
-        SizeChanged += (_, _) => { if (IsVisible) PositionBottomCenter(); };
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(PositionBottomCenter), DispatcherPriority.Loaded);
-        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
-        Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-        Dispatcher.BeginInvoke(new Action(PositionBottomCenter), DispatcherPriority.Loaded);
+        if (_shown) UiThread.Post(PositionBottomCenter);
     }
 
-    private static CornerRadius GetRadius(string key, double fallback)
+    private void OnFadeTick(object? sender, object e)
     {
-        try
+        _fadeElapsed += 15;
+        double t = Math.Clamp(_fadeElapsed / Math.Max(1, _fadeDuration), 0, 1);
+        double eased = _fadeIn ? 1 - Math.Pow(1 - t, 3) : Math.Pow(t, 3);
+        _root.Opacity = _fadeFrom + (_fadeTo - _fadeFrom) * eased;
+        if (t < 1) return;
+        _fadeTimer.Stop();
+        if (!_fadeIn && _shown && _animationVersion == _fadeVersion)
         {
-            if (System.Windows.Application.Current?.TryFindResource(key) is CornerRadius radius) return radius;
+            _root.Opacity = 0;
+            HideWindow();
         }
-        catch { }
-        return new CornerRadius(fallback);
     }
 
-    /// <summary>Updates content and plays the open animation. Repeated calls smoothly refresh content.</summary>
+    private void FadeTo(double from, double to, double milliseconds, bool fadeIn)
+    {
+        _fadeFrom = from;
+        _fadeTo = to;
+        _fadeDuration = Math.Max(1, milliseconds);
+        _fadeElapsed = 0;
+        _fadeIn = fadeIn;
+        _fadeVersion = _animationVersion;
+        _fadeTimer.Stop();
+        _root.Opacity = from;
+        if (milliseconds <= 0)
+        {
+            _root.Opacity = to;
+            if (!fadeIn) HideWindow();
+            return;
+        }
+        _fadeTimer.Start();
+    }
+
     public void ShowContent(string title, string subtitle, string glyph, bool disabled = false)
     {
         _animationVersion++;
@@ -453,43 +449,22 @@ public sealed class OsdWindow : Window
         ApplyDisabled(disabled);
         _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
 
-        if (!IsVisible) Show();
-        UpdateLayout();
-        PositionBottomCenter();
-
-        BeginAnimation(OpacityProperty, null);
-        _slide.BeginAnimation(TranslateTransform.YProperty, null);
-        if (!SystemParameters.ClientAreaAnimation)
+        double width = Math.Clamp(100 + Math.Max(title.Length * 8.0, subtitle.Length * 6.5), 140, 420);
+        WindowHelper.Resize(this, width, 68);
+        if (!_shown)
         {
-            // Follow Windows animation settings: no custom fade/slide when animations are off.
-            Opacity = 1;
-            _slide.Y = 0;
-            return;
+            _shown = true;
+            ShowWindowNoActivate();
         }
-        Opacity = 0;
-        _slide.Y = 14;
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
-        {
-            EasingFunction = ease,
-        });
-        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(190))
-        {
-            EasingFunction = ease,
-        });
+        PositionBottomCenter();
+        FadeTo(0, 1, 150, fadeIn: true);
     }
 
-    /// <summary>
-    /// Sets the badge glyph and centers its ink bounds inside the badge. Fluent icon fonts and
-    /// Segoe UI have different ascender/descender metrics, so centring the layout box alone
-    /// leaves glyphs visually off-center; measuring the rendered geometry fixes that for every icon.
-    /// </summary>
     private void ApplyDisabled(bool disabled)
     {
         _iconBadge.Background = new SolidColorBrush(disabled
-            ? Color.FromRgb(0x6A, 0x70, 0x7A)
-            : Color.FromRgb(0x0F, 0x6C, 0xBD));
+            ? Color.FromArgb(255, 0x6A, 0x70, 0x7A)
+            : Color.FromArgb(255, 0x0F, 0x6C, 0xBD));
         _iconSlash.Visibility = disabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -506,87 +481,69 @@ public sealed class OsdWindow : Window
         _iconPath.Visibility = Visibility.Collapsed;
         _icon.Visibility = Visibility.Visible;
         bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
-        var family = iconFontGlyph
-            ? new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets")
+        _icon.FontFamily = iconFontGlyph
+            ? new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
             : new FontFamily("Segoe UI, Segoe UI Variable Display");
-        double fontSize = iconFontGlyph ? 19 : 21;
-        var weight = iconFontGlyph ? FontWeights.Normal : FontWeights.SemiBold;
-        _icon.FontFamily = family;
-        _icon.FontSize = fontSize;
-        _icon.FontWeight = weight;
-        _icon.Margin = new Thickness(0);
+        _icon.FontSize = iconFontGlyph ? 19 : 21;
+        _icon.FontWeight = iconFontGlyph ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
         _icon.Text = glyph;
-        double dx = 0, dy = 0;
-        try
-        {
-            double pixelsPerDip = 1.0;
-            try { pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip; } catch { }
-            var text = new FormattedText(glyph ?? string.Empty, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), fontSize, Brushes.White, pixelsPerDip);
-            var geometry = text.BuildGeometry(new Point(0, 0));
-            if (!geometry.IsEmpty())
-            {
-                var ink = geometry.Bounds;
-                dx = text.Width / 2.0 - (ink.Left + ink.Width / 2.0);
-                dy = text.Height / 2.0 - (ink.Top + ink.Height / 2.0);
-            }
-        }
-        catch { }
-        _icon.RenderTransform = new TranslateTransform(dx, dy);
     }
 
-    /// <summary>Plays the close animation and hides the window unless a newer show occurred.</summary>
     public void HideAnimated()
     {
-        if (!IsVisible) return;
-        if (!SystemParameters.ClientAreaAnimation) { HideImmediate(); return; }
-        int version = _animationVersion;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            if (version != _animationVersion) return;
-            BeginAnimation(OpacityProperty, null);
-            _slide.BeginAnimation(TranslateTransform.YProperty, null);
-            Opacity = 0;
-            Hide();
-        };
-        BeginAnimation(OpacityProperty, fade);
-        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_slide.Y, 10, TimeSpan.FromMilliseconds(150))
-        {
-            EasingFunction = ease,
-        });
+        if (!_shown) return;
+        _animationVersion++;
+        FadeTo(_root.Opacity, 0, 150, fadeIn: false);
     }
 
     public void HideImmediate()
     {
         _animationVersion++;
-        BeginAnimation(OpacityProperty, null);
-        _slide.BeginAnimation(TranslateTransform.YProperty, null);
-        Opacity = 0;
-        if (IsVisible) Hide();
+        _fadeTimer.Stop();
+        _root.Opacity = 0;
+        HideWindow();
     }
 
-    /// <summary>
-    /// Places the overlay at the bottom center of the active display work area. Physical pixel
-    /// coordinates from the monitor API are used so mixed-DPI multi-monitor layouts stay correct.
-    /// </summary>
+    private void HideWindow()
+    {
+        if (!_shown) return;
+        _shown = false;
+        try { AppWindow.Hide(); } catch { }
+    }
+
+    private void ShowWindowNoActivate()
+    {
+        IntPtr hwnd = WindowHelper.GetHwnd(this);
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (!Visible) AppWindow.Show();
+            int style = GetWindowLong(hwnd, GwlExStyle);
+            SetWindowLong(hwnd, GwlExStyle, style | 0x08000000 | 0x00000080 | 0x00000020);
+            int corner = 2;
+            try { DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int)); } catch { }
+            ShowWindow(hwnd, SwShowNoActivate);
+            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+        }
+        catch { }
+    }
+
     private void PositionBottomCenter()
     {
         try
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
+            IntPtr hwnd = WindowHelper.GetHwnd(this);
             if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
             int width = Math.Max(1, rect.Right - rect.Left);
             int height = Math.Max(1, rect.Bottom - rect.Top);
-            IntPtr monitor = ResolveTargetMonitor(hwnd, out uint dpi);
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
             if (monitor == IntPtr.Zero) return;
             var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
             if (!GetMonitorInfoW(monitor, ref info)) return;
-            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            double scale = GetDpiForWindow(hwnd) / 96.0;
+            if (scale <= 0) scale = 1.0;
             int margin = (int)Math.Round(68.0 * scale);
             int workWidth = info.rcWork.Right - info.rcWork.Left;
-            int workHeight = info.rcWork.Bottom - info.rcWork.Top;
             int left = info.rcWork.Left + Math.Max(0, (workWidth - width) / 2);
             int top = info.rcWork.Bottom - height - margin;
             left = Math.Clamp(left, info.rcWork.Left, Math.Max(info.rcWork.Left, info.rcWork.Right - width));
@@ -596,64 +553,16 @@ public sealed class OsdWindow : Window
         catch { }
     }
 
-    private static IntPtr ResolveTargetMonitor(IntPtr osdHwnd, out uint dpi)
-    {
-        dpi = 96;
-        IntPtr monitor = IntPtr.Zero;
-        try
-        {
-            if (System.Windows.Application.Current?.MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized } main)
-            {
-                IntPtr mainHwnd = new WindowInteropHelper(main).Handle;
-                if (mainHwnd != IntPtr.Zero) monitor = MonitorFromWindow(mainHwnd, MonitorDefaultToNearest);
-            }
-        }
-        catch { }
-        if (monitor == IntPtr.Zero && GetCursorPos(out var point))
-            monitor = MonitorFromPoint(point, MonitorDefaultToPrimary);
-        if (monitor == IntPtr.Zero) monitor = MonitorFromWindow(osdHwnd, MonitorDefaultToNearest);
-        if (monitor == IntPtr.Zero) monitor = MonitorFromWindow(IntPtr.Zero, MonitorDefaultToPrimary);
-        try
-        {
-            if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
-                dpi = dpiX;
-        }
-        catch { }
-        if (dpi == 96)
-        {
-            try
-            {
-                uint windowDpi = GetDpiForWindow(osdHwnd);
-                if (windowDpi > 0) dpi = windowDpi;
-            }
-            catch { }
-        }
-        return monitor;
-    }
-
     private const int GwlExStyle = -20;
-    private const uint MonitorDefaultToPrimary = 1;
     private const uint MonitorDefaultToNearest = 2;
-    private const int MdtEffectiveDpi = 0;
     private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+    private const int SwShowNoActivate = 4;
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
+    private struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MONITORINFO
@@ -667,11 +576,10 @@ public sealed class OsdWindow : Window
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
-    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
-    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }

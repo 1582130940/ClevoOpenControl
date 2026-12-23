@@ -1,19 +1,43 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.UI;
 
 namespace ClevoOpenControl.Controls;
 
-/// <summary>Horizontal rainbow hue strip (0–360°) drawn with WPF primitives.</summary>
-public sealed class HueSlider : FrameworkElement
+/// <summary>Horizontal or vertical rainbow hue strip (0–360°) rendered with WinUI shapes.</summary>
+public sealed class HueSlider : Grid
 {
+    public static readonly DependencyProperty OrientationProperty = DependencyProperty.Register(
+        nameof(Orientation), typeof(Orientation), typeof(HueSlider),
+        new PropertyMetadata(Orientation.Horizontal, OnOrientationChanged));
+
+    private readonly Canvas _canvas = new() { IsHitTestVisible = false };
+    private readonly Rectangle _rainbow = new();
+    private readonly Ellipse _thumbBack = new();
+    private readonly Ellipse _thumbFill = new();
+    private readonly LinearGradientBrush _rainbowBrush = new();
+    private readonly SolidColorBrush _thumbBrush = new(Color.FromArgb(255, 255, 0, 0));
+    private readonly SolidColorBrush _whiteBrush = new(Color.FromArgb(255, 255, 255, 255));
+    private readonly SolidColorBrush _thumbStroke = new(Color.FromArgb(60, 0, 0, 0));
+
     private double _value;
     private bool _dragging;
+    private Pointer? _capturedPointer;
 
     public event EventHandler? ValueChanged;
 
-    public Orientation Orientation { get; set; } = Orientation.Horizontal;
+    public Orientation Orientation
+    {
+        get => (Orientation)GetValue(OrientationProperty);
+        set => SetValue(OrientationProperty, value);
+    }
+
+    private static void OnOrientationChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((HueSlider)d).Refresh();
 
     public double Value
     {
@@ -23,42 +47,91 @@ public sealed class HueSlider : FrameworkElement
             double clamped = Math.Clamp(value, 0, 359.999);
             if (Math.Abs(clamped - _value) < 0.001) return;
             _value = clamped;
-            InvalidateVisual();
+            Refresh();
         }
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    public HueSlider()
     {
-        CaptureMouse();
+        Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+
+        AddStop(0.0, 255, 0, 0);
+        AddStop(1.0 / 6, 255, 255, 0);
+        AddStop(2.0 / 6, 0, 255, 0);
+        AddStop(3.0 / 6, 0, 255, 255);
+        AddStop(4.0 / 6, 0, 0, 255);
+        AddStop(5.0 / 6, 255, 0, 255);
+        AddStop(1.0, 255, 0, 0);
+
+        _rainbow.Fill = _rainbowBrush;
+        _thumbBack.Fill = _whiteBrush;
+        _thumbBack.Stroke = _thumbStroke;
+        _thumbBack.StrokeThickness = 1;
+        _thumbFill.Fill = _thumbBrush;
+        _thumbFill.Stroke = _whiteBrush;
+        _thumbFill.StrokeThickness = 2;
+
+        _canvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _canvas.VerticalAlignment = VerticalAlignment.Stretch;
+        Children.Add(_canvas);
+        _canvas.Children.Add(_rainbow);
+        _canvas.Children.Add(_thumbBack);
+        _canvas.Children.Add(_thumbFill);
+
+        SizeChanged += (_, _) => Refresh();
+
+        PointerPressed += OnPointerPressed;
+        PointerMoved += OnPointerMoved;
+        PointerReleased += OnPointerReleased;
+        PointerCanceled += OnPointerCaptureLost;
+        PointerCaptureLost += OnPointerCaptureLost;
+    }
+
+    private void AddStop(double offset, byte r, byte g, byte b) =>
+        _rainbowBrush.GradientStops.Add(new GradientStop
+        {
+            Color = Color.FromArgb(255, r, g, b),
+            Offset = offset,
+        });
+
+    private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) return;
+        CapturePointer(e.Pointer);
+        _capturedPointer = e.Pointer;
         _dragging = true;
-        UpdateFromPoint(e.GetPosition(this));
+        UpdateFromPoint(point.Position);
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_dragging) return;
-        if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(); return; }
-        UpdateFromPoint(e.GetPosition(this));
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) { EndDrag(); return; }
+        UpdateFromPoint(point.Position);
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (!_dragging) return;
         EndDrag();
         e.Handled = true;
     }
 
-    protected override void OnLostMouseCapture(MouseEventArgs e)
+    private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
         _dragging = false;
-        base.OnLostMouseCapture(e);
+        _capturedPointer = null;
     }
 
     private void EndDrag()
     {
         _dragging = false;
-        if (IsMouseCaptured) ReleaseMouseCapture();
+        var pointer = _capturedPointer;
+        _capturedPointer = null;
+        if (pointer is not null) ReleasePointerCapture(pointer);
     }
 
     private void UpdateFromPoint(Point p)
@@ -74,54 +147,58 @@ public sealed class HueSlider : FrameworkElement
             if (ActualWidth <= 0) return;
             _value = Math.Clamp(p.X / ActualWidth, 0, 1) * 359.999;
         }
-        InvalidateVisual();
+        Refresh();
         ValueChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    protected override void OnRender(DrawingContext dc)
+    private void Refresh()
     {
         double w = ActualWidth, h = ActualHeight;
         bool vertical = Orientation == Orientation.Vertical;
-        if (w < 10 || h < 10) return;
+        if (w < 10 || h < 10 || (!vertical && w < 20))
+        {
+            _canvas.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _canvas.Visibility = Visibility.Visible;
+
         double pad = 8;
-        Rect barRect;
+        double barX, barY, barW, barH;
         if (vertical)
         {
-            double barW = 10;
-            double barH = Math.Max(1, h - pad * 2);
-            barRect = new Rect((w - barW) / 2, pad, barW, barH);
+            barW = 10;
+            barH = Math.Max(1, h - pad * 2);
+            barX = (w - barW) / 2;
+            barY = pad;
         }
         else
         {
-            if (w < 20) return;
-            double barW = Math.Max(1, w - pad * 2);
-            double barH = 10;
-            barRect = new Rect(pad, (h - barH) / 2, barW, barH);
+            barW = Math.Max(1, w - pad * 2);
+            barH = 10;
+            barX = pad;
+            barY = (h - barH) / 2;
         }
-        var rainbow = new LinearGradientBrush
-        {
-            StartPoint = vertical ? new Point(0.5, 0) : new Point(0, 0.5),
-            EndPoint = vertical ? new Point(0.5, 1) : new Point(1, 0.5),
-            GradientStops =
-            {
-                new GradientStop(Color.FromRgb(255, 0, 0), 0.0),
-                new GradientStop(Color.FromRgb(255, 255, 0), 1.0 / 6),
-                new GradientStop(Color.FromRgb(0, 255, 0), 2.0 / 6),
-                new GradientStop(Color.FromRgb(0, 255, 255), 3.0 / 6),
-                new GradientStop(Color.FromRgb(0, 0, 255), 4.0 / 6),
-                new GradientStop(Color.FromRgb(255, 0, 255), 5.0 / 6),
-                new GradientStop(Color.FromRgb(255, 0, 0), 1.0),
-            },
-        };
-        double radius = Math.Min(barRect.Width, barRect.Height) / 2;
-        dc.DrawRoundedRectangle(rainbow, null, barRect, radius, radius);
+
+        _rainbowBrush.StartPoint = vertical ? new Point(0.5, 0) : new Point(0, 0.5);
+        _rainbowBrush.EndPoint = vertical ? new Point(0.5, 1) : new Point(1, 0.5);
+        double radius = Math.Min(barW, barH) / 2;
+        Place(_rainbow, barX, barY, barW, barH);
+        _rainbow.RadiusX = _rainbow.RadiusY = radius;
 
         int rgb = ColorUtils.HsvToRgb(_value, 1, 1);
-        var thumbFill = new SolidColorBrush(Color.FromRgb(ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb)));
+        _thumbBrush.Color = Color.FromArgb(255, ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb));
         Point center = vertical
-            ? new Point(w / 2, barRect.Top + (_value / 359.999) * barRect.Height)
-            : new Point(barRect.Left + (_value / 359.999) * barRect.Width, h / 2);
-        dc.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(Color.FromArgb(60, 0, 0, 0)), 1), center, 8, 8);
-        dc.DrawEllipse(thumbFill, new Pen(Brushes.White, 2), center, 8, 8);
+            ? new Point(w / 2, barY + (_value / 359.999) * barH)
+            : new Point(barX + (_value / 359.999) * barW, h / 2);
+        Place(_thumbBack, center.X - 8, center.Y - 8, 16, 16);
+        Place(_thumbFill, center.X - 8, center.Y - 8, 16, 16);
+    }
+
+    private static void Place(FrameworkElement element, double x, double y, double width, double height)
+    {
+        Canvas.SetLeft(element, x);
+        Canvas.SetTop(element, y);
+        element.Width = Math.Max(0, width);
+        element.Height = Math.Max(0, height);
     }
 }

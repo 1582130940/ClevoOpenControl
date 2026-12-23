@@ -1,13 +1,15 @@
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.UI;
 using ClevoOpenControl.Controls;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.SetupHelper;
 
-public partial class SetupWindow : FluentWindow
+public partial class SetupWindow : Window
 {
     private readonly SetupOptions _options;
     private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
@@ -20,6 +22,9 @@ public partial class SetupWindow : FluentWindow
     {
         _options = options;
         InitializeComponent();
+        WindowHelper.Configure(this, 749, 645, 624, 520,
+            resizable: true, showInTaskbar: true, showMinimize: true,
+            center: true, backdrop: true, border: true);
         DialogPlacement.Prepare(this);
         _copyResetTimer.Tick += (_, _) =>
         {
@@ -27,8 +32,9 @@ public partial class SetupWindow : FluentWindow
             CopyLogButton.Content = SetupText.T("CopyLog");
         };
         Closed += (_, _) => _copyResetTimer.Stop();
+        AppWindow.Closing += OnAppWindowClosing;
         ApplyTexts();
-        Loaded += async (_, _) => await RunAsync();
+        RootGrid.Loaded += async (_, _) => await RunAsync();
     }
 
     private void ApplyTexts()
@@ -48,12 +54,12 @@ public partial class SetupWindow : FluentWindow
         DialogTitleBar.CloseDisabledToolTip = SetupText.T("ClosingBlocked");
         CopyLogButton.Content = SetupText.T("CopyLog");
         SetInfo(AdminBar, true,
-            SetupEngine.IsAdministrator() ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning,
+            SetupEngine.IsAdministrator() ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
             SetupEngine.IsAdministrator() ? SetupText.T("AdminOk") : SetupText.T("AdminNeeded"),
             _options.DryRun ? SetupText.T("DryRun") : string.Empty);
     }
 
-    private static void SetInfo(Wpf.Ui.Controls.InfoBar bar, bool open, Wpf.Ui.Controls.InfoBarSeverity severity, string title, string message)
+    private static void SetInfo(InfoBar bar, bool open, InfoBarSeverity severity, string title, string message)
     {
         bar.IsOpen = open;
         bar.Severity = severity;
@@ -71,7 +77,7 @@ public partial class SetupWindow : FluentWindow
         CopyLogButton.Content = SetupText.T("CopyLog");
         RerunButton.IsEnabled = false;
         CloseButton.IsEnabled = false;
-        CloseButton.ToolTip = SetupText.T("ClosingBlocked");
+        ToolTipService.SetToolTip(CloseButton, SetupText.T("ClosingBlocked"));
         DialogTitleBar.CloseEnabled = false;
         ActivityBar.Visibility = Visibility.Visible;
         ActivityBar.IsIndeterminate = true;
@@ -84,7 +90,7 @@ public partial class SetupWindow : FluentWindow
         {
             _exitCode = await Task.Run(() => SetupEngine.Run(_options, report =>
             {
-                Dispatcher.BeginInvoke(() => ApplyReport(report));
+                UiThread.Post(() => ApplyReport(report));
             }));
         }
         catch (Exception ex)
@@ -99,21 +105,21 @@ public partial class SetupWindow : FluentWindow
             ActivityBar.Visibility = Visibility.Collapsed;
             RerunButton.IsEnabled = true;
             CloseButton.IsEnabled = true;
-            CloseButton.ToolTip = null;
+            ToolTipService.SetToolTip(CloseButton, null);
             DialogTitleBar.CloseEnabled = true;
             if (_exitCode == 0 && _rebootRequired)
             {
-                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                SetInfo(AdminBar, true, InfoBarSeverity.Warning,
                     SetupText.T("FinishedReboot"), SetupText.T("FinishedRebootMsg"));
             }
             else if (_exitCode == 0)
             {
-                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Success,
+                SetInfo(AdminBar, true, InfoBarSeverity.Success,
                     SetupText.T("FinishedOk"), string.Empty);
             }
             else
             {
-                SetInfo(AdminBar, true, Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                SetInfo(AdminBar, true, InfoBarSeverity.Warning,
                     SetupText.T("FinishedWarn"), SetupText.T(_exitCode == SetupEngine.CleanupIncomplete
                         ? "DriverCleanupPartial" : "FinishedWarnMsg"));
             }
@@ -126,7 +132,7 @@ public partial class SetupWindow : FluentWindow
         {
             _lastLog = report.LogLine;
             LogBox.Text = _lastLog;
-            LogBox.ScrollToEnd();
+            ScrollLogToEnd();
         }
         _rebootRequired = report.RebootRequired;
         SetStatus(ComponentGlyph, ComponentStatusText, report.ComponentsOk, report.ComponentsStatus);
@@ -138,23 +144,45 @@ public partial class SetupWindow : FluentWindow
         }
     }
 
-    private static void SetStatus(System.Windows.Controls.TextBlock glyph, System.Windows.Controls.TextBlock text, bool? ok, string message)
+    private void ScrollLogToEnd()
+    {
+        if (FindScrollViewer(LogBox) is { } viewer)
+        {
+            viewer.ChangeView(null, viewer.ScrollableHeight, null, true);
+            return;
+        }
+        LogBox.Select(LogBox.Text.Length, 0);
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer viewer) return viewer;
+            if (FindScrollViewer(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
+    private static void SetStatus(TextBlock glyph, TextBlock text, bool? ok, string message)
     {
         text.Text = message;
         if (ok is null)
         {
             glyph.Text = "\uE946";
-            glyph.Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x8A));
+            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0x8A, 0x8A, 0x8A));
         }
         else if (ok == true)
         {
             glyph.Text = "\uE73E";
-            glyph.Foreground = new SolidColorBrush(Color.FromRgb(0x2E, 0x9E, 0x5B));
+            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0x2E, 0x9E, 0x5B));
         }
         else
         {
             glyph.Text = "\uE711";
-            glyph.Foreground = new SolidColorBrush(Color.FromRgb(0xD1, 0x34, 0x38));
+            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0xD1, 0x34, 0x38));
         }
     }
 
@@ -169,7 +197,10 @@ public partial class SetupWindow : FluentWindow
         if (string.IsNullOrEmpty(text)) return;
         try
         {
-            Clipboard.SetText(text);
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
         }
         catch
         {
@@ -182,14 +213,12 @@ public partial class SetupWindow : FluentWindow
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         // Closing the window while a driver install is in progress would kill the helper mid-run.
         if (_running)
         {
-            e.Cancel = true;
-            return;
+            args.Cancel = true;
         }
-        base.OnClosing(e);
     }
 }

@@ -1,33 +1,14 @@
-using System.Windows;
-
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Loads the WPF-UI theme/control dictionaries and shared application resources on first use.
-/// Tray-only startup keeps the process without parsing these dictionaries until a window or
-/// dialog is actually created.
+/// Application resources are merged from App.xaml (XamlControlsResources plus the shared
+/// WinUI resource dictionaries). This entry point remains for the lazy startup paths so
+/// callers can ensure the UI dispatcher and resources are initialized before a first window.
 /// </summary>
 public static class ApplicationResourceLoader
 {
-    private static bool _loaded;
-
     public static void EnsureLoaded()
     {
-        var app = Application.Current;
-        if (app is null || _loaded) return;
-        if (!app.Dispatcher.CheckAccess())
-        {
-            app.Dispatcher.Invoke(EnsureLoaded);
-            return;
-        }
-        if (_loaded) return;
-        _loaded = true;
-        var merged = app.Resources.MergedDictionaries;
-        merged.Add(new Wpf.Ui.Markup.ThemesDictionary { Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark });
-        merged.Add(new Wpf.Ui.Markup.ControlsDictionary());
-        merged.Add(new ResourceDictionary
-        {
-            Source = new Uri("pack://application:,,,/ClevoOpenControl.UI;component/Themes/AppResources.xaml", UriKind.Absolute),
-        });
+        UiThread.Initialize();
     }
 }

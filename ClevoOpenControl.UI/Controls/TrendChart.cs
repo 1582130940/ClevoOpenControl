@@ -1,9 +1,14 @@
 using System.Globalization;
-using System.Windows;
-using System.Windows.Input;
-using System.Windows.Media;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using Windows.Foundation;
+using Windows.UI;
 
 namespace ClevoOpenControl.Controls;
 
@@ -11,7 +16,7 @@ namespace ClevoOpenControl.Controls;
 public sealed class TrendSeries
 {
     public string Name { get; init; } = string.Empty;
-    public Color Color { get; init; } = Colors.DodgerBlue;
+    public Color Color { get; init; } = Color.FromArgb(255, 0x1E, 0x90, 0xFF);
     public bool RightAxis { get; init; }
     public Func<TrendPoint, double?> Value { get; init; } = _ => null;
     /// <summary>Formats a value for the hover readout (may include its unit).</summary>
@@ -19,13 +24,27 @@ public sealed class TrendSeries
 }
 
 /// <summary>
-/// Lightweight multi-series line chart for recent telemetry trends. Draws with WPF primitives,
+/// Lightweight multi-series line chart for recent telemetry trends. Renders with WinUI shapes,
 /// supports an optional right-side axis (for example °C on the left and RPM on the right),
 /// a hover readout with an opaque card (no blur or transparency), drag-to-zoom time selection
 /// and a double-click reset. Repaints when the application theme changes.
 /// </summary>
-public sealed class TrendChart : FrameworkElement
+public sealed class TrendChart : Grid
 {
+    private static readonly InputSystemCursor? ArrowCursor = CreateCursor(InputSystemCursorShape.Arrow);
+    private static readonly InputSystemCursor? CrossCursor = CreateCursor(InputSystemCursorShape.Cross);
+
+    private static InputSystemCursor? CreateCursor(InputSystemCursorShape shape)
+    {
+        try { return InputSystemCursor.Create(shape); }
+        catch { return null; }
+    }
+
+    private readonly Canvas _axisCanvas = new() { IsHitTestVisible = false };
+    private readonly Canvas _plotCanvas = new() { IsHitTestVisible = false };
+    private readonly Canvas _selectionCanvas = new() { IsHitTestVisible = false };
+    private readonly Canvas _hoverCanvas = new() { IsHitTestVisible = false };
+
     private IReadOnlyList<TrendPoint> _points = Array.Empty<TrendPoint>();
     private IReadOnlyList<TrendSeries> _series = Array.Empty<TrendSeries>();
     private int _rangeMinutes = 60;
@@ -35,14 +54,19 @@ public sealed class TrendChart : FrameworkElement
     private DateTime? _hoverTime;
     private Point _hoverMouse;
     private bool _dragging;
+    private bool _dragMoved;
     private DateTime _dragStart;
     private DateTime _dragEnd;
+    private long _lastPressTick;
+    private Pointer? _capturedPointer;
+    private Point _lastPressPoint;
 
     private bool _hasPlot;
     private Rect _plot;
     private DateTime _windowStart;
     private DateTime _windowEnd;
     private double _totalSeconds = 1;
+    private double _leftMin, _leftMax, _rightMin, _rightMax;
 
     public string LeftUnit { get; set; } = string.Empty;
     public string RightUnit { get; set; } = string.Empty;
@@ -59,14 +83,54 @@ public sealed class TrendChart : FrameworkElement
 
     public TrendChart()
     {
-        ClipToBounds = true;
-        Focusable = false;
-        Cursor = Cursors.Arrow;
-        Loaded += (_, _) => ThemeService.ThemeApplied += OnThemeApplied;
+        Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+
+        _axisCanvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _axisCanvas.VerticalAlignment = VerticalAlignment.Stretch;
+        _plotCanvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _plotCanvas.VerticalAlignment = VerticalAlignment.Stretch;
+        _selectionCanvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _selectionCanvas.VerticalAlignment = VerticalAlignment.Stretch;
+        _hoverCanvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _hoverCanvas.VerticalAlignment = VerticalAlignment.Stretch;
+        Children.Add(_axisCanvas);
+        Children.Add(_plotCanvas);
+        Children.Add(_selectionCanvas);
+        Children.Add(_hoverCanvas);
+
+        SizeChanged += (_, _) =>
+        {
+            UpdateClip();
+            Refresh();
+        };
+        ActualThemeChanged += (_, _) => Refresh();
+        Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            UpdateClip();
+            Refresh();
+        };
         Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+
+        PointerPressed += OnPointerPressed;
+        PointerMoved += OnPointerMoved;
+        PointerReleased += OnPointerReleased;
+        PointerCanceled += OnPointerCaptureLost;
+        PointerCaptureLost += OnPointerCaptureLost;
+        PointerExited += OnPointerExited;
+        DoubleTapped += OnDoubleTapped;
     }
 
-    private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnThemeApplied(object? sender, EventArgs e) => UiThread.Post(Refresh);
+
+    private void UpdateClip()
+    {
+        double w = ActualWidth, h = ActualHeight;
+        Clip = w > 0 && h > 0
+            ? new RectangleGeometry { Rect = new Rect(0, 0, w, h) }
+            : null;
+    }
 
     public void SetData(IReadOnlyList<TrendPoint> points, IReadOnlyList<TrendSeries> series, int rangeMinutes)
     {
@@ -83,7 +147,7 @@ public sealed class TrendChart : FrameworkElement
         _series = series;
         _rangeMinutes = clamped;
         if (wasZoomed != IsZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
+        Refresh();
     }
 
     /// <summary>Returns to the full selected retention range after a drag zoom.</summary>
@@ -95,24 +159,34 @@ public sealed class TrendChart : FrameworkElement
         _zoomEnd = null;
         _hoverTime = null;
         _dragging = false;
-        if (IsMouseCaptured) ReleaseMouseCapture();
+        ReleaseCapture();
         if (wasZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
+        Refresh();
     }
 
-    protected override void OnRender(DrawingContext dc)
+    private void Refresh()
+    {
+        _axisCanvas.Children.Clear();
+        _plotCanvas.Children.Clear();
+        _plotCanvas.Clip = null;
+        _selectionCanvas.Children.Clear();
+        _hoverCanvas.Children.Clear();
+        _hasPlot = false;
+        BuildPlot();
+        UpdateSelection();
+        UpdateHover();
+    }
+
+    private void BuildPlot()
     {
         double w = ActualWidth, h = ActualHeight;
-        _hasPlot = false;
         if (w < 120 || h < 70) return;
 
-        var secondary = TryFindResource("TextFillColorSecondaryBrush") as Brush
-                        ?? new SolidColorBrush(Color.FromArgb(200, 128, 128, 128));
-        var gridBrush = TryFindResource("TextFillColorTertiaryBrush") as Brush
-                        ?? new SolidColorBrush(Color.FromArgb(60, 128, 128, 128));
-        var fontFamily = TryFindResource("AppFontFamily") as FontFamily ?? new FontFamily("Segoe UI");
-        var typeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        Brush secondary = ThemeResources.Brush(this, "TextFillColorSecondaryBrush",
+            Color.FromArgb(200, 128, 128, 128));
+        Brush gridBrush = ThemeResources.Brush(this, "TextFillColorTertiaryBrush",
+            Color.FromArgb(60, 128, 128, 128));
+        FontFamily fontFamily = ResolveFontFamily();
 
         bool hasRight = _series.Any(s => s.RightAxis);
 
@@ -156,15 +230,15 @@ public sealed class TrendChart : FrameworkElement
         {
             double fraction = i / (double)divisions;
             double leftValue = leftMax - (leftMax - leftMin) * fraction;
-            leftLabelWidth = Math.Max(leftLabelWidth, MeasureLabelWidth(FormatAxis(leftValue) + LeftUnit, typeface, axisFontSize, dpi));
+            leftLabelWidth = Math.Max(leftLabelWidth, MeasureLabelWidth(FormatAxis(leftValue) + LeftUnit, fontFamily, axisFontSize));
             if (hasRight)
             {
                 double rightValue = rightMax - (rightMax - rightMin) * fraction;
-                rightLabelWidth = Math.Max(rightLabelWidth, MeasureLabelWidth(FormatAxis(rightValue) + RightUnit, typeface, axisFontSize, dpi));
+                rightLabelWidth = Math.Max(rightLabelWidth, MeasureLabelWidth(FormatAxis(rightValue) + RightUnit, fontFamily, axisFontSize));
             }
         }
-        double timeLabelWidth = MeasureLabelWidth("00:00", typeface, axisFontSize, dpi);
-        double axisLabelHeight = MeasureLabelHeight("0", typeface, axisFontSize, dpi);
+        double timeLabelWidth = MeasureLabelWidth("00:00", fontFamily, axisFontSize);
+        double axisLabelHeight = MeasureLabelHeight("0", fontFamily, axisFontSize);
         const double axisGap = 6;
         double left = Math.Ceiling(Math.Max(leftLabelWidth + axisGap + 2, timeLabelWidth / 2 + 2));
         double right = Math.Ceiling(Math.Max(hasRight ? rightLabelWidth + axisGap + 2 : 0, timeLabelWidth / 2 + 2));
@@ -176,22 +250,28 @@ public sealed class TrendChart : FrameworkElement
         _plot = plot;
         _windowStart = windowStart;
         _windowEnd = windowEnd;
+        _leftMin = leftMin;
+        _leftMax = leftMax;
+        _rightMin = rightMin;
+        _rightMax = rightMax;
         _hasPlot = true;
+        _plotCanvas.Clip = new RectangleGeometry { Rect = plot };
 
         // Horizontal grid and axis labels.
-        var gridPen = new Pen(gridBrush, 1) { DashStyle = new DashStyle([3, 4], 0) };
         for (int i = 0; i <= divisions; i++)
         {
             double fraction = i / (double)divisions;
-            double y = plot.Top + plot.Height * fraction;
-            dc.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
+            double y = plot.Y + plot.Height * fraction;
+            AddLine(_axisCanvas, plot.X, y, plot.X + plot.Width, y, gridBrush, 1, Dashes(3, 4));
 
             double leftValue = leftMax - (leftMax - leftMin) * fraction;
-            DrawLabel(dc, FormatAxis(leftValue) + LeftUnit, plot.Left - axisGap, y - axisLabelHeight / 2, secondary, typeface, axisFontSize, dpi, TextAlignment.Right, plot.Left - axisGap);
+            AddLabel(_axisCanvas, FormatAxis(leftValue) + LeftUnit, plot.X - axisGap, y - axisLabelHeight / 2,
+                secondary, fontFamily, axisFontSize, TextAlignment.Right);
             if (hasRight)
             {
                 double rightValue = rightMax - (rightMax - rightMin) * fraction;
-                DrawLabel(dc, FormatAxis(rightValue) + RightUnit, plot.Right + axisGap, y - axisLabelHeight / 2, secondary, typeface, axisFontSize, dpi, TextAlignment.Left, plot.Right + axisGap);
+                AddLabel(_axisCanvas, FormatAxis(rightValue) + RightUnit, plot.X + plot.Width + axisGap,
+                    y - axisLabelHeight / 2, secondary, fontFamily, axisFontSize, TextAlignment.Left);
             }
         }
 
@@ -200,114 +280,117 @@ public sealed class TrendChart : FrameworkElement
         for (int i = 0; i <= timeDivisions; i++)
         {
             double fraction = i / (double)timeDivisions;
-            double x = plot.Left + plot.Width * fraction;
+            double x = plot.X + plot.Width * fraction;
             if (i > 0 && i < timeDivisions)
-                dc.DrawLine(gridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
+                AddLine(_axisCanvas, x, plot.Y, x, plot.Y + plot.Height, gridBrush, 1, Dashes(3, 4));
             DateTime labelTime = windowStart.AddSeconds(_totalSeconds * fraction);
             string label = labelTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-            DrawLabel(dc, label, x, plot.Bottom + 5, secondary, typeface, axisFontSize, dpi, TextAlignment.Center, x);
+            AddLabel(_axisCanvas, label, x, plot.Y + plot.Height + 5, secondary, fontFamily, axisFontSize, TextAlignment.Center);
         }
 
         // Series lines clipped to the plot rectangle.
-        dc.PushClip(new RectangleGeometry(plot));
         foreach (var series in _series)
         {
             var values = seriesValues[series];
             if (values.Count == 0) continue;
-            var color = series.Color;
-            var brush = new SolidColorBrush(color);
+            var brush = new SolidColorBrush(series.Color);
             bool rightAxis = series.RightAxis;
             double min = rightAxis ? rightMin : leftMin;
             double max = rightAxis ? rightMax : leftMax;
             double span = Math.Max(1e-9, max - min);
             if (values.Count == 1)
             {
-                double px = plot.Left + values[0].X * plot.Width;
-                double py = plot.Bottom - (values[0].V - min) / span * plot.Height;
-                dc.DrawEllipse(brush, null, new Point(px, py), 2.5, 2.5);
+                double px = plot.X + values[0].X * plot.Width;
+                double py = plot.Y + plot.Height - (values[0].V - min) / span * plot.Height;
+                var dot = new Ellipse { Width = 5, Height = 5, Fill = brush };
+                Canvas.SetLeft(dot, px - 2.5);
+                Canvas.SetTop(dot, py - 2.5);
+                _plotCanvas.Children.Add(dot);
                 continue;
             }
 
-            var geometry = new StreamGeometry();
-            using (var ctx = geometry.Open())
+            var run = new List<Point>();
+            bool open = false;
+            double previousTime = 0;
+            foreach (var (xv, v) in values)
             {
-                bool open = false;
-                double previousTime = 0;
-                foreach (var (xv, v) in values)
+                // Recover the timestamp spacing from the normalized x coordinate.
+                double timeSeconds = xv * _totalSeconds;
+                bool gap = open && timeSeconds - previousTime > 35;
+                double px = plot.X + xv * plot.Width;
+                double py = plot.Y + plot.Height - (v - min) / span * plot.Height;
+                if (!open || gap)
                 {
-                    // Recover the timestamp spacing from the normalized x coordinate.
-                    double timeSeconds = xv * _totalSeconds;
-                    bool gap = open && timeSeconds - previousTime > 35;
-                    double px = plot.Left + xv * plot.Width;
-                    double py = plot.Bottom - (v - min) / span * plot.Height;
-                    if (!open || gap)
-                    {
-                        ctx.BeginFigure(new Point(px, py), isFilled: false, isClosed: false);
-                        open = true;
-                    }
-                    else
-                    {
-                        ctx.LineTo(new Point(px, py), isStroked: true, isSmoothJoin: true);
-                    }
-                    previousTime = timeSeconds;
+                    if (run.Count > 0) AddSeriesRun(_plotCanvas, run, brush);
+                    run.Clear();
+                    open = true;
                 }
+                run.Add(new Point(px, py));
+                previousTime = timeSeconds;
             }
-            geometry.Freeze();
-            var pen = new Pen(brush, 1.7) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            dc.DrawGeometry(null, pen, geometry);
+            if (run.Count > 0) AddSeriesRun(_plotCanvas, run, brush);
         }
 
         if (visible.Count == 0 && !string.IsNullOrWhiteSpace(EmptyText))
         {
-            DrawLabel(dc, EmptyText, plot.Left + plot.Width / 2, plot.Top + plot.Height / 2 - 7,
-                secondary, typeface, 12, dpi, TextAlignment.Center, plot.Left + plot.Width / 2);
+            AddLabel(_plotCanvas, EmptyText, plot.X + plot.Width / 2, plot.Y + plot.Height / 2 - 7,
+                secondary, fontFamily, 12, TextAlignment.Center);
         }
-
-        if (_dragging)
-        {
-            DateTime from = _dragStart <= _dragEnd ? _dragStart : _dragEnd;
-            DateTime to = _dragStart <= _dragEnd ? _dragEnd : _dragStart;
-            double x1 = plot.Left + Math.Clamp((from - windowStart).TotalSeconds / _totalSeconds, 0, 1) * plot.Width;
-            double x2 = plot.Left + Math.Clamp((to - windowStart).TotalSeconds / _totalSeconds, 0, 1) * plot.Width;
-            double rx = Math.Min(x1, x2);
-            double rw = Math.Abs(x2 - x1);
-            var accent = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush;
-            Color ac = accent?.Color ?? Color.FromRgb(0x00, 0x78, 0xD4);
-            var fill = new SolidColorBrush(Color.FromArgb(36, ac.R, ac.G, ac.B));
-            var edge = new SolidColorBrush(Color.FromArgb(180, ac.R, ac.G, ac.B));
-            if (rw >= 1)
-                dc.DrawRectangle(fill, new Pen(edge, 1), new Rect(rx, plot.Top, rw, plot.Height));
-        }
-        dc.Pop();
-
-        if (!_dragging && _hoverTime.HasValue && _hasPlot)
-            DrawHover(dc, plot, typeface, secondary, dpi, leftMin, leftMax, rightMin, rightMax);
     }
 
-    private void DrawHover(DrawingContext dc, Rect plot, Typeface typeface, Brush secondary,
-        double dpi, double leftMin, double leftMax, double rightMin, double rightMax)
+    private void UpdateSelection()
     {
-        TrendPoint? hp = null;
-        if (_hoverTime.HasValue)
+        _selectionCanvas.Children.Clear();
+        if (!_hasPlot || !_dragging) return;
+        DateTime from = _dragStart <= _dragEnd ? _dragStart : _dragEnd;
+        DateTime to = _dragStart <= _dragEnd ? _dragEnd : _dragStart;
+        double x1 = _plot.X + Math.Clamp((from - _windowStart).TotalSeconds / _totalSeconds, 0, 1) * _plot.Width;
+        double x2 = _plot.X + Math.Clamp((to - _windowStart).TotalSeconds / _totalSeconds, 0, 1) * _plot.Width;
+        double rx = Math.Min(x1, x2);
+        double rw = Math.Abs(x2 - x1);
+        Color ac = Color.FromArgb(255, 0x00, 0x78, 0xD4);
+        if (ThemeResources.TryResource("AccentFillColorDefaultBrush", out Brush accentBrush) &&
+            accentBrush is SolidColorBrush accentScb)
+            ac = accentScb.Color;
+        if (rw >= 1)
         {
-            foreach (var point in _points)
+            var rect = new Rectangle
             {
-                if (point.Timestamp == _hoverTime.Value) { hp = point; break; }
-            }
+                Fill = new SolidColorBrush(Color.FromArgb(36, ac.R, ac.G, ac.B)),
+                Stroke = new SolidColorBrush(Color.FromArgb(180, ac.R, ac.G, ac.B)),
+                StrokeThickness = 1,
+            };
+            Place(rect, rx, _plot.Y, rw, _plot.Height);
+            _selectionCanvas.Children.Add(rect);
+        }
+    }
+
+    private void UpdateHover()
+    {
+        _hoverCanvas.Children.Clear();
+        if (_dragging || !_hoverTime.HasValue || !_hasPlot) return;
+
+        TrendPoint? hp = null;
+        foreach (var point in _points)
+        {
+            if (point.Timestamp == _hoverTime.Value) { hp = point; break; }
         }
         if (hp is null || hp.Timestamp < _windowStart || hp.Timestamp > _windowEnd) return;
 
+        var plot = _plot;
         double fraction = (hp.Timestamp - _windowStart).TotalSeconds / _totalSeconds;
-        double px = plot.Left + Math.Clamp(fraction, 0, 1) * plot.Width;
-        var primary = TryFindResource("TextFillColorPrimaryBrush") as Brush
-                      ?? new SolidColorBrush(Color.FromArgb(255, 230, 230, 230));
-        // SolidBackgroundFillColor*Brush is an opaque theme color; avoid translucent cards and blur.
-        var hoverBg = TryFindResource("SolidBackgroundFillColorTertiaryBrush") as Brush
-                      ?? new SolidColorBrush(Color.FromRgb(0x28, 0x28, 0x28));
-        var borderBrush = TryFindResource("ControlStrokeColorSecondaryBrush") as Brush
-                          ?? new SolidColorBrush(Color.FromArgb(180, 128, 128, 128));
+        double px = plot.X + Math.Clamp(fraction, 0, 1) * plot.Width;
+        Brush primary = ThemeResources.PrimaryText(this);
+        Brush secondary = ThemeResources.Brush(this, "TextFillColorSecondaryBrush",
+            Color.FromArgb(200, 128, 128, 128));
+        Brush hoverBg = ThemeResources.Brush(this, "SolidBackgroundFillColorTertiaryBrush",
+            Color.FromArgb(255, 0x28, 0x28, 0x28));
+        Brush borderBrush = ThemeResources.Brush(this, "ControlStrokeColorSecondaryBrush",
+            Color.FromArgb(180, 128, 128, 128));
+        FontFamily fontFamily = ResolveFontFamily();
+        const double fontSize = 11.5;
 
-        var rows = new List<(TrendSeries Series, double Value, FormattedText Formatted)>();
+        var rows = new List<(TrendSeries Series, double Value, string Text, double TextWidth)>();
         double maxRowWidth = 0;
         foreach (var series in _series)
         {
@@ -316,108 +399,156 @@ public sealed class TrendChart : FrameworkElement
             string text = series.FormatValue is { } formatter
                 ? formatter(raw.Value)
                 : raw.Value.ToString("0.##", CultureInfo.CurrentCulture);
-            var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, primary, dpi);
-            rows.Add((series, raw.Value, formatted));
-            double nameWidth = new FormattedText(series.Name, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, secondary, dpi).Width;
-            maxRowWidth = Math.Max(maxRowWidth, 14 + nameWidth + 18 + formatted.Width);
+            double textWidth = MeasureLabelWidth(text, fontFamily, fontSize);
+            rows.Add((series, raw.Value, text, textWidth));
+            double nameWidth = MeasureLabelWidth(series.Name, fontFamily, fontSize);
+            maxRowWidth = Math.Max(maxRowWidth, 14 + nameWidth + 18 + textWidth);
         }
         if (rows.Count == 0) return;
 
         // Crosshair and point markers.
-        var lineBrush = new SolidColorBrush((secondary as SolidColorBrush)?.Color ?? Colors.Gray) { Opacity = 0.55 };
-        var crossPen = new Pen(lineBrush, 1) { DashStyle = new DashStyle([2, 3], 0) };
-        dc.DrawLine(crossPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
-        foreach (var (series, value, _) in rows)
+        Color secondaryColor = secondary is SolidColorBrush secondaryBrush
+            ? secondaryBrush.Color
+            : Color.FromArgb(255, 128, 128, 128);
+        var lineBrush = new SolidColorBrush(secondaryColor) { Opacity = 0.55 };
+        var crosshair = new Line
+        {
+            X1 = px,
+            Y1 = plot.Y,
+            X2 = px,
+            Y2 = plot.Y + plot.Height,
+            Stroke = lineBrush,
+            StrokeThickness = 1,
+            StrokeDashArray = Dashes(2, 3),
+        };
+        _hoverCanvas.Children.Add(crosshair);
+
+        foreach (var (series, value, _, _) in rows)
         {
             bool rightAxis = series.RightAxis;
-            double min = rightAxis ? rightMin : leftMin;
-            double max = rightAxis ? rightMax : leftMax;
+            double min = rightAxis ? _rightMin : _leftMin;
+            double max = rightAxis ? _rightMax : _leftMax;
             double span = Math.Max(1e-9, max - min);
-            double py = plot.Bottom - (value - min) / span * plot.Height;
-            var markerPen = new Pen(hoverBg, 1.5);
-            dc.DrawEllipse(new SolidColorBrush(series.Color), markerPen, new Point(px, Math.Clamp(py, plot.Top, plot.Bottom)), 3.5, 3.5);
+            double py = plot.Y + plot.Height - (value - min) / span * plot.Height;
+            var marker = new Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = new SolidColorBrush(series.Color),
+                Stroke = hoverBg,
+                StrokeThickness = 1.5,
+            };
+            Canvas.SetLeft(marker, px - 3.5);
+            Canvas.SetTop(marker, Math.Clamp(py, plot.Y, plot.Y + plot.Height) - 3.5);
+            _hoverCanvas.Children.Add(marker);
         }
 
         // Opaque tooltip card (no blur/transparency so it stays readable and cheap to draw).
-        var timeText = new FormattedText(hp.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, primary, dpi);
+        string timeText = hp.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        double timeWidth = MeasureLabelWidth(timeText, fontFamily, fontSize);
+        double timeHeight = MeasureLabelHeight(timeText, fontFamily, fontSize);
         const double padX = 10, padY = 8, rowHeight = 18;
-        double boxW = Math.Max(timeText.Width, maxRowWidth) + padX * 2;
-        double boxH = padY * 2 + timeText.Height + 4 + rows.Count * rowHeight;
+        double boxW = Math.Max(timeWidth, maxRowWidth) + padX * 2;
+        double boxH = padY * 2 + timeHeight + 4 + rows.Count * rowHeight;
         double bx = px + 12;
-        if (bx + boxW > plot.Right - 2) bx = px - 12 - boxW;
-        if (bx < plot.Left + 2) bx = plot.Left + 2;
-        double maxY = Math.Max(plot.Top + 2, plot.Bottom - boxH - 2);
-        double by = Math.Clamp(_hoverMouse.Y - boxH / 2, plot.Top + 2, maxY);
-        var box = new Rect(bx, by, boxW, boxH);
-        dc.DrawRoundedRectangle(hoverBg, new Pen(borderBrush, 1), box, 6, 6);
-        dc.DrawText(timeText, new Point(bx + padX, by + padY));
+        if (bx + boxW > plot.X + plot.Width - 2) bx = px - 12 - boxW;
+        if (bx < plot.X + 2) bx = plot.X + 2;
+        double maxY = Math.Max(plot.Y + 2, plot.Y + plot.Height - boxH - 2);
+        double by = Math.Clamp(_hoverMouse.Y - boxH / 2, plot.Y + 2, maxY);
 
-        double rowY = by + padY + timeText.Height + 4;
-        foreach (var (series, _, formatted) in rows)
+        var card = new Border
         {
-            dc.DrawEllipse(new SolidColorBrush(series.Color), null, new Point(bx + padX + 4, rowY + rowHeight / 2), 3.5, 3.5);
-            var nameText = new FormattedText(series.Name, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11.5, secondary, dpi);
-            dc.DrawText(nameText, new Point(bx + padX + 14, rowY + 1));
-            dc.DrawText(formatted, new Point(bx + boxW - padX - formatted.Width, rowY + 1));
+            Background = hoverBg,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+        };
+        Place(card, bx, by, boxW, boxH);
+        _hoverCanvas.Children.Add(card);
+
+        AddText(_hoverCanvas, timeText, bx + padX, by + padY, primary, fontFamily, fontSize);
+
+        double rowY = by + padY + timeHeight + 4;
+        foreach (var (series, _, text, textWidth) in rows)
+        {
+            var dot = new Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(series.Color) };
+            Canvas.SetLeft(dot, bx + padX + 4 - 3.5);
+            Canvas.SetTop(dot, rowY + rowHeight / 2 - 3.5);
+            _hoverCanvas.Children.Add(dot);
+            AddText(_hoverCanvas, series.Name, bx + padX + 14, rowY + 1, secondary, fontFamily, fontSize);
+            AddText(_hoverCanvas, text, bx + boxW - padX - textWidth, rowY + 1, primary, fontFamily, fontSize);
             rowY += rowHeight;
         }
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        base.OnMouseLeftButtonDown(e);
         if (!_hasPlot) return;
-        if (e.ClickCount == 2)
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) return;
+        var p = point.Position;
+
+        long now = Environment.TickCount64;
+        bool doubleClick = now - _lastPressTick <= 400 &&
+                           Math.Abs(p.X - _lastPressPoint.X) <= 4 &&
+                           Math.Abs(p.Y - _lastPressPoint.Y) <= 4;
+        _lastPressTick = now;
+        _lastPressPoint = p;
+        if (doubleClick)
         {
+            _lastPressTick = 0;
             ResetZoom();
             e.Handled = true;
             return;
         }
-        var p = e.GetPosition(this);
-        if (!_plot.Contains(p)) return;
+
+        if (!ContainsPoint(_plot, p)) return;
         _dragging = true;
+        _dragMoved = false;
         _dragStart = _dragEnd = TimeAtX(p.X);
         _hoverTime = null;
-        CaptureMouse();
-        Cursor = Cursors.Cross;
+        CapturePointer(e.Pointer);
+        _capturedPointer = e.Pointer;
+        ProtectedCursor = CrossCursor;
         e.Handled = true;
-        InvalidateVisual();
+        UpdateSelection();
+        UpdateHover();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        base.OnMouseMove(e);
         if (!_hasPlot) return;
-        var p = e.GetPosition(this);
+        var p = e.GetCurrentPoint(this).Position;
         if (_dragging)
         {
-            _dragEnd = TimeAtX(Math.Clamp(p.X, _plot.Left, _plot.Right));
-            InvalidateVisual();
+            if (Math.Abs(p.X - _lastPressPoint.X) > 4 || Math.Abs(p.Y - _lastPressPoint.Y) > 4)
+                _dragMoved = true;
+            _dragEnd = TimeAtX(Math.Clamp(p.X, _plot.X, _plot.X + _plot.Width));
+            UpdateSelection();
             return;
         }
-        if (!_plot.Contains(p))
+        if (!ContainsPoint(_plot, p))
         {
-            Cursor = Cursors.Arrow;
+            ProtectedCursor = ArrowCursor;
             ClearHover();
             return;
         }
-        Cursor = Cursors.Cross;
+        ProtectedCursor = CrossCursor;
         DateTime? nearest = FindNearestPointTime(TimeAtX(p.X));
         if (nearest != _hoverTime || Math.Abs(p.Y - _hoverMouse.Y) >= 3)
         {
             _hoverTime = nearest;
             _hoverMouse = p;
-            InvalidateVisual();
+            UpdateHover();
         }
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        base.OnMouseLeftButtonUp(e);
         if (!_dragging) return;
         _dragging = false;
-        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (_dragMoved) _lastPressTick = 0;
+        ReleaseCapture();
         bool wasZoomed = IsZoomed;
         DateTime from = _dragStart <= _dragEnd ? _dragStart : _dragEnd;
         DateTime to = _dragStart <= _dragEnd ? _dragEnd : _dragStart;
@@ -436,37 +567,49 @@ public sealed class TrendChart : FrameworkElement
         _hoverTime = null;
         if (wasZoomed != IsZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
-        InvalidateVisual();
+        Refresh();
     }
 
-    protected override void OnMouseLeave(MouseEventArgs e)
+    private void OnPointerExited(object sender, PointerRoutedEventArgs e)
     {
-        base.OnMouseLeave(e);
         if (_dragging) return;
-        Cursor = Cursors.Arrow;
+        ProtectedCursor = ArrowCursor;
         ClearHover();
     }
 
-    protected override void OnLostMouseCapture(MouseEventArgs e)
+    private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
-        base.OnLostMouseCapture(e);
-        if (_dragging)
-        {
-            _dragging = false;
-            InvalidateVisual();
-        }
+        _capturedPointer = null;
+        if (!_dragging) return;
+        _dragging = false;
+        _lastPressTick = 0;
+        UpdateSelection();
+    }
+
+    private void ReleaseCapture()
+    {
+        var pointer = _capturedPointer;
+        _capturedPointer = null;
+        if (pointer is not null) ReleasePointerCapture(pointer);
+    }
+
+    private void OnDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (!_hasPlot) return;
+        ResetZoom();
+        e.Handled = true;
     }
 
     private void ClearHover()
     {
         if (!_hoverTime.HasValue) return;
         _hoverTime = null;
-        InvalidateVisual();
+        UpdateHover();
     }
 
     private DateTime TimeAtX(double x)
     {
-        double fraction = Math.Clamp((x - _plot.Left) / Math.Max(1, _plot.Width), 0, 1);
+        double fraction = Math.Clamp((x - _plot.X) / Math.Max(1, _plot.Width), 0, 1);
         return _windowStart.AddSeconds(_totalSeconds * fraction);
     }
 
@@ -492,23 +635,131 @@ public sealed class TrendChart : FrameworkElement
         return best?.Timestamp;
     }
 
-    private static double MeasureLabelWidth(string text, Typeface typeface, double fontSize, double dpi) =>
-        new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, dpi).Width;
+    private FontFamily ResolveFontFamily() =>
+        ThemeResources.TryResource("AppFontFamily", out FontFamily family) ? family : new FontFamily("Segoe UI");
 
-    private static double MeasureLabelHeight(string text, Typeface typeface, double fontSize, double dpi) =>
-        new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, dpi).Height;
+    private static bool ContainsPoint(Rect rect, Point point) =>
+        point.X >= rect.X && point.X <= rect.X + rect.Width &&
+        point.Y >= rect.Y && point.Y <= rect.Y + rect.Height;
 
-    private static void DrawLabel(DrawingContext dc, string text, double x, double y, Brush brush, Typeface typeface,
-        double fontSize, double dpi, TextAlignment alignment, double anchorX)
+    private static double MeasureLabelWidth(string text, FontFamily fontFamily, double fontSize)
     {
-        var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush, dpi);
+        var label = new TextBlock { Text = text, FontFamily = fontFamily, FontSize = fontSize };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return label.DesiredSize.Width;
+    }
+
+    private static double MeasureLabelHeight(string text, FontFamily fontFamily, double fontSize)
+    {
+        var label = new TextBlock { Text = text, FontFamily = fontFamily, FontSize = fontSize };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return label.DesiredSize.Height;
+    }
+
+    private static void AddLabel(Canvas canvas, string text, double anchorX, double y, Brush brush,
+        FontFamily fontFamily, double fontSize, TextAlignment alignment)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            Foreground = brush,
+            FontFamily = fontFamily,
+            FontSize = fontSize,
+            IsHitTestVisible = false,
+        };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double drawX = alignment switch
         {
-            TextAlignment.Right => anchorX - formatted.Width,
-            TextAlignment.Center => anchorX - formatted.Width / 2,
+            TextAlignment.Right => anchorX - label.DesiredSize.Width,
+            TextAlignment.Center => anchorX - label.DesiredSize.Width / 2,
             _ => anchorX,
         };
-        dc.DrawText(formatted, new Point(drawX, y));
+        Canvas.SetLeft(label, drawX);
+        Canvas.SetTop(label, y);
+        canvas.Children.Add(label);
+    }
+
+    private static void AddText(Canvas canvas, string text, double x, double y, Brush brush,
+        FontFamily fontFamily, double fontSize)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            Foreground = brush,
+            FontFamily = fontFamily,
+            FontSize = fontSize,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(label, x);
+        Canvas.SetTop(label, y);
+        canvas.Children.Add(label);
+    }
+
+    private static void AddLine(Canvas canvas, double x1, double y1, double x2, double y2,
+        Brush stroke, double thickness, DoubleCollection? dash)
+    {
+        var line = new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            IsHitTestVisible = false,
+        };
+        if (dash is not null) line.StrokeDashArray = dash;
+        canvas.Children.Add(line);
+    }
+
+    private static void AddSeriesRun(Canvas canvas, List<Point> points, Brush stroke)
+    {
+        if (points.Count == 0) return;
+        double minX = double.MaxValue, minY = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var point in points)
+        {
+            minX = Math.Min(minX, point.X);
+            minY = Math.Min(minY, point.Y);
+            maxX = Math.Max(maxX, point.X);
+            maxY = Math.Max(maxY, point.Y);
+        }
+        var localPoints = new PointCollection();
+        var list = (IList<Point>)localPoints;
+        foreach (var point in points)
+            list.Add(new Point(point.X - minX, point.Y - minY));
+        var polyline = new Polyline
+        {
+            Stroke = stroke,
+            StrokeThickness = 1.7,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Stretch = Stretch.None,
+            Points = localPoints,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(polyline, minX);
+        Canvas.SetTop(polyline, minY);
+        polyline.Width = Math.Max(1, maxX - minX);
+        polyline.Height = Math.Max(1, maxY - minY);
+        canvas.Children.Add(polyline);
+    }
+
+    private static DoubleCollection Dashes(params double[] values)
+    {
+        var collection = new DoubleCollection();
+        var list = (IList<double>)collection;
+        foreach (double value in values) list.Add(value);
+        return collection;
+    }
+
+    private static void Place(FrameworkElement element, double x, double y, double width, double height)
+    {
+        Canvas.SetLeft(element, x);
+        Canvas.SetTop(element, y);
+        element.Width = Math.Max(0, width);
+        element.Height = Math.Max(0, height);
     }
 
     private static string FormatAxis(double value)

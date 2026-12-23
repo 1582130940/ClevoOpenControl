@@ -1,10 +1,12 @@
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.UI;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -58,14 +60,16 @@ public partial class DashboardPage : UserControl
     private readonly DispatcherTimer _brightnessTimer;
     private readonly DispatcherTimer _volumeTimer;
     private bool _suppressSliderWrites = true;
+    private bool _suppressToggleEvents;
     private TelemetrySnapshot _snapshot = new();
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _capsIndicator;
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _numIndicator;
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _scrollIndicator;
-    private readonly Dictionary<Wpf.Ui.Controls.ToggleSwitch, TextBlock> _toggleStatus = new();
+    private readonly Dictionary<ToggleSwitch, TextBlock> _toggleStatus = new();
     private readonly DispatcherTimer _statePollTimer;
     private readonly DispatcherTimer _gpuActivityTimer;
     private Window? _window;
+    private bool _windowActive;
     private bool? _lastCapsLockState;
     private bool? _lastNumLockState;
     private bool? _lastScrollLockState;
@@ -75,6 +79,9 @@ public partial class DashboardPage : UserControl
     private int _dashboardColumns;
     private DisplayModeSnapshot? _displaySnapshot;
     private bool _displayModeLoading;
+    private bool _displayModeCanApply;
+
+    private bool IsPageVisible => IsLoaded && Visibility == Visibility.Visible && (_window is null || _window.Visible);
 
     private readonly List<PowerModeOption> _powerModeOptions =
     [
@@ -107,18 +114,18 @@ public partial class DashboardPage : UserControl
         {
             AppServices.Hardware.FullDutyStatusChanged += OnFanStatusChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanStatusChanged;
-            _window = Window.GetWindow(this);
+            _window = WindowHelper.FindWindow(this);
+            _windowActive = _window?.Visible == true;
             if (_window is not null)
             {
-                _window.IsVisibleChanged -= OnWindowVisibilityChanged;
-                _window.IsVisibleChanged += OnWindowVisibilityChanged;
+                _window.VisibilityChanged -= OnWindowVisibilityChanged;
+                _window.VisibilityChanged += OnWindowVisibilityChanged;
                 _window.Activated -= OnWindowStateChanged;
                 _window.Activated += OnWindowStateChanged;
-                _window.Deactivated -= OnWindowStateChanged;
-                _window.Deactivated += OnWindowStateChanged;
             }
-            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            try { SystemEventService.EnsureStarted(); } catch { }
+            SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
             if (!_initialized) { _initialized = true; ReloadAll(); }
             UpdateDashboardLayout(ActualWidth, force: true);
             UpdatePollingState();
@@ -128,19 +135,19 @@ public partial class DashboardPage : UserControl
         {
             if (_window is not null)
             {
-                _window.IsVisibleChanged -= OnWindowVisibilityChanged;
+                _window.VisibilityChanged -= OnWindowVisibilityChanged;
                 _window.Activated -= OnWindowStateChanged;
-                _window.Deactivated -= OnWindowStateChanged;
             }
             AppServices.Hardware.FullDutyStatusChanged -= OnFanStatusChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanStatusChanged;
             _window = null;
+            _windowActive = false;
             StopPollingTimers();
-            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         };
     }
 
-    private void OnFanStatusChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshFanSelection);
+    private void OnFanStatusChanged(object? sender, EventArgs e) => UiThread.Post(RefreshFanSelection);
 
     public void RefreshFanSelection()
     {
@@ -148,9 +155,13 @@ public partial class DashboardPage : UserControl
             AppServices.Hardware.Capabilities.HasFanControl) ReloadFanRuleOptions();
     }
 
-    private void OnWindowStateChanged(object? sender, EventArgs e) => UpdatePollingState();
+    private void OnWindowStateChanged(object sender, WindowActivatedEventArgs e)
+    {
+        _windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+        UpdatePollingState();
+    }
 
-    private void OnWindowVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdatePollingState();
+    private void OnWindowVisibilityChanged(object sender, WindowVisibilityChangedEventArgs e) => UpdatePollingState();
 
     private void StopPollingTimers()
     {
@@ -166,7 +177,8 @@ public partial class DashboardPage : UserControl
     private void UpdatePollingState()
     {
         var window = _window;
-        bool active = IsVisible && window is { IsVisible: true, WindowState: not WindowState.Minimized, IsActive: true };
+        bool active = IsPageVisible && window is not null && window.Visible && _windowActive &&
+                      !WindowHelper.IsMinimized(window);
         if (!active)
         {
             StopPollingTimers();
@@ -199,7 +211,7 @@ public partial class DashboardPage : UserControl
 
     private void DashboardRow_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged && sender is AdaptiveCardPanel row) BalanceCardRow(row);
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.01 && sender is AdaptiveCardPanel row) BalanceCardRow(row);
     }
 
     // Avoid 3+1 telemetry rows; with three cards in two columns, let the last fill its row.
@@ -208,11 +220,6 @@ public partial class DashboardPage : UserControl
         int fit = AdaptiveCardPanel.ComputeColumnCount(row.ActualWidth, row.Spacing, row.MinColumnWidth, 4);
         int visible = row.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Visible);
         if (row == TelemetryPanel) row.MaxColumns = visible == 4 && fit == 3 ? 2 : 4;
-        // These are the first two single-column cards. Release their shared rows as
-        // soon as they stack or either capability disappears.
-        else if (row == PowerRow)
-            Grid.SetIsSharedSizeScope(row, fit > 1 && PowerModeCard.Visibility == Visibility.Visible &&
-                FanRuleCard.Visibility == Visibility.Visible);
         AdaptiveCardPanel.SetSpan(row == TelemetryPanel ? StorageCard : WinPowerCard, visible == 3 && fit == 2 ? 2 : 1);
     }
 
@@ -277,9 +284,21 @@ public partial class DashboardPage : UserControl
         Grid.SetColumnSpan(RightControlColumn, leftVisible && !stacked ? 1 : 3);
     }
 
-    private static void MoveToPanel(Panel target, FrameworkElement child, int index = -1)
+    private void MoveToPanel(Panel target, FrameworkElement child, int index = -1)
     {
-        if (child.Parent is Panel current)
+        Panel? current = VisualTreeHelper.GetParent(child) as Panel ?? child.Parent as Panel;
+        if (current is null)
+        {
+            foreach (var candidate in new Panel[] { PowerRow, LeftControlColumn, RightControlColumn, WideControlPanel })
+            {
+                if (candidate.Children.Contains(child))
+                {
+                    current = candidate;
+                    break;
+                }
+            }
+        }
+        if (current is not null)
         {
             if (ReferenceEquals(current, target))
             {
@@ -302,7 +321,7 @@ public partial class DashboardPage : UserControl
     public double MeasureNaturalHeight(double pageWidth)
     {
         if (PageScroll?.Content is not FrameworkElement content) return double.NaN;
-        double available = Math.Max(200, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right);
+        double available = Math.Max(200, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right - content.Margin.Left - content.Margin.Right);
         content.Measure(new Size(available, double.PositiveInfinity));
         double height = content.DesiredSize.Height + PageScroll.Padding.Top + PageScroll.Padding.Bottom;
         content.InvalidateMeasure();
@@ -349,8 +368,8 @@ public partial class DashboardPage : UserControl
             if (cap.HasVolume && AppServices.Hardware.Os.TryGetVolume(out var vol, out var muted))
             {
                 VolumeSlider.Value = Math.Clamp(vol, 0, 100);
-                VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{VolumeSlider.Value:0}%";
-                MuteToggle.IsChecked = muted;
+                SetMuteToggle(muted);
+                UpdateVolumeLabel(VolumeSlider.Value);
                 VolumePanel.Visibility = Visibility.Visible;
             }
             else VolumePanel.Visibility = Visibility.Collapsed;
@@ -416,15 +435,15 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess())
+        if (!UiThread.HasAccess)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            UiThread.Post(() =>
             {
-                if (IsVisible) ReloadDisplayModes();
-            }));
+                if (IsPageVisible) ReloadDisplayModes();
+            });
             return;
         }
-        if (IsVisible) ReloadDisplayModes();
+        if (IsPageVisible) ReloadDisplayModes();
     }
 
     private void ReloadDisplayModes() => ShowDisplayModes(DisplayModeService.GetSnapshot());
@@ -443,10 +462,12 @@ public partial class DashboardPage : UserControl
             DisplayModeDesc.Text = AppServices.Loc[canApply ? "Controls.DisplayMode.Desc" :
                 hasCurrent ? "Controls.DisplayMode.ReadOnly" : hasPreferred ? "Controls.DisplayMode.Preferred" :
                 "Controls.DisplayMode.Unavailable"];
-            DisplayModeGrid.IsEnabled = canApply;
+            _displayModeCanApply = canApply;
+            DisplayResolutionCombo.IsEnabled = canApply;
+            DisplayRefreshCombo.IsEnabled = canApply;
             string displayName = snapshot.DisplayName.Trim();
             DisplayModelText.Text = displayName;
-            DisplayModelText.ToolTip = displayName.Length > 0 ? displayName : null;
+            ToolTipService.SetToolTip(DisplayModelText, displayName.Length > 0 ? displayName : null);
             DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             DisplayModeApplyButton.IsEnabled = false;
             if (!canApply)
@@ -524,7 +545,7 @@ public partial class DashboardPage : UserControl
 
     private DisplayModeOption? PendingDisplayMode()
     {
-        if (_displaySnapshot is not { CanApply: true } snapshot || !DisplayModeGrid.IsEnabled ||
+        if (_displaySnapshot is not { CanApply: true } snapshot || !_displayModeCanApply ||
             DisplayResolutionCombo.SelectedItem is not DisplayResolutionOption resolution ||
             DisplayRefreshCombo.SelectedItem is not DisplayRefreshOption refresh) return null;
         var pending = new DisplayModeOption(resolution.Width, resolution.Height, refresh.RefreshRate);
@@ -694,6 +715,7 @@ public partial class DashboardPage : UserControl
                     (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
         GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) GpuActivityPanel.Visibility = Visibility.Collapsed;
+        UpdateGpuActivityChrome();
         UpdateDashboardLayout(ActualWidth, force: true);
         if (show) BuildGpuOptions();
         _ = RefreshGpuActivityAsync();
@@ -705,7 +727,7 @@ public partial class DashboardPage : UserControl
         _gpuActivityRefreshing = 1;
         try
         {
-            if (!IsVisible || _window is { IsVisible: false } || _window is { IsActive: false })
+            if (!IsPageVisible || (_window is not null && (!_window.Visible || !_windowActive)))
             {
                 return;
             }
@@ -714,6 +736,7 @@ public partial class DashboardPage : UserControl
             if (!eligible)
             {
                 GpuActivityPanel.Visibility = Visibility.Collapsed;
+                UpdateGpuActivityChrome();
                 return;
             }
             var activity = await service.GetPrimaryActivityAsync();
@@ -775,16 +798,35 @@ public partial class DashboardPage : UserControl
                 : loc["Gpu.Activity.TitleIntegrated"];
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         GpuActivityStatus.Text = status;
-        GpuActivityDot.SetResourceReference(Border.BackgroundProperty, dotBrush);
+        GpuActivityDot.Background = ThemeResources.Brush(GpuActivityDot, dotBrush,
+            ActivityFallbackColor(dotBrush, ThemeResources.IsDark(GpuActivityDot)));
         GpuActivityPanel.Visibility = Visibility.Visible;
+        UpdateGpuActivityChrome();
     }
 
-    private void GpuActivityManageButton_Click(object sender, RoutedEventArgs e)
+    private static Color ActivityFallbackColor(string key, bool dark) => key switch
+    {
+        "SystemFillColorCautionBrush" => Color.FromArgb(255, 0xCA, 0x50, 0x10),
+        "SystemFillColorSuccessBrush" => Color.FromArgb(255, 0x0F, 0x7B, 0x0F),
+        "AccentFillColorDefaultBrush" => dark ? Color.FromArgb(255, 0x60, 0xCD, 0xFF) : Color.FromArgb(255, 0x00, 0x78, 0xD4),
+        _ => dark ? Color.FromArgb(255, 0x9A, 0x9A, 0x9A) : Color.FromArgb(255, 0x8A, 0x8A, 0x8A),
+    };
+
+    private void UpdateGpuActivityChrome()
+    {
+        if (GpuActivityDivider is null || GpuActivityPanel is null || GpuStatusGrid is null) return;
+        bool statusVisible = GpuStatusGrid.Visibility == Visibility.Visible;
+        bool activityVisible = GpuActivityPanel.Visibility == Visibility.Visible;
+        GpuActivityDivider.Visibility = statusVisible && activityVisible ? Visibility.Visible : Visibility.Collapsed;
+        GpuActivityPanel.Margin = statusVisible ? new Thickness(0) : new Thickness(0, 8, 0, 0);
+    }
+
+    private async void GpuActivityManageButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
             var dialog = new DiscreteGpuWindow();
-            dialog.ShowDialogForOwner(Window.GetWindow(this));
+            await dialog.ShowDialogForOwner(WindowHelper.FindWindow(this));
         }
         catch (Exception ex)
         {
@@ -808,6 +850,7 @@ public partial class DashboardPage : UserControl
         if (_gpuInfo is null || GpuSwitchCard.Visibility != Visibility.Visible)
         {
             GpuStatusGrid.Visibility = Visibility.Collapsed;
+            UpdateGpuActivityChrome();
             return;
         }
         var cap = AppServices.Hardware.Capabilities;
@@ -835,6 +878,7 @@ public partial class DashboardPage : UserControl
         if (!hasIntegrated && !hasDiscrete)
             GpuStatusGrid.Visibility = Visibility.Collapsed;
         UpdateGpuApplyState();
+        UpdateGpuActivityChrome();
     }
 
     private void BuildGpuOptions()
@@ -875,7 +919,7 @@ public partial class DashboardPage : UserControl
                         GpuModeCombo.SelectedItem is GpuModeOption option &&
                         option.Mode != _gpuInfo.CurrentMode;
         GpuApplyButton.IsEnabled = canApply;
-        GpuApplyButton.ToolTip = canApply ? null : AppServices.Loc["Controls.Gpu.SameModeTip"];
+        ToolTipService.SetToolTip(GpuApplyButton, canApply ? null : AppServices.Loc["Controls.Gpu.SameModeTip"]);
     }
 
     private async void GpuApplyButton_Click(object sender, RoutedEventArgs e)
@@ -959,7 +1003,7 @@ public partial class DashboardPage : UserControl
         }
 
         SystemCard.Visibility = SystemTogglePanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (SystemTogglePanel.Children.Count == 1) Grid.SetColumnSpan(SystemTogglePanel.Children[0], 3);
+        if (SystemTogglePanel.Children.Count == 1) Grid.SetColumnSpan((FrameworkElement)SystemTogglePanel.Children[0], 3);
 
         // Caps/Num/Scroll Lock are status-only indicators on their own full-width row.
         var (caps, num, scroll) = HardwareService.GetLockKeyStates();
@@ -979,9 +1023,9 @@ public partial class DashboardPage : UserControl
         };
         var dot = new Ellipse { Width = 10, Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 8, 0) };
         var text = new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        text.Foreground = ThemeResources.PrimaryText(this);
         var state = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-        state.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        state.Foreground = ThemeResources.SecondaryText(this);
         panel.Children.Add(dot);
         panel.Children.Add(text);
         panel.Children.Add(state);
@@ -997,11 +1041,13 @@ public partial class DashboardPage : UserControl
         state.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
         AutomationProperties.SetLabeledBy(state, label);
         AutomationProperties.SetName(state, $"{label.Text}: {state.Text}");
-        dot.SetResourceReference(Shape.FillProperty,
-            value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush");
+        dot.Fill = ThemeResources.Brush(dot,
+            value ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush",
+            value ? Color.FromArgb(255, 0x0F, 0x7B, 0x0F)
+                : ThemeResources.IsDark(dot) ? Color.FromArgb(255, 0x9A, 0x9A, 0x9A) : Color.FromArgb(255, 0x8A, 0x8A, 0x8A));
     }
 
-    private Wpf.Ui.Controls.ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter, Action<bool>? feedback = null)
+    private ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter, Action<bool>? feedback = null)
     {
         int index = host.Children.Count;
         var row = new Grid
@@ -1020,7 +1066,7 @@ public partial class DashboardPage : UserControl
             Grid.SetRow(row, gridRow);
             Grid.SetColumn(row, gridColumn);
         }
-        else if (host is System.Windows.Controls.Primitives.UniformGrid uniform)
+        else if (host is UniformGrid uniform)
         {
             int columns = Math.Max(1, uniform.Columns);
             row.Margin = new Thickness(0, 3, index % columns == columns - 1 ? 0 : 14, 3);
@@ -1036,7 +1082,7 @@ public partial class DashboardPage : UserControl
             Margin = new Thickness(0, 0, 8, 0),
             TextWrapping = TextWrapping.Wrap,
         };
-        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        text.Foreground = ThemeResources.PrimaryText(this);
         var status = new TextBlock
         {
             Text = initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
@@ -1044,24 +1090,25 @@ public partial class DashboardPage : UserControl
             FontSize = 12,
             Margin = new Thickness(0, 0, 8, 0),
         };
-        status.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        var toggle = new Wpf.Ui.Controls.ToggleSwitch
+        status.Foreground = ThemeResources.SecondaryText(this);
+        var toggle = new ToggleSwitch
         {
-            IsChecked = initial,
+            IsOn = initial,
             VerticalAlignment = VerticalAlignment.Center,
-            FocusVisualStyle = TryFindResource("AppFocusVisualStyle") as Style,
+            MinWidth = 0,
             OnContent = string.Empty,
             OffContent = string.Empty,
         };
         AutomationProperties.SetLabeledBy(toggle, text);
         AutomationProperties.SetName(toggle, label);
-        toggle.Click += (_, _) =>
+        toggle.Toggled += (_, _) =>
         {
-            bool value = toggle.IsChecked == true;
+            if (_suppressToggleEvents) return;
+            bool value = toggle.IsOn;
             bool ok = setter(value);
             if (!ok)
             {
-                toggle.IsChecked = !value;
+                SetToggle(toggle, !value);
                 value = !value;
                 FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
             }
@@ -1078,7 +1125,7 @@ public partial class DashboardPage : UserControl
         return toggle;
     }
 
-    private void UpdateToggleStatus(Wpf.Ui.Controls.ToggleSwitch toggle, bool value)
+    private void UpdateToggleStatus(ToggleSwitch toggle, bool value)
     {
         if (_toggleStatus.TryGetValue(toggle, out var status))
             status.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
@@ -1117,7 +1164,7 @@ public partial class DashboardPage : UserControl
         UpdateDashboardLayout(ActualWidth, force: true);
     }
 
-    private void BlueLightSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void BlueLightSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (BlueLightValue is null) return;
         BlueLightValue.Text = $"{e.NewValue:0}%";
@@ -1125,7 +1172,7 @@ public partial class DashboardPage : UserControl
         _blueTimer.Stop(); _blueTimer.Start();
     }
 
-    private void BrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void BrightnessSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (BrightnessValue is null) return;
         BrightnessValue.Text = $"{e.NewValue:0}%";
@@ -1134,21 +1181,42 @@ public partial class DashboardPage : UserControl
         _brightnessTimer.Stop(); _brightnessTimer.Start();
     }
 
-    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void VolumeSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (VolumeValue is null) return;
+        if (VolumeValue is null || MuteToggle is null) return;
         if (_suppressSliderWrites || _loading)
         {
-            VolumeValue.Text = MuteToggle.IsChecked == true ? AppServices.Loc["Osd.Muted"] : $"{e.NewValue:0}%";
+            UpdateVolumeLabel(e.NewValue);
             return;
         }
         // Match Windows: moving the volume slider while muted unmutes the endpoint.
-        if (e.NewValue > 0 && MuteToggle.IsChecked == true)
-            MuteToggle.IsChecked = false;
-        VolumeValue.Text = MuteToggle.IsChecked == true ? AppServices.Loc["Osd.Muted"] : $"{e.NewValue:0}%";
+        if (e.NewValue > 0 && MuteToggle.IsOn)
+            SetToggle(MuteToggle, false);
+        UpdateVolumeLabel(e.NewValue);
         Interlocked.Increment(ref _systemStateGeneration);
         _volumeTimer.Stop(); _volumeTimer.Start();
     }
+
+    private void SetToggle(ToggleSwitch toggle, bool value)
+    {
+        if (toggle.IsOn == value) return;
+        bool previous = _suppressToggleEvents;
+        _suppressToggleEvents = true;
+        try { toggle.IsOn = value; }
+        finally { _suppressToggleEvents = previous; }
+    }
+
+    private void SetMuteToggle(bool muted) => SetToggle(MuteToggle, muted);
+
+    private void UpdateVolumeLabel(double value)
+    {
+        if (VolumeValue is null || MuteToggle is null) return;
+        bool muted = MuteToggle.IsOn;
+        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value:0}%";
+        VolumeValue.FontWeight = muted ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
+    }
+
+    private static bool IsSliderDragging(Slider slider) => slider.PointerCaptures is { Count: > 0 };
 
     private bool ApplySystemSetting(Func<bool> apply, Action<AppSettings> save)
     {
@@ -1184,16 +1252,16 @@ public partial class DashboardPage : UserControl
     private void ApplyVolume()
     {
         int value = (int)Math.Round(VolumeSlider.Value);
-        bool muted = MuteToggle.IsChecked == true;
+        bool muted = MuteToggle.IsOn;
         // Windows provides the volume OSD, including mute changes.
         if (ApplySystemSetting(() => AppServices.Hardware.Os.TrySetVolume(value, muted),
             s => { s.Volume = value; s.Muted = muted; }))
-            VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value}%";
+            UpdateVolumeLabel(VolumeSlider.Value);
     }
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_suppressSliderWrites || _loading) return;
+        if (_suppressToggleEvents || _suppressSliderWrites || _loading) return;
         _volumeTimer.Stop();
         ApplyVolume();
     }
@@ -1203,7 +1271,7 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     public void RefreshSystemState()
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshSystemState); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(RefreshSystemState); return; }
         if (!_initialized) return;
         Interlocked.Increment(ref _systemStateGeneration);
         var cap = AppServices.Hardware.Capabilities;
@@ -1220,9 +1288,9 @@ public partial class DashboardPage : UserControl
         int generation = Volatile.Read(ref _systemStateGeneration);
         try
         {
-            if (!_initialized || !IsVisible) return;
-            var window = Window.GetWindow(this);
-            if (window is null || !window.IsVisible || !window.IsActive || window.WindowState == WindowState.Minimized) return;
+            if (!_initialized || !IsPageVisible) return;
+            var window = _window;
+            if (window is null || !window.Visible || !_windowActive || WindowHelper.IsMinimized(window)) return;
             var cap = AppServices.Hardware.Capabilities;
             bool needBrightness = cap.HasBrightness;
             bool needVolume = cap.HasVolume;
@@ -1235,7 +1303,7 @@ public partial class DashboardPage : UserControl
                 bool vo = needVolume && AppServices.Hardware.Os.TryGetVolume(out v, out mm);
                 return (bo, b, vo, v, mm);
             });
-            if (!IsVisible || generation != Volatile.Read(ref _systemStateGeneration)) return;
+            if (!IsPageVisible || generation != Volatile.Read(ref _systemStateGeneration)) return;
             if (result.bo) ApplySystemBrightness(result.b);
             if (result.vo) ApplySystemVolume(result.v, result.mm);
         }
@@ -1245,7 +1313,7 @@ public partial class DashboardPage : UserControl
 
     private void ApplySystemBrightness(int brightness)
     {
-        if (_brightnessTimer.IsEnabled || BrightnessSlider.IsMouseCaptureWithin) return;
+        if (_brightnessTimer.IsEnabled || IsSliderDragging(BrightnessSlider)) return;
         double value = Math.Clamp(brightness, 0, 100);
         if (Math.Abs(BrightnessSlider.Value - value) > 0.4)
         {
@@ -1263,7 +1331,7 @@ public partial class DashboardPage : UserControl
 
     private void ApplySystemVolume(int volume, bool muted)
     {
-        if (_volumeTimer.IsEnabled || VolumeSlider.IsMouseCaptureWithin) return;
+        if (_volumeTimer.IsEnabled || IsSliderDragging(VolumeSlider)) return;
         double value = Math.Clamp(volume, 0, 100);
         if (Math.Abs(VolumeSlider.Value - value) > 0.4)
         {
@@ -1271,8 +1339,8 @@ public partial class DashboardPage : UserControl
             try { VolumeSlider.Value = value; }
             finally { _suppressSliderWrites = false; }
         }
-        if (MuteToggle.IsChecked != muted) MuteToggle.IsChecked = muted;
-        VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value:0}%";
+        SetMuteToggle(muted);
+        UpdateVolumeLabel(value);
         if (VolumePanel.Visibility == Visibility.Collapsed)
         {
             VolumePanel.Visibility = Visibility.Visible;
@@ -1285,7 +1353,7 @@ public partial class DashboardPage : UserControl
     // -----------------------------------------------------------------
     public void UpdateTelemetry(TelemetrySnapshot s)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => UpdateTelemetry(s)); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(() => UpdateTelemetry(s)); return; }
         _snapshot = s;
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
@@ -1298,12 +1366,12 @@ public partial class DashboardPage : UserControl
         {
             string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
             GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
-            GpuNameText.ToolTip = s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null;
+            ToolTipService.SetToolTip(GpuNameText, s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null);
         }
         else
         {
             GpuNameText.Text = gpuName;
-            GpuNameText.ToolTip = null;
+            ToolTipService.SetToolTip(GpuNameText, null);
         }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
@@ -1321,16 +1389,16 @@ public partial class DashboardPage : UserControl
         GpuMemClockValue.Text = vramClock.HasValue
             ? $"{vramClock.Value:0} MHz" + (usingEffective ? $" ({loc["Overview.EffectiveSuffix"]})" : string.Empty)
             : loc["Common.Dash"];
-        GpuMemClockValue.ToolTip = s.GpuMemoryClockMhz.HasValue && s.GpuMemoryClockEffectiveMhz.HasValue
+        ToolTipService.SetToolTip(GpuMemClockValue, s.GpuMemoryClockMhz.HasValue && s.GpuMemoryClockEffectiveMhz.HasValue
             ? string.Format(loc["Overview.VramClockTooltip"], s.GpuMemoryClockMhz.Value, s.GpuMemoryClockEffectiveMhz.Value)
-            : null;
+            : null);
         GpuFanValue.Text = s.GpuFanRpm.HasValue ? $"{s.GpuFanRpm.Value} RPM" : loc["Common.Dash"];
         GpuTempValue.Text = Temp(s.GpuTemperatureC);
         GpuPowerValue.Text = Watt(s.GpuPowerW);
         GpuVramValue.Text = s.GpuMemoryUsedMb.HasValue
             ? FormatVram(s.GpuMemoryUsedMb.Value, s.GpuMemoryTotalMb)
             : loc["Common.Dash"];
-        GpuVramValue.ToolTip = GpuVramValue.Text;
+        ToolTipService.SetToolTip(GpuVramValue, GpuVramValue.Text);
 
         // Only show rows backed by telemetry/capability: single-fan machines have no GPU fan,
         // integrated-only GPUs expose no clock/power/VRAM/fan values, and so on.
@@ -1344,12 +1412,12 @@ public partial class DashboardPage : UserControl
 
         // Mainboard / battery
         PchTempValue.Text = Temp(s.PchTemperatureC);
-        PchTempValue.ToolTip = string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource;
+        ToolTipService.SetToolTip(PchTempValue, string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource);
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
         BoardFanValue.Text = s.SystemFanRpm.HasValue ? $"{s.SystemFanRpm.Value} RPM" : loc["Common.Dash"];
         SetRowVisible(BoardFanLabel, s.SystemFanRpm.HasValue);
         NpuUsageValue.Text = s.NpuUsagePercent.HasValue ? $"{s.NpuUsagePercent.Value:0.#}%" : loc["Common.Dash"];
-        NpuUsageValue.ToolTip = string.IsNullOrWhiteSpace(s.NpuName) ? null : s.NpuName;
+        ToolTipService.SetToolTip(NpuUsageValue, string.IsNullOrWhiteSpace(s.NpuName) ? null : s.NpuName);
         SetRowVisible(NpuUsageLabel, caps.HasNpuUsage);
         BatteryStatusValue.Text = LocalizedBatteryStatus(s.BatteryStatus);
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
@@ -1371,7 +1439,7 @@ public partial class DashboardPage : UserControl
         // Memory / disk
         MemoryUsageValue.Text = Percent(s.MemoryUsagePercent);
         MemoryCapacityValue.Text = FormatCapacity(s.MemoryUsedGb, s.MemoryTotalGb, loc);
-        MemoryCapacityValue.ToolTip = MemoryCapacityValue.Text;
+        ToolTipService.SetToolTip(MemoryCapacityValue, MemoryCapacityValue.Text);
         SetRowVisible(MemoryCapacityLabel, s.MemoryUsedGb.HasValue && s.MemoryTotalGb.HasValue);
         int memoryModules = s.MemoryModuleCount ?? 0;
         bool hasMemSpec = memoryModules > 0;
@@ -1389,12 +1457,12 @@ public partial class DashboardPage : UserControl
         {
             MemorySpecValue.Text = loc["Common.Dash"];
         }
-        MemorySpecValue.ToolTip = null;
+        ToolTipService.SetToolTip(MemorySpecValue, null);
         SetRowVisible(MemorySpecLabel, hasMemSpec);
 
         DiskUsageValue.Text = Percent(s.DiskUsagePercent);
         DiskCapacityValue.Text = FormatCapacity(s.DiskUsedGb, s.DiskTotalGb, loc);
-        DiskCapacityValue.ToolTip = DiskCapacityValue.Text;
+        ToolTipService.SetToolTip(DiskCapacityValue, DiskCapacityValue.Text);
         SetRowVisible(DiskCapacityLabel, s.DiskUsedGb.HasValue && s.DiskTotalGb.HasValue);
 
         SetRowVisible(CpuVoltageLabel, s.CpuVoltageV.HasValue);
@@ -1438,7 +1506,8 @@ public partial class DashboardPage : UserControl
 
     private static void SetRowVisible(FrameworkElement element, bool visible)
     {
-        if (element.Parent is not Grid grid) return;
+        Grid? grid = element.Parent as Grid ?? VisualTreeHelper.GetParent(element) as Grid;
+        if (grid is null) return;
         int row = Grid.GetRow(element);
         if (row >= 0 && row < grid.RowDefinitions.Count)
         {
@@ -1484,7 +1553,7 @@ public partial class DashboardPage : UserControl
             if (!_ccRunning) CcWarningBar.Title = loc["Settings.CcSection"];
             CcWarningBar.Message = (_ccRunning ? CcWarningBar.Message + " " : string.Empty) + loc["CcWarning.ScanFailed"];
         }
-        CcWarningBar.ToolTip = _ccScanError;
+        ToolTipService.SetToolTip(CcWarningBar, _ccScanError);
         CcWarningBar.IsOpen = (_ccRunning || _ccScanError is not null) && !AppEnvironment.IsSafeMode;
     }
 
@@ -1579,7 +1648,7 @@ public partial class DashboardPage : UserControl
         if (AppServices.Hardware.Capabilities.HasFanControl && _initialized)
             ReloadFanRuleOptions();
         if (LockKeyPanel.Children.Count > 0) BuildSystemToggles();
-        if (MuteToggle.IsChecked == true) VolumeValue.Text = loc["Osd.Muted"];
+        if (MuteToggle.IsOn) UpdateVolumeLabel(VolumeSlider.Value);
         UpdateTelemetry(_snapshot);
     }
 }

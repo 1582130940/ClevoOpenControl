@@ -1,15 +1,14 @@
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Media;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using Windows.UI;
 
 namespace ClevoOpenControl.Views;
 
-public partial class ColorPickerWindow : FluentWindow
+public partial class ColorPickerWindow : Window, IDialogResult
 {
     private static readonly int[] Presets =
     [
@@ -21,10 +20,13 @@ public partial class ColorPickerWindow : FluentWindow
 
     public int SelectedRgb { get; private set; }
 
+    public bool? DialogResult { get; set; }
+
     public ColorPickerWindow(int initialRgb)
     {
         InitializeComponent();
-        DialogPlacement.Prepare(this);
+        WindowHelper.Configure(this, 520, 460, 0, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
         SelectedRgb = initialRgb & 0xFFFFFF;
         ApplyTexts();
         BuildPresets();
@@ -32,6 +34,8 @@ public partial class ColorPickerWindow : FluentWindow
         Spectrum.ColorChanged += (_, _) => SyncFromSpectrum();
         HueBar.ValueChanged += (_, _) => SyncFromHue();
     }
+
+    public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
 
     private void ApplyTexts()
     {
@@ -52,15 +56,27 @@ public partial class ColorPickerWindow : FluentWindow
         foreach (int color in Presets)
         {
             string hex = AppEnvironment.HexColor(color);
+            var style = ThemeResources.Style("SwatchButtonStyle");
             var button = new Button
             {
-                Style = (Style)FindResource("SwatchButtonStyle"),
+                Style = style,
                 Background = new SolidColorBrush(RgbColor(color)),
-                ToolTip = hex,
                 Margin = new Thickness(0, 0, 0, 8),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            if (style is null)
+            {
+                button.Width = 24;
+                button.Height = 24;
+                button.MinWidth = 0;
+                button.MinHeight = 0;
+                button.Padding = new Thickness(0);
+                button.CornerRadius = new CornerRadius(4);
+                button.BorderThickness = new Thickness(1);
+                button.BorderBrush = ThemeResources.Brush(button, "ControlStrokeColorDefaultBrush", Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
+            }
+            ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);
             button.Click += (_, _) => LoadColor(color);
             PresetPanel.Children.Add(button);
@@ -115,7 +131,21 @@ public partial class ColorPickerWindow : FluentWindow
     private void HexBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_updating) return;
-        if (!AppEnvironment.TryParseHexColor(HexBox.Text, out var rgb))
+        string text = HexBox.Text ?? string.Empty;
+        string upper = text.ToUpperInvariant();
+        if (!string.Equals(text, upper, StringComparison.Ordinal))
+        {
+            int caret = HexBox.SelectionStart;
+            _updating = true;
+            try
+            {
+                HexBox.Text = upper;
+                HexBox.SelectionStart = Math.Min(caret, upper.Length);
+            }
+            finally { _updating = false; }
+            text = upper;
+        }
+        if (!AppEnvironment.TryParseHexColor(text, out var rgb))
         {
             SetHexValidity(false);
             return;
@@ -153,7 +183,7 @@ public partial class ColorPickerWindow : FluentWindow
         {
             HexError.Visibility = Visibility.Collapsed;
             AutomationProperties.SetHelpText(HexBox, string.Empty);
-            HexBox.ToolTip = null;
+            ToolTipService.SetToolTip(HexBox, null);
             HexBox.ClearValue(Control.BorderBrushProperty);
             return;
         }
@@ -161,8 +191,8 @@ public partial class ColorPickerWindow : FluentWindow
         HexError.Text = message;
         HexError.Visibility = Visibility.Visible;
         AutomationProperties.SetHelpText(HexBox, message);
-        HexBox.ToolTip = message;
-        if (HexBox.TryFindResource("SystemFillColorCriticalBrush") is Brush brush) HexBox.BorderBrush = brush;
+        ToolTipService.SetToolTip(HexBox, message);
+        HexBox.BorderBrush = ThemeResources.Brush(HexBox, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
     }
 
     private void UpdateVisuals()
@@ -175,11 +205,13 @@ public partial class ColorPickerWindow : FluentWindow
     private void OkButton_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = true;
+        Close();
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
+        Close();
     }
 
     private static (double H, double S, double V) Hsv(int rgb)
@@ -189,5 +221,5 @@ public partial class ColorPickerWindow : FluentWindow
     }
 
     private static Color RgbColor(int rgb) =>
-        Color.FromRgb(ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb));
+        Color.FromArgb(255, ColorUtils.R(rgb), ColorUtils.G(rgb), ColorUtils.B(rgb));
 }

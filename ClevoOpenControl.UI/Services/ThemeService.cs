@@ -1,66 +1,42 @@
-using System.Windows;
-using System.Windows.Media;
+using System;
+using Microsoft.UI.Xaml;
+using Microsoft.Win32;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
 
 namespace ClevoOpenControl.Services;
 
-/// <summary>Applies WPF UI theme preference (System / Dark / Light).</summary>
+/// <summary>Applies the WinUI element theme preference (System / Dark / Light).</summary>
 public static class ThemeService
 {
-    /// <summary>Raised after the application theme changes so custom-drawn controls can repaint.</summary>
+    /// <summary>Raised after the application theme changes so custom controls can repaint.</summary>
     public static event EventHandler? ThemeApplied;
 
     static ThemeService()
     {
-        try { ApplicationThemeManager.Changed += OnApplicationThemeChanged; } catch { }
-    }
-
-    private static void OnApplicationThemeChanged(ApplicationTheme theme, Color accent)
-    {
-        UpdateOpenWindows(theme);
-    }
-
-    /// <summary>
-    /// Re-applies Mica and the immersive dark-mode window attribute to every open FluentWindow.
-    /// WPF-UI only updates Application.Current.MainWindow, which leaves non-modal dialogs with
-    /// a stale title bar/backdrop after switching between light and dark themes.
-    /// </summary>
-    private static void UpdateOpenWindows(ApplicationTheme theme)
-    {
-        if (Application.Current is null) return;
-        foreach (Window window in Application.Current.Windows)
-        {
-            if (window is not FluentWindow) continue;
-            try { WindowBackgroundManager.UpdateBackground(window, theme, WindowBackdropType.Mica); }
-            catch (Exception ex) { AppEnvironment.Log("Window theme update failed", ex); }
-        }
-    }
-
-    public static void Apply(ThemePreference preference, Window window)
-    {
-        window.Closed -= OnWindowClosed;
-        window.Closed += OnWindowClosed;
         try
         {
-            switch (preference)
+            SystemEventService.EnsureStarted();
+            SystemEventService.UserPreferenceChanged += (_, _) =>
             {
-                case ThemePreference.System:
-                    ApplicationThemeManager.Apply(GetSystemApplicationTheme(), WindowBackdropType.Mica, true);
-                    SystemThemeWatcher.Watch(window, WindowBackdropType.Mica, true);
-                    break;
-                case ThemePreference.Dark:
-                    // UnWatch throws while the window is not loaded yet (startup applies the
-                    // saved theme before the first Show).
-                    if (window.IsLoaded) SystemThemeWatcher.UnWatch(window);
-                    ApplicationThemeManager.Apply(ApplicationTheme.Dark, WindowBackdropType.Mica, true);
-                    break;
-                case ThemePreference.Light:
-                    if (window.IsLoaded) SystemThemeWatcher.UnWatch(window);
-                    ApplicationThemeManager.Apply(ApplicationTheme.Light, WindowBackdropType.Mica, true);
-                    break;
-            }
+                UiThread.Post(() =>
+                {
+                    if (AppServices.Settings.Current.Theme == ThemePreference.System)
+                        Apply(ThemePreference.System, null);
+                });
+            };
+        }
+        catch { }
+    }
+
+    public static void Apply(ThemePreference preference, Window? window = null)
+    {
+        try
+        {
+            var theme = Resolve(preference);
+            foreach (var open in WindowHelper.OpenWindows())
+                WindowHelper.ApplyTheme(open, theme);
+            if (window is not null) WindowHelper.ApplyTheme(window, theme);
         }
         catch (Exception ex)
         {
@@ -69,22 +45,22 @@ public static class ThemeService
         ThemeApplied?.Invoke(null, EventArgs.Empty);
     }
 
-    private static void OnWindowClosed(object? sender, EventArgs e)
+    public static ElementTheme Resolve(ThemePreference preference) => preference switch
     {
-        if (sender is not Window window) return;
-        window.Closed -= OnWindowClosed;
-        try { SystemThemeWatcher.UnWatch(window); } catch { }
-    }
-
-    public static ApplicationTheme Resolve(ThemePreference preference) => preference switch
-    {
-        ThemePreference.Dark => ApplicationTheme.Dark,
-        ThemePreference.Light => ApplicationTheme.Light,
-        _ => GetSystemApplicationTheme(),
+        ThemePreference.Dark => ElementTheme.Dark,
+        ThemePreference.Light => ElementTheme.Light,
+        _ => IsSystemDark() ? ElementTheme.Dark : ElementTheme.Light,
     };
 
-    private static ApplicationTheme GetSystemApplicationTheme() =>
-        ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark
-            ? ApplicationTheme.Dark
-            : ApplicationTheme.Light;
+    public static bool IsSystemDark()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int value) return value == 0;
+        }
+        catch { }
+        return true;
+    }
 }

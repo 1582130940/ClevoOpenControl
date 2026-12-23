@@ -1,29 +1,18 @@
-<ui:FluentWindow x:Class="ClevoOpenControl.MainWindow"
-                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 Title="Clevo Open Control"
-                 Width="1123" Height="936"
-                 MinWidth="1061" MinHeight="582"
-                 WindowStartupLocation="CenterScreen"
-                 ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 WindowCornerPreference="Round"
-                 FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}"
-                 TextOptions.TextFormattingMode="Display"
-                 TextOptions.TextRenderingMode="ClearType"
-                 UseLayoutRounding="True">
-    <Grid>
+<Window x:Class="ClevoOpenControl.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ClevoOpenControl.Controls"
+        Title="Clevo Open Control">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Custom title bar built from WPF controls: app name/version, clickable DMI model, caption buttons. -->
+        <!-- Custom title bar: app name/version, clickable DMI model, caption buttons. -->
         <Grid x:Name="TitleBarHost" Grid.Row="0" Background="Transparent"
-              MouseLeftButtonDown="TitleBarHost_MouseLeftButtonDown"
-              MouseRightButtonUp="TitleBarHost_MouseRightButtonUp">
+              PointerPressed="TitleBarHost_PointerPressed"
+              RightTapped="TitleBarHost_RightTapped">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -32,13 +21,12 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                <Image Source="pack://application:,,,/ClevoOpenControl.UI;component/Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
-                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
+                <Image Source="ms-appx:///Assets/logo.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                 <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            VerticalAlignment="Center" Margin="8,0,0,0" />
             </StackPanel>
 
@@ -47,30 +35,11 @@
                         Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
                         Click="CcWarningButton_Click" />
                 <Button x:Name="ModelPill" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center"
-                        Background="{DynamicResource ControlFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                        Cursor="Hand" Click="ModelPill_Click" FocusVisualStyle="{StaticResource AppFocusVisualStyle}"
-                        AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" CornerRadius="{DynamicResource ControlCornerRadius}"
-                                    Padding="{TemplateBinding Padding}"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                                </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                        Click="ModelPill_Click">
+                    <TextBlock x:Name="ModelText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
                 </Button>
                 <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE790;"
@@ -85,7 +54,6 @@
                 <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButtonStyle}" Content="&#xE8BB;"
                         Click="CloseButton_Click" />
             </StackPanel>
-
         </Grid>
 
         <Grid Grid.Row="1">
@@ -94,97 +62,69 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Compact vertical navigation rail: icon above label, blending into the window with no pane border. -->
             <Border Grid.Column="0" Background="Transparent" BorderThickness="0">
                 <ListBox x:Name="NavList" Style="{StaticResource NavListStyle}" SelectionChanged="NavList_SelectionChanged"
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavDashboardIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconHome}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Home" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavCooling" Tag="cooling">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavCoolingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPulse}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Pulse" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavCoolingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavPower" Tag="power">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavPowerIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconPower}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Power" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavPowerText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavTemperature" Tag="temperature">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavTemperatureIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconTemperature}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Temperature" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavTemperatureText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavLightingIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconLightbulb}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Lightbulb" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavBatteryIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconBattery}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Battery" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavMisc" Tag="misc">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavMiscIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconKeyboard}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Keyboard" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavMiscText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavSettingsIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconSettings}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Settings" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavSettingsText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavAbout" Tag="about">
                         <StackPanel HorizontalAlignment="Center">
-                            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="NavAboutIcon" Style="{StaticResource NavIconPathStyle}" Data="{StaticResource IconInfo}" />
-                                </Canvas>
-                            </Viewbox>
+                            <controls:VectorIcon Kind="Info" Width="20" Height="20" HorizontalAlignment="Center"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock x:Name="NavAboutText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
@@ -204,18 +144,19 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                             <TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource MetricLabelStyle}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="UpdateBannerMessage" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:Button x:Name="UpdateBannerOpenButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                       Click="UpdateBannerOpen_Click" Margin="0,0,8,0" />
-                            <ui:Button x:Name="UpdateBannerCloseButton" Style="{StaticResource AppButtonStyle}" Click="UpdateBannerClose_Click" />
+                            <controls:AppButton x:Name="UpdateBannerOpenButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
+                                                Click="UpdateBannerOpen_Click" Margin="0,0,8,0" />
+                            <controls:AppButton x:Name="UpdateBannerCloseButton" Style="{StaticResource AppButtonStyle}" Click="UpdateBannerClose_Click" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0" />
+                <ContentControl x:Name="PageHost" Grid.Row="1" Margin="0"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </Grid>
         </Grid>
     </Grid>
-</ui:FluentWindow>
+</Window>

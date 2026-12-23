@@ -1,9 +1,12 @@
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using Windows.Foundation;
+using Windows.UI;
 
 namespace ClevoOpenControl.Controls;
 
@@ -28,16 +31,119 @@ public static class LightBarPalette
 /// 12 rounded LED segments inside a dark recess and a machined metal housing (400x28 viewBox).
 /// Animates the selected effect, color, brightness and speed without touching hardware.
 /// </summary>
-public sealed class LightBarPreview : FrameworkElement
+public sealed class LightBarPreview : Grid
 {
     private const int SegmentCount = 12;
     private const int IdlePollIntervalMs = 500;
-    private static readonly LinearGradientBrush DarkHousing = CreateHousing(true);
-    private static readonly LinearGradientBrush LightHousing = CreateHousing(false);
+    private const int FrameIntervalMs = 30;
+
+    private sealed class SegmentVisual
+    {
+        public Rectangle Glow { get; init; } = null!;
+        public Rectangle Fill { get; init; } = null!;
+        public Rectangle Highlight { get; init; } = null!;
+    }
+
+    private readonly LinearGradientBrush _darkHousing = CreateHousing(true);
+    private readonly LinearGradientBrush _lightHousing = CreateHousing(false);
+    private readonly Canvas _canvas = new() { IsHitTestVisible = false };
+    private readonly Rectangle _shadow = new();
+    private readonly Rectangle _housing = new();
+    private readonly Rectangle _recess = new();
+    private readonly SegmentVisual[] _segments = new SegmentVisual[SegmentCount];
+    private readonly DispatcherTimer _frameTimer;
     private readonly DispatcherTimer _sleepTimer;
+
     private Window? _window;
+    private bool _windowActivated;
+    private double _phase; // animation clock in seconds
     private long _lastRenderTick;
-    private bool _renderHooked;
+
+    private LightBarEffect _previewEffect = LightBarEffect.Static;
+    private int _colorRgb = 0x0000FF;
+    private int _brightness = 2;
+    private int _speed = 2;
+
+    public LightBarEffect PreviewEffect
+    {
+        get => _previewEffect;
+        set
+        {
+            if (_previewEffect == value) return;
+            _previewEffect = value;
+            OnVisualStateChanged();
+        }
+    }
+
+    public int ColorRgb
+    {
+        get => _colorRgb;
+        set
+        {
+            if (_colorRgb == value) return;
+            _colorRgb = value;
+            OnVisualStateChanged();
+        }
+    }
+
+    public int Brightness
+    {
+        get => _brightness;
+        set
+        {
+            if (_brightness == value) return;
+            _brightness = value;
+            OnVisualStateChanged();
+        }
+    }
+
+    public int Speed
+    {
+        get => _speed;
+        set
+        {
+            if (_speed == value) return;
+            _speed = value;
+            OnVisualStateChanged();
+        }
+    }
+
+    public LightBarPreview()
+    {
+        Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+        Height = 58;
+        _canvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _canvas.VerticalAlignment = VerticalAlignment.Stretch;
+        Children.Add(_canvas);
+        _canvas.Children.Add(_shadow);
+        _canvas.Children.Add(_housing);
+        _canvas.Children.Add(_recess);
+        for (int i = 0; i < SegmentCount; i++)
+        {
+            var glow = new Rectangle { IsHitTestVisible = false };
+            var fill = new Rectangle { IsHitTestVisible = false };
+            var highlight = new Rectangle { IsHitTestVisible = false };
+            _segments[i] = new SegmentVisual { Glow = glow, Fill = fill, Highlight = highlight };
+            _canvas.Children.Add(glow);
+            _canvas.Children.Add(fill);
+            _canvas.Children.Add(highlight);
+        }
+
+        _frameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FrameIntervalMs) };
+        _frameTimer.Tick += (_, _) => OnFrameTick();
+        _sleepTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IdlePollIntervalMs) };
+        _sleepTimer.Tick += (_, _) => OnSleepTick();
+
+        RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateAnimationState());
+        SizeChanged += (_, _) =>
+        {
+            UpdateClip();
+            UpdateVisuals();
+        };
+        ActualThemeChanged += (_, _) => UpdateVisuals();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
 
     private static LinearGradientBrush CreateHousing(bool dark)
     {
@@ -45,94 +151,95 @@ public sealed class LightBarPreview : FrameworkElement
         {
             StartPoint = new Point(0.35, 0),
             EndPoint = new Point(0.55, 1),
-            GradientStops = dark
-                ? new GradientStopCollection
-                {
-                    new GradientStop(Color.FromRgb(0x8A, 0x90, 0x9B), 0),
-                    new GradientStop(Color.FromRgb(0x4A, 0x50, 0x5A), 0.55),
-                    new GradientStop(Color.FromRgb(0x2A, 0x2E, 0x36), 1),
-                }
-                : new GradientStopCollection
-                {
-                    new GradientStop(Color.FromRgb(0xFB, 0xFC, 0xFD), 0),
-                    new GradientStop(Color.FromRgb(0xDC, 0xE1, 0xE8), 0.55),
-                    new GradientStop(Color.FromRgb(0xB9, 0xC1, 0xCD), 1),
-                },
         };
-        brush.Freeze();
+        if (dark)
+        {
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0x8A, 0x90, 0x9B), Offset = 0 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0x4A, 0x50, 0x5A), Offset = 0.55 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0x2A, 0x2E, 0x36), Offset = 1 });
+        }
+        else
+        {
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0xFB, 0xFC, 0xFD), Offset = 0 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0xDC, 0xE1, 0xE8), Offset = 0.55 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(255, 0xB9, 0xC1, 0xCD), Offset = 1 });
+        }
         return brush;
     }
-    private double _phase; // animation clock in seconds
 
-    public LightBarEffect PreviewEffect { get; set; } = LightBarEffect.Static;
-    public int ColorRgb { get; set; } = 0x0000FF;
-    public int Brightness { get; set; } = 2;
-    public int Speed { get; set; } = 2;
-
-    public LightBarPreview()
+    private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        SnapsToDevicePixels = true;
-        ClipToBounds = true;
-        _sleepTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(IdlePollIntervalMs) };
-        _sleepTimer.Tick += (_, _) => UpdateAnimationState();
-        Loaded += (_, _) =>
+        DetachWindow();
+        _window = WindowHelper.FindWindow(this);
+        if (_window is not null)
         {
-            _window = Window.GetWindow(this);
-            if (_window is not null)
-            {
-                _window.StateChanged += OnWindowStateChanged;
-                _window.Activated += OnWindowStateChanged;
-                _window.Deactivated += OnWindowStateChanged;
-            }
-            ThemeService.ThemeApplied += OnThemeApplied;
-            SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
-            IsVisibleChanged += OnIsVisibleChanged;
-            UpdateAnimationState();
-        };
-        Unloaded += (_, _) =>
-        {
-            if (_window is not null)
-            {
-                _window.StateChanged -= OnWindowStateChanged;
-                _window.Activated -= OnWindowStateChanged;
-                _window.Deactivated -= OnWindowStateChanged;
-            }
-            _window = null;
-            ThemeService.ThemeApplied -= OnThemeApplied;
-            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
-            IsVisibleChanged -= OnIsVisibleChanged;
-            StopRenderLoop();
-            _sleepTimer.Stop();
-        };
-        Height = 58;
+            _windowActivated = true;
+            _window.Activated += OnWindowActivated;
+            _window.VisibilityChanged += OnWindowVisibilityChanged;
+        }
+        ThemeService.ThemeApplied -= OnThemeApplied;
+        ThemeService.ThemeApplied += OnThemeApplied;
+        UpdateAnimationState();
+        UpdateVisuals();
     }
 
-    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateAnimationState();
-
-    private void OnWindowStateChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(UpdateAnimationState);
-
-    private void StartRenderLoop()
+    private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (_renderHooked) return;
+        DetachWindow();
+        ThemeService.ThemeApplied -= OnThemeApplied;
+        StopFrameTimer();
+        _sleepTimer.Stop();
+    }
+
+    private void DetachWindow()
+    {
+        if (_window is not null)
+        {
+            _window.Activated -= OnWindowActivated;
+            _window.VisibilityChanged -= OnWindowVisibilityChanged;
+        }
+        _window = null;
+    }
+
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        _windowActivated = args.WindowActivationState != WindowActivationState.Deactivated;
+        UiThread.Post(UpdateAnimationState);
+    }
+
+    private void OnWindowVisibilityChanged(object sender, WindowVisibilityChangedEventArgs args) =>
+        UiThread.Post(UpdateAnimationState);
+
+    private void OnThemeApplied(object? sender, EventArgs e) => UiThread.Post(UpdateVisuals);
+
+    private void UpdateClip()
+    {
+        double w = ActualWidth, h = ActualHeight;
+        Clip = w > 0 && h > 0 ? new RectangleGeometry { Rect = new Rect(0, 0, w, h) } : null;
+    }
+
+    private void OnVisualStateChanged()
+    {
+        UpdateVisuals();
+        if (IsLoaded) UpdateAnimationState();
+    }
+
+    private void StartFrameTimer()
+    {
+        if (_frameTimer.IsEnabled) return;
         _lastRenderTick = Stopwatch.GetTimestamp();
-        CompositionTarget.Rendering += OnRendering;
-        _renderHooked = true;
+        _frameTimer.Start();
     }
 
-    private void StopRenderLoop()
-    {
-        if (!_renderHooked) return;
-        CompositionTarget.Rendering -= OnRendering;
-        _renderHooked = false;
-    }
+    private void StopFrameTimer() => _frameTimer.Stop();
 
-    private void OnRendering(object? sender, EventArgs e)
+    private void OnFrameTick()
     {
-        if (!IsAnimated) { StopRenderLoop(); return; }
+        if (!IsAnimated) { UpdateAnimationState(); return; }
         if (IsLightingAsleepNow())
         {
             // The light bar follows the keyboard idle timer; pause both previews while asleep.
-            StopRenderLoop();
+            StopFrameTimer();
             if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
             return;
         }
@@ -141,8 +248,22 @@ public sealed class LightBarPreview : FrameworkElement
         _lastRenderTick = now;
         if (dt > 0.2) dt = 0.2;
         // Apply speed to elapsed time, not to past pulses: dragging the slider won't skip colors.
-        _phase += dt * (0.65 + 0.35 * Speed);
-        InvalidateVisual();
+        _phase += dt * (0.65 + 0.35 * _speed);
+        UpdateVisuals();
+    }
+
+    private void OnSleepTick()
+    {
+        if (!IsLoaded)
+        {
+            _sleepTimer.Stop();
+            return;
+        }
+        if (IsAnimated && !IsLightingAsleepNow())
+        {
+            _sleepTimer.Stop();
+            StartFrameTimer();
+        }
     }
 
     private static bool IsLightingAsleepNow()
@@ -152,16 +273,22 @@ public sealed class LightBarPreview : FrameworkElement
     }
 
     private bool IsAnimated =>
-        SystemParameters.ClientAreaAnimation && IsVisible &&
-        _window is { IsActive: true, WindowState: not WindowState.Minimized } &&
-        Brightness > 0 && PreviewEffect != LightBarEffect.Static;
+        IsEffectivelyVisible() && IsWindowActive &&
+        _brightness > 0 && _previewEffect != LightBarEffect.Static;
 
-    private void OnThemeApplied(object? sender, EventArgs e) => InvalidateVisual();
+    private bool IsWindowActive =>
+        _window is null || (_windowActivated && _window.Visible && !WindowHelper.IsMinimized(_window));
 
-    private void OnSystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private bool IsEffectivelyVisible()
     {
-        if (e.PropertyName != nameof(SystemParameters.ClientAreaAnimation)) return;
-        Dispatcher.BeginInvoke(UpdateAnimationState);
+        if (!IsLoaded || Visibility != Visibility.Visible) return false;
+        DependencyObject? current = VisualTreeHelper.GetParent(this);
+        while (current is not null)
+        {
+            if (current is UIElement element && element.Visibility != Visibility.Visible) return false;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return true;
     }
 
     private void UpdateAnimationState()
@@ -169,37 +296,46 @@ public sealed class LightBarPreview : FrameworkElement
         if (IsAnimated && !IsLightingAsleepNow())
         {
             _sleepTimer.Stop();
-            StartRenderLoop();
+            StartFrameTimer();
         }
         else if (IsAnimated)
         {
-            StopRenderLoop();
+            StopFrameTimer();
             if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
         }
         else
         {
-            StopRenderLoop();
-            _sleepTimer.Stop();
-            if (!IsVisible) _phase = 0;
-            InvalidateVisual();
+            StopFrameTimer();
+            if (IsLoaded)
+            {
+                if (!_sleepTimer.IsEnabled) _sleepTimer.Start();
+            }
+            else _sleepTimer.Stop();
+            if (!IsEffectivelyVisible()) _phase = 0;
+            UpdateVisuals();
         }
     }
 
     public void UpdatePreview(LightBarEffect effect, int colorRgb, int brightness, int speed)
     {
-        if (effect == LightBarEffect.Breathe && PreviewEffect != effect) _phase = 0;
-        PreviewEffect = effect;
-        ColorRgb = colorRgb;
-        Brightness = Math.Clamp(brightness, 0, 4);
-        Speed = Math.Clamp(speed, 1, 3);
+        if (effect == LightBarEffect.Breathe && _previewEffect != effect) _phase = 0;
+        _previewEffect = effect;
+        _colorRgb = colorRgb;
+        _brightness = Math.Clamp(brightness, 0, 4);
+        _speed = Math.Clamp(speed, 1, 3);
         UpdateAnimationState();
-        InvalidateVisual();
+        UpdateVisuals();
     }
 
-    protected override void OnRender(DrawingContext dc)
+    private void UpdateVisuals()
     {
         double w = ActualWidth, h = ActualHeight;
-        if (w < 30 || h < 16) return;
+        if (w < 30 || h < 16)
+        {
+            _canvas.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _canvas.Visibility = Visibility.Visible;
 
         // Fit the 400x28 artwork to the available area, preserving its aspect ratio.
         double scale = Math.Min(w / 404.0, h / 34.0);
@@ -208,25 +344,29 @@ public sealed class LightBarPreview : FrameworkElement
         Rect R(double x, double y, double rw, double rh) => new(ox + x * scale, oy + y * scale, rw * scale, rh * scale);
 
         bool dark = IsDarkTheme();
-        Color shadowColor = dark ? Color.FromRgb(0x0B, 0x0C, 0x0F) : Color.FromArgb(40, 0, 0, 0);
-        Color recessColor = dark ? Color.FromRgb(0x08, 0x09, 0x0C) : Color.FromRgb(0x3B, 0x43, 0x50);
-        Color emptySegment = dark ? Color.FromRgb(0x1B, 0x1E, 0x24) : Color.FromRgb(0x59, 0x62, 0x70);
-        Color segmentBase = dark ? Color.FromRgb(0x15, 0x18, 0x1E) : Color.FromRgb(0x2B, 0x31, 0x3C);
+        Color shadowColor = dark ? Color.FromArgb(255, 0x0B, 0x0C, 0x0F) : Color.FromArgb(40, 0, 0, 0);
+        Color recessColor = dark ? Color.FromArgb(255, 0x08, 0x09, 0x0C) : Color.FromArgb(255, 0x3B, 0x43, 0x50);
+        Color emptySegment = dark ? Color.FromArgb(255, 0x1B, 0x1E, 0x24) : Color.FromArgb(255, 0x59, 0x62, 0x70);
+        Color segmentBase = dark ? Color.FromArgb(255, 0x15, 0x18, 0x1E) : Color.FromArgb(255, 0x2B, 0x31, 0x3C);
         // Shadow edge under the housing.
-        dc.DrawRoundedRectangle(UiRenderCache.Brush(shadowColor), null, R(1, 5, 398, 21), 8 * scale, 8 * scale);
-        // Metal housing (cached per theme; gradients are created once, not every frame).
-        var housing = dark ? DarkHousing : LightHousing;
-        Color housingBorder = dark ? Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF);
-        dc.DrawRoundedRectangle(housing, UiRenderCache.Pen(housingBorder, 1), R(1, 2, 398, 21), 8 * scale, 8 * scale);
+        Place(_shadow, R(1, 5, 398, 21), 8 * scale, 8 * scale);
+        _shadow.Fill = UiRenderCache.Brush(shadowColor);
+        // Metal housing (gradients are created once, not every frame).
+        Place(_housing, R(1, 2, 398, 21), 8 * scale, 8 * scale);
+        _housing.Fill = dark ? _darkHousing : _lightHousing;
+        Color housingBorder = dark ? Color.FromArgb(0x3A, 255, 255, 255) : Color.FromArgb(0x90, 255, 255, 255);
+        _housing.Stroke = UiRenderCache.Brush(housingBorder);
+        _housing.StrokeThickness = 1;
         // LED recess.
-        dc.DrawRoundedRectangle(UiRenderCache.Brush(recessColor), null, R(5, 6, 390, 12), 5 * scale, 5 * scale);
+        Place(_recess, R(5, 6, 390, 12), 5 * scale, 5 * scale);
+        _recess.Fill = UiRenderCache.Brush(recessColor);
 
         double time = _phase;
-        double brightness = Brightness <= 0 ? 0 : 0.25 + 0.75 * (Brightness / 4.0);
-        bool breathing = PreviewEffect == LightBarEffect.Breathe;
+        double brightness = _brightness <= 0 ? 0 : 0.25 + 0.75 * (_brightness / 4.0);
+        bool breathing = _previewEffect == LightBarEffect.Breathe;
         var (rgb, pulse) = breathing
-            ? LightBarPalette.Breathe(SystemParameters.ClientAreaAnimation ? time : 0)
-            : (ColorRgb, 1.0);
+            ? LightBarPalette.Breathe(time)
+            : (_colorRgb, 1.0);
         Color baseColor = ColorFromRgb(rgb);
         const double segmentWidth = 386.0 / SegmentCount;
         for (int i = 0; i < SegmentCount; i++)
@@ -236,28 +376,34 @@ public sealed class LightBarPreview : FrameworkElement
             Color color = breathing ? baseColor : Evaluate(i, xNorm, time, baseColor, out intensity);
             intensity = Math.Clamp(intensity, 0, 1) * brightness;
             var rect = R(7 + i * segmentWidth, 7, segmentWidth - 3, 10);
+            var segment = _segments[i];
             if (intensity > 0.04)
             {
-                var glow = R(5.5 + i * segmentWidth, 5.5, segmentWidth, 13);
-                dc.DrawRoundedRectangle(UiRenderCache.Brush(Color.FromArgb((byte)(64 * intensity), color.R, color.G, color.B)),
-                    null, glow, 6 * scale, 6 * scale);
+                segment.Glow.Visibility = Visibility.Visible;
+                Place(segment.Glow, R(5.5 + i * segmentWidth, 5.5, segmentWidth, 13), 6 * scale, 6 * scale);
+                segment.Glow.Fill = UiRenderCache.Brush(Color.FromArgb(
+                    (byte)Math.Clamp(64 * intensity, 0, 255), color.R, color.G, color.B));
             }
-            Color fill = Brightness <= 0
+            else segment.Glow.Visibility = Visibility.Collapsed;
+            Color fill = _brightness <= 0
                 ? emptySegment
                 : Blend(segmentBase, color, breathing ? intensity : 0.20 + 0.80 * intensity);
-            dc.DrawRoundedRectangle(UiRenderCache.Brush(fill), null, rect, 4 * scale, 4 * scale);
+            Place(segment.Fill, rect, 4 * scale, 4 * scale);
+            segment.Fill.Fill = UiRenderCache.Brush(fill);
             if (intensity > 0.12)
             {
-                var highlight = R(8 + i * segmentWidth, 8, segmentWidth - 5, 2.6);
-                dc.DrawRoundedRectangle(UiRenderCache.Brush(Color.FromArgb((byte)(70 * intensity), 0xFF, 0xFF, 0xFF)),
-                    null, highlight, 1.3 * scale, 1.3 * scale);
+                segment.Highlight.Visibility = Visibility.Visible;
+                Place(segment.Highlight, R(8 + i * segmentWidth, 8, segmentWidth - 5, 2.6), 1.3 * scale, 1.3 * scale);
+                segment.Highlight.Fill = UiRenderCache.Brush(Color.FromArgb(
+                    (byte)Math.Clamp(70 * intensity, 0, 255), 255, 255, 255));
             }
+            else segment.Highlight.Visibility = Visibility.Collapsed;
         }
     }
 
     private Color Evaluate(int index, double xNorm, double time, Color baseColor, out double intensity)
     {
-        switch (PreviewEffect)
+        switch (_previewEffect)
         {
             case LightBarEffect.Wave:
                 {
@@ -288,7 +434,7 @@ public sealed class LightBarPreview : FrameworkElement
     }
 
     private static Color ColorFromRgb(int rgb) =>
-        Color.FromRgb((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF));
+        Color.FromArgb(255, (byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF));
 
     private static Color ShiftHue(Color color, double degrees)
     {
@@ -324,21 +470,38 @@ public sealed class LightBarPreview : FrameworkElement
         else if (hue < 240) { r = 0; g = x; b = c; }
         else if (hue < 300) { r = x; g = 0; b = c; }
         else { r = c; g = 0; b = x; }
-        return Color.FromRgb((byte)Math.Clamp((r + m) * 255, 0, 255),
-            (byte)Math.Clamp((g + m) * 255, 0, 255), (byte)Math.Clamp((b + m) * 255, 0, 255));
+        return Color.FromArgb(255,
+            (byte)Math.Clamp((r + m) * 255, 0, 255),
+            (byte)Math.Clamp((g + m) * 255, 0, 255),
+            (byte)Math.Clamp((b + m) * 255, 0, 255));
     }
 
     private static Color Blend(Color a, Color b, double t)
     {
         t = Math.Clamp(t, 0, 1);
-        return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+        return Color.FromArgb(255,
+            (byte)(a.R + (b.R - a.R) * t),
+            (byte)(a.G + (b.G - a.G) * t),
+            (byte)(a.B + (b.B - a.B) * t));
+    }
+
+    private static void Place(Rectangle rectangle, Rect rect, double radiusX, double radiusY)
+    {
+        Canvas.SetLeft(rectangle, rect.X);
+        Canvas.SetTop(rectangle, rect.Y);
+        rectangle.Width = Math.Max(0, rect.Width);
+        rectangle.Height = Math.Max(0, rect.Height);
+        rectangle.RadiusX = Math.Max(0, radiusX);
+        rectangle.RadiusY = Math.Max(0, radiusY);
     }
 
     private bool IsDarkTheme()
     {
         try
         {
-            if (Application.Current?.TryFindResource("ApplicationBackgroundBrush") is SolidColorBrush brush)
+            if (ActualTheme != ElementTheme.Default) return ActualTheme == ElementTheme.Dark;
+            if (ThemeResources.TryResource("ApplicationBackgroundBrush", out Brush background) &&
+                background is SolidColorBrush brush)
             {
                 Color c = brush.Color;
                 return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) < 128;

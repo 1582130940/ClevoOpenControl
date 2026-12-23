@@ -1,13 +1,13 @@
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
+using Windows.UI;
 
 namespace ClevoOpenControl.Views;
 
@@ -68,7 +68,6 @@ public partial class LightingPage : UserControl
     public LightingPage()
     {
         InitializeComponent();
-        LightingPanel.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateOverviewAlignment(); };
         _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
         _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
         KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
@@ -106,7 +105,7 @@ public partial class LightingPage : UserControl
 
     public async void OnNavigatedTo()
     {
-        // The host can call this before WPF raises Loaded. Do not queue two initial reads.
+        // The host can call this before WinUI raises Loaded. Do not queue two initial reads.
         if (!IsLoaded || _reading) return;
         FlushKeyboardEdit();
         FlushBarEdit();
@@ -130,7 +129,10 @@ public partial class LightingPage : UserControl
         _keyboardOffRevision = _barOffRevision = null;
         _lastLitKeyboard = snapshot.LastLitKeyboard is { Enabled: true, Brightness: > 0 } ? snapshot.LastLitKeyboard : null;
         _lastLitBar = snapshot.LastLitLightBar is { Brightness: > 0 } ? snapshot.LastLitLightBar : null;
-        KeyboardCard.IsEnabled = LightBarCard.IsEnabled = SleepTimerCard.IsEnabled = SleepApplyButton.IsEnabled = true;
+        SetSectionEnabled(KeyboardCard, true);
+        SetSectionEnabled(LightBarCard, true);
+        SetSectionEnabled(SleepTimerCard, true);
+        SleepApplyButton.IsEnabled = true;
         var state = snapshot.Keyboard;
         if (HasKeyboard)
         {
@@ -160,19 +162,9 @@ public partial class LightingPage : UserControl
         KeyboardCard.Visibility = VisibleIf(_ready && HasKeyboard);
         LightBarCard.Visibility = VisibleIf(_ready && Caps.HasLightBar);
         SleepTimerCard.Visibility = VisibleIf(_ready && HasTimer);
-        UpdateOverviewAlignment();
         UpdateColorVisibility(ColorState);
         UpdateOffButtons();
         UpdateMemoryButtons();
-    }
-
-    private void UpdateOverviewAlignment()
-    {
-        // Only adjacent cards share the space above the sliders, including the light-bar preset.
-        bool adjacent = KeyboardCard.Visibility == Visibility.Visible && LightBarCard.Visibility == Visibility.Visible &&
-            AdaptiveCardPanel.ComputeColumnCount(LightingPanel.ActualWidth, LightingPanel.Spacing,
-                LightingPanel.MinColumnWidth, LightingPanel.MaxColumns) > 1;
-        Grid.SetIsSharedSizeScope(LightingPanel, adjacent);
     }
 
     // Use the live drafts, not the last successful write. Dragging to zero is not a
@@ -190,9 +182,53 @@ public partial class LightingPage : UserControl
         ZoneEditPanel.Visibility = ZoneFillAllButton.Visibility = VisibleIf(colors.ZoneSelector);
         // Hardware determines whether the palette takes space; the effect only gates editing.
         ColorEditorPanel.Visibility = VisibleIf(_ready && HasKeyboard && (PerKey || ZoneCount > 0));
-        ColorEditorPanel.IsEnabled = colors.KeyboardColor;
+        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor);
         LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(_ready && Caps.HasLightBar);
-        LightBarColorHeader.IsEnabled = LightBarPalettePanel.IsEnabled = colors.BarColor;
+        SetPaletteEnabled(LightBarColorHeader, colors.BarColor);
+        SetPaletteEnabled(LightBarPalettePanel, colors.BarColor);
+    }
+
+    private static void SetSectionEnabled(Border card, bool enabled)
+    {
+        card.IsHitTestVisible = enabled;
+        SetDescendantsEnabled(card, enabled);
+    }
+
+    private static void SetPaletteEnabled(Panel panel, bool enabled)
+    {
+        panel.Opacity = enabled ? 1 : 0.4;
+        panel.IsHitTestVisible = enabled;
+        SetDescendantsEnabled(panel, enabled);
+    }
+
+    private static void SetDescendantsEnabled(DependencyObject root, bool enabled)
+    {
+        foreach (var child in ChildElements(root))
+        {
+            if (child is UIElement element) element.IsHitTestVisible = enabled;
+            if (child is Control control) control.IsEnabled = enabled;
+            SetDescendantsEnabled(child, enabled);
+        }
+    }
+
+    private static IEnumerable<DependencyObject> ChildElements(DependencyObject root)
+    {
+        if (root is Panel panel)
+        {
+            foreach (UIElement child in panel.Children) yield return child;
+        }
+        else if (root is Border border)
+        {
+            if (border.Child is not null) yield return border.Child;
+        }
+        else if (root is UserControl user)
+        {
+            if (user.Content is DependencyObject content) yield return content;
+        }
+        else if (root is ContentControl contentControl)
+        {
+            if (contentControl.Content is DependencyObject content) yield return content;
+        }
     }
 
     private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -309,7 +345,9 @@ public partial class LightingPage : UserControl
 
     private RadioButton EffectButton(string group, object effect, VectorIconKind kind, string label)
     {
-        var panel = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        var panel = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var icon = new VectorIcon
         {
             Kind = kind,
@@ -318,21 +356,23 @@ public partial class LightingPage : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 2, 6, 0),
         };
-        icon.SetResourceReference(VectorIcon.ForegroundProperty, "TextFillColorPrimaryBrush");
+        icon.Foreground = ThemeResources.PrimaryText(this);
         panel.Children.Add(icon);
-        panel.Children.Add(new TextBlock
+        var text = new TextBlock
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
-        });
+        };
+        Grid.SetColumn(text, 1);
+        panel.Children.Add(text);
         return new RadioButton
         {
             Content = panel,
             Tag = effect,
             GroupName = group,
-            Style = (Style)FindResource("ModeButtonStyle"),
+            Style = ThemeResources.Style("ModeButtonStyle"),
             Margin = new Thickness(3, 0, 3, 6),
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
@@ -375,8 +415,8 @@ public partial class LightingPage : UserControl
         BrightnessValue.Text = _keyboard.Brightness.ToString();
         SpeedSlider.Value = _keyboard.Speed;
         SpeedValue.Text = _keyboard.Speed.ToString();
-        foreach (RadioButton radio in EffectPanel.Children)
-            radio.IsChecked = Equals(radio.Tag, _keyboard.Effect);
+        foreach (UIElement child in EffectPanel.Children)
+            if (child is RadioButton radio) radio.IsChecked = Equals(radio.Tag, _keyboard.Effect);
         UpdateZoneSwatches();
         ShowEffect();
     }
@@ -406,7 +446,7 @@ public partial class LightingPage : UserControl
     private void Variant_Changed(object sender, RoutedEventArgs e)
     {
         if (!CanEdit || ColorState.CustomVariant is null) return;
-        bool custom = sender == _customVariant;
+        bool custom = ReferenceEquals(sender, _customVariant);
         switch (_keyboard.Effect)
         {
             case KeyboardEffect.Breathe: _keyboard.BreatheCustom = custom; break;
@@ -448,12 +488,13 @@ public partial class LightingPage : UserControl
         }
         // Always reload the current draft, even when disabled. SetColor does not raise ColorChanged.
         _picker.SetColor(SelectedColor);
+        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor);
     }
 
     private void KeyboardColorPicker_ColorChanged(object? sender, EventArgs e)
     {
         var colors = ColorState;
-        if (!CanEdit || !colors.KeyboardColor || _picker is not { IsEnabled: true } || sender != _picker) return;
+        if (!CanEdit || !colors.KeyboardColor || _picker is not { IsEnabled: true } || !ReferenceEquals(sender, _picker)) return;
         int rgb = _picker.SelectedRgb & 0xFFFFFF;
         if (colors.Zones)
         {
@@ -517,13 +558,12 @@ public partial class LightingPage : UserControl
             string zoneText = $"{AppServices.Loc["Lighting.Zone"]} {zone + 1}";
             var swatch = new Button
             {
-                Style = (Style)FindResource("SwatchButtonStyle"),
+                Style = ThemeResources.Style("SwatchButtonStyle"),
                 Width = 28,
                 Height = 28,
                 Margin = new Thickness(0),
-                Cursor = Cursors.Hand,
-                ToolTip = AppServices.Loc["Lighting.Color.Pick"],
             };
+            ToolTipService.SetToolTip(swatch, AppServices.Loc["Lighting.Color.Pick"]);
             AutomationProperties.SetName(swatch, zoneText);
             AutomationProperties.SetHelpText(swatch, AppServices.Loc["Lighting.Color.Pick"]);
             swatch.Click += (_, _) =>
@@ -541,14 +581,15 @@ public partial class LightingPage : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12,
             };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            label.Foreground = ThemeResources.SecondaryText(this);
             panel.Children.Add(label);
             ZoneSwatchesPanel.Children.Add(panel);
             _zoneSwatches.Add(swatch);
         }
     }
 
-    private static SolidColorBrush ColorBrush(int color) => new(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color));
+    private static SolidColorBrush ColorBrush(int color) =>
+        new(Color.FromArgb(255, (byte)(color >> 16), (byte)(color >> 8), (byte)color));
 
     private void UpdateZoneSwatches()
     {
@@ -558,7 +599,10 @@ public partial class LightingPage : UserControl
             bool selected = i == _selectedZone;
             swatch.Background = ColorBrush(_keyboard.ZoneColors[i]);
             swatch.BorderThickness = new Thickness(selected ? 2 : 1);
-            swatch.SetResourceReference(Control.BorderBrushProperty, selected ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush");
+            swatch.BorderBrush = selected
+                ? ThemeResources.Brush(this, "AccentFillColorDefaultBrush", ThemeResources.AccentColor(this))
+                : ThemeResources.Brush(this, "ControlStrokeColorDefaultBrush",
+                    ThemeResources.IsDark(this) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
         }
     }
 
@@ -577,7 +621,7 @@ public partial class LightingPage : UserControl
         if (!CanEdit || !ColorState.Painting) return;
         int start = rowOnly ? Math.Clamp(PerKeyRowCombo.SelectedIndex, 0, 5) * 20 : 0;
         Array.Fill(_keyboard.PerKeyColors, color, start, rowOnly ? 20 : 120);
-        KeyboardPreview.InvalidateVisual();
+        KeyboardPreview.SetPerKeyEditing(_keyboard.PerKeyColors, _paintColor, true);
         ScheduleKeyboardApply(KeyboardEdit.Matrix);
     }
 
@@ -586,7 +630,7 @@ public partial class LightingPage : UserControl
     private void PerKeyRowFillButton_Click(object sender, RoutedEventArgs e) => FillKeys(_paintColor, true);
     private void PerKeyRowClearButton_Click(object sender, RoutedEventArgs e) => FillKeys(0, true);
 
-    private void BrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void BrightnessSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!CanEdit) return;
         _keyboard.Brightness = (int)Math.Round(e.NewValue);
@@ -596,7 +640,7 @@ public partial class LightingPage : UserControl
         ScheduleKeyboardApply();
     }
 
-    private void SpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void SpeedSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!CanEdit || !HasEffects) return;
         _keyboard.Speed = (int)Math.Round(e.NewValue);
@@ -678,10 +722,12 @@ public partial class LightingPage : UserControl
         _keyboardApplyTimer.Stop();
         int visit = _visit;
         ++_keyboardRevision;
-        KeyboardCard.IsEnabled = SleepTimerCard.IsEnabled = false;
+        SetSectionEnabled(KeyboardCard, false);
+        SetSectionEnabled(SleepTimerCard, false);
         var defaults = await RunAsync(AppServices.Hardware.ResetKeyboardDefaults);
         if (visit != _visit) return;
-        KeyboardCard.IsEnabled = SleepTimerCard.IsEnabled = true;
+        SetSectionEnabled(KeyboardCard, true);
+        SetSectionEnabled(SleepTimerCard, true);
         if (defaults is not null)
         {
             _appliedKeyboard = NormalizeKeyboard(defaults);
@@ -698,7 +744,7 @@ public partial class LightingPage : UserControl
     private void ShowTimer(bool enabled, int seconds)
     {
         seconds = Math.Clamp(seconds, 5, 43200);
-        SleepToggle.IsChecked = enabled;
+        SleepToggle.IsOn = enabled;
         SleepHoursBox.Text = (seconds / 3600).ToString();
         SleepMinutesBox.Text = (seconds / 60 % 60).ToString();
         SleepSecondsBox.Text = (seconds % 60).ToString();
@@ -716,7 +762,7 @@ public partial class LightingPage : UserControl
             return;
         }
         int visit = _visit;
-        bool enabled = SleepToggle.IsChecked == true;
+        bool enabled = SleepToggle.IsOn;
         int total = hours * 3600 + minutes * 60 + seconds;
         SleepApplyButton.IsEnabled = false;
         bool ok = await RunAsync(() => AppServices.Hardware.ApplyKeyboardSleepTimerAndSave(enabled, total));
@@ -736,10 +782,10 @@ public partial class LightingPage : UserControl
             string hex = AppEnvironment.HexColor(color);
             var button = new Button
             {
-                Style = (Style)FindResource("SwatchButtonStyle"),
+                Style = ThemeResources.Style("SwatchButtonStyle"),
                 Background = ColorBrush(color),
-                ToolTip = hex,
             };
+            ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);
             button.Click += (_, _) =>
             {
@@ -768,7 +814,8 @@ public partial class LightingPage : UserControl
 
     private void ShowBar()
     {
-        foreach (RadioButton radio in LightBarEffectPanel.Children) radio.IsChecked = Equals(radio.Tag, _bar.Effect);
+        foreach (UIElement child in LightBarEffectPanel.Children)
+            if (child is RadioButton radio) radio.IsChecked = Equals(radio.Tag, _bar.Effect);
         LightBarBrightnessSlider.Value = _bar.Brightness;
         LightBarBrightnessValue.Text = _bar.Brightness.ToString();
         LightBarSpeedSlider.Value = _bar.Speed;
@@ -800,7 +847,7 @@ public partial class LightingPage : UserControl
         _ = ApplyBarAsync();
     }
 
-    private void LightBarBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void LightBarBrightnessSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!CanEdit) return;
         _bar.Brightness = (int)Math.Round(e.NewValue);
@@ -808,7 +855,7 @@ public partial class LightingPage : UserControl
         ScheduleBarApply();
     }
 
-    private void LightBarSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void LightBarSpeedSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!CanEdit) return;
         _bar.Speed = (int)Math.Round(e.NewValue);
@@ -889,10 +936,10 @@ public partial class LightingPage : UserControl
         _lightBarApplyTimer.Stop();
         int visit = _visit;
         ++_barRevision;
-        LightBarCard.IsEnabled = false;
+        SetSectionEnabled(LightBarCard, false);
         bool ok = await RunAsync(AppServices.Hardware.ResetLightBarDefaults);
         if (visit != _visit) return;
-        LightBarCard.IsEnabled = true;
+        SetSectionEnabled(LightBarCard, true);
         if (ok)
         {
             var defaults = HardwareService.CreateCcDefaultState();
@@ -917,9 +964,9 @@ public partial class LightingPage : UserControl
         var loc = AppServices.Loc;
         // Completing one channel (or an older off command) must not unlock a pending restore on the other.
         KeyboardRestoreButton.IsEnabled = _ready && HasKeyboard && _keyboardOffRevision is null && _lastLitKeyboard is not null;
-        KeyboardRestoreButton.ToolTip = loc[_lastLitKeyboard is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"];
+        ToolTipService.SetToolTip(KeyboardRestoreButton, loc[_lastLitKeyboard is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"]);
         LightBarRestoreButton.IsEnabled = _ready && Caps.HasLightBar && _barOffRevision is null && _lastLitBar is not null;
-        LightBarRestoreButton.ToolTip = loc[_lastLitBar is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"];
+        ToolTipService.SetToolTip(LightBarRestoreButton, loc[_lastLitBar is null ? "Lighting.NoLastState" : "Lighting.RestoreLastTip"]);
     }
 
     public void ApplyLanguage()
@@ -943,7 +990,7 @@ public partial class LightingPage : UserControl
         KeyboardOffButton.Content = loc["Lighting.TurnOff"];
         KeyboardRestoreButton.Content = loc["Lighting.RestoreLast"];
         KeyboardResetButton.Content = loc["Lighting.Reset"];
-        KeyboardResetButton.ToolTip = loc["Lighting.ResetTip"];
+        ToolTipService.SetToolTip(KeyboardResetButton, loc["Lighting.ResetTip"]);
         SleepTitle.Text = loc["Lighting.SleepTimer"];
         SleepNote.Text = loc["Lighting.SleepTimer.Note"];
         SleepHoursLabel.Text = loc["Lighting.SleepTimer.Hours"];
@@ -961,7 +1008,7 @@ public partial class LightingPage : UserControl
         LightBarOffButton.Content = loc["Lighting.TurnOff"];
         LightBarRestoreButton.Content = loc["Lighting.RestoreLast"];
         LightBarResetButton.Content = loc["Lighting.Reset"];
-        LightBarResetButton.ToolTip = loc["Lighting.ResetTip"];
+        ToolTipService.SetToolTip(LightBarResetButton, loc["Lighting.ResetTip"]);
         if (_ready) BuildEditors();
     }
 }

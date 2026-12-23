@@ -1,20 +1,9 @@
-<ui:FluentWindow x:Class="ClevoOpenControl.SetupHelper.SetupWindow"
-                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-                 Title="Clevo Open Control Setup Helper"
-                 Width="749" Height="645" MinWidth="624" MinHeight="520"
-                 WindowStartupLocation="CenterScreen"
-                 ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 WindowCornerPreference="Round"
-                 FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}"
-                 TextOptions.TextFormattingMode="Display"
-                 TextOptions.TextRenderingMode="ClearType"
-                 UseLayoutRounding="True">
-    <Grid>
+<Window x:Class="ClevoOpenControl.SetupHelper.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ClevoOpenControl.Controls"
+        Title="Clevo Open Control Setup Helper">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -23,29 +12,28 @@
 
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" ShowMinimize="True" />
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Padding="20,4,20,10" Focusable="False" FocusVisualStyle="{x:Null}">
-            <StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="20,4,20,10">
                 <Grid Margin="0,0,0,14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Image Source="pack://application:,,,/Assets/app.ico" Width="40" Height="40" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Image Source="ms-appx:///Assets/app.ico" Width="40" Height="40" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="TitleText" TextWrapping="Wrap" FontSize="20" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                         <TextBlock x:Name="SubtitleText" TextWrapping="Wrap" FontSize="13" Margin="0,3,0,0"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
 
-                <ui:InfoBar x:Name="AdminBar" IsOpen="True" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+                <InfoBar x:Name="AdminBar" IsOpen="True" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
 
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
                         <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="0,0,0,12" />
                         <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
@@ -53,12 +41,12 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ComponentGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            <TextBlock x:Name="ComponentGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
                         <Grid MinHeight="24">
@@ -67,12 +55,12 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="PawnGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            <TextBlock x:Name="PawnGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
                         <Grid MinHeight="24">
@@ -81,26 +69,30 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AcpiGlyph" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            <TextBlock x:Name="AcpiGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
                                        FontSize="15" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,8">
-                            <ui:Button x:Name="CopyLogButton" Style="{StaticResource AppButtonStyle}" DockPanel.Dock="Right" Click="CopyLogButton_Click" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <TextBlock x:Name="LogTitle" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        </DockPanel>
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <controls:AppButton x:Name="CopyLogButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="CopyLogButton_Click" />
+                        </Grid>
                         <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                 MinHeight="150" MaxHeight="230" FontFamily="Consolas, Microsoft YaHei UI"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 MinHeight="150" MaxHeight="230" FontFamily="{StaticResource AppMonoFontFamily}"
                                  FontSize="12" />
                     </StackPanel>
                 </Border>
@@ -108,8 +100,8 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="RerunButton" Style="{StaticResource AppButtonStyle}" Click="RerunButton_Click" Margin="0,0,8,0" />
-            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" ToolTipService.ShowOnDisabled="True" Click="CloseButton_Click" />
+            <controls:AppButton x:Name="RerunButton" Style="{StaticResource AppButtonStyle}" Click="RerunButton_Click" Margin="0,0,8,0" />
+            <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
-</ui:FluentWindow>
+</Window>

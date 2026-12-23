@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Windows;
-using System.Windows.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 
 namespace ClevoOpenControl.Controls;
 
@@ -17,25 +18,25 @@ public sealed class AdaptiveCardPanel : Panel
 {
     public static readonly DependencyProperty SpacingProperty = DependencyProperty.Register(
         nameof(Spacing), typeof(double), typeof(AdaptiveCardPanel),
-        new FrameworkPropertyMetadata(12.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new PropertyMetadata(12.0, OnLayoutPropertyChanged));
 
     public static readonly DependencyProperty MaxColumnsProperty = DependencyProperty.Register(
         nameof(MaxColumns), typeof(int), typeof(AdaptiveCardPanel),
-        new FrameworkPropertyMetadata(4, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new PropertyMetadata(4, OnLayoutPropertyChanged));
 
     public static readonly DependencyProperty MinColumnWidthProperty = DependencyProperty.Register(
         nameof(MinColumnWidth), typeof(double), typeof(AdaptiveCardPanel),
-        new FrameworkPropertyMetadata(360.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new PropertyMetadata(360.0, OnLayoutPropertyChanged));
 
     /// <summary>When true cards flow row by row and every card in a row gets the row's tallest height.</summary>
     public static readonly DependencyProperty StretchRowsProperty = DependencyProperty.Register(
         nameof(StretchRows), typeof(bool), typeof(AdaptiveCardPanel),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        new PropertyMetadata(false, OnLayoutPropertyChanged));
 
     /// <summary>Number of grid columns a child occupies (clamped to the current column count).</summary>
     public static readonly DependencyProperty SpanProperty = DependencyProperty.RegisterAttached(
         "Span", typeof(int), typeof(AdaptiveCardPanel),
-        new FrameworkPropertyMetadata(1, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
+        new PropertyMetadata(1, OnSpanChanged));
 
     private readonly Dictionary<UIElement, Rect> _placements = new();
 
@@ -67,6 +68,15 @@ public sealed class AdaptiveCardPanel : Panel
 
     public static void SetSpan(DependencyObject element, int value) => element.SetValue(SpanProperty, value);
 
+    private static void OnLayoutPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((AdaptiveCardPanel)d).InvalidateMeasure();
+
+    private static void OnSpanChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is UIElement child && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(child) is AdaptiveCardPanel panel)
+            panel.InvalidateMeasure();
+    }
+
     /// <summary>Computes how many columns fit into <paramref name="width"/>.</summary>
     public static int ComputeColumnCount(double width, double spacing, double minColumnWidth, int maxColumns)
     {
@@ -83,7 +93,7 @@ public sealed class AdaptiveCardPanel : Panel
     {
         _placements.Clear();
         var children = new List<UIElement>();
-        foreach (UIElement child in InternalChildren)
+        foreach (UIElement child in Children)
             if (child.Visibility != Visibility.Collapsed) children.Add(child);
         if (children.Count == 0) return new Size(0, 0);
 
@@ -108,8 +118,6 @@ public sealed class AdaptiveCardPanel : Panel
 
         if (StretchRows)
         {
-            // Row-major flow: every child keeps its span, rows wrap at the column count and all
-            // cards in a row take the tallest desired height (like a Grid row).
             var rows = new List<List<(UIElement Child, int Column, int Span, double Height)>>();
             var row = new List<(UIElement Child, int Column, int Span, double Height)>();
             int column = 0;
@@ -119,7 +127,7 @@ public sealed class AdaptiveCardPanel : Panel
                 if (column > 0 && column + span > columns)
                 {
                     rows.Add(row);
-                    row = [];
+                    row = new();
                     column = 0;
                 }
                 row.Add((child, column, span, child.DesiredSize.Height));
@@ -127,7 +135,7 @@ public sealed class AdaptiveCardPanel : Panel
                 if (column >= columns)
                 {
                     rows.Add(row);
-                    row = [];
+                    row = new();
                     column = 0;
                 }
             }
@@ -151,7 +159,6 @@ public sealed class AdaptiveCardPanel : Panel
             return new Size(width, Math.Max(0, y));
         }
 
-        // Masonry packing: each child is placed in the shortest column that can hold its span.
         var ordered = children
             .OrderByDescending(child => Math.Clamp(GetSpan(child), 1, columns))
             .ToList();
@@ -187,7 +194,7 @@ public sealed class AdaptiveCardPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        foreach (UIElement child in InternalChildren)
+        foreach (UIElement child in Children)
         {
             if (child.Visibility == Visibility.Collapsed) continue;
             if (_placements.TryGetValue(child, out var rect))

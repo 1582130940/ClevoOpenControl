@@ -1,18 +1,29 @@
 using System.IO;
 using System.Text.Json;
-using System.Windows;
+using Microsoft.UI.Xaml;
+using ClevoOpenControl.Controls;
+using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
 
 namespace ClevoOpenControl.SetupHelper;
 
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    private SetupWindow? _window;
+
+    public App()
     {
-        base.OnStartup(e);
-        var options = SetupOptions.Parse(e.Args);
+        InitializeComponent();
+        DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+        UnhandledException += OnUnhandledException;
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        base.OnLaunched(args);
+        UiThread.Initialize();
+        // Unpackaged WinUI does not provide reliable LaunchActivatedEventArgs.Arguments.
+        var options = SetupOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
         SetupText.Language = SetupText.ResolveLanguage(options.Language);
 
         if (!SetupEngine.IsAdministrator())
@@ -22,33 +33,37 @@ public partial class App : Application
         }
         if (options.CheckAcpi)
         {
-            int exit = SetupEngine.CheckAcpiHardwareOnly(options.Prompt);
-            Shutdown(exit);
+            Shutdown(SetupEngine.CheckAcpiHardwareOnly(options.Prompt));
             return;
         }
 
         if (options.Silent)
         {
-            int exit = SetupEngine.Run(options, report: null);
-            Shutdown(exit);
+            Shutdown(SetupEngine.Run(options, report: null));
             return;
         }
 
-        try
-        {
-            ApplicationThemeManager.Apply(ResolveTheme(), WindowBackdropType.Mica, true);
-        }
-        catch { }
-
         LocalizationService.Instance.ApplyPreference(SetupText.Language);
         var window = new SetupWindow(options);
-        MainWindow = window;
-        ShutdownMode = ShutdownMode.OnMainWindowClose;
-        window.Show();
+        _window = window;
+        try { ThemeService.Apply(ResolveTheme(), window); } catch { }
+        WindowHelper.Show(window);
+    }
+
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        try { AppEnvironment.Log("Setup helper unhandled UI exception", e.Exception); } catch { }
+    }
+
+    private static void Shutdown(int exitCode)
+    {
+        Environment.ExitCode = exitCode;
+        try { Application.Current?.Exit(); } catch { }
+        Environment.Exit(exitCode);
     }
 
     /// <summary>Uses the theme saved by Clevo Open Control; falls back to Windows when unset.</summary>
-    internal static ApplicationTheme ResolveTheme(string? settingsFile = null)
+    internal static ThemePreference ResolveTheme(string? settingsFile = null)
     {
         try
         {
@@ -63,20 +78,18 @@ public partial class App : Application
                     if (theme.ValueKind == JsonValueKind.String)
                     {
                         string? value = theme.GetString();
-                        if (string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)) return ApplicationTheme.Dark;
-                        if (string.Equals(value, "Light", StringComparison.OrdinalIgnoreCase)) return ApplicationTheme.Light;
+                        if (string.Equals(value, "Dark", StringComparison.OrdinalIgnoreCase)) return ThemePreference.Dark;
+                        if (string.Equals(value, "Light", StringComparison.OrdinalIgnoreCase)) return ThemePreference.Light;
                     }
                     else if (theme.ValueKind == JsonValueKind.Number && theme.TryGetInt32(out int numeric))
                     {
-                        if (numeric == 1) return ApplicationTheme.Dark;
-                        if (numeric == 2) return ApplicationTheme.Light;
+                        if (numeric == 1) return ThemePreference.Dark;
+                        if (numeric == 2) return ThemePreference.Light;
                     }
                 }
             }
         }
         catch { }
-        return ApplicationThemeManager.GetSystemTheme() == SystemTheme.Dark
-            ? ApplicationTheme.Dark
-            : ApplicationTheme.Light;
+        return ThemeService.IsSystemDark() ? ThemePreference.Dark : ThemePreference.Light;
     }
 }

@@ -55,6 +55,18 @@ public static partial class SetupEngine
         return 1;
     }
 
+    internal static string ResolvePayloadRoot(string appDirectory)
+    {
+        string baseDir = Path.GetFullPath(appDirectory);
+        if (File.Exists(Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll")) &&
+            Directory.Exists(Path.Combine(baseDir, "drivers"))) return baseDir;
+        string? parent = Path.GetDirectoryName(baseDir);
+        if (!string.IsNullOrEmpty(parent) &&
+            File.Exists(Path.Combine(parent, "DCHU", "InsydeDCHU.dll")) &&
+            Directory.Exists(Path.Combine(parent, "drivers"))) return parent;
+        return baseDir;
+    }
+
     private static string GateFailure(BridgeInventory? bridges) => bridges is null
         ? SetupText.T("AcpiQueryFailed")
         : SetupText.T("AcpiGateMessage", string.Join(SetupText.T("ListSeparator"), ClevoHardware.CoreAcpiIds));
@@ -62,7 +74,7 @@ public static partial class SetupEngine
     public static int Run(SetupOptions options, Action<SetupReport>? report)
     {
         lock (LogGate) LogBuffer.Clear();
-        string baseDir = AppContext.BaseDirectory;
+        string baseDir = ResolvePayloadRoot(AppContext.BaseDirectory);
         _logFile = Path.Combine(AppEnvironment.LogDir, "setup-helper.log");
         try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
 

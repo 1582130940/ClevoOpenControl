@@ -1,7 +1,10 @@
+using System;
 using System.Globalization;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace ClevoOpenControl.Controls;
 
@@ -31,7 +34,7 @@ public partial class FrequencyLimitRow : UserControl
         ApplyButton.Content = applyText;
         _maxMhz = Math.Clamp(maxMhz, 100, 64000);
         ValueSlider.Maximum = _maxMhz;
-        ValueSlider.TickFrequency = 100;
+        ValueSlider.StepFrequency = 100;
         ValueSlider.SmallChange = 100;
         ValueSlider.LargeChange = Math.Max(500, (_maxMhz / 10 / 100) * 100);
         ValueBox.MaxLength = Math.Max(4, _maxMhz.ToString(CultureInfo.InvariantCulture).Length);
@@ -55,7 +58,7 @@ public partial class FrequencyLimitRow : UserControl
         return Math.Clamp(mhz, 100, _maxMhz);
     }
 
-    private void ValueSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void ValueSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (_loading || ValueBox is null) return;
         ValueBox.Text = $"{Math.Round(e.NewValue):0}";
@@ -63,9 +66,9 @@ public partial class FrequencyLimitRow : UserControl
 
     private void ValueBox_LostFocus(object sender, RoutedEventArgs e) => CommitBox();
 
-    private void ValueBox_KeyDown(object sender, KeyEventArgs e)
+    private void ValueBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
+        if (e.Key != VirtualKey.Enter) return;
         CommitBox();
         e.Handled = true;
     }

@@ -2,12 +2,17 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Shapes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.Storage.Pickers;
+using Windows.UI;
+using WinRT.Interop;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -19,6 +24,7 @@ public partial class CoolingPage : UserControl
 {
     private bool _loading = true;
     private bool _initialized;
+    private bool _syncingToggles;
     private int _revision;
     private readonly SemaphoreSlim _operations = new(1, 1);
     internal sealed record CoolingSnapshot(PowerMode? Power, FanMode? Fan, FanLayout Layout,
@@ -50,6 +56,7 @@ public partial class CoolingPage : UserControl
     public CoolingPage()
     {
         InitializeComponent();
+        FanOffsetLegendLine.StrokeDashArray = new DoubleCollection { 3, 2 };
         FanPointsItems.ItemsSource = _fanRows;
         Loaded += (_, _) =>
         {
@@ -72,7 +79,15 @@ public partial class CoolingPage : UserControl
         };
     }
 
-    private void OnFullDutyChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    private void SetToggle(ToggleSwitch toggle, bool isOn)
+    {
+        bool previous = _syncingToggles;
+        _syncingToggles = true;
+        try { toggle.IsOn = isOn; }
+        finally { _syncingToggles = previous; }
+    }
+
+    private void OnFullDutyChanged(object? sender, EventArgs e) => UiThread.Post(() =>
     {
         if (!IsLoaded || _loading || _fanMode is not (FanMode.Max or FanMode.MaxQ)) return;
         _savedOnly = AppServices.Hardware.FullDutyUnverified;
@@ -81,18 +96,18 @@ public partial class CoolingPage : UserControl
     });
 
     // The scheduler can raise this event on a worker thread while holding the hardware gate.
-    private void OnFanRestoreStateChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    private void OnFanRestoreStateChanged(object? sender, EventArgs e) => UiThread.Post(() =>
     {
         if (!IsLoaded) return;
         UpdateRestoreWarning();
         if (_loading) return;
         bool running = AppServices.FanController?.IsActive == true;
-        ActiveFanToggle.IsChecked = running && _fanMode == FanMode.Custom;
+        SetToggle(ActiveFanToggle, running && _fanMode == FanMode.Custom);
         if (_softwareRunning && !running)
         {
             _softwareRunning = false;
             _savedOnly = true;
-            FanOffsetToggle.IsChecked = false;
+            SetToggle(FanOffsetToggle, false);
             UpdateFanOffsetEditorState(false);
             RefreshFanOffsetPreview();
             UpdateFanCurveNote();
@@ -121,7 +136,7 @@ public partial class CoolingPage : UserControl
     {
         if (!_initialized) _initialized = true;
         ReloadAll();
-        PageScroll.ScrollToTop();
+        PageScroll.ChangeView(null, 0d, null);
     }
 
     private static CoolingSnapshot ReadCooling()
@@ -207,7 +222,7 @@ public partial class CoolingPage : UserControl
         ShowFanReadings(AppServices.Telemetry?.Current.FanReadings);
     }
 
-    internal sealed record FanReading(string Name, string? Rpm, string Duty);
+    public sealed record FanReading(string Name, string? Rpm, string Duty);
 
     public void ShowFanReadings(FanStatus? sample)
     {
@@ -227,9 +242,22 @@ public partial class CoolingPage : UserControl
 
     private void FanReadingsPanel_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.WidthChanged) return;
-        _fanReadingsPanel = (AdaptiveCardPanel)sender;
+        _fanReadingsPanel = FanReadings.ItemsPanelRoot as AdaptiveCardPanel
+            ?? FindDescendant<AdaptiveCardPanel>(FanReadings)
+            ?? _fanReadingsPanel;
         UpdateFanReadingColumns();
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            if (FindDescendant<T>(child) is { } nested) return nested;
+        }
+        return null;
     }
 
     // The reported slots can change without a resize. Keep four readings in pairs until all four fit.
@@ -277,11 +305,11 @@ public partial class CoolingPage : UserControl
             ShowFanSelection();
             FanModeCombo.IsEnabled = _powerMode.HasValue && _fanMode.HasValue;
             ActiveFanCard.Visibility = _layout.CanSchedule ? Visibility.Visible : Visibility.Collapsed;
-            ActiveFanToggle.IsChecked = _fanMode == FanMode.Custom && !_savedOnly &&
-                (_softwareRunning || (AppEnvironment.IsSafeMode ? snapshot.ActiveRunning : AppServices.FanController?.IsActive == true));
+            SetToggle(ActiveFanToggle, _fanMode == FanMode.Custom && !_savedOnly &&
+                (_softwareRunning || (AppEnvironment.IsSafeMode ? snapshot.ActiveRunning : AppServices.FanController?.IsActive == true)));
             NoiselessCard.Visibility = cap.HasNoiselessMode ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasNoiselessMode)
-                NoiselessToggle.IsChecked = snapshot.Noiseless;
+                SetToggle(NoiselessToggle, snapshot.Noiseless == true);
             LoadCurvesForPowerMode(snapshot.Curves);
         }
         finally { _loading = previous; }
@@ -308,7 +336,7 @@ public partial class CoolingPage : UserControl
         bool editable = _fanMode == FanMode.Custom && _powerMode.HasValue && _fanCurves.ContainsKey(_selectedSlot);
         bool canSelectCustom = _powerMode is { } power && _fanMode.HasValue && _missingCurves == 0 &&
             _fanCurves.Count > 0 && !_curveDirty && HardwareService.IsFanModeAllowed(power, FanMode.Custom);
-        ActiveFanToggle.IsEnabled = ActiveFanToggle.IsChecked == true || (_layout.CanSchedule && canSelectCustom);
+        ActiveFanToggle.IsEnabled = ActiveFanToggle.IsOn || (_layout.CanSchedule && canSelectCustom);
         FanOffsetToggle.IsEnabled = canSelectCustom;
         FanImportButton.IsEnabled = editable && (!LocalOnly || AppServices.FanController?.IsActive != true);
         if (FanPointsItems is not null) FanPointsItems.IsEnabled = editable;
@@ -351,14 +379,14 @@ public partial class CoolingPage : UserControl
                     ?? settings.FanOffsetPercent, 0, 100);
                 bool enabled = custom && (settings.FanOffsetEnabled || (!_softwareRunning && snapshot.Offset > 0));
                 _appliedFanOffset = offset;
-                FanOffsetToggle.IsChecked = enabled;
+                SetToggle(FanOffsetToggle, enabled);
                 FanOffsetSlider.Value = offset;
                 FanOffsetBox.Text = offset.ToString(CultureInfo.InvariantCulture);
                 UpdateFanOffsetEditorState(enabled);
             }
             TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasTurboFanSwitch)
-                TurboFanToggle.IsChecked = snapshot.Turbo;
+                SetToggle(TurboFanToggle, snapshot.Turbo == true);
         }
         finally { _loading = previous; }
         RefreshFanOffsetPreview();
@@ -375,7 +403,7 @@ public partial class CoolingPage : UserControl
     private void UpdateFanOffsetApplyState()
     {
         if (FanOffsetApplyButton is null || FanOffsetSlider is null) return;
-        bool active = FanOffsetToggle?.IsChecked == true && FanOffsetEditor?.IsEnabled == true;
+        bool active = FanOffsetToggle?.IsOn == true && FanOffsetEditor?.IsEnabled == true;
         int selected = (int)Math.Round(FanOffsetSlider.Value);
         if (FanOffsetBox is not null)
         {
@@ -396,7 +424,7 @@ public partial class CoolingPage : UserControl
     }
 
     private int CurrentFanOffsetPreview =>
-        FanOffsetCard.Visibility == Visibility.Visible && FanOffsetToggle?.IsChecked == true ? (int)Math.Round(FanOffsetSlider?.Value ?? 0) : 0;
+        FanOffsetCard.Visibility == Visibility.Visible && FanOffsetToggle?.IsOn == true ? (int)Math.Round(FanOffsetSlider?.Value ?? 0) : 0;
 
     private void RefreshFanOffsetPreview()
     {
@@ -412,8 +440,8 @@ public partial class CoolingPage : UserControl
 
     private async void FanOffsetToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading || FanOffsetCard.Visibility != Visibility.Visible) return;
-        bool enabled = FanOffsetToggle.IsChecked == true;
+        if (_loading || _syncingToggles || FanOffsetCard.Visibility != Visibility.Visible) return;
+        bool enabled = FanOffsetToggle.IsOn;
         var result = FanModeResult.Applied;
         bool ChangeOffset()
         {
@@ -441,7 +469,7 @@ public partial class CoolingPage : UserControl
                 "", disabled: !enabled);
     }
 
-    private void FanOffsetSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void FanOffsetSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (FanOffsetBox is null) return;
         FanOffsetBox.Text = $"{Math.Round(e.NewValue):0}";
@@ -454,9 +482,9 @@ public partial class CoolingPage : UserControl
 
     private void FanOffsetBox_LostFocus(object sender, RoutedEventArgs e) => CommitFanOffsetBox();
 
-    private void FanOffsetBox_KeyDown(object sender, KeyEventArgs e)
+    private void FanOffsetBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Key.Enter) return;
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
         CommitFanOffsetBox();
         e.Handled = true;
     }
@@ -464,7 +492,7 @@ public partial class CoolingPage : UserControl
     private void CommitFanOffsetBox()
     {
         if (FanOffsetBox is null) return;
-        if (FanOffsetToggle?.IsChecked != true)
+        if (FanOffsetToggle?.IsOn != true)
         {
             FanOffsetBox.Text = $"{Math.Round(FanOffsetSlider.Value):0}";
             return;
@@ -484,7 +512,7 @@ public partial class CoolingPage : UserControl
 
     private async void FanOffsetApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading || FanOffsetToggle?.IsChecked != true) return;
+        if (_loading || FanOffsetToggle?.IsOn != true) return;
         CommitFanOffsetBox();
         int percent = (int)Math.Round(FanOffsetSlider.Value);
         if (await ChangeAsync(() => TryGetDisplayedModes(out var power, out var mode) && mode == FanMode.Custom &&
@@ -496,7 +524,8 @@ public partial class CoolingPage : UserControl
 
     private async void TurboFanToggle_Click(object sender, RoutedEventArgs e)
     {
-        bool enabled = TurboFanToggle.IsChecked == true;
+        if (_loading || _syncingToggles) return;
+        bool enabled = TurboFanToggle.IsOn;
         var hw = AppServices.Hardware;
         if (await ChangeAsync(() =>
         {
@@ -545,12 +574,12 @@ public partial class CoolingPage : UserControl
             _fanRows.Clear();
             FanSelectorCombo.ItemsSource = null;
             FanCard.Visibility = Visibility.Collapsed;
-            ActiveFanToggle.IsEnabled = ActiveFanToggle.IsChecked == true;
+            ActiveFanToggle.IsEnabled = ActiveFanToggle.IsOn;
             return;
         }
 
         FanCard.Visibility = Visibility.Visible;
-        ActiveFanToggle.IsEnabled = _fanMode.HasValue || ActiveFanToggle.IsChecked == true;
+        ActiveFanToggle.IsEnabled = _fanMode.HasValue || ActiveFanToggle.IsOn;
         var slots = FanLayout.Slots(_layout.CurveMask).ToArray();
         if (!_fanCurves.ContainsKey(_selectedSlot)) _selectedSlot = slots[0];
         FanSelectorCombo.ItemsSource = slots.ToDictionary(slot => slot, slot => AppServices.Loc[$"Controls.Fan.Fan{slot + 1}"]);
@@ -568,7 +597,7 @@ public partial class CoolingPage : UserControl
             : IsLegacyFan ? loc["Fan.Curve.LegacyNote"] + " " + loc["Fan.Curve.LegacyActiveFloor"]
             : loc["Fan.Curve.CCNote"];
         if (FanResetButton is not null)
-            FanResetButton.ToolTip = loc[IsLegacyFan ? "Fan.Curve.LegacyResetTip" : "Controls.Fan.ResetTip"];
+            ToolTipService.SetToolTip(FanResetButton, loc[IsLegacyFan ? "Fan.Curve.LegacyResetTip" : "Controls.Fan.ResetTip"]);
     }
 
     private void ShowFanCurve(int slot)
@@ -668,17 +697,23 @@ public partial class CoolingPage : UserControl
             double plotH = height - top - bottom;
             if (plotW <= 10 || plotH <= 10) return;
 
-            var accentBrush = TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0, 120, 212));
-            var accent = accentBrush.Color;
-            var labelBrush = TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
-            var surfaceBrush = TryFindResource("CardBackgroundFillColorDefaultBrush") as Brush ?? Brushes.White;
+            var accentBrush = ThemeResources.Brush(FanCurveCanvas, "AccentFillColorDefaultBrush", Color.FromArgb(255, 0, 120, 212));
+            var accent = accentBrush is SolidColorBrush solidAccent ? solidAccent.Color : Color.FromArgb(255, 0, 120, 212);
+            var labelBrush = ThemeResources.Brush(FanCurveCanvas, "TextFillColorSecondaryBrush",
+                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(204, 255, 255, 255) : Color.FromArgb(204, 0, 0, 0));
+            var surfaceBrush = ThemeResources.Brush(FanCurveCanvas, "CardBackgroundFillColorDefaultBrush",
+                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x2B, 0x2B, 0x2B) : Color.FromArgb(255, 255, 255, 255));
             var gridBrush = new SolidColorBrush(accent) { Opacity = 0.28 };
             var verticalGridBrush = new SolidColorBrush(accent) { Opacity = 0.12 };
             var axisBrush = new SolidColorBrush(accent) { Opacity = 0.45 };
             var accentLine = new SolidColorBrush(accent);
-            var fillBrush = new LinearGradientBrush(
-                Color.FromArgb(86, accent.R, accent.G, accent.B),
-                Color.FromArgb(8, accent.R, accent.G, accent.B), 90);
+            var fillBrush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0.5, 0),
+                EndPoint = new Point(0.5, 1),
+            };
+            fillBrush.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb(86, accent.R, accent.G, accent.B) });
+            fillBrush.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(8, accent.R, accent.G, accent.B) });
 
             double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
             double Y(double d) => top + (1.0 - Math.Clamp(d, 0, 100) / 100.0) * plotH;
@@ -695,7 +730,6 @@ public partial class CoolingPage : UserControl
                     Stroke = gridBrush,
                     StrokeThickness = 1,
                     StrokeDashArray = new DoubleCollection { 3, 4 },
-                    SnapsToDevicePixels = true,
                 });
                 AddCanvasText($"{pct}%", 6, y - 8, labelBrush, 11.5);
             }
@@ -707,7 +741,6 @@ public partial class CoolingPage : UserControl
                 Y2 = top + plotH,
                 Stroke = axisBrush,
                 StrokeThickness = 1,
-                SnapsToDevicePixels = true,
             });
 
             // Keep every tick but reserve measured label bounds; don't add synthetic
@@ -724,7 +757,6 @@ public partial class CoolingPage : UserControl
                     Y2 = top + plotH,
                     Stroke = verticalGridBrush,
                     StrokeThickness = 1,
-                    SnapsToDevicePixels = true,
                 });
                 FanCurveCanvas.Children.Add(new Line
                 {
@@ -734,7 +766,6 @@ public partial class CoolingPage : UserControl
                     Y2 = top + plotH + 4,
                     Stroke = axisBrush,
                     StrokeThickness = 1,
-                    SnapsToDevicePixels = true,
                 });
                 var label = new TextBlock { Text = $"{p.Temperature}°C", Foreground = labelBrush, FontSize = 11 };
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -748,66 +779,80 @@ public partial class CoolingPage : UserControl
             }
 
             const int samples = 180;
-            var area = new StreamGeometry();
-            using (var ctx = area.Open())
+            var areaGeometry = new PathGeometry();
+            var areaFigure = new PathFigure
             {
-                ctx.BeginFigure(new Point(X(minTemp), Y(EvaluateAt(minTemp))), isClosed: true, isFilled: true);
-                for (int i = 1; i <= samples; i++)
-                {
-                    double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(EvaluateAt(t))), true, false);
-                }
-                ctx.LineTo(new Point(X(maxTemp), top + plotH), true, false);
-                ctx.LineTo(new Point(X(minTemp), top + plotH), true, false);
-            }
-            area.Freeze();
-            FanCurveCanvas.Children.Add(new Path { Data = area, Fill = fillBrush });
-
-            var line = new StreamGeometry();
-            using (var ctx = line.Open())
+                StartPoint = new Point(X(minTemp), Y(EvaluateAt(minTemp))),
+                IsClosed = true,
+                IsFilled = true,
+            };
+            var areaSegment = new PolyLineSegment();
+            for (int i = 1; i <= samples; i++)
             {
-                ctx.BeginFigure(new Point(X(minTemp), Y(EvaluateAt(minTemp))), isClosed: false, isFilled: false);
-                for (int i = 1; i <= samples; i++)
-                {
-                    double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    ctx.LineTo(new Point(X(t), Y(EvaluateAt(t))), true, true);
-                }
+                double t = minTemp + (maxTemp - minTemp) * i / samples;
+                areaSegment.Points.Add(new Point(X(t), Y(EvaluateAt(t))));
             }
-            line.Freeze();
+            areaSegment.Points.Add(new Point(X(maxTemp), top + plotH));
+            areaSegment.Points.Add(new Point(X(minTemp), top + plotH));
+            areaFigure.Segments.Add(areaSegment);
+            areaGeometry.Figures.Add(areaFigure);
             FanCurveCanvas.Children.Add(new Path
             {
-                Data = line,
+                Data = areaGeometry,
+                Fill = fillBrush,
+                Stretch = Stretch.None,
+                Width = width,
+                Height = height,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+            });
+
+            var linePoints = new PointCollection();
+            for (int i = 0; i <= samples; i++)
+            {
+                double t = minTemp + (maxTemp - minTemp) * i / samples;
+                linePoints.Add(new Point(X(t), Y(EvaluateAt(t))));
+            }
+            FanCurveCanvas.Children.Add(new Polyline
+            {
+                Points = linePoints,
                 Stroke = accentLine,
                 StrokeThickness = 3,
                 StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
+                Stretch = Stretch.None,
+                Width = width,
+                Height = height,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
             });
 
             int offset = CurrentFanOffsetPreview;
             if (offset > 0)
             {
-                var offsetBrush = TryFindResource("SystemFillColorCautionBrush") as Brush ?? Brushes.Orange;
-                var offsetLine = new StreamGeometry();
-                using (var ctx = offsetLine.Open())
+                var offsetBrush = ThemeResources.Brush(FanCurveCanvas, "SystemFillColorCautionBrush",
+                    Color.FromArgb(255, 0xCA, 0x50, 0x10));
+                var offsetPoints = new PointCollection();
+                for (int i = 0; i <= samples; i++)
                 {
-                    ctx.BeginFigure(new Point(X(minTemp), Y(Math.Min(100, EvaluateAt(minTemp) + offset))), isClosed: false, isFilled: false);
-                    for (int i = 1; i <= samples; i++)
-                    {
-                        double t = minTemp + (maxTemp - minTemp) * i / samples;
-                        ctx.LineTo(new Point(X(t), Y(Math.Min(100, EvaluateAt(t) + offset))), true, true);
-                    }
+                    double t = minTemp + (maxTemp - minTemp) * i / samples;
+                    offsetPoints.Add(new Point(X(t), Y(Math.Min(100, EvaluateAt(t) + offset))));
                 }
-                offsetLine.Freeze();
-                FanCurveCanvas.Children.Add(new Path
+                FanCurveCanvas.Children.Add(new Polyline
                 {
-                    Data = offsetLine,
+                    Points = offsetPoints,
                     Stroke = offsetBrush,
                     StrokeThickness = 2.5,
                     StrokeDashArray = new DoubleCollection { 4, 3 },
                     StrokeLineJoin = PenLineJoin.Round,
                     StrokeStartLineCap = PenLineCap.Round,
                     StrokeEndLineCap = PenLineCap.Round,
+                    Stretch = Stretch.None,
+                    Width = width,
+                    Height = height,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
                 });
             }
 
@@ -823,8 +868,8 @@ public partial class CoolingPage : UserControl
                     Fill = accentLine,
                     Stroke = surfaceBrush,
                     StrokeThickness = 2,
-                    ToolTip = tip,
                 };
+                ToolTipService.SetToolTip(dot, tip);
                 Canvas.SetLeft(dot, X(p.Temperature) - 5);
                 Canvas.SetTop(dot, Y(p.Duty) - 5);
                 FanCurveCanvas.Children.Add(dot);
@@ -870,34 +915,35 @@ public partial class CoolingPage : UserControl
         if (NoiselessToggle is null || TurboFanToggle is null || NoiselessWarning is null || TurboFanWarning is null) return;
         var loc = AppServices.Loc;
         bool auto = mode == FanMode.Auto;
-        bool noiselessOn = NoiselessToggle.IsChecked == true;
-        bool turboOn = TurboFanToggle.IsChecked == true;
+        bool noiselessOn = NoiselessToggle.IsOn;
+        bool turboOn = TurboFanToggle.IsOn;
 
         string? noiselessTip = turboOn ? loc["Fan.Noiseless.TurboOn"]
             : !auto ? loc["Fan.Mode.EnablingSwitchesAuto"]
             : null;
         NoiselessToggle.IsEnabled = true;
-        NoiselessToggle.ToolTip = noiselessTip;
+        ToolTipService.SetToolTip(NoiselessToggle, noiselessTip);
         NoiselessWarning.Visibility = noiselessTip is null ? Visibility.Collapsed : Visibility.Visible;
-        NoiselessWarning.ToolTip = noiselessTip;
+        ToolTipService.SetToolTip(NoiselessWarning, noiselessTip);
         NoiselessHeader.Notice = noiselessTip;
 
         string? turboTip = noiselessOn ? loc["Fan.TurboFan.NoiselessOn"]
             : !auto ? loc["Fan.Mode.EnablingSwitchesAuto"]
             : null;
         TurboFanToggle.IsEnabled = true;
-        TurboFanToggle.ToolTip = turboTip;
+        ToolTipService.SetToolTip(TurboFanToggle, turboTip);
         TurboFanWarning.Visibility = turboTip is null ? Visibility.Collapsed : Visibility.Visible;
-        TurboFanWarning.ToolTip = turboTip;
+        ToolTipService.SetToolTip(TurboFanWarning, turboTip);
         TurboFanHeader.Notice = turboTip;
 
-        bool inactive = mode == FanMode.Custom && _layout.CanSchedule && ActiveFanToggle.IsChecked != true &&
+        bool inactive = mode == FanMode.Custom && _layout.CanSchedule && !ActiveFanToggle.IsOn &&
             AppServices.Settings.Current.ActiveFanControl && (!AppEnvironment.IsSafeMode || LocalOnly);
         FanModeHeader.Subtitle = loc[_handedBack ? "Fan.Mode.HandedBack" : _softwareRunning ? "Fan.Mode.SoftwareRunning" : "Fan.Mode.Desc"];
         FanModeHeader.Notice = AppServices.FanSelectionNotice(_powerMode, mode, _savedOnly, turboOn || noiselessOn, _handedBack);
         ActiveFanHeader.Notice = inactive ? loc["Fan.Mode.Inactive"] : null;
         string? tip = mode == FanMode.Custom ? null : loc["Fan.Mode.EnablingSwitchesCustom"];
-        ActiveFanToggle.ToolTip = FanOffsetToggle.ToolTip = tip;
+        ToolTipService.SetToolTip(ActiveFanToggle, tip);
+        ToolTipService.SetToolTip(FanOffsetToggle, tip);
     }
 
     private bool EnsureAutomaticFanMode()
@@ -915,7 +961,8 @@ public partial class CoolingPage : UserControl
 
     private async void NoiselessToggle_Click(object sender, RoutedEventArgs e)
     {
-        bool enabled = NoiselessToggle.IsChecked == true;
+        if (_loading || _syncingToggles) return;
+        bool enabled = NoiselessToggle.IsOn;
         var hw = AppServices.Hardware;
         if (await ChangeAsync(() =>
         {
@@ -1060,19 +1107,24 @@ public partial class CoolingPage : UserControl
     {
         try
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog
+            var picker = new FileSavePicker
             {
-                Title = AppServices.Loc["Fan.Curve.ExportTitle"],
-                Filter = $"{AppServices.Loc["Common.JsonFileType"]} (*.json)|*.json",
-                FileName = IsLegacyFan ? "coc-fan-curves-legacy.json" : $"coc-fan-curves-{_powerMode}.json",
-                DefaultExt = ".json",
-                AddExtension = true,
-                OverwritePrompt = true,
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = IsLegacyFan ? "coc-fan-curves-legacy" : $"coc-fan-curves-{_powerMode}",
+                DefaultFileExtension = ".json",
             };
+            picker.FileTypeChoices.Add(AppServices.Loc["Common.JsonFileType"], new List<string> { ".json" });
+            if (WindowHelper.FindWindow(this) is not { } window)
+            {
+                if (IsLoaded) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+                return;
+            }
+            InitializeWithWindow.Initialize(picker, WindowHelper.GetHwnd(window));
             int revision = _revision;
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true || revision != _revision || !IsLoaded) return;
+            var file = await picker.PickSaveFileAsync();
+            if (file is null || revision != _revision || !IsLoaded) return;
             if (_powerMode is not { } power) { WarnFanFailure(); return; }
-            string path = dialog.FileName;
+            string path = file.Path;
             var layout = _layout;
             var snapshot = CaptureCurveDrafts();
             if (await ChangeAsync(() => ExportCurves(path, layout, power, snapshot), refresh: false))
@@ -1124,16 +1176,22 @@ public partial class CoolingPage : UserControl
     {
         try
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog
+            var picker = new FileOpenPicker
             {
-                Title = AppServices.Loc["Fan.Curve.ImportTitle"],
-                Filter = $"{AppServices.Loc["Common.JsonFileType"]} (*.json)|*.json",
-                CheckFileExists = true,
-                Multiselect = false,
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                ViewMode = PickerViewMode.List,
             };
+            picker.FileTypeFilter.Add(".json");
+            if (WindowHelper.FindWindow(this) is not { } window)
+            {
+                if (IsLoaded) FluentDialog.Warn(AppServices.Loc["Common.Failed"]);
+                return;
+            }
+            InitializeWithWindow.Initialize(picker, WindowHelper.GetHwnd(window));
             int revision = _revision;
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true || revision != _revision || !IsLoaded) return;
-            string path = dialog.FileName;
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || revision != _revision || !IsLoaded) return;
+            string path = file.Path;
             int count = CurvePointCount;
             bool legacy = IsLegacyFan;
             FanImportButton.IsEnabled = false;
@@ -1294,8 +1352,8 @@ public partial class CoolingPage : UserControl
 
     private async void ActiveFanToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        bool enabled = ActiveFanToggle.IsChecked == true;
+        if (_loading || _syncingToggles) return;
+        bool enabled = ActiveFanToggle.IsOn;
         if (enabled)
         {
             await SelectFanModeAsync(FanMode.Custom, enableActive: true);
@@ -1314,7 +1372,7 @@ public partial class CoolingPage : UserControl
     /// <summary>Refreshes the page when the power mode changed from F3, tray or the dashboard.</summary>
     public void OnPowerModeChangedExternally()
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(OnPowerModeChangedExternally); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(OnPowerModeChangedExternally); return; }
         if (!_initialized) return;
         ReloadAll();
     }
@@ -1358,9 +1416,9 @@ public partial class CoolingPage : UserControl
         UpdateFanCurveNote();
         FanSmoothButton.Content = loc["Controls.Fan.Smooth"];
         FanImportButton.Content = loc["Fan.Curve.Import"];
-        FanImportButton.ToolTip = loc["Fan.Curve.ImportTip"];
+        ToolTipService.SetToolTip(FanImportButton, loc["Fan.Curve.ImportTip"]);
         FanExportButton.Content = loc["Fan.Curve.Export"];
-        FanExportButton.ToolTip = loc["Fan.Curve.ExportTip"];
+        ToolTipService.SetToolTip(FanExportButton, loc["Fan.Curve.ExportTip"]);
 
         if (!_initialized) return;
         ReloadAll();

@@ -1,11 +1,22 @@
-using System.Windows;
-using System.Windows.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Windows.UI;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Views;
+
+public sealed class BatteryPercentConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, string language) =>
+        value is null ? string.Empty : $"{value}%";
+
+    public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+        DependencyProperty.UnsetValue;
+}
 
 public partial class BatteryPage : UserControl
 {
@@ -15,6 +26,10 @@ public partial class BatteryPage : UserControl
     private readonly BatteryPageRequests _requests = new();
     private bool _chargeReadFailed;
     private bool _trendRangeInitializing;
+    private bool _updatingTrendToggle;
+    private bool _chargeOptionsEnabled = true;
+    private bool _customModeAvailable = true;
+    private bool _recommendedModeAvailable = true;
 
     public BatteryPage()
     {
@@ -24,8 +39,9 @@ public partial class BatteryPage : UserControl
         TrendUi.ApplyLanguage(BatteryTrendRangeCombo, AppServices.Loc);
         TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
-        BatteryTrendToggle.IsChecked = AppServices.Settings.Current.ShowBatteryTrend;
-        BatteryTrendBody.Visibility = BatteryTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        bool showTrend = AppServices.Settings.Current.ShowBatteryTrend;
+        SetTrendToggle(showTrend);
+        BatteryTrendBody.Visibility = showTrend ? Visibility.Visible : Visibility.Collapsed;
         ConfigureTrendChart();
         BatteryTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
         BatteryTrendChart.ZoomChanged += (_, _) => BatteryTrendResetButton.IsEnabled = BatteryTrendChart.IsZoomed;
@@ -45,6 +61,15 @@ public partial class BatteryPage : UserControl
             ThemeService.ThemeApplied -= OnThemeApplied;
             AppServices.Trends.Updated -= OnTrendsUpdated;
         };
+    }
+
+    private void SetTrendToggle(bool show)
+    {
+        if (BatteryTrendToggle.IsOn == show) return;
+        bool previous = _updatingTrendToggle;
+        _updatingTrendToggle = true;
+        try { BatteryTrendToggle.IsOn = show; }
+        finally { _updatingTrendToggle = previous; }
     }
 
     // -----------------------------------------------------------------
@@ -68,7 +93,7 @@ public partial class BatteryPage : UserControl
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateTrend); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(UpdateTrend); return; }
         UpdateTrend();
     }
 
@@ -83,10 +108,11 @@ public partial class BatteryPage : UserControl
 
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
     {
-        bool show = BatteryTrendToggle.IsChecked == true;
+        if (_updatingTrendToggle) return;
+        bool show = BatteryTrendToggle.IsOn;
         if (!AppServices.Settings.Update(s => s.ShowBatteryTrend = show))
         {
-            BatteryTrendToggle.IsChecked = AppServices.Settings.Current.ShowBatteryTrend;
+            SetTrendToggle(AppServices.Settings.Current.ShowBatteryTrend);
             FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
             return;
         }
@@ -112,9 +138,9 @@ public partial class BatteryPage : UserControl
     private void OnThemeApplied(object? sender, EventArgs e)
     {
         if (_batteryInfo is null) return;
-        if (!Dispatcher.CheckAccess())
+        if (!UiThread.HasAccess)
         {
-            Dispatcher.BeginInvoke(() => RenderBattery(_batteryInfo));
+            UiThread.Post(() => RenderBattery(_batteryInfo));
             return;
         }
         RenderBattery(_batteryInfo);
@@ -143,7 +169,7 @@ public partial class BatteryPage : UserControl
             return;
         }
         if (!IsLoaded || request.IsCancellationRequested || _requests.IsBusy) return;
-        ChargeOptionsPanel.IsEnabled = true;
+        SetChargeOptionsEnabled(true);
         UpdateChargeApplyState();
     }
 
@@ -151,7 +177,8 @@ public partial class BatteryPage : UserControl
     {
         try
         {
-            ChargeOptionsPanel.IsEnabled = ChargeApplyButton.IsEnabled = false;
+            SetChargeOptionsEnabled(false);
+            ChargeApplyButton.IsEnabled = false;
             var cap = AppServices.Hardware.Capabilities;
             if (!cap.HasBattery)
             {
@@ -221,7 +248,7 @@ public partial class BatteryPage : UserControl
             DischargeRateValue.Text = loc["Common.Dash"];
             BatteryVoltageValue.Text = loc["Common.Dash"];
             BatteryHealthValue.Text = loc["Common.Dash"];
-            BatteryHealthValue.ToolTip = null;
+            ToolTipService.SetToolTip(BatteryHealthValue, null);
             BatteryCyclesValue.Text = loc["Common.Dash"];
             BatteryManufactureValue.Text = loc["Common.Dash"];
             BatteryDeviceText.Text = loc["Battery.Title"];
@@ -244,7 +271,12 @@ public partial class BatteryPage : UserControl
         BatteryGauge.Level = info.Percent ?? 0;
         BatteryGauge.Charging = charging;
         string brushKey = charging ? "SystemFillColorSuccessBrush" : info.Percent <= 15 ? "SystemFillColorCriticalBrush" : "TextFillColorPrimaryBrush";
-        LevelBar.SetResourceReference(System.Windows.Controls.ProgressBar.ForegroundProperty, brushKey);
+        Color fallback = charging
+            ? Color.FromArgb(255, 0x0F, 0x7B, 0x0F)
+            : info.Percent <= 15
+                ? Color.FromArgb(255, 0xC4, 0x2B, 0x1C)
+                : ThemeResources.IsDark(LevelBar) ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
+        LevelBar.Foreground = ThemeResources.Brush(LevelBar, brushKey, fallback);
         StatusText.Text = info.StatusText switch
         {
             "Charging" => loc["Battery.Charging"],
@@ -277,13 +309,13 @@ public partial class BatteryPage : UserControl
             : loc["Battery.HealthUnavailable"];
         if (healthStateText is not null)
             healthTip += "\n" + string.Format(loc["Battery.HealthStateTip"], healthStateText);
-        BatteryHealthValue.ToolTip = healthTip;
+        ToolTipService.SetToolTip(BatteryHealthValue, healthTip);
         BatteryCyclesValue.Text = info.CycleCount.HasValue ? info.CycleCount.Value.ToString() : loc["Common.Dash"];
-        BatteryCyclesValue.ToolTip = info.CycleCount.HasValue ? loc["Battery.CycleTip"] : loc["Battery.CycleUnavailable"];
+        ToolTipService.SetToolTip(BatteryCyclesValue, info.CycleCount.HasValue ? loc["Battery.CycleTip"] : loc["Battery.CycleUnavailable"]);
         BatteryManufactureValue.Text = info.ManufactureDate.HasValue
             ? info.ManufactureDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             : loc["Common.Dash"];
-        BatteryManufactureValue.ToolTip = info.ManufactureDate.HasValue ? null : loc["Battery.ManufactureUnavailable"];
+        ToolTipService.SetToolTip(BatteryManufactureValue, info.ManufactureDate.HasValue ? null : loc["Battery.ManufactureUnavailable"]);
         string? deviceName = string.IsNullOrWhiteSpace(info.DeviceName) ? info.Model : info.DeviceName;
         bool hasManufacturer = !string.IsNullOrWhiteSpace(info.Manufacturer);
         bool hasDeviceName = !string.IsNullOrWhiteSpace(deviceName);
@@ -432,9 +464,9 @@ public partial class BatteryPage : UserControl
             {
                 RbCustom.IsChecked = true;
             }
-            RbCustom.IsEnabled = starts.Count > 0 && stops.Count > 0;
-            var hasRecommended = starts.Contains(70) && stops.Contains(80);
-            RbRecommended.IsEnabled = hasRecommended;
+            _customModeAvailable = starts.Count > 0 && stops.Count > 0;
+            _recommendedModeAvailable = starts.Contains(70) && stops.Contains(80);
+            ApplyChargeControlStates();
         }
         finally
         {
@@ -442,6 +474,27 @@ public partial class BatteryPage : UserControl
             UpdateChargeApplyState();
         }
     }
+
+    private void SetChargeOptionsEnabled(bool enabled)
+    {
+        _chargeOptionsEnabled = enabled;
+        ApplyChargeControlStates();
+    }
+
+    private void ApplyChargeControlStates()
+    {
+        if (RbMaximum is null || RbRecommended is null || RbCustom is null ||
+            CustomPanel is null || CustomStartCombo is null || CustomStopCombo is null) return;
+        RbMaximum.IsEnabled = _chargeOptionsEnabled;
+        RbRecommended.IsEnabled = _chargeOptionsEnabled && _recommendedModeAvailable;
+        RbCustom.IsEnabled = _chargeOptionsEnabled && _customModeAvailable;
+        bool custom = RbCustom.IsChecked == true;
+        CustomPanel.IsHitTestVisible = custom;
+        CustomStartCombo.IsEnabled = _chargeOptionsEnabled && custom;
+        CustomStopCombo.IsEnabled = _chargeOptionsEnabled && custom;
+    }
+
+    private void UpdateCustomPanelState() => ApplyChargeControlStates();
 
     private void UpdateChargeApplyState()
     {
@@ -476,13 +529,14 @@ public partial class BatteryPage : UserControl
 
     private void ChargeMode_Checked(object sender, RoutedEventArgs e)
     {
+        UpdateCustomPanelState();
         // The embedded ComboBox template's drop-down toggle also raises Checked.
         if (!_loading && ReferenceEquals(e.OriginalSource, sender)) UpdateChargeApplyState();
     }
 
     private void CustomThreshold_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || RbCustom.IsChecked != true || !CustomPanel.IsEnabled) return;
+        if (_loading || RbCustom.IsChecked != true || !CustomStartCombo.IsEnabled) return;
         if (CustomStartCombo.SelectedItem is int start && CustomStopCombo.SelectedItem is int stop && start >= stop)
         {
             // Keep stop above start if the user picks an invalid pair.
@@ -516,7 +570,8 @@ public partial class BatteryPage : UserControl
         }
         if (!IsLoaded || _chargeInfo.IsReadOnly || _requests.TryBeginWrite() is not { } request) return;
         var displayed = _chargeInfo;
-        ChargeOptionsPanel.IsEnabled = ChargeApplyButton.IsEnabled = false;
+        SetChargeOptionsEnabled(false);
+        ChargeApplyButton.IsEnabled = false;
         try
         {
             var result = await Task.Run(() => AppServices.Hardware.ApplyChargeMode(mode, start, stop, displayed, request), request);
@@ -547,7 +602,7 @@ public partial class BatteryPage : UserControl
 
     private void ShowResult(bool success, string title, string message)
     {
-        ResultBar.Severity = success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Severity = success ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         ResultBar.Title = title;
         ResultBar.Message = message;
         ResultBar.IsOpen = true;
@@ -557,8 +612,8 @@ public partial class BatteryPage : UserControl
     private static void SetDetailRow(Grid row, bool hasLeft, bool hasRight)
     {
         row.Visibility = hasLeft || hasRight ? Visibility.Visible : Visibility.Collapsed;
-        var left = row.Children[0];
-        var right = row.Children[1];
+        var left = (FrameworkElement)row.Children[0];
+        var right = (FrameworkElement)row.Children[1];
         left.Visibility = hasLeft ? Visibility.Visible : Visibility.Collapsed;
         right.Visibility = hasRight ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumnSpan(left, hasRight ? 1 : 3);

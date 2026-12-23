@@ -66,19 +66,19 @@ internal static class FanModeConfirmationTests
         static FanModeResult NeverRestore() => throw new InvalidOperationException("Unexpected fan rollback");
         foreach (var previous in new[] { FanMode.Auto, FanMode.Max })
         {
-            Check(AppServices.CompleteCustomChange(FanModeResult.Unconfirmed, previous, false, NeverRestore) == FanModeResult.Unconfirmed &&
-                AppServices.CompleteCustomChange(FanModeResult.CurveFailed, previous, true, NeverRestore) == FanModeResult.CurveFailed &&
-                AppServices.CompleteCustomChange(FanModeResult.ActivationFailed, FanMode.Custom, false, NeverRestore) == FanModeResult.ActivationFailed,
+            Check(FanModeRules.CompleteCustomChange(FanModeResult.Unconfirmed, previous, false, NeverRestore) == FanModeResult.Unconfirmed &&
+                FanModeRules.CompleteCustomChange(FanModeResult.CurveFailed, previous, true, NeverRestore) == FanModeResult.CurveFailed &&
+                FanModeRules.CompleteCustomChange(FanModeResult.ActivationFailed, FanMode.Custom, false, NeverRestore) == FanModeResult.ActivationFailed,
                 "An unverified or already-custom selection initiated rollback");
             int restores = 0;
             FanModeResult Restore() { restores++; return FanModeResult.Applied; }
-            Check(AppServices.CompleteCustomChange(FanModeResult.CurveFailed, previous, false, Restore) == FanModeResult.CurveFailedRestored &&
-                AppServices.CompleteCustomChange(FanModeResult.ActivationFailed, previous, false, Restore) == FanModeResult.ActivationFailedRestored &&
+            Check(FanModeRules.CompleteCustomChange(FanModeResult.CurveFailed, previous, false, Restore) == FanModeResult.CurveFailedRestored &&
+                FanModeRules.CompleteCustomChange(FanModeResult.ActivationFailed, previous, false, Restore) == FanModeResult.ActivationFailedRestored &&
                 restores == 2, "A confirmed rollback lost the original failure stage or was repeated");
             foreach (var outcome in new[] { FanModeResult.ProfileChanged, FanModeResult.RestorePending, FanModeResult.Unconfirmed })
             {
                 var expected = outcome == FanModeResult.Unconfirmed ? FanModeResult.RollbackFailed : outcome;
-                Check(AppServices.CompleteCustomChange(FanModeResult.CurveFailed, previous, false, () => outcome) == expected,
+                Check(FanModeRules.CompleteCustomChange(FanModeResult.CurveFailed, previous, false, () => outcome) == expected,
                     "Rollback was presented as successful without a confirmed restore");
             }
         }

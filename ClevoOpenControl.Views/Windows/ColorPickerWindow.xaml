@@ -1,21 +1,9 @@
-<ui:FluentWindow x:Class="ClevoOpenControl.Views.ColorPickerWindow"
-                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-                 Title="Clevo Open Control"
-                 Width="520" SizeToContent="Height"
-                 ResizeMode="NoResize"
-                 WindowStartupLocation="CenterScreen"
-                 ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 WindowCornerPreference="Round"
-                 FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}"
-                 TextOptions.TextFormattingMode="Display"
-                 TextOptions.TextRenderingMode="ClearType"
-                 UseLayoutRounding="True">
-    <Grid>
+<Window x:Class="ClevoOpenControl.Views.ColorPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ClevoOpenControl.Controls"
+        Title="Clevo Open Control">
+    <Grid Background="{ThemeResource ApplicationBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -23,8 +11,8 @@
         </Grid.RowDefinitions>
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Padding="20,2,20,12" Focusable="False" FocusVisualStyle="{x:Null}">
-            <Border Style="{StaticResource DialogCardStyle}">
+                      IsTabStop="False">
+            <Border Style="{StaticResource DialogCardStyle}" Margin="20,2,20,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.4*" />
@@ -39,27 +27,27 @@
                     <StackPanel Grid.Column="2">
                         <TextBlock x:Name="PreviewLabel" Style="{StaticResource MetricLabelStyle}" />
                         <Border x:Name="PreviewSwatch" Height="58" Margin="0,4,0,8"
-                                CornerRadius="{DynamicResource ControlCornerRadius}"
-                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                                 Background="#0000FF" />
                         <TextBlock x:Name="HexLabel" Style="{StaticResource MetricLabelStyle}" />
                         <TextBox x:Name="HexBox" Style="{StaticResource NumericBoxStyle}" Width="96" HorizontalAlignment="Left"
-                                 Margin="0,4,0,8" MaxLength="7" CharacterCasing="Upper"
+                                 Margin="0,4,0,8" MaxLength="7"
                                  AutomationProperties.LabeledBy="{Binding ElementName=HexLabel}"
                                  TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" />
                         <TextBlock x:Name="HexError" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" Margin="0,0,0,8"
+                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}" Margin="0,0,0,8"
                                    Visibility="Collapsed" />
                         <TextBlock x:Name="RgbText" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock x:Name="PresetsLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,0,4" />
-                        <UniformGrid x:Name="PresetPanel" Columns="4" />
+                        <controls:UniformGrid x:Name="PresetPanel" Columns="4" />
                     </StackPanel>
                 </Grid>
             </Border>
         </ScrollViewer>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" Click="CancelButton_Click" />
-            <ui:Button x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Margin="8,0,0,0" Click="OkButton_Click" />
+            <controls:AppButton x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" Click="CancelButton_Click" />
+            <controls:AppButton x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Margin="8,0,0,0" Click="OkButton_Click" />
         </StackPanel>
     </Grid>
-</ui:FluentWindow>
+</Window>

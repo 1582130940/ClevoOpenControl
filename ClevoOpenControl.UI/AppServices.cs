@@ -81,9 +81,8 @@ public static class AppServices
     }
 
     public static bool FanSelectionPending(PowerMode? power, FanMode? mode, bool savedOnly, bool handedBack) =>
-        power.HasValue && mode.HasValue && (Hardware.FanAutoRestorePending ||
-            (savedOnly && !(mode == FanMode.Auto && handedBack)) ||
-            (mode == FanMode.Custom && PendingCustomMode == power));
+        FanModeRules.SelectionPending(power, mode, savedOnly, handedBack,
+            Hardware.FanAutoRestorePending, PendingCustomMode);
 
     public static FanModeResult ChangeFanMode(PowerMode expectedPower, FanMode requested, FanMode? expectedFan = null,
         bool enableActive = false)
@@ -122,20 +121,8 @@ public static class AppServices
     public static void ClearPendingCustom() => Volatile.Write(ref _pendingCustom, -1);
 
     internal static FanModeResult CompleteCustomChange(FanModeResult result, FanMode previous, bool savedOnly,
-        Func<FanModeResult> restore)
-    {
-        if (savedOnly || previous == FanMode.Custom ||
-            result is not (FanModeResult.CurveFailed or FanModeResult.ActivationFailed)) return result;
-        var rollback = restore();
-        AppEnvironment.Log($"Custom fan setup: {result}; restore {previous}: {rollback}");
-        return rollback switch
-        {
-            FanModeResult.Applied or FanModeResult.HandedBack => result == FanModeResult.CurveFailed
-                ? FanModeResult.CurveFailedRestored : FanModeResult.ActivationFailedRestored,
-            FanModeResult.ProfileChanged or FanModeResult.RestorePending => rollback,
-            _ => FanModeResult.RollbackFailed,
-        };
-    }
+        Func<FanModeResult> restore) =>
+        FanModeRules.CompleteCustomChange(result, previous, savedOnly, restore);
 
     private static FanModeResult FinishCustomMode(PowerMode power, bool enableActive, out bool software)
     {
@@ -170,15 +157,8 @@ public static class AppServices
     // No table writes on the zero-bitmap path. Check the selected profile again after
     // any firmware I/O and before handing the schedule to another thread.
     internal static FanModeResult ApplyCustomOutput(bool software, bool hasTable, bool active,
-        Func<bool> sameProfile, Func<bool> writeTable, Func<bool, bool> activate)
-    {
-        if (!sameProfile()) return FanModeResult.ProfileChanged;
-        if (!software && hasTable && !writeTable()) return FanModeResult.CurveFailed;
-        if (!active) return software ? FanModeResult.Unconfirmed : FanModeResult.Applied;
-        if (!sameProfile()) return FanModeResult.ProfileChanged;
-        if (!activate(software)) return FanModeResult.ActivationFailed;
-        return software ? FanModeResult.SoftwareControl : FanModeResult.Applied;
-    }
+        Func<bool> sameProfile, Func<bool> writeTable, Func<bool, bool> activate) =>
+        FanModeRules.ApplyCustomOutput(software, hasTable, active, sameProfile, writeTable, activate);
 
     public static string FanChangeMessage(FanModeResult result) => Loc[result switch
     {

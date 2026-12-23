@@ -1,10 +1,7 @@
 <UserControl x:Class="ClevoOpenControl.Controls.InlineColorPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:ClevoOpenControl.Controls"
-             TextOptions.TextFormattingMode="Display"
-             TextOptions.TextRenderingMode="ClearType"
-             UseLayoutRounding="True">
+             xmlns:controls="using:ClevoOpenControl.Controls">
     <StackPanel>
         <Grid>
             <Grid.ColumnDefinitions>
@@ -12,9 +9,9 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <local:ColorSpectrum x:Name="Spectrum" Grid.Column="0" Height="124" />
-            <local:HueSlider x:Name="HueBar" Grid.Column="1" Width="24" Height="124" Orientation="Vertical" Margin="8,0,0,0" />
-            <UniformGrid x:Name="PresetPanel" Grid.Column="2" Columns="4" Margin="12,0,0,0" VerticalAlignment="Center" />
+            <controls:ColorSpectrum x:Name="Spectrum" Grid.Column="0" Height="124" />
+            <controls:HueSlider x:Name="HueBar" Grid.Column="1" Width="24" Height="124" Orientation="Vertical" Margin="8,0,0,0" />
+            <controls:UniformGrid x:Name="PresetPanel" Grid.Column="2" Columns="4" Margin="12,0,0,0" VerticalAlignment="Center" />
         </Grid>
         <Grid Margin="0,10,0,0" MaxWidth="404">
             <Grid.ColumnDefinitions>
@@ -36,21 +33,21 @@
             <TextBlock x:Name="GLabel" Grid.Row="0" Grid.Column="2" Text="G" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
             <TextBlock x:Name="BLabel" Grid.Row="0" Grid.Column="4" Text="B" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
             <TextBlock x:Name="HexLabel" Grid.Row="0" Grid.Column="6" Text="HEX" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" Margin="0,0,0,5" />
-            <TextBox x:Name="RBox" Grid.Row="1" Grid.Column="0" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
+            <TextBox x:Name="RBox" Grid.Row="1" Grid.Column="0" Style="{StaticResource NumericBoxStyle}" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      AutomationProperties.LabeledBy="{Binding ElementName=RLabel}"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="GBox" Grid.Row="1" Grid.Column="2" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
+            <TextBox x:Name="GBox" Grid.Row="1" Grid.Column="2" Style="{StaticResource NumericBoxStyle}" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      AutomationProperties.LabeledBy="{Binding ElementName=GLabel}"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="BBox" Grid.Row="1" Grid.Column="4" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
+            <TextBox x:Name="BBox" Grid.Row="1" Grid.Column="4" Style="{StaticResource NumericBoxStyle}" MaxWidth="{StaticResource NumericFieldWidth}" MaxLength="3"
                      AutomationProperties.LabeledBy="{Binding ElementName=BLabel}"
                      TextChanged="ChannelBox_TextChanged" LostFocus="ChannelBox_LostFocus" KeyDown="Box_KeyDown" />
-            <TextBox x:Name="HexBox" Grid.Row="1" Grid.Column="6" Style="{StaticResource NumericBoxStyle}" Width="Auto" MaxWidth="96" MaxLength="7"
+            <TextBox x:Name="HexBox" Grid.Row="1" Grid.Column="6" Style="{StaticResource NumericBoxStyle}" MaxWidth="96" MaxLength="7"
                      AutomationProperties.LabeledBy="{Binding ElementName=HexLabel}"
-                     CharacterCasing="Upper" TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" KeyDown="Box_KeyDown" />
+                     TextChanged="HexBox_TextChanged" LostFocus="HexBox_LostFocus" KeyDown="Box_KeyDown" />
             <Border x:Name="PreviewSwatch" Grid.Row="0" Grid.RowSpan="2" Grid.Column="8" Width="{StaticResource ControlHeight}" Height="{StaticResource ControlHeight}"
-                    CornerRadius="{DynamicResource ControlCornerRadius}"
-                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                    CornerRadius="{ThemeResource ControlCornerRadius}"
+                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
                     VerticalAlignment="Bottom" Background="#0000FF" />
         </Grid>
     </StackPanel>

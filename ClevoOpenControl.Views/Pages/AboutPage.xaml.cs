@@ -1,8 +1,11 @@
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media.Imaging;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
+using Windows.Storage;
+using Windows.Storage.Streams;
 
 namespace ClevoOpenControl.Views;
 
@@ -12,6 +15,7 @@ public partial class AboutPage : UserControl
     private static string DeveloperUrl => GitHubProfileService.ProfileUrl;
     private GitHubProfileInfo _profile = GitHubProfileService.GetCached();
     private bool _profileLoading;
+    private int _avatarRequest;
 
     public AboutPage()
     {
@@ -38,13 +42,20 @@ public partial class AboutPage : UserControl
         try
         {
             var profile = await GitHubProfileService.RefreshAsync();
-            if (!Dispatcher.CheckAccess())
+            if (!UiThread.HasAccess)
             {
-                await Dispatcher.InvokeAsync(() =>
+                var tcs = new TaskCompletionSource();
+                bool posted = UiThread.TryPost(() =>
                 {
-                    _profile = profile;
-                    ApplyProfile();
+                    try
+                    {
+                        _profile = profile;
+                        ApplyProfile();
+                    }
+                    finally { tcs.TrySetResult(); }
                 });
+                if (!posted) tcs.TrySetResult();
+                await tcs.Task;
             }
             else
             {
@@ -58,45 +69,54 @@ public partial class AboutPage : UserControl
 
     private void ApplyProfile()
     {
-        if (DeveloperName is null || DeveloperDesc is null || DeveloperButton is null) return;
+        if (DeveloperName is null || DeveloperDesc is null || DeveloperButton is null || DeveloperButtonText is null) return;
         var loc = AppServices.Loc;
         string login = string.IsNullOrWhiteSpace(_profile.Login) ? AppEnvironment.GitHubOwner : _profile.Login;
         DeveloperName.Text = login;
-        DeveloperName.ToolTip = string.IsNullOrWhiteSpace(_profile.Name) ||
-                                _profile.Name.Equals(login, StringComparison.OrdinalIgnoreCase)
+        ToolTipService.SetToolTip(DeveloperName, string.IsNullOrWhiteSpace(_profile.Name) ||
+                                                 _profile.Name.Equals(login, StringComparison.OrdinalIgnoreCase)
             ? login
-            : $"{_profile.Name} (@{login})";
+            : $"{_profile.Name} (@{login})");
         string desc = loc["About.DeveloperDesc"];
         DeveloperDesc.Text = string.IsNullOrWhiteSpace(_profile.Name) ||
                              _profile.Name.Equals(_profile.Login, StringComparison.OrdinalIgnoreCase)
             ? desc
             : $"{_profile.Name} · {desc}";
-        DeveloperButton.Content = loc["About.DeveloperButton"];
-        bool avatarLoaded = false;
+        DeveloperButtonText.Text = loc["About.DeveloperButton"];
         if (!string.IsNullOrWhiteSpace(_profile.AvatarPath) && File.Exists(_profile.AvatarPath))
+            _ = LoadAvatarAsync(_profile.AvatarPath);
+        else
+            ShowAvatarFallback();
+    }
+
+    private void ShowAvatarFallback()
+    {
+        _avatarRequest++;
+        DeveloperAvatar.Source = null;
+        DeveloperAvatar.Visibility = Visibility.Collapsed;
+        DeveloperAvatarFallback.Visibility = Visibility.Visible;
+    }
+
+    private async Task LoadAvatarAsync(string path)
+    {
+        int request = ++_avatarRequest;
+        BitmapImage? bitmap = null;
+        try
         {
-            try
-            {
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.DecodePixelWidth = 96;
-                bitmap.UriSource = new Uri(_profile.AvatarPath, UriKind.Absolute);
-                bitmap.EndInit();
-                bitmap.Freeze();
-                DeveloperAvatar.Source = bitmap;
-                DeveloperAvatar.Visibility = Visibility.Visible;
-                DeveloperAvatarFallback.Visibility = Visibility.Collapsed;
-                avatarLoaded = true;
-            }
-            catch { }
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            using IRandomAccessStream stream = await file.OpenReadAsync();
+            var image = new BitmapImage { DecodePixelWidth = 96 };
+            await image.SetSourceAsync(stream);
+            bitmap = image;
         }
-        if (!avatarLoaded)
+        catch { }
+        UiThread.Post(() =>
         {
-            DeveloperAvatar.Source = null;
-            DeveloperAvatar.Visibility = Visibility.Collapsed;
-            DeveloperAvatarFallback.Visibility = Visibility.Visible;
-        }
+            if (request != _avatarRequest) return;
+            DeveloperAvatar.Source = bitmap;
+            DeveloperAvatar.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
+            DeveloperAvatarFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
+        });
     }
 
     private void ChangelogButton_Click(object sender, RoutedEventArgs e)
@@ -104,7 +124,7 @@ public partial class AboutPage : UserControl
         try
         {
             var dialog = new ChangelogWindow();
-            dialog.ShowForOwner(Window.GetWindow(this));
+            dialog.ShowForOwner(WindowHelper.FindWindow(this));
         }
         catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
     }
@@ -114,7 +134,7 @@ public partial class AboutPage : UserControl
         try
         {
             var dialog = new DonationWindow();
-            dialog.ShowForOwner(Window.GetWindow(this));
+            dialog.ShowForOwner(WindowHelper.FindWindow(this));
         }
         catch (Exception ex) { AppEnvironment.Log("Donation window failed", ex); }
     }
@@ -144,17 +164,17 @@ public partial class AboutPage : UserControl
         AboutSubtitle.Text = loc["About.Tagline"];
         ProjectDescText.Text = loc["About.ProjectDesc"];
         VersionLabel.Text = loc["Settings.Version"];
-        GitHubButton.Content = loc["About.RepositoryButton"];
-        IssuesButton.Content = loc["About.IssuesButton"];
-        SponsorButton.Content = loc["About.SponsorButton"];
-        ChangelogButton.Content = loc["About.ChangelogButton"];
+        GitHubButtonText.Text = loc["About.RepositoryButton"];
+        IssuesButtonText.Text = loc["About.IssuesButton"];
+        SponsorButtonText.Text = loc["About.SponsorButton"];
+        ChangelogButtonText.Text = loc["About.ChangelogButton"];
         DeveloperTitle.Text = loc["About.DeveloperTitle"];
         OpenSourceTitle.Text = loc["About.OpenSourceTitle"];
         OpenSourceDesc.Text = loc["About.OpenSourceDesc"];
-        LicenseButton.Content = loc["About.LicenseButton"];
-        ThirdPartyButton.Content = loc["About.ThirdPartyButton"];
-        UpstreamButton.Content = loc["About.UpstreamButton"];
-        CcReferenceButton.Content = loc["About.CcReferenceButton"];
+        LicenseButtonText.Text = loc["About.LicenseButton"];
+        ThirdPartyButtonText.Text = loc["About.ThirdPartyButton"];
+        UpstreamButtonText.Text = loc["About.UpstreamButton"];
+        CcReferenceButtonText.Text = loc["About.CcReferenceButton"];
         FaqTitle.Text = loc["About.FaqTitle"];
         Faq1Q.Text = loc["About.Faq1Q"];
         Faq1A.Text = loc["About.Faq1A"];

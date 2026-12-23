@@ -1,13 +1,17 @@
+using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Documents;
-using System.Windows.Media;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
 
 /// <summary>
-/// Small dependency-free Markdown to FlowDocument renderer for GitHub release notes.
+/// Small dependency-free Markdown to RichTextBlock renderer for release notes.
 /// Supports headings, lists, fenced code, blockquotes, rules and common inline spans.
 /// </summary>
 public static class MarkdownRenderer
@@ -16,22 +20,24 @@ public static class MarkdownRenderer
         @"(\*\*(?<bold>.+?)\*\*)|(\*(?<italic>[^*\n]+?)\*)|(`(?<code>[^`\n]+?)`)|(\[(?<text>[^\]]+)\]\((?<url>[^)\s]+)(?:\s+""[^""]*"")?\))",
         RegexOptions.Compiled);
 
-    public static FlowDocument Render(string? markdown)
+    public static RichTextBlock Render(string? markdown)
     {
-        var doc = new FlowDocument
+        var target = new RichTextBlock
         {
-            PagePadding = new Thickness(0, 0, 14, 0),
+            TextWrapping = TextWrapping.Wrap,
             FontFamily = ResolveFont(),
             FontSize = 13,
-            LineHeight = 20,
-            TextAlignment = TextAlignment.Left,
-            Foreground = ResolveBrush("TextFillColorPrimaryBrush", Brushes.Gainsboro),
+            Foreground = ResolveBrush("TextFillColorPrimaryBrush", ThemeResources.PrimaryText(null)),
         };
-        TextOptions.SetTextFormattingMode(doc, TextFormattingMode.Display);
-        TextOptions.SetTextRenderingMode(doc, TextRenderingMode.ClearType);
-        if (string.IsNullOrWhiteSpace(markdown)) return doc;
-        if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
+        RenderInto(target, markdown);
+        return target;
+    }
 
+    public static void RenderInto(RichTextBlock target, string? markdown)
+    {
+        target.Blocks.Clear();
+        if (string.IsNullOrWhiteSpace(markdown)) return;
+        if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int i = 0;
         while (i < lines.Length)
@@ -51,22 +57,23 @@ public static class MarkdownRenderer
                 if (i < lines.Length) i++;
                 var p = new Paragraph
                 {
-                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),
                     FontSize = 12,
-                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", Brushes.LightGray),
+                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", ThemeResources.SecondaryText(null)),
                     Margin = new Thickness(0, 4, 0, 8),
                     LineHeight = 18,
                     TextAlignment = TextAlignment.Left,
                 };
-                p.Inlines.Add(new Run(string.Join('\n', code)));
-                doc.Blocks.Add(p);
+                p.Inlines.Add(new Run { Text = string.Join('\n', code) });
+                target.Blocks.Add(p);
                 continue;
             }
 
             var trimmed = line.TrimStart();
             if (trimmed.StartsWith("#", StringComparison.Ordinal))
             {
-                int level = trimmed.TakeWhile(c => c == '#').Count();
+                int level = 0;
+                while (level < trimmed.Length && trimmed[level] == '#') level++;
                 string text = trimmed[Math.Min(level, trimmed.Length)..].Trim();
                 var p = new Paragraph
                 {
@@ -76,20 +83,21 @@ public static class MarkdownRenderer
                     TextAlignment = TextAlignment.Left,
                 };
                 AddInlines(p, text);
-                doc.Blocks.Add(p);
+                target.Blocks.Add(p);
                 i++;
                 continue;
             }
 
             if (trimmed is "---" or "***" or "___")
             {
-                doc.Blocks.Add(new Paragraph
+                var p = new Paragraph
                 {
-                    BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush", Brushes.DimGray),
-                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Foreground = ResolveBrush("CardStrokeColorDefaultBrush", ThemeResources.SecondaryText(null)),
                     Margin = new Thickness(0, 8, 0, 8),
                     TextAlignment = TextAlignment.Left,
-                });
+                };
+                p.Inlines.Add(new Run { Text = "────────────────────────────" });
+                target.Blocks.Add(p);
                 i++;
                 continue;
             }
@@ -104,40 +112,38 @@ public static class MarkdownRenderer
                 }
                 var p = new Paragraph
                 {
-                    Padding = new Thickness(10, 2, 0, 2),
-                    BorderBrush = ResolveBrush("AccentFillColorDefaultBrush", Brushes.SteelBlue),
-                    BorderThickness = new Thickness(3, 0, 0, 0),
-                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", Brushes.LightGray),
-                    Margin = new Thickness(0, 4, 0, 8),
+                    Foreground = ResolveBrush("TextFillColorSecondaryBrush", ThemeResources.SecondaryText(null)),
+                    Margin = new Thickness(14, 4, 0, 8),
                     TextAlignment = TextAlignment.Left,
                 };
-                AddInlines(p, string.Join(" ", quote));
-                doc.Blocks.Add(p);
+                AddInlines(p, "▎ " + string.Join(" ", quote));
+                target.Blocks.Add(p);
                 continue;
             }
 
             if (IsBullet(trimmed, out string firstItem))
             {
-                var list = new List { MarkerStyle = TextMarkerStyle.Disc, Margin = new Thickness(16, 2, 0, 6) };
                 while (i < lines.Length && IsBullet(lines[i].TrimStart(), out var item))
                 {
-                    var li = new ListItem(BuildParagraph(item));
-                    list.ListItems.Add(li);
+                    var p = BuildParagraph("• " + item);
+                    p.Margin = new Thickness(14, 2, 0, 6);
+                    target.Blocks.Add(p);
                     i++;
                 }
-                doc.Blocks.Add(list);
                 continue;
             }
 
             if (IsOrdered(trimmed, out _))
             {
-                var list = new List { MarkerStyle = TextMarkerStyle.Decimal, Margin = new Thickness(16, 2, 0, 6) };
+                int number = 1;
                 while (i < lines.Length && IsOrdered(lines[i].TrimStart(), out var item))
                 {
-                    list.ListItems.Add(new ListItem(BuildParagraph(item)));
+                    var p = BuildParagraph($"{number}. {item}");
+                    p.Margin = new Thickness(14, 2, 0, 6);
+                    target.Blocks.Add(p);
+                    number++;
                     i++;
                 }
-                doc.Blocks.Add(list);
                 continue;
             }
 
@@ -152,9 +158,9 @@ public static class MarkdownRenderer
                 paragraphLines.Add(lines[i].Trim());
                 i++;
             }
-            doc.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines)));
+            if (paragraphLines.Count > 0)
+                target.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines)));
         }
-        return doc;
     }
 
     private static Paragraph BuildParagraph(string text)
@@ -195,28 +201,38 @@ public static class MarkdownRenderer
 
     private static void AddInlines(Paragraph paragraph, string text)
     {
-        var primary = ResolveBrush("TextFillColorPrimaryBrush", Brushes.Gainsboro);
-        var secondary = ResolveBrush("TextFillColorSecondaryBrush", Brushes.LightGray);
-        var accent = ResolveBrush("AccentTextFillColorPrimaryBrush", Brushes.SkyBlue);
+        var primary = ResolveBrush("TextFillColorPrimaryBrush", ThemeResources.PrimaryText(null));
+        var accent = ResolveBrush("AccentTextFillColorPrimaryBrush", ThemeResources.PrimaryText(null));
         int pos = 0;
         foreach (Match match in InlinePattern.Matches(text))
         {
             if (match.Index > pos)
-                paragraph.Inlines.Add(new Run(text[pos..match.Index]) { Foreground = primary });
+                paragraph.Inlines.Add(new Run { Text = text[pos..match.Index], Foreground = primary });
             if (match.Groups["bold"].Success)
             {
-                paragraph.Inlines.Add(new Run(match.Groups["bold"].Value) { FontWeight = FontWeights.SemiBold, Foreground = primary });
+                paragraph.Inlines.Add(new Run
+                {
+                    Text = match.Groups["bold"].Value,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = primary,
+                });
             }
             else if (match.Groups["italic"].Success)
             {
-                paragraph.Inlines.Add(new Run(match.Groups["italic"].Value) { FontStyle = FontStyles.Italic, Foreground = primary });
+                paragraph.Inlines.Add(new Run
+                {
+                    Text = match.Groups["italic"].Value,
+                    FontStyle = Windows.UI.Text.FontStyle.Italic,
+                    Foreground = primary,
+                });
             }
             else if (match.Groups["code"].Success)
             {
-                paragraph.Inlines.Add(new Run(match.Groups["code"].Value)
+                paragraph.Inlines.Add(new Run
                 {
-                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                    FontSize = 13,
+                    Text = match.Groups["code"].Value,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),
+                    FontSize = 12,
                     Foreground = primary,
                 });
             }
@@ -225,33 +241,25 @@ public static class MarkdownRenderer
                 string url = match.Groups["url"].Value;
                 if (AppEnvironment.TryGetWebUri(url, out var safeUri))
                 {
-                    var link = new Hyperlink(new Run(match.Groups["text"].Value)) { Foreground = accent, TextDecorations = null };
-                    try
-                    {
-                        link.NavigateUri = safeUri;
-                        link.RequestNavigate += (_, args) =>
-                        {
-                            AppEnvironment.OpenUrl(safeUri.AbsoluteUri);
-                            args.Handled = true;
-                        };
-                    }
-                    catch { }
+                    var link = new Hyperlink { Foreground = accent, NavigateUri = safeUri };
+                    link.Inlines.Add(new Run { Text = match.Groups["text"].Value });
                     paragraph.Inlines.Add(link);
                 }
                 else
                 {
-                    paragraph.Inlines.Add(new Run(match.Groups["text"].Value) { Foreground = primary });
+                    paragraph.Inlines.Add(new Run { Text = match.Groups["text"].Value, Foreground = primary });
                 }
             }
             pos = match.Index + match.Length;
         }
-        if (pos < text.Length) paragraph.Inlines.Add(new Run(text[pos..]) { Foreground = primary });
+        if (pos < text.Length) paragraph.Inlines.Add(new Run { Text = text[pos..], Foreground = primary });
     }
 
     private static Brush ResolveBrush(string key, Brush fallback) =>
-        Application.Current?.TryFindResource(key) as Brush ?? fallback;
+        ThemeResources.TryResource(key, out Brush brush) ? brush : fallback;
 
     private static FontFamily ResolveFont() =>
-        Application.Current?.TryFindResource("AppFontFamily") as FontFamily
-        ?? new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
+        ThemeResources.TryResource("AppFontFamily", out FontFamily font)
+            ? font
+            : new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
 }

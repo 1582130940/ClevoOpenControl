@@ -1,8 +1,6 @@
-using System.Windows;
+using Microsoft.UI.Xaml;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
 
 namespace ClevoOpenControl.Views;
 
@@ -10,12 +8,15 @@ namespace ClevoOpenControl.Views;
 /// First-run safety notice shown once after installation. It explains the risks of direct
 /// firmware/EC control and offers a way to support the author; declining exits the application.
 /// </summary>
-public partial class FirstRunNoticeWindow : FluentWindow
+public partial class FirstRunNoticeWindow : Window, IDialogResult
 {
+    public bool? DialogResult { get; set; }
+
     public FirstRunNoticeWindow()
     {
         InitializeComponent();
-        DialogPlacement.Prepare(this);
+        WindowHelper.Configure(this, 645, 560, 0, 0,
+            resizable: false, showInTaskbar: false, showMinimize: false, center: true, backdrop: true, border: true);
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["FirstRun.Title"];
         HeadingText.Text = loc["FirstRun.Heading"];
@@ -31,8 +32,10 @@ public partial class FirstRunNoticeWindow : FluentWindow
         AgreeText.Text = loc["FirstRun.AgreeCheck"];
         DeclineButton.Content = loc["FirstRun.DeclineButton"];
         AgreeButton.Content = loc["FirstRun.AgreeButton"];
-        Loaded += (_, _) => AgreeCheck.Focus();
+        RootGrid.Loaded += (_, _) => AgreeCheck.Focus(FocusState.Programmatic);
     }
+
+    public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
 
     private void AgreeCheck_Changed(object sender, RoutedEventArgs e) =>
         AgreeButton.IsEnabled = AgreeCheck.IsChecked == true;

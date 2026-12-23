@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>ClevoOpenControl</RootNamespace>
@@ -12,8 +17,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PublishSingleFile>false</PublishSingleFile>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
-    <!-- WPF needs PerMonitorV2 in app.manifest; WFO0003 only applies to WinForms Application.SetHighDpiMode. -->
-    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
@@ -21,10 +24,14 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.Views\ClevoOpenControl.Views.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="..\ClevoOpenControl.UI\Themes\SharedResources.xaml" Link="Themes\SharedResources.xaml" />
+    <Page Include="..\ClevoOpenControl.UI\Themes\AppResources.xaml" Link="Themes\AppResources.xaml" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../drivers/DCHU/InsydeDCHU.dll" Link="DCHU/InsydeDCHU.dll"
@@ -38,6 +45,7 @@
     <None Update="Assets\PawnIO\AMDFamily17.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\AMDFamily17.bin" />
     <None Update="Assets\PawnIO\SmbusI801.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\SmbusI801.bin" />
     <None Update="Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\COPYING.txt" />
-    <Resource Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\AMDFamily17.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\COPYING.txt" />
+    <Content Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\AMDFamily17.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="..\scripts\winui-publish.targets" />
 </Project>

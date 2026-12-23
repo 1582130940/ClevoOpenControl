@@ -1,6 +1,8 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Controls;
@@ -18,9 +20,10 @@ public partial class DialogTitleBar : UserControl
     {
         InitializeComponent();
         var loc = LocalizationService.Instance;
-        MinimizeButton.ToolTip = loc.TryGet("Window.Minimize", out var minimize) ? minimize : "Minimize";
+        ToolTipService.SetToolTip(MinimizeButton,
+            loc.TryGet("Window.Minimize", out var minimize) ? minimize : "Minimize");
         _closeText = loc.TryGet("Window.Close", out var close) ? close : "Close";
-        CloseButton.ToolTip = _closeText;
+        ToolTipService.SetToolTip(CloseButton, _closeText);
     }
 
     public string Title
@@ -59,33 +62,48 @@ public partial class DialogTitleBar : UserControl
 
     private void UpdateCloseToolTip()
     {
-        CloseButton.ToolTip = CloseEnabled || string.IsNullOrWhiteSpace(_closeDisabledToolTip)
+        ToolTipService.SetToolTip(CloseButton, CloseEnabled || string.IsNullOrWhiteSpace(_closeDisabledToolTip)
             ? _closeText
-            : _closeDisabledToolTip;
+            : _closeDisabledToolTip);
     }
 
-    private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void Root_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (e.ButtonState != MouseButtonState.Pressed) return;
-        try { Window.GetWindow(this)?.DragMove(); } catch { /* drag canceled */ }
-    }
-
-    private void Root_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        var window = Window.GetWindow(this);
-        if (window is null) return;
-        try
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed) return;
+        if (WindowHelper.FindWindow(this) is { } window)
         {
-            var point = PointToScreen(e.GetPosition(this));
-            SystemCommands.ShowSystemMenu(window, point);
+            e.Handled = true;
+            WindowHelper.DragMove(window);
         }
-        catch { }
+    }
+
+    private void Root_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+        if (WindowHelper.FindWindow(this) is { } window)
+        {
+            e.Handled = true;
+            WindowHelper.ShowSystemMenu(window);
+        }
+    }
+
+    private static bool IsInsideButton(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ButtonBase) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (Window.GetWindow(this) is { } window) window.WindowState = WindowState.Minimized;
+        if (WindowHelper.FindWindow(this) is { } window) WindowHelper.Minimize(window);
     }
 
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
+    private void CloseButton_Click(object sender, RoutedEventArgs e) =>
+        WindowHelper.FindWindow(this)?.Close();
 }

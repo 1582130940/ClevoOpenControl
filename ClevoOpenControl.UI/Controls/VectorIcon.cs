@@ -1,7 +1,10 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using Wpf.Ui.Controls;
+using System;
+using System.Collections.Generic;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 
 namespace ClevoOpenControl.Controls;
 
@@ -68,29 +71,49 @@ public enum VectorIconKind
     BookCheck,
     Check,
     CircleCheck,
+    Home,
+    Pulse,
 }
 
 /// <summary>
 /// Line icon rendered from a 24x24 viewBox with a uniform 2 px round stroke so every
 /// card header, subsection header and button icon shares the same optical size and alignment.
+/// Implemented with a WinUI Path child so no custom drawing surface is required.
 /// </summary>
-public sealed class VectorIcon : IconElement
+public sealed class VectorIcon : Grid
 {
-    private static readonly Dictionary<VectorIconKind, Geometry> GeometryCache = new();
+    private static readonly Dictionary<VectorIconKind, Geometry?> GeometryCache = new();
+    private readonly Path _path = new()
+    {
+        Stretch = Stretch.Uniform,
+        StrokeThickness = 2,
+        StrokeStartLineCap = PenLineCap.Round,
+        StrokeEndLineCap = PenLineCap.Round,
+        StrokeLineJoin = PenLineJoin.Round,
+        Fill = null,
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+    };
 
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(
-        nameof(Kind),
-        typeof(VectorIconKind),
-        typeof(VectorIcon),
-        new FrameworkPropertyMetadata(VectorIconKind.None, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+        nameof(Kind), typeof(VectorIconKind), typeof(VectorIcon),
+        new PropertyMetadata(VectorIconKind.None, OnKindChanged));
+
+    public static readonly DependencyProperty ForegroundProperty = DependencyProperty.Register(
+        nameof(Foreground), typeof(Brush), typeof(VectorIcon),
+        new PropertyMetadata(null, OnForegroundChanged));
 
     public VectorIcon()
     {
         Width = 16;
         Height = 16;
-        SnapsToDevicePixels = true;
         IsHitTestVisible = false;
-        UseLayoutRounding = true;
+        Children.Add(_path);
+        Loaded += (_, _) => ApplyForeground();
+        ActualThemeChanged += (_, _) => ApplyForeground();
+        ApplyForeground();
+        ApplyKind();
     }
 
     public VectorIconKind Kind
@@ -99,53 +122,39 @@ public sealed class VectorIcon : IconElement
         set => SetValue(KindProperty, value);
     }
 
-    private static Geometry? GetGeometry(VectorIconKind kind)
+    public Brush? Foreground
     {
-        if (kind == VectorIconKind.None) return null;
-        if (GeometryCache.TryGetValue(kind, out var existing)) return existing;
-        string data = VectorIconData.Get(kind);
-        if (string.IsNullOrEmpty(data)) return null;
-        var geometry = Geometry.Parse(data);
-        geometry.Freeze();
-        GeometryCache[kind] = geometry;
-        return geometry;
+        get => (Brush?)GetValue(ForegroundProperty);
+        set => SetValue(ForegroundProperty, value);
     }
 
-    protected override UIElement InitializeChildren() => new Grid { IsHitTestVisible = false };
+    private static void OnKindChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((VectorIcon)d).ApplyKind();
 
-    protected override Size MeasureOverride(Size availableSize)
+    private static void OnForegroundChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((VectorIcon)d).ApplyForeground();
+
+    private void ApplyKind()
     {
-        double width = double.IsNaN(Width) ? 16 : Width;
-        double height = double.IsNaN(Height) ? 16 : Height;
-        return new Size(width, height);
-    }
-
-    protected override void OnRender(DrawingContext drawingContext)
-    {
-        double width = ActualWidth;
-        double height = ActualHeight;
-        if (width <= 0 || height <= 0) return;
-        var geometry = GetGeometry(Kind);
-        if (geometry is null) return;
-
-        double requested = Math.Min(
-            double.IsNaN(Width) ? 16 : Width,
-            double.IsNaN(Height) ? 16 : Height);
-        double box = Math.Min(requested, Math.Min(width, height));
-        if (box <= 0) return;
-
-        var brush = Foreground ?? Brushes.Black;
-        double scale = box / 24.0;
-        var pen = new Pen(brush, 2.0)
+        if (!GeometryCache.TryGetValue(Kind, out var geometry))
         {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round,
-        };
-        drawingContext.PushTransform(new TranslateTransform((width - box) / 2, (height - box) / 2));
-        drawingContext.PushTransform(new ScaleTransform(scale, scale));
-        drawingContext.DrawGeometry(null, pen, geometry);
-        drawingContext.Pop();
-        drawingContext.Pop();
+            geometry = null;
+            if (Kind != VectorIconKind.None)
+            {
+                string data = VectorIconData.Get(Kind);
+                if (!string.IsNullOrEmpty(data))
+                {
+                    try { geometry = XamlBindingHelper.ConvertValue(typeof(Geometry), data) as Geometry; }
+                    catch { geometry = null; }
+                }
+            }
+            GeometryCache[Kind] = geometry;
+        }
+        _path.Data = geometry;
+    }
+
+    private void ApplyForeground()
+    {
+        _path.Stroke = Foreground ?? ThemeResources.PrimaryText(this);
     }
 }

@@ -1,0 +1,42 @@
+using System;
+using Microsoft.UI.Dispatching;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>Captures the WinUI UI-thread dispatcher for services called from worker threads.</summary>
+public static class UiThread
+{
+    private static DispatcherQueue? _dispatcher;
+
+    public static DispatcherQueue? Dispatcher
+    {
+        get
+        {
+            if (_dispatcher is null) _dispatcher = DispatcherQueue.GetForCurrentThread();
+            return _dispatcher;
+        }
+    }
+
+    public static void Initialize() => _dispatcher ??= DispatcherQueue.GetForCurrentThread();
+
+    public static bool HasAccess => Dispatcher?.HasThreadAccess ?? false;
+
+    public static void Post(Action action)
+    {
+        var dispatcher = Dispatcher;
+        if (dispatcher is null || dispatcher.HasThreadAccess)
+        {
+            action();
+            return;
+        }
+        dispatcher.TryEnqueue(() => action());
+    }
+
+    public static bool TryPost(Action action)
+    {
+        var dispatcher = Dispatcher;
+        if (dispatcher is null) return false;
+        if (dispatcher.HasThreadAccess) { action(); return true; }
+        return dispatcher.TryEnqueue(() => action());
+    }
+}

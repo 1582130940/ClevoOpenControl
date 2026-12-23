@@ -1,14 +1,18 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
+using System.ComponentModel;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
-
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
+using Microsoft.UI;
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Core;
 
 namespace ClevoOpenControl.Views;
 
@@ -38,13 +42,70 @@ public sealed class GpuAppGroupItem : ObservableObject
     }
 }
 
+/// <summary>Process row surface that mirrors selection and hover without template triggers.</summary>
+public sealed class GpuProcessRow : Grid
+{
+    private GpuAppGroupItem? _item;
+    private bool _pointerOver;
+
+    public GpuProcessRow()
+    {
+        Background = new SolidColorBrush(Colors.Transparent);
+        BorderBrush = new SolidColorBrush(Colors.Transparent);
+        BorderThickness = new Thickness(1);
+        CornerRadius = new CornerRadius(4);
+        Padding = new Thickness(6, 5, 6, 5);
+        Margin = new Thickness(0, 0, 0, 4);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        PointerEntered += (_, _) => { _pointerOver = true; UpdateVisual(); };
+        PointerExited += (_, _) => { _pointerOver = false; UpdateVisual(); };
+        DataContextChanged += (_, e) => Attach(e.NewValue as GpuAppGroupItem);
+        Loaded += (_, _) => { Attach(DataContext as GpuAppGroupItem); UpdateVisual(); };
+        Unloaded += (_, _) => { Attach(null); _pointerOver = false; };
+        ActualThemeChanged += (_, _) => UpdateVisual();
+    }
+
+    private void Attach(GpuAppGroupItem? item)
+    {
+        if (ReferenceEquals(_item, item)) { UpdateVisual(); return; }
+        if (_item is not null) _item.PropertyChanged -= OnItemPropertyChanged;
+        _item = item;
+        if (_item is not null) _item.PropertyChanged += OnItemPropertyChanged;
+        UpdateVisual();
+    }
+
+    private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(GpuAppGroupItem.IsSelected)) UpdateVisual();
+    }
+
+    private void UpdateVisual()
+    {
+        if (_item?.IsSelected == true)
+        {
+            Background = ThemeResources.Brush(this, "ControlFillColorTertiaryBrush", Color.FromArgb(102, 128, 128, 128));
+            BorderBrush = ThemeResources.Brush(this, "AccentFillColorDefaultBrush", Color.FromArgb(255, 0x00, 0x78, 0xD4));
+        }
+        else if (_pointerOver)
+        {
+            Background = ThemeResources.Brush(this, "ControlFillColorSecondaryBrush", Color.FromArgb(51, 128, 128, 128));
+            BorderBrush = new SolidColorBrush(Colors.Transparent);
+        }
+        else
+        {
+            Background = new SolidColorBrush(Colors.Transparent);
+            BorderBrush = new SolidColorBrush(Colors.Transparent);
+        }
+    }
+}
+
 /// <summary>
 /// GPU activity and management dialog: shows every present display adapter's power state,
 /// display attachment and user apps grouped by application, with per-app GPU usage. Closing
 /// apps works for any adapter; restarting the discrete PnP device is limited to a discrete GPU
 /// in Hybrid or Dynamic mode with no display attached.
 /// </summary>
-public partial class DiscreteGpuWindow : FluentWindow
+public partial class DiscreteGpuWindow : Window, IDialogResult
 {
     private GpuAdapterOption? _selected;
     private DiscreteGpuBlockReason _blockReason = DiscreteGpuBlockReason.None;
@@ -57,24 +118,38 @@ public partial class DiscreteGpuWindow : FluentWindow
     private readonly HashSet<string> _selectedKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _autoRefreshTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
+    public bool? DialogResult { get; set; }
+
     public DiscreteGpuWindow()
     {
         InitializeComponent();
+        WindowHelper.Configure(this, 624, 580, 562, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
         ApplyLanguage();
         _autoRefreshTimer.Tick += async (_, _) =>
         {
-            if (AutoRefreshToggle.IsChecked == true && !_busy && !_closing)
+            if (AutoRefreshToggle.IsOn && !_busy && !_closing)
                 await RefreshInternalAsync(silent: true);
         };
-        Loaded += async (_, _) =>
+        RootGrid.Loaded += async (_, _) =>
         {
-            if (AutoRefreshToggle.IsChecked == true) _autoRefreshTimer.Start();
+            if (AutoRefreshToggle.IsOn) _autoRefreshTimer.Start();
             // Render adapter power/display state immediately, then fill in the selected
             // adapter's process list (the slow GPU Engine / nvidia-smi portion) asynchronously.
             await RefreshInternalAsync(includeProcesses: false);
             if (!_closing) await LoadSelectedProcessesAsync();
         };
         Closed += (_, _) => _autoRefreshTimer.Stop();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (_busy)
+            {
+                args.Cancel = true;
+                return;
+            }
+            _closing = true;
+            _autoRefreshTimer.Stop();
+        };
     }
 
     private void ApplyLanguage()
@@ -86,7 +161,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         ProcessTitle.Text = loc["Gpu.Manage.ProcessTitle"];
         RefreshButton.Content = loc["Common.Refresh"];
         AutoRefreshLabel.Text = loc["Gpu.Manage.AutoRefresh"];
-        AutoRefreshToggle.ToolTip = loc["Gpu.Manage.AutoRefreshTip"];
+        ToolTipService.SetToolTip(AutoRefreshToggle, loc["Gpu.Manage.AutoRefreshTip"]);
         CloseSelectedButton.Content = string.Format(loc["Gpu.Manage.CloseSelected"], 0);
         CloseAppsButton.Content = loc["Gpu.Manage.CloseAllApps"];
         RestartGpuButton.Content = loc["Gpu.Manage.RestartGpu"];
@@ -94,23 +169,9 @@ public partial class DiscreteGpuWindow : FluentWindow
         NoProcessesText.Text = loc["Gpu.Manage.NoProcesses"];
     }
 
-    public void ShowDialogForOwner(Window? owner)
-    {
-        DialogPlacement.Prepare(this, owner);
-        ShowDialog();
-    }
+    public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
-    {
-        if (_busy)
-        {
-            e.Cancel = true;
-            return;
-        }
-        _closing = true;
-        _autoRefreshTimer.Stop();
-        base.OnClosing(e);
-    }
+    public Task<bool?> ShowDialogForOwner(Window? owner = null) => ShowDialogAsync(owner);
 
     private async Task RefreshInternalAsync(bool silent = false, bool includeProcesses = true)
     {
@@ -137,6 +198,7 @@ public partial class DiscreteGpuWindow : FluentWindow
                                string.Equals(o.Activity.DeviceInstanceId, priorId, StringComparison.OrdinalIgnoreCase))
                            ?? options.FirstOrDefault();
                 AdapterCombo.SelectedItem = selected;
+                ToolTipService.SetToolTip(AdapterCombo, selected?.Activity.Name);
                 string newId = selected?.Activity.DeviceInstanceId ?? string.Empty;
                 if (!string.Equals(priorId, newId, StringComparison.OrdinalIgnoreCase))
                     _selectedKeys.Clear();
@@ -160,7 +222,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         {
             AppEnvironment.Log("GPU activity refresh failed", ex);
             if (!silent)
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, AppServices.Loc["Common.Failed"], string.Empty);
+                ShowResult(InfoBarSeverity.Warning, AppServices.Loc["Common.Failed"], string.Empty);
         }
         finally
         {
@@ -216,6 +278,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         if (_updatingSelection || AdapterCombo.SelectedItem is not GpuAdapterOption option) return;
         _selected = option;
         _selectedDeviceId = option.Activity.DeviceInstanceId;
+        ToolTipService.SetToolTip(AdapterCombo, option.Activity.Name);
         _selectedKeys.Clear();
         ResultBar.IsOpen = false;
         RenderSelected(AppServices.Hardware.DiscreteGpu);
@@ -311,15 +374,15 @@ public partial class DiscreteGpuWindow : FluentWindow
             : 0;
         CloseSelectedButton.Content = string.Format(loc["Gpu.Manage.CloseSelected"], selectedCount);
         CloseSelectedButton.IsEnabled = !_busy && selectedCount > 0;
-        CloseSelectedButton.ToolTip = selectedCount > 0 ? null : loc["Gpu.Manage.CloseSelectedTip"];
+        ToolTipService.SetToolTip(CloseSelectedButton, selectedCount > 0 ? null : loc["Gpu.Manage.CloseSelectedTip"]);
         CloseAppsButton.IsEnabled = !_busy && hasProcesses;
         RestartGpuButton.IsEnabled = !_busy && activity is not null && _blockReason == DiscreteGpuBlockReason.None;
         RefreshButton.IsEnabled = !_busy;
         CloseButton.IsEnabled = !_busy;
-        CloseAppsButton.ToolTip = hasProcesses ? null : NoProcessesText.Text;
-        RestartGpuButton.ToolTip = _blockReason == DiscreteGpuBlockReason.None
+        ToolTipService.SetToolTip(CloseAppsButton, hasProcesses ? null : NoProcessesText.Text);
+        ToolTipService.SetToolTip(RestartGpuButton, _blockReason == DiscreteGpuBlockReason.None
             ? null
-            : string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(_blockReason));
+            : string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(_blockReason)));
     }
 
     private static string BlockReasonTextValue(DiscreteGpuBlockReason reason)
@@ -342,15 +405,14 @@ public partial class DiscreteGpuWindow : FluentWindow
         };
     }
 
-    private void ProcessRow_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void ProcessRow_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        if (sender is not FrameworkElement { DataContext: GpuAppGroupItem item } row) return;
+        if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
         if (e.OriginalSource is DependencyObject source &&
-            FindAncestor<System.Windows.Controls.Primitives.ButtonBase>(source) is not null) return;
-        if (sender is FrameworkElement { DataContext: GpuAppGroupItem item })
-        {
-            item.IsSelected = !item.IsSelected;
-            e.Handled = true;
-        }
+            FindAncestor<ButtonBase>(source) is not null) return;
+        item.IsSelected = !item.IsSelected;
+        e.Handled = true;
     }
 
     private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
@@ -358,23 +420,27 @@ public partial class DiscreteGpuWindow : FluentWindow
         while (node is not null)
         {
             if (node is T match) return match;
-            node = node is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(node)
-                : LogicalTreeHelper.GetParent(node);
+            node = VisualTreeHelper.GetParent(node);
         }
         return null;
     }
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control && !_busy && ProcessScroll.IsVisible)
+        if (e.Key == VirtualKey.A && IsControlDown() && !IsModifierDown(VirtualKey.Shift) &&
+            !IsModifierDown(VirtualKey.Menu) && !_busy && ProcessScroll.Visibility == Visibility.Visible)
         {
             foreach (var item in _groupItems) item.IsSelected = true;
             e.Handled = true;
         }
     }
 
-    private void ShowResult(Wpf.Ui.Controls.InfoBarSeverity severity, string title, string message)
+    private static bool IsControlDown() => IsModifierDown(VirtualKey.Control);
+
+    private static bool IsModifierDown(VirtualKey key) =>
+        (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+
+    private void ShowResult(InfoBarSeverity severity, string title, string message)
     {
         ResultBar.Severity = severity;
         ResultBar.Title = title;
@@ -382,9 +448,9 @@ public partial class DiscreteGpuWindow : FluentWindow
         ResultBar.IsOpen = true;
     }
 
-    private void AutoRefreshToggle_Click(object sender, RoutedEventArgs e)
+    private void AutoRefreshToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (AutoRefreshToggle.IsChecked == true && !_closing) _autoRefreshTimer.Start();
+        if (AutoRefreshToggle.IsOn && !_closing) _autoRefreshTimer.Start();
         else _autoRefreshTimer.Stop();
     }
 
@@ -433,7 +499,7 @@ public partial class DiscreteGpuWindow : FluentWindow
         var loc = AppServices.Loc;
         _busy = true;
         UpdateButtons();
-        ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational, loc["Gpu.Manage.Closing"], string.Empty);
+        ShowResult(InfoBarSeverity.Informational, loc["Gpu.Manage.Closing"], string.Empty);
         try
         {
             var result = await AppServices.Hardware.DiscreteGpu.CloseProcessesAsync(processes);
@@ -441,15 +507,15 @@ public partial class DiscreteGpuWindow : FluentWindow
                 ? loc["Gpu.Result.Closed"]
                 : loc["Gpu.Result.ClosePartial"];
             ShowResult(result.Success
-                    ? Wpf.Ui.Controls.InfoBarSeverity.Success
-                    : Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                    ? InfoBarSeverity.Success
+                    : InfoBarSeverity.Warning,
                 string.Format(title, result.ClosedCount, result.RequestedCount),
                 string.Empty);
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Close GPU apps failed", ex);
-            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Common.Failed"], string.Empty);
+            ShowResult(InfoBarSeverity.Warning, loc["Common.Failed"], string.Empty);
         }
         finally
         {
@@ -468,28 +534,28 @@ public partial class DiscreteGpuWindow : FluentWindow
 
         _busy = true;
         UpdateButtons();
-        ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Informational, loc["Gpu.Manage.Restarting"], string.Empty);
+        ShowResult(InfoBarSeverity.Informational, loc["Gpu.Manage.Restarting"], string.Empty);
         try
         {
             var result = await AppServices.Hardware.DiscreteGpu.RestartDeviceAsync();
             if (result.Success)
             {
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Success, loc["Gpu.Result.Restarted"], string.Empty);
+                ShowResult(InfoBarSeverity.Success, loc["Gpu.Result.Restarted"], string.Empty);
             }
             else if (result.BlockReason != DiscreteGpuBlockReason.None)
             {
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning,
+                ShowResult(InfoBarSeverity.Warning,
                     string.Format(loc["Gpu.Block.Format"], BlockReasonTextValue(result.BlockReason)), string.Empty);
             }
             else
             {
-                ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], string.Empty);
+                ShowResult(InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], string.Empty);
             }
         }
         catch (Exception ex)
         {
             AppEnvironment.Log("Discrete GPU restart UI failed", ex);
-            ShowResult(Wpf.Ui.Controls.InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], loc["Common.Failed"]);
+            ShowResult(InfoBarSeverity.Warning, loc["Gpu.Result.RestartFailed"], loc["Common.Failed"]);
         }
         finally
         {

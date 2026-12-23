@@ -1,6 +1,6 @@
 namespace ClevoOpenControl.Controls;
 
-/// <summary>RGB/HSV helpers shared by the WPF color picker controls.</summary>
+/// <summary>RGB/HSV helpers shared by the WinUI color picker controls.</summary>
 public static class ColorUtils
 {
     public static int HsvToRgb(double hue, double saturation, double value)

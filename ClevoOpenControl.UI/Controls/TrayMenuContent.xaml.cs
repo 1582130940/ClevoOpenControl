@@ -1,17 +1,21 @@
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
-using Symbol = Wpf.Ui.Controls.SymbolRegular;
+using Windows.System;
+using Windows.UI;
 
 namespace ClevoOpenControl.Controls;
 
 /// <summary>Presentation only. A mode read must never look like a user request.</summary>
 public partial class TrayMenuContent : UserControl
 {
-    private sealed record Row(string Text, Symbol Icon, PowerMode? Mode = null, bool Selected = false);
+    private sealed record Row(string Text, string Glyph, PowerMode? Mode = null, bool Selected = false);
 
     public event EventHandler<PowerMode>? PowerModeRequested;
     public event EventHandler? ShowRequested;
@@ -24,28 +28,30 @@ public partial class TrayMenuContent : UserControl
         HeaderTitle.Text = loc["App.Name"];
         HeaderVersion.Text = version;
         HeaderModel.Text = string.IsNullOrWhiteSpace(model) ? loc["Common.Dash"] : model;
-        HeaderModel.ToolTip = HeaderModel.Text;
-        ShowRow.Content = new Row(loc["Tray.Show"], Symbol.Window20);
-        ExitRow.Content = new Row(loc["Tray.Exit"], Symbol.ArrowExit20);
+        ToolTipService.SetToolTip(HeaderModel, HeaderModel.Text);
+        ShowRow.Content = BuildRowContent(new Row(loc["Tray.Show"], "\uE7C4"));
+        ExitRow.Content = BuildRowContent(new Row(loc["Tray.Exit"], "\uE7B1"));
 
         AutomationProperties.SetName(ModePanel, loc["Tray.SwitchMode"]);
         ModePanel.Children.Clear();
         foreach (var mode in modes.Distinct())
         {
-            Symbol? icon = mode switch
+            string? glyph = mode switch
             {
-                PowerMode.Quiet => Symbol.WeatherMoon20,
-                PowerMode.Performance => Symbol.Gauge20,
-                PowerMode.Entertainment => Symbol.Games20,
-                PowerMode.PowerSaving => Symbol.LeafOne20,
+                PowerMode.Quiet => "\uE708",
+                PowerMode.Performance => "\uE9D2",
+                PowerMode.Entertainment => "\uE7FC",
+                PowerMode.PowerSaving => "\uE8BE",
                 _ => null,
             };
-            if (icon is null) continue;
-            var button = new Button
+            if (glyph is null) continue;
+            var button = new AppButton
             {
-                Style = (Style)FindResource("TrayAction"),
-                Content = new Row(loc[$"Mode.{mode}"], icon.Value, mode),
+                Style = Resources.TryGetValue("TrayAction", out var style) ? style as Style : null,
+                Content = BuildRowContent(new Row(loc[$"Mode.{mode}"], glyph, mode)),
+                Tag = mode,
             };
+            ToolTipService.SetToolTip(button, loc[$"Mode.{mode}"]);
             button.Click += Mode_Click;
             ModePanel.Children.Add(button);
         }
@@ -54,35 +60,78 @@ public partial class TrayMenuContent : UserControl
 
     public void SetCurrentMode(PowerMode? current, ILocalizationService loc)
     {
-        foreach (Button button in ModePanel.Children)
+        foreach (var child in ModePanel.Children)
         {
-            var row = (Row)button.Content;
-            bool selected = row.Mode == current;
-            if (row.Selected == selected) continue;
-            button.Content = row with { Selected = selected };
+            if (child is not AppButton button || button.Content is not Grid grid) continue;
+            PowerMode? mode = button.Tag as PowerMode?;
+            bool selected = mode == current;
+            var tick = grid.Children.OfType<FontIcon>().LastOrDefault();
+            if (tick is not null) tick.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetItemStatus(button, selected ? loc["Tray.CurrentMode"] : string.Empty);
         }
     }
 
+    private UIElement BuildRowContent(Row row)
+    {
+        var grid = new Grid { DataContext = row };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18, GridUnitType.Pixel) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18, GridUnitType.Pixel) });
+
+        var glyph = new FontIcon
+        {
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            Glyph = row.Glyph,
+            FontSize = 16,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var text = new TextBlock
+        {
+            Text = row.Text,
+            Margin = new Thickness(10, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(text, 1);
+        var tick = new FontIcon
+        {
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            Glyph = "\uE73E",
+            FontSize = 15,
+            Foreground = ThemeResources.Brush(this, "AccentTextFillColorPrimaryBrush", Color.FromArgb(255, 0x60, 0xCD, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = row.Selected ? Visibility.Visible : Visibility.Collapsed,
+        };
+        Grid.SetColumn(tick, 2);
+        grid.Children.Add(glyph);
+        grid.Children.Add(text);
+        grid.Children.Add(tick);
+        return grid;
+    }
+
     private void Mode_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Content: Row { Mode: PowerMode mode } })
-            PowerModeRequested?.Invoke(this, mode);
+        if (sender is AppButton button)
+        {
+            PowerMode? mode = button.Tag as PowerMode?;
+            if (mode is null && button.Content is Grid grid && grid.DataContext is Row row) mode = row.Mode;
+            if (mode is PowerMode selected) PowerModeRequested?.Invoke(this, selected);
+        }
     }
 
     private void ShowRow_Click(object sender, RoutedEventArgs e) => ShowRequested?.Invoke(this, EventArgs.Empty);
     private void ExitRow_Click(object sender, RoutedEventArgs e) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
-    public Button? NavigationTarget(Key key, IInputElement? focused)
+    public AppButton? NavigationTarget(VirtualKey key, object? focused)
     {
-        if (key is not (Key.Up or Key.Down or Key.Home or Key.End)) return null;
-        var actions = ModePanel.Children.Cast<Button>().Append(ShowRow).Append(ExitRow).ToList();
-        int index = focused is Button button ? actions.IndexOf(button) : -1;
+        if (key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End)) return null;
+        var actions = ModePanel.Children.OfType<AppButton>().Append(ShowRow).Append(ExitRow).ToList();
+        int index = focused is AppButton button ? actions.IndexOf(button) : -1;
         return key switch
         {
-            Key.Home => actions[0],
-            Key.End => actions[^1],
-            Key.Up => index <= 0 ? actions[^1] : actions[index - 1],
+            VirtualKey.Home => actions[0],
+            VirtualKey.End => actions[^1],
+            VirtualKey.Up => index <= 0 ? actions[^1] : actions[index - 1],
             _ => actions[(index + 1) % actions.Count],
         };
     }

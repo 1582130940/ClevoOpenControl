@@ -66,24 +66,24 @@ internal static class SoftwareFanTests
         Check(FanDutyFeedback.Matches(9, [30, 70], sparse) && !FanDutyFeedback.Matches(3, [30, 70], sparse) &&
             !FanDutyFeedback.Matches(9, [30], sparse) && !FanDutyFeedback.Matches(9, [30, 70, 80], sparse),
             "The physical mask and duty array must agree exactly");
-        Check(AppServices.FanSelectionPending(power, FanMode.Max, true, false) &&
-            !AppServices.FanSelectionPending(power, FanMode.Max, false, false) &&
-            AppServices.FanSelectionPending(power, FanMode.Custom, true, true) &&
-            AppServices.FanSelectionPending(power, FanMode.Auto, true, false) &&
-            !AppServices.FanSelectionPending(power, FanMode.Auto, true, true),
+        Check(FanModeRules.SelectionPending(power, FanMode.Max, true, false, false, null) &&
+            !FanModeRules.SelectionPending(power, FanMode.Max, false, false, false, null) &&
+            FanModeRules.SelectionPending(power, FanMode.Custom, true, true, false, null) &&
+            FanModeRules.SelectionPending(power, FanMode.Auto, true, false, false, null) &&
+            !FanModeRules.SelectionPending(power, FanMode.Auto, true, true, false, null),
             "A cached choice was not selectable again, or a successful handback required another click");
         static bool NeverActivate(bool _) => throw new Exception("Stale or disabled control started a schedule");
         int checks = 0;
-        Check(AppServices.ApplyCustomOutput(true, true, true, () => true, NoWrite, fallback => fallback) == FanModeResult.SoftwareControl &&
-            AppServices.ApplyCustomOutput(true, true, false, () => true, NoWrite, NeverActivate) == FanModeResult.Unconfirmed &&
-            AppServices.ApplyCustomOutput(true, true, true, () => true, NoWrite, _ => false) == FanModeResult.ActivationFailed &&
-            AppServices.ApplyCustomOutput(true, true, true, () => ++checks == 1, NoWrite, NeverActivate) == FanModeResult.ProfileChanged,
+        Check(FanModeRules.ApplyCustomOutput(true, true, true, () => true, NoWrite, fallback => fallback) == FanModeResult.SoftwareControl &&
+            FanModeRules.ApplyCustomOutput(true, true, false, () => true, NoWrite, NeverActivate) == FanModeResult.Unconfirmed &&
+            FanModeRules.ApplyCustomOutput(true, true, true, () => true, NoWrite, _ => false) == FanModeResult.ActivationFailed &&
+            FanModeRules.ApplyCustomOutput(true, true, true, () => ++checks == 1, NoWrite, NeverActivate) == FanModeResult.ProfileChanged,
             "The zero-report path wrote a table, ignored a profile change or lost the first duty result");
         checks = 0;
-        Check(AppServices.ApplyCustomOutput(false, true, true, () => true, () => false, NeverActivate) == FanModeResult.CurveFailed &&
-            AppServices.ApplyCustomOutput(false, true, true, () => ++checks == 1, () => true, NeverActivate) == FanModeResult.ProfileChanged &&
-            AppServices.ApplyCustomOutput(false, true, true, () => true, () => true, fallback => !fallback) == FanModeResult.Applied &&
-            AppServices.ApplyCustomOutput(false, false, true, () => true, NoWrite, fallback => !fallback) == FanModeResult.Applied,
+        Check(FanModeRules.ApplyCustomOutput(false, true, true, () => true, () => false, NeverActivate) == FanModeResult.CurveFailed &&
+            FanModeRules.ApplyCustomOutput(false, true, true, () => ++checks == 1, () => true, NeverActivate) == FanModeResult.ProfileChanged &&
+            FanModeRules.ApplyCustomOutput(false, true, true, () => true, () => true, fallback => !fallback) == FanModeResult.Applied &&
+            FanModeRules.ApplyCustomOutput(false, false, true, () => true, NoWrite, fallback => !fallback) == FanModeResult.Applied,
             "A confirmed EC mode bypassed curve verification or lost software-only support");
         Check(DchuProtocol.LoadedPath is null, "Fan tests opened a hardware transport");
     }

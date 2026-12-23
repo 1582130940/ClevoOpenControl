@@ -1,16 +1,18 @@
-using System.Windows;
+using Microsoft.UI.Xaml;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
-using FluentWindow = Wpf.Ui.Controls.FluentWindow;
-
 namespace ClevoOpenControl.Views;
 
-public partial class DonationWindow : FluentWindow
+public partial class DonationWindow : Window, IDialogResult
 {
+    public bool? DialogResult { get; set; }
+
     public DonationWindow()
     {
         InitializeComponent();
+        WindowHelper.Configure(this, 437, 520, 0, 0,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true);
         var loc = AppServices.Loc;
         Title = DialogTitleBar.Title = loc["About.DonationTitle"];
         DonationText.Text = loc["About.DonationText"];
@@ -21,8 +23,7 @@ public partial class DonationWindow : FluentWindow
     public void ShowForOwner(Window? owner)
     {
         DialogPlacement.Prepare(this, owner);
-        Show();
-        Activate();
+        WindowHelper.Show(this);
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

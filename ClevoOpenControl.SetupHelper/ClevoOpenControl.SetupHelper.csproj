@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>ClevoOpenControl.SetupHelper</RootNamespace>
     <AssemblyName>ClevoOpenControl.SetupHelper</AssemblyName>
@@ -14,12 +19,19 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="11.0.1" />
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <ProjectReference Include="..\ClevoOpenControl.UI\ClevoOpenControl.UI.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="..\ClevoOpenControl\Assets\app.ico" Link="Assets\app.ico" />
+    <Page Remove="SetupApp.xaml" />
+    <ApplicationDefinition Include="SetupApp.xaml" />
+    <Page Include="..\ClevoOpenControl.UI\Themes\SharedResources.xaml" Link="Themes\SharedResources.xaml" />
+    <Page Include="..\ClevoOpenControl.UI\Themes\AppResources.xaml" Link="Themes\AppResources.xaml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\ClevoOpenControl\Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\ClevoOpenControl\Assets\Lang\*.json" Link="Assets\Lang\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="..\scripts\winui-publish.targets" />
 </Project>

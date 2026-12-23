@@ -1,21 +1,9 @@
-<ui:FluentWindow x:Class="ClevoOpenControl.Views.SystemInfoWindow"
-                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-                 xmlns:controls="clr-namespace:ClevoOpenControl.Controls;assembly=ClevoOpenControl.UI"
-                 Title="Clevo Open Control"
-                 Width="499" SizeToContent="Height"
-                 ResizeMode="NoResize"
-                 WindowStartupLocation="CenterScreen"
-                 ExtendsContentIntoTitleBar="True"
-                 WindowBackdropType="Mica"
-                 WindowCornerPreference="Round"
-                 FontFamily="{StaticResource AppFontFamily}"
-                 Background="{DynamicResource ApplicationBackgroundBrush}"
-                 TextOptions.TextFormattingMode="Display"
-                 TextOptions.TextRenderingMode="ClearType"
-                 UseLayoutRounding="True">
-    <Grid>
+<Window x:Class="ClevoOpenControl.Views.SystemInfoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ClevoOpenControl.Controls"
+        Title="Clevo Open Control">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -24,13 +12,13 @@
         <controls:DialogTitleBar x:Name="DialogTitleBar" Grid.Row="0" />
         <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="624"
-                          Focusable="False" FocusVisualStyle="{x:Null}">
-                <StackPanel x:Name="RowsPanel" Grid.IsSharedSizeScope="True" />
+                          IsTabStop="False">
+                <StackPanel x:Name="RowsPanel" />
             </ScrollViewer>
         </Border>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
-            <ui:Button x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" IsEnabled="False" />
-            <ui:Button x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
+            <controls:AppButton x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" IsEnabled="False" />
+            <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>
     </Grid>
-</ui:FluentWindow>
+</Window>
