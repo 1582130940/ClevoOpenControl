@@ -31,6 +31,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\ClevoOpenControl\Assets\app.ico" Link="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\ClevoOpenControl.UI\Assets\logo.png" Link="Assets\logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\ClevoOpenControl\Assets\Lang\*.json" Link="Assets\Lang\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="..\scripts\winui-publish.targets" />

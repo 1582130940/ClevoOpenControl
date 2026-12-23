@@ -41,6 +41,7 @@
     "desktopShortcut": "optionalOn",
     "startMenuShortcut": "on",
     "launchAfterInstall": "optionalOn",
+    "allowDowngrade": true,
     "minWindowsBuild": 17763,
     "restartManager": "off",
     "closeProcesses": [
@@ -64,7 +65,7 @@
         "download": {
           "url": "https://aka.ms/dotnet/11.0/dotnet-runtime-win-x64.exe",
           "size": 0,
-          "signer": ".NET"
+          "signer": "Microsoft Corporation"
         },
         "arguments": [
           "/install",

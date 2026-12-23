@@ -233,8 +233,9 @@ frequency; NPU sampling is independent of GPU sleep.
   locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power limits always use
   `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the GPU
   sensor enhancement option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
-  primary interface leaves empty (such as memory junction temperature). Power-limit editing
-  requires a writable range (`min < max`). App lists merge `nvidia-smi` with Windows GPU Engine counters;
+  primary interface leaves empty (such as memory junction temperature). The GPU power-limit card is shown only when the driver reports a
+  software-writable power-limit interface (NVML power management mode/limit query) and a writable range (`min < max`);
+  it is hidden when the interface is unsupported, the range is unavailable or the GPU is asleep. App lists merge `nvidia-smi` with Windows GPU Engine counters;
   display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
   paths first; a PATH fallback requires a valid Authenticode signature and NVIDIA metadata.
   NVIDIA Dynamic Boost is managed by the GPU driver/firmware and is not exposed as a separate
