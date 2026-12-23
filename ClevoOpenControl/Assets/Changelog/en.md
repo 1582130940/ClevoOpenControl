@@ -1,3 +1,7 @@
+## 0.0.5.28
+- Preserve battery health readings above 100% instead of clamping them to 100%.
+- Resume an active software fan curve automatically on launch, reboot and resume when the saved Custom profile and controller state still match.
+
 ## 0.0.5.27
 - Add keyboard focus visuals, accessible names and disabled-control tooltips across pages and dialogs.
 - Give first-run, hardware notice, color picker, changelog and setup helper dialogs predictable keyboard focus, default/cancel actions and localized validation.

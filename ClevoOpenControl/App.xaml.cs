@@ -831,11 +831,12 @@ public partial class App : Application
             }
             if (!hw.TryReadLiveFanMode(out var mode))
             {
-                // With no live bitmap, only a still-pending transfer from the previous
-                // controller may continue a running software curve. Never reset its mode.
+                // With no live bitmap, resume the saved software curve when the profile,
+                // active control and EC selection bytes still agree. This covers both an
+                // installer handoff and a normal launch or reboot without manual re-entry.
                 if (!sameHardware || !AppEnvironment.IsInstalledCopy || !hw.FanLayout.CanSchedule ||
                     !hw.TryGetPowerMode(out var current) || !hw.CanResumeSoftwareCurve(current)) return false;
-                return AppServices.FanController.TryContinueSoftwareCurve(current, FanHandoffService.HasPendingTransfer,
+                return AppServices.FanController.TryResumeSoftwareCurve(current,
                     () => AppServices.TryGetFanCurvesForMode(current, out var curves) ? curves : null) &&
                     hw.HasManualFanOverride && !hw.FanAutoRestorePending;
             }
@@ -937,8 +938,18 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(new Action(() => AppServices.Shell?.OnPowerModeChangedExternally(power)));
             }
         }
-        if (_exitRequested || !hw.Capabilities.HasFanControl || savedFan is not FanMode fan ||
-            !hw.TryReadLiveFanMode(out var currentFan)) return;
+        if (_exitRequested || !hw.Capabilities.HasFanControl) return;
+        if (!hw.TryReadLiveFanMode(out var currentFan))
+        {
+            // Controllers without a live mode bitmap drop the scheduler on suspend. Restore
+            // the configured software curve after resume when the saved state still matches.
+            if (hw.TryGetPowerMode(out var softwarePower) && hw.CanResumeSoftwareCurve(softwarePower) &&
+                AppServices.FanController is { } controller)
+                controller.TryResumeSoftwareCurve(softwarePower,
+                    () => AppServices.TryGetFanCurvesForMode(softwarePower, out var curves) ? curves : null);
+            return;
+        }
+        if (savedFan is not FanMode fan) return;
         if (fan == FanMode.Custom)
         {
             if (savedPower is not PowerMode profile || !AppServices.CanUseFanProfile(profile) ||

@@ -50,9 +50,6 @@ public static class FanHandoffService
     internal static bool Complete(Func<bool> takeOver) =>
         !AppEnvironment.IsSafeMode && Exclusive(() => Handoff.Complete(takeOver));
 
-    // Called inside Complete's cross-process gate, before it publishes confirmation.
-    internal static bool HasPendingTransfer() => !AppEnvironment.IsSafeMode && Handoff.HasPendingTransfer();
-
     internal static async System.Threading.Tasks.Task<bool> RecoverAsync(string[] args)
     {
         if (AppEnvironment.IsSafeMode || !TryTicket(string.Join(" ", args), out var ticket)) return false;

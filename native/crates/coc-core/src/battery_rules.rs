@@ -284,7 +284,8 @@ pub fn derive_battery(
         derived.has_current_mah = true;
     }
     if has_design_mwh && design_mwh > 0.0 && has_full_mwh && full_mwh > 0.0 {
-        derived.health_percent = (full_mwh / design_mwh * 100.0).clamp(0.0, 100.0);
+        // Some Clevo battery packs report a full-charge capacity above the design value.
+        derived.health_percent = (full_mwh / design_mwh * 100.0).max(0.0);
         derived.has_health = true;
     }
     if usable_voltage {
@@ -546,7 +547,7 @@ mod tests {
         assert!(!fallback.has_voltage);
         assert_eq!(fallback.status_code, BATTERY_STATUS_FULLY_CHARGED);
 
-        let capped = derive_battery(
+        let above_design = derive_battery(
             true, 50_000.0,
             true, 52_000.0,
             true, 10_000.0,
@@ -556,8 +557,8 @@ mod tests {
             false, true, false,
             1,
         );
-        assert_eq!(capped.health_percent, 100.0);
-        assert_eq!(capped.status_code, BATTERY_STATUS_DISCHARGING);
+        assert_eq!(above_design.health_percent, 104.0);
+        assert_eq!(above_design.status_code, BATTERY_STATUS_DISCHARGING);
         let on_ac = derive_battery(
             false, 0.0, false, 0.0, false, 0.0, false, 0.0, 0,
             70, false, false, true, 0,

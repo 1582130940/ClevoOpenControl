@@ -12,6 +12,7 @@ internal static class BatteryDataTests
         RejectUnrelatedRows();
         PreservePartialReadings();
         SeparateVoltageAndCapacitySources();
+        KeepHealthAboveDesign();
     }
 
     private static void PairByPackAndInstance()
@@ -102,5 +103,18 @@ internal static class BatteryDataTests
             [new Row { ["InstanceName"] = "X", ["DesignedCapacity"] = 60000 }], [], []);
         if (info == null || info.VoltageV != 10 || info.DesignCapacityWh != 60 || info.DesignCapacityMah != null)
             throw new Exception("Live voltage must never be used to infer the design mAh");
+    }
+
+    private static void KeepHealthAboveDesign()
+    {
+        var info = OsHardwareProvider.BuildBatteryDetails(
+            [new Row { ["DeviceID"] = "X", ["PNPDeviceID"] = "X", ["EstimatedChargeRemaining"] = 70, ["DesignVoltage"] = 12000 }],
+            [new Row { ["InstanceName"] = "X", ["PowerOnline"] = true }],
+            [new Row { ["InstanceName"] = "X", ["UniqueID"] = "X", ["DesignedCapacity"] = 95456 }],
+            [new Row { ["InstanceName"] = "X", ["FullChargedCapacity"] = 98618 }],
+            [new Row { ["InstanceName"] = "X", ["CycleCount"] = 10 }]);
+        if (info?.HealthPercent is not double health || Math.Abs(health - 103.3125) > 0.0001 ||
+            info.HealthState != BatteryHealthState.Healthy)
+            throw new Exception("A Clevo battery reporting more than its design capacity lost its true health percentage");
     }
 }
