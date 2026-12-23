@@ -121,7 +121,9 @@ interface details in the screenshots may predate the current release; the curren
   Turning on active control or fan offset switches to **Custom**. The active control switch shows whether the
   scheduler is running. Where the firmware consistently returns a zero mode bitmap, active control can
   run a software curve instead of writing the firmware table. **Software curve running** appears only after
-  duty feedback matches on every controlled fan. The curve is followed by RPM and duty for up to four fans, then the controls.
+  duty feedback matches on every controlled fan. After launch, reboot or resume, the saved active software curve
+  resumes automatically when the Custom profile and controller state still agree. The curve is followed by RPM
+  and duty for up to four fans, then the controls.
   A successful command is not a measured RPM. If release fails, check the fans and retry Auto in Cooling.
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
@@ -170,7 +172,7 @@ interface details in the screenshots may predate the current release; the curren
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
   from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. The OSD follows the
   active display work area and repositions after resolution or DPI changes. Every prompt has a centered icon badge.
-- **Battery** — battery gauge, capacity details, capped health percentage (maximum 100%), condition classification
+- **Battery** — battery gauge, capacity details, battery health percentage (values above 100% are preserved), condition classification
   (Healthy, Deteriorated or Replace from Control Center BatteryUtility thresholds), wear, cycle count, manufacture
   date, manufacturer, device name, serial number, unique ID and chemistry when reported by the battery firmware, charge
   and discharge power, voltage and trends. Charging protection uses FlexiCharger 30/31 or verified legacy 119/118.
@@ -209,8 +211,9 @@ interface details in the screenshots may predate the current release; the curren
 - **Updates and resume** — COC retains manual fan control across an update only after verifying a recovery task.
   If startup fails, the task tries to release control unless a later takeover succeeds, including a manual one.
   Only a fresh profile without an existing fan selection initializes **Automatic**. An upgrade or repair keeps
-  your fan selections and curves. A pending handoff can resume an active software curve after fresh checks.
-  On resume COC checks the live fan mode. The cached power profile alone cannot trigger a power-mode change.
+  your fan selections and curves. An active software curve resumes automatically on launch, reboot and resume
+  after the hardware and profile checks. On resume COC checks the live fan mode or resumes that software curve.
+  The cached power profile alone cannot trigger a power-mode change.
 - **Dashboard and telemetry** — only supported and readable metrics are shown; hidden rows take no space. When a
   hybrid GPU is in D3 sleep it is not woken to read sensors, and the GPU card shows "D3 sleep" until the system or an
   app wakes it normally. GPU switching requires a restart and asks for confirmation first. The internal-display card

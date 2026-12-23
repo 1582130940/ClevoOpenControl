@@ -1,3 +1,7 @@
+## 0.0.5.28
+- Preserve battery health readings above 100% instead of clamping them to 100%.
+- Resume an active software fan curve automatically on launch, reboot and resume when the saved Custom profile and controller state still match.
+
 ## 0.0.5.27
 - Improved keyboard focus visuals, accessibility labels, and disabled-control hints across pages and dialogs.
 - Importing fan curves now loads them into the editor for review before writing to hardware; exporting saves the currently displayed curve.

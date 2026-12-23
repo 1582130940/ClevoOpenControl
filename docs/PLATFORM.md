@@ -89,15 +89,20 @@ an explicit Custom request can start a software curve via the independent manual
 The request must succeed, repeated packets must identify the same physical channels, and
 both the selection and per-profile slot must match. Starting requires fresh temperatures
 and matching duty feedback for every channel. No firmware table is written. A mode or
-layout change, suspend, or loss of control invalidates the session. Startup cannot recreate
-it from saved values. The software offset is added once to the target, capped at 100%.
+layout change, suspend, or loss of control invalidates the session. A saved active software
+curve is resumed automatically on launch, after a reboot and on resume only when the
+active-control preference, saved Custom mode, zero bitmap, matching selection and per-profile
+slot, valid curves and absence of Noiseless/Turbo all still agree; it always sends a fresh
+command and repeats the temperature and duty checks. The software offset is added once to the
+target, capped at 100%.
 
 Only a new profile without an existing fan selection initializes Auto, after consent and
-capability checks. Updates and repairs do not select a mode or clear enhancements. On a
-zero-bitmap controller, continuing active cooling requires a pending, verified recovery task
-for this installation and user, the same hardware and power profile, matching Custom slots,
-a fresh command and the usual per-channel temperature and duty checks. No saved setting alone
-authorizes a takeover. A successful release and Auto request with a valid zero bitmap are
+capability checks. Updates and repairs do not select a mode or clear enhancements. During an
+installer handoff, continuing active cooling additionally requires a pending, verified
+recovery task for this installation and user. In every case the same hardware and power
+profile, matching Custom slots, a fresh command and the usual per-channel temperature and
+duty checks apply. No saved setting alone authorizes a takeover without matching hardware
+state and feedback. A successful release and Auto request with a valid zero bitmap are
 reported separately from live mode confirmation.
 
 Max can fall back to a full-duty request. A partial transfer or persistent mismatch triggers
