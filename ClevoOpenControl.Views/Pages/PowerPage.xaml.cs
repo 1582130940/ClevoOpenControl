@@ -3,10 +3,10 @@
 
 using System.ComponentModel;
 using System.Globalization;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Threading;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -17,9 +17,12 @@ namespace ClevoOpenControl.Views;
 public partial class PowerPage : UserControl
 {
     private readonly DispatcherTimer _livePowerTimer;
+    private readonly HashSet<TextBox> _focusedInputs = new();
     private int _generation;
     private bool _writing;
+    private bool _policiesBusy;
     private bool _trendRangeInitializing;
+    private bool _syncingToggles;
     private int _liveRequest;
     private bool _liveBusy;
     private DchuPowerProfile? _profile;
@@ -42,14 +45,15 @@ public partial class PowerPage : UserControl
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, AppServices.Loc);
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
-        PowerTrendToggle.IsChecked = AppServices.Settings.Current.ShowPowerTrend;
-        PowerTrendBody.Visibility = VisibleIf(PowerTrendToggle.IsChecked == true);
+        SetToggle(PowerTrendToggle, AppServices.Settings.Current.ShowPowerTrend);
+        PowerTrendBody.Visibility = VisibleIf(PowerTrendToggle.IsOn);
         ConfigurePowerTrendChart();
         PowerTrendChart.ZoomChanged += (_, _) => PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;
         _livePowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _livePowerTimer.Tick += (_, _) =>
         {
-            if (!_liveBusy && IsVisible && Window.GetWindow(this) is { IsVisible: true, WindowState: not WindowState.Minimized })
+            if (!_liveBusy && IsLoaded && Visibility == Visibility.Visible &&
+                WindowHelper.FindWindow(this) is { Visible: true } window && !WindowHelper.IsMinimized(window))
                 _ = RefreshLivePowerAsync();
         };
         Loaded += (_, _) =>
@@ -71,10 +75,18 @@ public partial class PowerPage : UserControl
         };
     }
 
+    private void SetToggle(ToggleSwitch toggle, bool isOn)
+    {
+        bool previous = _syncingToggles;
+        _syncingToggles = true;
+        try { toggle.IsOn = isOn; }
+        finally { _syncingToggles = previous; }
+    }
+
     public void OnNavigatedTo()
     {
         if (IsLoaded) ReloadAll();
-        PageScroll.ScrollToTop();
+        PageScroll.ChangeView(null, 0d, null);
     }
 
     private static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
@@ -82,7 +94,7 @@ public partial class PowerPage : UserControl
 
     private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(ReloadAll); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(ReloadAll); return; }
         ReloadAll();
     }
 
@@ -119,7 +131,9 @@ public partial class PowerPage : UserControl
         if (_writing || !IsLoaded) return null;
         int generation = _generation;
         _writing = true;
-        PlGrid.IsEnabled = PowerTrendCard.IsEnabled = false;
+        PowerCardsHost.IsEnabled = false;
+        PowerTrendCardHost.IsEnabled = false;
+        PowerTrendCard.IsHitTestVisible = false;
         ResultBar.IsOpen = false;
         PowerWriteResult result;
         try { result = await Task.Run(write); }
@@ -132,7 +146,9 @@ public partial class PowerPage : UserControl
         finally
         {
             _writing = false;
-            PlGrid.IsEnabled = PowerTrendCard.IsEnabled = true;
+            PowerCardsHost.IsEnabled = true;
+            PowerTrendCardHost.IsEnabled = true;
+            PowerTrendCard.IsHitTestVisible = true;
         }
         if (!Current(generation))
         {
@@ -146,7 +162,7 @@ public partial class PowerPage : UserControl
             return result;
         }
         var loc = AppServices.Loc;
-        ResultBar.Severity = result.Success ? Wpf.Ui.Controls.InfoBarSeverity.Success : Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Severity = result.Success ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
         ResultBar.Title = result.Success ? loc["Settings.Saved"] : loc["Common.Failed"];
         ResultBar.Message = result.Success ? successMessage ?? title : string.Format(loc[result.Status switch
         {
@@ -156,7 +172,7 @@ public partial class PowerPage : UserControl
             _ => "Power.Write.Partial",
         }], WriteTarget(title, result.Target));
         ResultBar.IsOpen = true;
-        ResultBar.BringIntoView();
+        ResultBar.StartBringIntoView();
         return result;
     }
 
@@ -171,15 +187,19 @@ public partial class PowerPage : UserControl
         PowerTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
     }
 
-    private void PowerTrendResetButton_Click(object sender, RoutedEventArgs e) => PowerTrendChart.ResetZoom();
+    private void PowerTrendResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_writing) return;
+        PowerTrendChart.ResetZoom();
+    }
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdatePowerTrend); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(UpdatePowerTrend); return; }
         UpdatePowerTrend();
     }
 
-    private IReadOnlyList<TrendSeries> _powerSeries = [];
+    private TrendSeries[] _powerSeries = [];
 
     internal void ShowPowerChannels(HardwareCapabilities caps)
     {
@@ -199,7 +219,7 @@ public partial class PowerPage : UserControl
 
     private void UpdatePowerTrend()
     {
-        if (!IsLoaded || _powerSeries.Count == 0 || PowerTrendBody.Visibility != Visibility.Visible) return;
+        if (!IsLoaded || _powerSeries.Length == 0 || PowerTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
         PowerTrendChart.SetData(points, _powerSeries, range);
@@ -207,20 +227,21 @@ public partial class PowerPage : UserControl
 
     private void ShowPreferenceWarning(string detail)
     {
-        ResultBar.Severity = Wpf.Ui.Controls.InfoBarSeverity.Warning;
+        ResultBar.Severity = InfoBarSeverity.Warning;
         ResultBar.Title = AppServices.Loc["Common.PreferenceNotSaved"];
         ResultBar.Message = detail;
         ResultBar.IsOpen = true;
-        ResultBar.BringIntoView();
+        ResultBar.StartBringIntoView();
     }
 
     private void PowerTrendToggle_Click(object sender, RoutedEventArgs e)
     {
-        bool show = PowerTrendToggle.IsChecked == true;
+        if (_syncingToggles || _writing) return;
+        bool show = PowerTrendToggle.IsOn;
         if (!AppServices.Settings.Update(s => s.ShowPowerTrend = show))
         {
             show = AppServices.Settings.Current.ShowPowerTrend;
-            PowerTrendToggle.IsChecked = show;
+            SetToggle(PowerTrendToggle, show);
             ShowPreferenceWarning(PowerTrendTitle.Text);
         }
         PowerTrendBody.Visibility = VisibleIf(show);
@@ -229,7 +250,7 @@ public partial class PowerPage : UserControl
 
     private void TrendRangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_trendRangeInitializing || PowerTrendRangeCombo.SelectedItem is null) return;
+        if (_trendRangeInitializing || _writing || PowerTrendRangeCombo.SelectedItem is null) return;
         int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
         if (!AppServices.Settings.Update(s => s.TrendRangeMinutes = range))
         {
@@ -320,7 +341,8 @@ public partial class PowerPage : UserControl
             bool valid = watts is >= HardwareService.PowerLimitMinWatts and <= HardwareService.PowerLimitMaxWatts;
             hint.Text = valid ? $"{watts:0.##}" : loc["Common.Dash"];
             string source = firmware ? FwReportedSectionTitle.Text : LiveCurrentTitle.Text;
-            box.ToolTip = valid && box.Text.Length == 0 ? loc.Format("Power.PlHint", source, hint.Text) + "\n" + wattsTip : wattsTip;
+            ToolTipService.SetToolTip(box, valid && box.Text.Length == 0 ? loc.Format("Power.PlHint", source, hint.Text) + "\n" + wattsTip : wattsTip);
+            hint.Visibility = box.Text.Length == 0 && !_focusedInputs.Contains(box) ? Visibility.Visible : Visibility.Collapsed;
         }
         Hint(Pl1Hint, Pl1Box, _reportedPl1, _registerPl1);
         Hint(Pl2Hint, Pl2Box, _reportedPl2, _registerPl2);
@@ -330,8 +352,21 @@ public partial class PowerPage : UserControl
         int? time = saved ?? reportedTime ?? SupportedTime(_registerPl1Time);
         string timeSource = saved.HasValue ? DchuCurrentTitle.Text : reportedTime.HasValue ? FwReportedSectionTitle.Text : LiveCurrentTitle.Text;
         Pl1TimeHint.Text = time?.ToString(CultureInfo.InvariantCulture) ?? loc["Common.Dash"];
-        Pl1TimeBox.ToolTip = time.HasValue && Pl1TimeBox.Text.Length == 0
-            ? loc.Format("Power.PlTimeHint", timeSource, Pl1TimeHint.Text) + "\n" + PlTimeTip : PlTimeTip;
+        ToolTipService.SetToolTip(Pl1TimeBox, time.HasValue && Pl1TimeBox.Text.Length == 0
+            ? loc.Format("Power.PlTimeHint", timeSource, Pl1TimeHint.Text) + "\n" + PlTimeTip : PlTimeTip);
+        Pl1TimeHint.Visibility = Pl1TimeBox.Text.Length == 0 && !_focusedInputs.Contains(Pl1TimeBox) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void PlInput_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox box) _focusedInputs.Add(box);
+        UpdateLimitHints();
+    }
+
+    private void PlInput_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox box) _focusedInputs.Remove(box);
+        UpdateLimitHints();
     }
 
     private static bool ParseIndex(string text, out int value) =>
@@ -375,7 +410,7 @@ public partial class PowerPage : UserControl
     private void UpdatePlApplyState()
     {
         PlApplyButton.IsEnabled = TryPlInput(out _, out _, out _, out var error);
-        PlApplyButton.ToolTip = error;
+        ToolTipService.SetToolTip(PlApplyButton, error);
         if (PlErrorText is not null)
         {
             PlErrorText.Text = error ?? string.Empty;
@@ -388,6 +423,7 @@ public partial class PowerPage : UserControl
 
     private void PlRefreshButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_writing) return;
         _ = RefreshProfileAsync(keepDraft: true);
         _ = RefreshLivePowerAsync();
     }
@@ -484,7 +520,11 @@ public partial class PowerPage : UserControl
         return source is null ? title : $"{title} · {AppServices.Loc[source == "AC" ? "PowerModeWindows.Ac" : "PowerModeWindows.Dc"]}";
     }
 
-    internal sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status);
+    public sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status)
+    {
+        public bool IsOn => Reading.Preset == true;
+        public string OffMark => Reading.Preset is null && Reading.Editable ? "—" : string.Empty;
+    }
 
     internal void ShowProcessorSwitches(ProcessorSwitchReading? state)
     {
@@ -496,7 +536,8 @@ public partial class PowerPage : UserControl
 
         _switches = state;
         PStateToggle.IsEnabled = state?.CanChangeDynamic == true;
-        PStateToggle.IsChecked = state?.DynamicPreset;
+        SetToggle(PStateToggle, state?.DynamicPreset == true);
+        PStateToggle.OffContent = state is { CanChangeDynamic: true, DynamicPreset: null } ? "—" : string.Empty;
         PStateStatus.Text = Status(state?.CanChangeDynamic == true, state?.DynamicMixed == true, state?.DynamicPreset,
             Range(state?.MinAc, state?.MaxAc), Range(state?.MinDc, state?.MaxDc));
         var classes = AppServices.Hardware.Capabilities.ProcessorClasses;
@@ -518,7 +559,9 @@ public partial class PowerPage : UserControl
         int generation = _generation;
         var hardware = AppServices.Hardware;
         var cap = hardware.Capabilities;
-        CpuFeatureCard.IsEnabled = WindowsFeaturesCard.IsEnabled = false;
+        _policiesBusy = true;
+        CpuFeatureCard.IsHitTestVisible = false;
+        WindowsFeaturesCard.IsHitTestVisible = false;
         _switches = null;
         _hags = null;
         try
@@ -533,7 +576,7 @@ public partial class PowerPage : UserControl
             });
             if (!Current(generation)) return;
             _hags = data.hags;
-            HagsToggle.IsChecked = _hags;
+            SetToggle(HagsToggle, _hags == true);
             HagsToggle.IsEnabled = _hags.HasValue;
             ShowProcessorSwitches(data.switches);
             bool parking = data.switches.Parking.Count > 0;
@@ -553,12 +596,17 @@ public partial class PowerPage : UserControl
             if (!Current(generation)) return;
             ShowPolicyEditors([], cap, null);
             ShowProcessorSwitches(null);
-            HagsToggle.IsChecked = null;
+            SetToggle(HagsToggle, false);
             HagsToggle.IsEnabled = false;
         }
         finally
         {
-            if (Current(generation)) CpuFeatureCard.IsEnabled = WindowsFeaturesCard.IsEnabled = true;
+            if (Current(generation))
+            {
+                _policiesBusy = false;
+                CpuFeatureCard.IsHitTestVisible = true;
+                WindowsFeaturesCard.IsHitTestVisible = true;
+            }
         }
     }
 
@@ -581,8 +629,8 @@ public partial class PowerPage : UserControl
                 singleClass: caps.ProcessorClasses.Count <= 1, hasBattery: caps.HasBattery);
         }).ToArray();
         foreach (var editor in _editors) editor.PropertyChanged += PolicyChanged;
-        EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp);
-        MaxFreqRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.MaxFrequency);
+        EppRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.Epp).ToArray();
+        MaxFreqRows.ItemsSource = _editors.Where(e => e.Reading.Kind == ProcessorPolicyKind.MaxFrequency).ToArray();
         MaxFreqDesc.Text = AppServices.Loc[policies.Any(row => row.Kind == ProcessorPolicyKind.MaxFrequency && row.Range?.AllowUnlimited == true)
             ? "Power.MaxFreqDesc" : "Power.MaxFreqRestricted"];
         UpdatePolicyButtons();
@@ -600,11 +648,16 @@ public partial class PowerPage : UserControl
         MaxFreqApplyButton.IsEnabled = ProcessorPolicyEditor.Changes(_editors, ProcessorPolicyKind.MaxFrequency).Length != 0;
     }
 
-    private void PolicyRefreshButton_Click(object sender, RoutedEventArgs e) => _ = RefreshPoliciesAsync();
+    private void PolicyRefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_writing || _policiesBusy) return;
+        _ = RefreshPoliciesAsync();
+    }
 
     private async void PolicyApply_Click(object sender, RoutedEventArgs e)
     {
-        bool epp = sender == EppApplyButton;
+        if (_policiesBusy) return;
+        bool epp = ReferenceEquals(sender, EppApplyButton);
         var changes = ProcessorPolicyEditor.Changes(_editors, epp ? ProcessorPolicyKind.Epp : ProcessorPolicyKind.MaxFrequency);
         if (changes.Length == 0) return;
         string title = epp ? EppTitle.Text : MaxFreqTitle.Text;
@@ -612,14 +665,15 @@ public partial class PowerPage : UserControl
         if (result is not null) await RefreshPoliciesAsync(result.Value.Success ? changes : []);
     }
 
-    // Only Click requests a change. WPF can toggle null to false; for a mixed or
-    // custom baseline the first click selects On. Keep showing the verified state until re-read.
+    // Only a toggle request changes the preset. A mixed or custom baseline reads as Off
+    // in WinUI, so the first click still selects On. Keep showing the verified state until re-read.
     internal static bool NextProcessorPreset(bool? preset) => preset != true;
 
     private async void PStateToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_switches is not { CanChangeDynamic: true } expected) return;
-        PStateToggle.IsChecked = expected.DynamicPreset;
+        if (_syncingToggles || _policiesBusy || _switches is not { CanChangeDynamic: true } expected) return;
+        if (PStateToggle.IsOn == (expected.DynamicPreset == true)) return;
+        SetToggle(PStateToggle, expected.DynamicPreset == true);
         bool enabled = NextProcessorPreset(expected.DynamicPreset);
         if (await WriteAsync(() => AppServices.Hardware.ApplyPStates(enabled, expected), PStateTitle.Text) is not null)
             await RefreshPoliciesAsync([]);
@@ -627,9 +681,10 @@ public partial class PowerPage : UserControl
 
     private async void CoreUnparkToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Wpf.Ui.Controls.ToggleSwitch { DataContext: ParkingOption option } toggle) return;
+        if (_syncingToggles || _policiesBusy || sender is not ToggleSwitch { DataContext: ParkingOption option } toggle) return;
         var row = option.Reading;
-        toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, row.Preset);
+        if (toggle.IsOn == (row.Preset == true)) return;
+        SetToggle(toggle, row.Preset == true);
         if (_switches is not { } state || !row.Editable || !state.Parking.Contains(row)) return;
         bool enabled = NextProcessorPreset(row.Preset);
         if (await WriteAsync(() => AppServices.Hardware.ApplyCoreUnpark(enabled, state.Scheme, row),
@@ -639,9 +694,10 @@ public partial class PowerPage : UserControl
 
     private async void HagsToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_hags is not bool expected) return;
-        bool desired = HagsToggle.IsChecked == true;
-        HagsToggle.IsChecked = expected;
+        if (_syncingToggles || _policiesBusy || _hags is not bool expected) return;
+        bool desired = HagsToggle.IsOn;
+        if (desired == expected) return;
+        SetToggle(HagsToggle, expected);
         var result = await WriteAsync(() =>
         {
             if (!WindowsGraphicsSettingsService.TryReadHags(out var actual)) return new(PowerWriteStatus.NotWritten);
@@ -649,7 +705,11 @@ public partial class PowerPage : UserControl
             return new(WindowsGraphicsSettingsService.SetHags(desired) ? PowerWriteStatus.Verified : PowerWriteStatus.Partial);
         }, HagsLabel.Text, AppServices.Loc["Settings.Hags.Restart"]);
         if (result is null) return;
-        if (result.Value.Success) HagsToggle.IsChecked = _hags = desired;
+        if (result.Value.Success)
+        {
+            _hags = desired;
+            SetToggle(HagsToggle, desired);
+        }
         else await RefreshPoliciesAsync([]);
     }
 
@@ -659,7 +719,7 @@ public partial class PowerPage : UserControl
         var previous = (GpuPowerState)Interlocked.Exchange(ref _lastGpuPowerState, (int)snapshot.GpuPowerState);
         if (previous == snapshot.GpuPowerState) return;
         if (snapshot.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled or GpuPowerState.Active)
-            Dispatcher.BeginInvoke(() =>
+            UiThread.Post(() =>
             {
                 if (!IsLoaded || (int)snapshot.GpuPowerState != Volatile.Read(ref _lastGpuPowerState)) return;
                 if (snapshot.GpuPowerState != GpuPowerState.Active || _gpuInfo is null ||
@@ -667,7 +727,11 @@ public partial class PowerPage : UserControl
             });
     }
 
-    private void GpuRefreshButton_Click(object sender, RoutedEventArgs e) => _ = RefreshGpuAsync();
+    private void GpuRefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_writing) return;
+        _ = RefreshGpuAsync();
+    }
 
     private async Task RefreshGpuAsync()
     {
@@ -682,7 +746,8 @@ public partial class PowerPage : UserControl
             return;
         }
         GpuLimitCard.Visibility = Visibility.Visible;
-        GpuLimitCard.IsEnabled = false;
+        GpuLimitCard.IsHitTestVisible = false;
+        GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = GpuDefaultButton.IsEnabled = GpuApplyButton.IsEnabled = false;
         GpuPowerLimitInfo? found = null;
         try { found = await Task.Run(() => hardware.TryGetGpuPowerLimit(out var info) ? info : null); }
         catch (Exception ex) { AppEnvironment.Log("GPU limit read failed", ex); }
@@ -697,7 +762,7 @@ public partial class PowerPage : UserControl
 
     internal void ApplyGpuLimitInfo(GpuPowerLimitInfo? info)
     {
-        GpuLimitCard.IsEnabled = true;
+        GpuLimitCard.IsHitTestVisible = true;
         _gpuInfo = info;
         _updatingGpu = true;
         try
@@ -711,7 +776,9 @@ public partial class PowerPage : UserControl
             GpuRequestedLimitValue.Text = requested.HasValue ? FormatWatts(requested) : string.Empty;
             GpuCurrentLimitValue.Text = FormatWatts(info?.EnforcedW);
             GpuDefaultLimitValue.Text = FormatWatts(info?.DefaultW);
-            GpuLimitSlider.ToolTip = GpuLimitBox.ToolTip = info is null ? null : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
+            string? tip = info is null ? null : $"{info.MinW:0.##}–{info.MaxW:0.##} W";
+            ToolTipService.SetToolTip(GpuLimitSlider, tip);
+            ToolTipService.SetToolTip(GpuLimitBox, tip);
             if (info is null) { GpuLimitBox.Text = string.Empty; return; }
             GpuLimitSlider.Minimum = info.MinW;
             GpuLimitSlider.Maximum = info.MaxW;
@@ -743,7 +810,7 @@ public partial class PowerPage : UserControl
         finally { _updatingGpu = false; }
     }
 
-    private void GpuLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void GpuLimitSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!_updatingGpu && GpuLimitBox is not null) GpuLimitBox.Text = $"{e.NewValue:0.##}";
     }
@@ -760,6 +827,7 @@ public partial class PowerPage : UserControl
 
     private void GpuDefaultButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_writing) return;
         if (_gpuInfo is { } info) GpuLimitBox.Text = $"{info.DefaultW:0.##}";
     }
 
@@ -775,15 +843,15 @@ public partial class PowerPage : UserControl
         PlTitle.Text = loc["Power.Title"];
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
-        DchuCurrentTitle.ToolTip = loc[intel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"];
+        ToolTipService.SetToolTip(DchuCurrentTitle, loc[intel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"]);
         FwReportedSectionTitle.Text = loc["Power.FirmwareReported"];
-        FwReportedSectionTitle.ToolTip = loc["Power.FirmwareReportedTip"];
+        ToolTipService.SetToolTip(FwReportedSectionTitle, loc["Power.FirmwareReportedTip"]);
         LiveCurrentTitle.Text = loc[intel ? "Power.LiveCurrent" : "Power.LiveCurrent.Generic"];
-        LiveCurrentTitle.ToolTip = loc["Power.LiveCurrentTip"];
+        ToolTipService.SetToolTip(LiveCurrentTitle, loc["Power.LiveCurrentTip"]);
         LivePl4Label.Text = loc["Power.LivePl4"];
-        LivePl4Row.ToolTip = loc["Power.Pl4Tip"];
+        ToolTipService.SetToolTip(LivePl4Row, loc["Power.Pl4Tip"]);
         LivePl2TimeLabel.Text = loc["Power.LivePl2Time"];
-        LivePl2TimeRow.ToolTip = loc["Power.Pl2TimeFixedTip"];
+        ToolTipService.SetToolTip(LivePl2TimeRow, loc["Power.Pl2TimeFixedTip"]);
         PkgPowerLabel.Text = loc["Power.PkgPower"];
         LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
         GpuPowerLabel.Text = loc["Power.GpuPower"];

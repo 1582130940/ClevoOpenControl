@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Windows;
-using System.Windows.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Text;
+using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
@@ -42,7 +44,7 @@ public partial class MiscPage : UserControl
     {
         ReadFirmware();
         ApplyLanguage();
-        PageScroll.ScrollToTop();
+        PageScroll.ChangeView(null, 0, null);
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
@@ -74,22 +76,24 @@ public partial class MiscPage : UserControl
         var loc = AppServices.Loc;
         foreach (var (key, locKey) in Mapping)
         {
-            var row = new DockPanel
+            var row = new Grid
             {
                 Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var keyText = new TextBlock
             {
                 Text = key,
-                Style = (Style)FindResource("MetricValueStyle"),
+                Style = ThemeResources.Style("MetricValueStyle"),
                 FontWeight = FontWeights.Normal,
                 Margin = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Center,
             };
             var pill = new Border
             {
-                Style = (Style)FindResource("PillStyle"),
+                Style = ThemeResources.Style("PillStyle"),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Width = 44,
@@ -99,10 +103,11 @@ public partial class MiscPage : UserControl
             var text = new TextBlock
             {
                 Text = loc[locKey],
-                Style = (Style)FindResource("MetricLabelStyle"),
+                Style = ThemeResources.Style("MetricLabelStyle"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(8, 0, 0, 0),
             };
+            Grid.SetColumn(text, 1);
             row.Children.Add(pill);
             row.Children.Add(text);
             MappingPanel.Children.Add(row);

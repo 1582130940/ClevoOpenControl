@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Windows;
-using System.Windows.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
@@ -14,6 +14,7 @@ public partial class TemperaturePage : UserControl
     private TelemetrySnapshot _snapshot = new();
     private string _rowSignature = string.Empty;
     private bool _trendRangeInitializing;
+    private bool _trendToggleUpdating;
     private (bool Cpu, bool Gpu, bool CpuFan, bool GpuFan)? _trendChannels;
     private readonly List<TrendSeries> _trendSeries = [];
     private int _corePairs = 2;
@@ -29,8 +30,10 @@ public partial class TemperaturePage : UserControl
         TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, AppServices.Loc);
         TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
         _trendRangeInitializing = false;
-        TemperatureTrendToggle.IsChecked = AppServices.Settings.Current.ShowTemperatureTrend;
-        TemperatureTrendBody.Visibility = TemperatureTrendToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        _trendToggleUpdating = true;
+        try { TemperatureTrendToggle.IsOn = AppServices.Settings.Current.ShowTemperatureTrend; }
+        finally { _trendToggleUpdating = false; }
+        TemperatureTrendBody.Visibility = TemperatureTrendToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         ConfigureTrendChart();
         TemperatureTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
         TemperatureTrendChart.ZoomChanged += (_, _) => TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;
@@ -63,7 +66,7 @@ public partial class TemperaturePage : UserControl
 
     private void OnTrendsUpdated(object? sender, EventArgs e)
     {
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateTrend); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(UpdateTrend); return; }
         UpdateTrend();
     }
 
@@ -111,10 +114,13 @@ public partial class TemperaturePage : UserControl
 
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
     {
-        bool show = TemperatureTrendToggle.IsChecked == true;
+        if (_trendToggleUpdating) return;
+        bool show = TemperatureTrendToggle.IsOn;
         if (!AppServices.Settings.Update(s => s.ShowTemperatureTrend = show))
         {
-            TemperatureTrendToggle.IsChecked = AppServices.Settings.Current.ShowTemperatureTrend;
+            _trendToggleUpdating = true;
+            try { TemperatureTrendToggle.IsOn = AppServices.Settings.Current.ShowTemperatureTrend; }
+            finally { _trendToggleUpdating = false; }
             FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
             return;
         }
@@ -141,13 +147,13 @@ public partial class TemperaturePage : UserControl
     {
         ApplyLanguage();
         UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
-        PageScroll.ScrollToTop();
+        PageScroll.ChangeView(null, 0, null);
     }
 
     public void UpdateTelemetry(TelemetrySnapshot? snapshot)
     {
         if (snapshot is null) return;
-        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => UpdateTelemetry(snapshot)); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(() => UpdateTelemetry(snapshot)); return; }
         _snapshot = snapshot;
         string signature = BuildSignature(snapshot);
         if (!string.Equals(signature, _rowSignature, StringComparison.Ordinal))
@@ -218,10 +224,10 @@ public partial class TemperaturePage : UserControl
             var label = new TextBlock
             {
                 Text = string.Format(loc["Temperature.Core"], i + 1),
-                Style = (Style)FindResource("MetricLabelStyle"),
+                Style = ThemeResources.Style("MetricLabelStyle"),
                 TextWrapping = TextWrapping.Wrap,
             };
-            var value = new TextBlock { Style = (Style)FindResource("MetricValueStyle") };
+            var value = new TextBlock { Style = ThemeResources.Style("MetricValueStyle") };
             Grid.SetRow(label, row);
             Grid.SetColumn(label, col);
             Grid.SetRow(value, row);
@@ -276,13 +282,13 @@ public partial class TemperaturePage : UserControl
         var labelBlock = new TextBlock
         {
             Text = label,
-            Style = (Style)FindResource("MetricLabelStyle"),
+            Style = ThemeResources.Style("MetricLabelStyle"),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            ToolTip = label,
         };
+        ToolTipService.SetToolTip(labelBlock, label);
         var value = new TextBlock
         {
-            Style = (Style)FindResource("MetricValueStyle"),
+            Style = ThemeResources.Style("MetricValueStyle"),
             Margin = new Thickness(8, 0, 0, 0),
         };
         Grid.SetColumn(value, 1);
@@ -381,7 +387,7 @@ public partial class TemperaturePage : UserControl
             gpu = gpu.Length == 0 ? state : $"{gpu} · {state}";
         }
         ShowModel(GpuNameText, hasGpu ? gpu : string.Empty);
-        GpuNameText.ToolTip = paused && s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null;
+        ToolTipService.SetToolTip(GpuNameText, paused && s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null);
     }
 
     private static string FormatTemp(double? temp, LocalizationService loc)

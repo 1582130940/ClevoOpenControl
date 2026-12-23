@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Globalization;
-using System.Windows.Controls;
-using System.Windows.Media;
+using Microsoft.UI.Xaml.Controls;
+using Windows.UI;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
 
@@ -13,12 +13,12 @@ namespace ClevoOpenControl.Views;
 public static class TrendUi
 {
     public static readonly int[] RangeMinutes = [15, 60, 180];
-    public static readonly Color CpuColor = Color.FromRgb(0x2B, 0x7F, 0xFF);
-    public static readonly Color GpuColor = Color.FromRgb(0xF9, 0x73, 0x16);
-    public static readonly Color FanColor = Color.FromRgb(0x10, 0xB9, 0x81);
-    public static readonly Color Fan2Color = Color.FromRgb(0x06, 0xB6, 0xD4);
-    public static readonly Color PowerCpuColor = Color.FromRgb(0x8B, 0x5C, 0xF6);
-    public static readonly Color PowerGpuColor = Color.FromRgb(0xEC, 0x48, 0x99);
+    public static readonly Color CpuColor = Color.FromArgb(255, 0x2B, 0x7F, 0xFF);
+    public static readonly Color GpuColor = Color.FromArgb(255, 0xF9, 0x73, 0x16);
+    public static readonly Color FanColor = Color.FromArgb(255, 0x10, 0xB9, 0x81);
+    public static readonly Color Fan2Color = Color.FromArgb(255, 0x06, 0xB6, 0xD4);
+    public static readonly Color PowerCpuColor = Color.FromArgb(255, 0x8B, 0x5C, 0xF6);
+    public static readonly Color PowerGpuColor = Color.FromArgb(255, 0xEC, 0x48, 0x99);
 
     public static void InitializeRangeCombo(ComboBox combo)
     {
@@ -60,7 +60,7 @@ public static class TrendUi
     private static string FormatWatt(double v) => v.ToString("0.#", CultureInfo.CurrentCulture) + " W";
     private static string FormatPercent(double v) => v.ToString("0.#", CultureInfo.CurrentCulture) + "%";
 
-    public static IReadOnlyList<TrendSeries> PowerSeries(LocalizationService loc) =>
+    public static TrendSeries[] PowerSeries(LocalizationService loc) =>
     [
         new TrendSeries
         {
@@ -78,7 +78,7 @@ public static class TrendUi
         },
     ];
 
-    public static IReadOnlyList<TrendSeries> TemperatureSeries(LocalizationService loc) =>
+    public static TrendSeries[] TemperatureSeries(LocalizationService loc) =>
     [
         new TrendSeries
         {
@@ -112,7 +112,7 @@ public static class TrendUi
         },
     ];
 
-    public static IReadOnlyList<TrendSeries> BatterySeries(LocalizationService loc) =>
+    public static TrendSeries[] BatterySeries(LocalizationService loc) =>
     [
         new TrendSeries
         {

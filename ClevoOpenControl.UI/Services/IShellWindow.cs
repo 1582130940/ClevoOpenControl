@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Windows;
+using Microsoft.UI.Xaml;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services;
