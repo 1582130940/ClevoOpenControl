@@ -58,11 +58,11 @@
   "requirements": {
     "dotNet": [
       {
-        "runtime": "desktop",
+        "runtime": "core",
         "version": "11.0.0",
         "rollForward": "minor",
         "download": {
-          "url": "https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe",
+          "url": "https://aka.ms/dotnet/11.0/dotnet-runtime-win-x64.exe",
           "size": 0,
           "signer": ".NET"
         },

@@ -1,0 +1,18 @@
+<Project>
+  <!--
+    The WinUI XAML compiler writes .xbf files and the application .pri into the build output,
+    but the .NET SDK publish pipeline does not collect them for unpackaged WinUI apps.
+    Add the generated files as publish content so `dotnet publish` produces a runnable folder.
+  -->
+  <Target Name="AddWinUIXamlToPublish" AfterTargets="Build"
+          Condition="'$(UseWinUI)' == 'true' and '$(OutputType)' == 'WinExe'">
+    <ItemGroup>
+      <_WinUIXamlPublish Include="$(TargetDir)**\*.xbf" />
+      <_WinUIXamlPublish Include="$(TargetDir)$(AssemblyName).pri" />
+      <ContentWithTargetPath Include="@(_WinUIXamlPublish)">
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>
