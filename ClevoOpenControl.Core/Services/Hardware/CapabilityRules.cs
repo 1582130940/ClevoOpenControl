@@ -11,8 +11,17 @@ internal static class CapabilityRules
         return count is >= 1 and <= 4 ? (1 << count) - 1 : 0;
     }
 
-    internal static KeyboardBackend Keyboard(int type, bool dchu, bool packages, bool perKeyHid) =>
-        !dchu ? KeyboardBackend.None : type switch
+    internal static KeyboardBackend Keyboard(int type, bool dchu, bool packages, bool perKeyHid, bool legacyWmi = false)
+    {
+        if (legacyWmi && !dchu)
+            return type switch
+            {
+                1 => KeyboardBackend.WhiteOnly,
+                6 or 22 or 38 => KeyboardBackend.LegacySingleZone,
+                2 => KeyboardBackend.LegacyMultiZone,
+                _ => KeyboardBackend.None,
+            };
+        return !dchu ? KeyboardBackend.None : type switch
         {
             1 => KeyboardBackend.WhiteOnly,
             6 or 22 or 38 => KeyboardBackend.LegacySingleZone,
@@ -21,6 +30,7 @@ internal static class CapabilityRules
             3 or 19 or 35 or 51 or 243 when perKeyHid => KeyboardBackend.PerKey,
             _ => KeyboardBackend.None,
         };
+    }
 
     internal static int BrightnessSteps(KeyboardBackend backend, uint flags) =>
         backend == KeyboardBackend.WhiteOnly ? ((flags & 0x4000) != 0 ? 5 : 2) : 4;

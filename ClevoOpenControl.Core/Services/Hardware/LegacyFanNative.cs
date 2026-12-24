@@ -15,6 +15,7 @@ internal static class LegacyFanNative
     internal const int PointCount = 4;
     internal const int ReadMinLength = 0x28;
     internal const int PayloadLength = 256;
+    internal const int WmiPayloadLength = 255;
 
     static LegacyFanNative()
     {
@@ -71,6 +72,54 @@ internal static class LegacyFanNative
             int dd = Math.Max(0, payload[pos + 3] - payload[pos + 1]);
             ushort slope = (ushort)((dd * 16 + dt / 2) / dt);
             BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(16 + fan * 6), slope);
+        }
+
+        /// <summary>
+        /// Builds the 255-byte CLEVO_GET PackageWriteEC payload used by Control Center 2.0:
+        /// middle points at [2..13] and all three big-endian slopes at [14..31].
+        /// </summary>
+        internal bool TryBuildWmiPayload(out byte[] payload)
+        {
+            payload = new byte[WmiPayloadLength];
+            for (int fan = 0; fan < ChannelCount; fan++)
+            {
+                if (!Present[fan]) continue;
+                int t2 = Temperatures[fan, 1], t3 = Temperatures[fan, 2];
+                if (t2 < 0 || t3 <= t2 || t3 > FanCurve.MaxTemperatureC) return false;
+                int pos = 2 + fan * 4;
+                payload[pos] = (byte)t2;
+                payload[pos + 1] = (byte)DutiesRaw[fan, 1];
+                payload[pos + 2] = (byte)t3;
+                payload[pos + 3] = (byte)DutiesRaw[fan, 2];
+                WriteWmiSlopes(payload, fan);
+            }
+            return true;
+        }
+
+        internal void WriteWmiSlopes(byte[] payload, int fan)
+        {
+            int pos = 2 + fan * 4;
+            int t2 = payload[pos], raw2 = payload[pos + 1], t3 = payload[pos + 2], raw3 = payload[pos + 3];
+            int t1 = Temperatures[fan, 0], raw1 = DutiesRaw[fan, 0];
+            BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(14 + fan * 6),
+                LegacySlope(t1, raw1, t2, raw2));
+            BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(16 + fan * 6),
+                LegacySlope(t2, raw2, t3, raw3));
+            BinaryPrimitives.WriteUInt16BigEndian(payload.AsSpan(18 + fan * 6),
+                LegacySlope(t3, raw3, 100, 255));
+        }
+
+        // Matches Control Center 2.0: percent duties rounded to integers, then
+        // (D2 - D1) / (T2 - T1) * 2.55 * 16 rounded to a big-endian 16-bit slope.
+        private static ushort LegacySlope(int t1, int raw1, int t2, int raw2)
+        {
+            int dt = t2 - t1;
+            if (dt <= 0) return 0;
+            double d1 = Math.Round(raw1 / 255.0 * 100.0);
+            double d2 = Math.Round(raw2 / 255.0 * 100.0);
+            double value = Math.Round((d2 - d1) / dt * 2.55 * 16.0);
+            if (!double.IsFinite(value) || value <= 0) return 0;
+            return (ushort)Math.Min(value, ushort.MaxValue);
         }
 
         internal void PreserveRawDuties(byte[] payload, int fan, int duty2, int duty3)

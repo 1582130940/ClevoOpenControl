@@ -28,6 +28,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Feature | Dependency | When missing |
 |---|---|---|
 | Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | Present ACPI bridge(s) + `CCDCHUService` for CLV0002 + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
+| Legacy power modes, fan telemetry/modes, four-point fan curves, legacy RGB and white keyboard lighting | Pre-DCHU `CLEVO_GET` WMI (`root\WMI`, `ACPI\PNP0C14\0_0`) with the required methods; no AcpiBridge or DCHU needed | DCHU-only controls stay hidden; setup helper checks PawnIO and skips AcpiBridge/DCHU steps |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
 | NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry and power-limit probing/setting, `nvidia-smi.exe` for limit queries and fallback, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
@@ -42,9 +43,10 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Brightness | `WmiMonitorBrightness` (WDDM display driver) | Control hidden |
 | Fn hotkeys | ACPI bridge and DCHU. COC enumerates the event interface and checks registration before using it. | Falls back to `PowerBIOSServer_Out` notifications in `OutLog` when available |
 
-All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CLV0001`/`CLV0002`
-or PCI subsystem vendor `0x1558`) in addition to each feature's own capability bit. No
-Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or device paths are used.
+All DCHU/ACPI/WMI/EC write features require a Clevo platform signature (`ACPI\CLV0001`/`CLV0002`,
+PCI subsystem vendor `0x1558` or the Clevo `CLEVO_GET` WMI interface) in addition to each
+feature's own capability bit. No Tongfang, Uniwill, TUXEDO or other ODM-only command IDs or
+device paths are used.
 
 DCHU AppSettings is a driver cache, not live EC telemetry. COC prefers capability package 8;
 older firmware can use a valid page 7 cache as a compatibility hint. Page 1 selects the saved
@@ -52,8 +54,10 @@ power profile. Changing it checks the saved bytes at offsets 1 and 16 and sends 
 An accepted command is not a measurement. After resume, the cache alone cannot authorize
 reapplying a changed power mode; it must match a command accepted in this session.
 
-Buffer 13 byte 15 selects the keyboard type. Type 1 uses `0x27`/`0x3D` for brightness only.
-Legacy types 6/22/38 (one zone) and 2 (three zones) use command 103 with a Clevo WMI fallback.
+Buffer 13 byte 15 selects the keyboard type. Type 1 uses `0x27`/`0x3D` for brightness only;
+on legacy `CLEVO_GET` platforms the same type uses `GetWhiteLedKB`/`SetWhiteLedKB` (0–5).
+Legacy types 6/22/38 (one zone) and 2 (three zones) use command 103 with a Clevo WMI fallback
+(`SetKBLED` 103 when only `CLEVO_GET` is available).
 Types 7/23 require package 44 and use 4–6 zones. Per-key RGB and the light bar have separate
 HID checks. On RGB keyboards, a cached enable byte of 0 or 1 **and** a valid H:M:S duration
 of 5–43,200 seconds at linear offsets 548–551 are evidence of timer compatibility only.
@@ -81,7 +85,12 @@ writes and suspend/resume invalidate it. Curve and charge verification reads are
 
 COC checks fan slots separately from curve tables. Modern tables use package pairs 40/42
 (read) and 41/43 (write). Classic tables use commands 13/14; only the two middle points and
-the R2 slope are written. An incomplete table preserves saved curves and blocks edits and
+the R2 slope are written. On legacy `CLEVO_GET` platforms fan count, MAXQ support, keyboard type
+and the four-point curves come from `PackageReadEC` (13), live telemetry from `GetECLiveInfo`
+(12), and curves are written with `PackageWriteEC` (14) using the Control Center 2.0 middle
+points and all three slopes. Fan and power modes use `SystemControlFunction` (121) sub-commands
+1 and 25; this transport has no C1 software scheduler or live fan-mode readback, so active
+software control is disabled there. An incomplete table preserves saved curves and blocks edits and
 active control. It is not a software-only layout. With manual slots but no table protocol,
 software curves run only under active control in Custom mode. Firmware table writes always
 require live Custom mode on buffer 13 byte 14. Page 4 offset 5 alone cannot authorize control.

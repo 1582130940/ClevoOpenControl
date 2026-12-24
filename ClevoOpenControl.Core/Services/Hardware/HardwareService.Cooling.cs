@@ -17,10 +17,19 @@ public sealed partial class HardwareService
     internal Func<Func<bool>, bool>? ConfirmTakeover { get; set; }
     internal bool TakeControl(Func<bool> start) => ConfirmTakeover is { } confirm ? confirm(start) : start();
 
+    // Legacy CLEVO_GET has no power-mode readback; track commands accepted in this process.
+    private int _legacyPowerMode = (int)PowerMode.Entertainment;
+    private int _legacyFanMode;
+
     public bool TryGetPowerMode(out PowerMode mode)
     {
         if (AppEnvironment.IsSafeMode) { mode = _mockMode; return true; }
         mode = default;
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            mode = (PowerMode)Volatile.Read(ref _legacyPowerMode);
+            return true;
+        }
         if (!DchuProtocol.TryReadApp(1, 1, 1, out var data) || data[0] > 3) return false;
         mode = PowerModeExtensions.FromHardware(data[0]);
         return true;
@@ -40,6 +49,18 @@ public sealed partial class HardwareService
         {
             AppEnvironment.Log($"Power mode {mode}: not declared by the firmware capability mask");
             return false;
+        }
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            _softwareSession = null;
+            _fanHandback = null;
+            bool acceptedLegacy = ClevoWmiService.TrySetLegacyPowerMode(mode);
+            if (acceptedLegacy)
+            {
+                Volatile.Write(ref _legacyPowerMode, (int)mode);
+                Volatile.Write(ref _acceptedPowerMode, (int)mode);
+            }
+            return acceptedLegacy;
         }
         byte value = mode.ToHardware();
         uint payload = value;
@@ -126,7 +147,8 @@ public sealed partial class HardwareService
         if (result is not (FanModeResult.Applied or FanModeResult.Unconfirmed)) return result;
         if (!TryGetPowerMode(out var current) || current != powerMode || mask != FanLayout.ManualMask)
             result = FanModeResult.ProfileChanged;
-        else if (!AppEnvironment.IsSafeMode && !StoreFanByte(FanSlotAddress(powerMode), (byte)FanRulesNative.ModeSlotValue((int)fanMode)))
+        else if (!AppEnvironment.IsSafeMode && !Capabilities.HasLegacyClevoWmi &&
+                 !StoreFanByte(FanSlotAddress(powerMode), (byte)FanRulesNative.ModeSlotValue((int)fanMode)))
             result = FanModeResult.SlotNotSaved;
         else if (!_settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode)))
             result = FanModeResult.PreferenceNotSaved;
@@ -183,6 +205,11 @@ public sealed partial class HardwareService
     /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
     public bool TryReadLiveFanMode(out FanMode mode)
     {
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            mode = LegacyWmiRules.FromLegacyMode(Volatile.Read(ref _legacyFanMode)) ?? FanMode.Auto;
+            return true;
+        }
         var live = ReadFanModeBitmap(out _, out _);
         mode = live.GetValueOrDefault();
         return live.HasValue;
@@ -284,6 +311,11 @@ public sealed partial class HardwareService
             savedOnly = _fullDutyUnverified;
             return true;
         }
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            mode = LegacyWmiRules.FromLegacyMode(Volatile.Read(ref _legacyFanMode)) ?? FanMode.Auto;
+            return true;
+        }
         var receipt = _fanHandback;
         var live = ReadFanModeBitmap(out _, out bool zeroReport);
         mode = live.GetValueOrDefault();
@@ -333,6 +365,22 @@ public sealed partial class HardwareService
         {
             AppEnvironment.Log("Fan mode Custom rejected: Turbo Fan is enabled");
             return FanModeResult.Rejected;
+        }
+
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            if (mode == FanMode.Custom && !Capabilities.HasLegacyFanTable)
+                return FanModeResult.Rejected;
+            _softwareSession = null;
+            _fanHandback = null;
+            int legacyValue = LegacyWmiRules.ToLegacyMode(mode);
+            if (legacyValue < 0 || !ClevoWmiService.TrySetLegacyFanMode(mode))
+            {
+                AppEnvironment.Log($"Legacy fan mode {mode}: CLEVO_GET SystemControlFunction failed");
+                return FanModeResult.Rejected;
+            }
+            Volatile.Write(ref _legacyFanMode, legacyValue);
+            return FanModeResult.Applied;
         }
 
         // Hand the channels back to firmware before changing the EC mode. This clears stale
@@ -478,6 +526,7 @@ public sealed partial class HardwareService
     private bool ApplyManualFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        if (Capabilities.HasLegacyClevoWmi) return false;
         int mask = FanLayout.ManualMask;
         if (mask == 0 || duties is null || duties.Count == 0 || FanAutoRestorePending) return false;
         if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
@@ -513,6 +562,26 @@ public sealed partial class HardwareService
         _softwareSession = null;
         _fanHandback = null;
         if (invalidateScheduler) _fanControlGeneration++;
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            bool sent = ClevoWmiService.TrySetLegacyFanMode(FanMode.Auto);
+            if (sent)
+            {
+                Volatile.Write(ref _legacyFanMode, 0);
+                _forcedFanMode = -1;
+                _fullDutyUnverified = false;
+                _manualFanMask = 0;
+                _manualFanOverride = false;
+                _manualFanOverrideFromCustom = false;
+                SetRestorePending(false);
+            }
+            else
+            {
+                SetRestorePending(true);
+                AppEnvironment.Log("Legacy fan automatic control restore failed: SystemControlFunction Auto rejected");
+            }
+            return sent;
+        }
         int mask = _manualFanMask | FanLayout.ManualMask;
         return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload, payload.Length), Thread.Sleep);
     }
@@ -862,14 +931,13 @@ public sealed partial class HardwareService
         if (CpuIdentity.IsIntel && Msr.TryReadCpuTemperature(out temperatureC)) return true;
         if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuTemperature(out temperatureC)) return true;
         // The EC telemetry package is cheap; the ACPI thermal-zone WMI query is a last resort.
-        if (DchuProtocol.TryGetBuffer(12, out var telemetry) && telemetry.Length > 18)
+        byte[]? telemetry = DchuProtocol.TryGetBuffer(12, out var dchuTelemetry) ? dchuTelemetry
+            : Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyBuffer(12, out var legacyTelemetry)
+                ? legacyTelemetry : null;
+        if (telemetry is { Length: > 18 } && PlausibleTemp(telemetry[18]) is { } ec)
         {
-            double? ec = PlausibleTemp(telemetry[18]);
-            if (ec.HasValue)
-            {
-                temperatureC = ec.Value;
-                return true;
-            }
+            temperatureC = ec;
+            return true;
         }
         var tz = Os.GetThermalZoneTemperatureC();
         if (tz.HasValue && tz.Value is > 5 and < 115)
@@ -1053,18 +1121,29 @@ public sealed partial class HardwareService
         return true;
     }
 
-    private static bool TryReadLegacyTable(out LegacyFanNative.DecodedCurves table)
+    private bool TryReadLegacyTable(out LegacyFanNative.DecodedCurves table)
     {
-        if (DchuProtocol.TryGetBuffer(13, out var bytes)) return LegacyFanNative.TryDecode(bytes, out table);
+        byte[]? payload = null;
+        if (Capabilities.HasDchu && DchuProtocol.TryGetBuffer(13, out var dchuBytes)) payload = dchuBytes;
+        else if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyBuffer(13, out var wmiBytes)) payload = wmiBytes;
+        if (payload is not null) return LegacyFanNative.TryDecode(payload, out table);
         table = null!;
         return false;
     }
 
     /// <summary>Command 14 replaces the whole set. Edit T2/D2/T3/D3 only, using live command 13 endpoints.</summary>
-    private static bool WriteLegacyFanCurvesCore(Dictionary<int, FanCurve> curves)
+    private bool WriteLegacyFanCurvesCore(Dictionary<int, FanCurve> curves)
     {
-        if (!TryReadLegacyTable(out var current) || !current.TryBuildRestorePayload(out var restore) ||
-            !DchuProtocolRulesNative.ValidateSetData(14, restore, restore.Length)) return false;
+        bool legacyWmi = Capabilities.HasLegacyClevoWmi && !Capabilities.HasDchu;
+        if (!TryReadLegacyTable(out var current)) return false;
+        byte[] restore;
+        if (legacyWmi)
+        {
+            if (!current.TryBuildWmiPayload(out restore)) return false;
+        }
+        else if (!current.TryBuildRestorePayload(out restore) ||
+                 !DchuProtocolRulesNative.ValidateSetData(14, restore, restore.Length))
+            return false;
 
         var temperatures = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
         var duties = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
@@ -1088,15 +1167,25 @@ public sealed partial class HardwareService
             current.PreserveRawDuties(changes, slot, duties[slot, 1], duties[slot, 2]);
             int pos = 2 + slot * 4, slope = 16 + slot * 6;
             Array.Copy(changes, pos, payload, pos, 4);
-            Array.Copy(changes, slope, payload, slope, 2);
+            if (legacyWmi) current.WriteWmiSlopes(payload, slot);
+            else Array.Copy(changes, slope, payload, slope, 2);
         }
         if (payload.AsSpan().SequenceEqual(restore)) return true;
-        if (DchuProtocol.TrySetData(14, payload, payload.Length) && TryReadLegacyTable(out var result) &&
-            result.Matches(payload, current)) return true;
+        if (legacyWmi)
+        {
+            if (ClevoWmiService.TryWriteLegacyFanTable(payload) && TryReadLegacyTable(out var wmiResult) &&
+                wmiResult.Matches(payload, current)) return true;
+            ClevoWmiService.TryWriteLegacyFanTable(restore);
+            bool rollback = TryReadLegacyTable(out var wmiReadBack) && wmiReadBack.Matches(restore, current);
+            AppEnvironment.Log($"Legacy CLEVO_GET fan curve write failed; rollback verified={rollback}");
+            return false;
+        }
+        if (DchuProtocol.TrySetData(14, payload, payload.Length) && TryReadLegacyTable(out var dchuResult) &&
+            dchuResult.Matches(payload, current)) return true;
 
         DchuProtocol.TrySetData(14, restore, restore.Length);
-        bool restored = TryReadLegacyTable(out var readBack) && readBack.Matches(restore, current);
-        AppEnvironment.Log($"Legacy fan curve command 14 failed; rollback verified={restored}");
+        bool dchuRestored = TryReadLegacyTable(out var dchuReadBack) && dchuReadBack.Matches(restore, current);
+        AppEnvironment.Log($"Legacy fan curve command 14 failed; rollback verified={dchuRestored}");
         return false;
     }
 }

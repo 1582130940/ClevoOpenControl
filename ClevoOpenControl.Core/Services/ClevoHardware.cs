@@ -100,6 +100,21 @@ public static class HardwareEnvironment
         bool boardChanged = hadPreviousBoard
                             && !string.IsNullOrWhiteSpace(caps.BoardName)
                             && !string.Equals(previousBoard!.Trim(), caps.BoardName.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (caps.HasLegacyClevoWmi)
+        {
+            // Pre-DCHU AMI/Insyde platforms use CLEVO_GET WMI instead of CLV0001/CLV0002.
+            bool hadPrevious = !string.IsNullOrWhiteSpace(previousModel) ||
+                !string.IsNullOrWhiteSpace(previousBoard) || !string.IsNullOrWhiteSpace(previousAcpiSignature);
+            return new HardwareEnvironmentReport(
+                AcpiComplete: !caps.AcpiQueryFailed,
+                MissingAcpiIds: [],
+                CurrentAcpiIds: currentIds,
+                PreviousAcpiIds: previousIds,
+                PreviouslyComplete: previousIds.Length > 0,
+                HadPreviousSnapshot: hadPrevious,
+                ModelChanged: modelChanged,
+                BoardChanged: boardChanged);
+        }
         var result = HardwareRulesNative.EvaluateEnvironment(currentMask, previousMask,
             hadPreviousModel, hadPreviousBoard, modelChanged, boardChanged);
         return new HardwareEnvironmentReport(

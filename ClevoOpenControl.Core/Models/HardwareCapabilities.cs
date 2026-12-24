@@ -33,6 +33,10 @@ public sealed class HardwareCapabilities
     /// <summary>True only when a Clevo ACPI bridge or Clevo PCI subsystem vendor (0x1558) is present.</summary>
     public bool IsClevoPlatform { get; set; }
     public bool HasDchu { get; set; }
+    /// <summary>Legacy CLEVO_GET WMI platform without DCHU (early AMI/Insyde Control Center 2.0 era).</summary>
+    public bool HasLegacyClevoWmi { get; set; }
+    /// <summary>Manual C1 duty scheduling is only available on DCHU platforms.</summary>
+    public bool AllowSoftwareFanCurve { get; set; } = true;
     /// <summary>
     /// Compatibility fallback: the live package 4/8 capability query was unavailable, so flags
     /// came from the cached AppSettings page 7 block read by Control Center 3.0.
@@ -59,7 +63,7 @@ public sealed class HardwareCapabilities
     /// <summary>Firmware-declared power mode mask (bit 0 Quiet, 1 PowerSaving, 2 Performance, 3 Entertainment).</summary>
     public int PowerModeMask { get; set; } = 0x0F;
     // An unreadable capability packet permits the legacy mode list, a confirmed zero does not.
-    public bool CanSwitchPowerMode => HasDchu && HasPowerModes && (!PowerModesKnown || PowerModeMask != 0);
+    public bool CanSwitchPowerMode => HasPowerModes && (!PowerModesKnown || PowerModeMask != 0);
     public bool HasPStateControl { get; set; }
     public bool HasEppControl { get; set; }
     public int EppMin { get; set; }

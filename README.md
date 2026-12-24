@@ -70,14 +70,16 @@ interface details in the screenshots may predate the current release; the curren
    `CLEVOCO.FnhotkeysandOSD`) from Windows Settings → Apps. COC takes over both the hardware controls and the Fn
    hotkey functions. Restart Windows when prompted; BIOS and `ClevoXxx` firmware utilities can stay installed.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
-   and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`. If neither bridge is detected or device
+   and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`, or on pre-DCHU AMI/Insyde models the legacy
+   `CLEVO_GET` WMI interface (`ACPI\PNP0C14\0_0`). If none is detected or device
    enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Runtime is
    missing, setup downloads and installs it from Microsoft; if that fails,
    it shows the official download link so the runtime can be installed manually and setup rerun.
 3. Setup installs a missing driver or updates an older one for each detected bridge. It skips healthy bindings
    at the same or a higher version. Only AcpiBridge1 (`ACPI\CLV0002`) requires `CCDCHUService`.
    The service uses the original driver package; COC and Probe use their own
-   `DCHU\InsydeDCHU.dll` with `SetDCHU_DataEx`.
+   `DCHU\InsydeDCHU.dll` with `SetDCHU_DataEx`. On legacy `CLEVO_GET` platforms setup skips
+   AcpiBridge and DCHU steps and only checks PawnIO.
    Intel and AMD family 17h–1Ah systems use a shared PawnIO driver. Setup runs the full `PawnIO_setup.exe`
    only for a missing or confirmed older driver. An accessible device without a reliable version record is reused.
    COC loads its own signed modules from `PawnIO\`. Other CPUs use ACPI, EC or Windows fallbacks.
@@ -260,11 +262,16 @@ interface details in the screenshots may predate the current release; the curren
 ## Compatibility
 
 Clevo Open Control requires administrator privileges: the app, setup helper and probe tool use a `requireAdministrator`
-manifest and refuse to run with a filtered token. Setup requires at least one Clevo Insyde bridge:
-`ACPI\CLV0001` or `ACPI\CLV0002`. A matching ID does not guarantee that every feature works.
+manifest and refuse to run with a filtered token. Setup requires at least one Clevo Insyde bridge
+(`ACPI\CLV0001` or `ACPI\CLV0002`), or the legacy `CLEVO_GET` WMI interface on pre-DCHU
+AMI/Insyde models. A matching ID does not guarantee that every feature works.
 Capability probing gates each feature by CPU vendor, GPU vendor, firmware flags and OS
 policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
 of failing. Flexikey macros and overclocking are not implemented.
+
+Legacy `CLEVO_GET` WMI platforms are supported at a basic level: power modes, fan telemetry,
+modes and four-point curves, and legacy RGB or white keyboard lighting. Features that require
+DCHU (charging thresholds, GPU switching, Fn events, light bar and per-key RGB) stay hidden.
 
 Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
 need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits are probed and set through `nvml.dll` with `nvidia-smi` queries and fallback; AMD GPU

@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Principal;
 using System.Text;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 using Microsoft.Win32;
 
 namespace ClevoOpenControl.SetupHelper;
@@ -48,7 +49,7 @@ public static partial class SetupEngine
     public static int CheckAcpiHardwareOnly(bool prompt)
     {
         var bridges = BridgeInventory.Detect();
-        if (bridges is { Supported: true }) return 0;
+        if (bridges is { Supported: true } || ClevoWmiService.IsAvailable()) return 0;
         if (prompt)
             MessageBoxW(IntPtr.Zero, GateFailure(bridges), SetupText.T("AcpiGateTitle"),
                 0x00000010u | 0x00010000u | 0x00040000u);
@@ -117,7 +118,8 @@ public static partial class SetupEngine
                 return exit;
             }
             var bridges = BridgeInventory.Detect();
-            if (bridges is not { Supported: true })
+            bool legacyWmi = bridges is not { Supported: true } && ClevoWmiService.IsAvailable();
+            if (bridges is not { Supported: true } && !legacyWmi)
             {
                 string reason = GateFailure(bridges);
                 SetAcpi(reason, false);
@@ -126,6 +128,7 @@ public static partial class SetupEngine
                 exit = 1;
                 return exit;
             }
+            IReadOnlyList<string> bridgeIds = bridges?.DeviceIds ?? [];
             try
             {
                 exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog, () => pending.Add("PawnIO"));
@@ -136,18 +139,40 @@ public static partial class SetupEngine
                 AddLog(SetupText.T("LogWarn", "PawnIO", ex.Message));
                 exit = 1;
             }
-            exit |= HandleAcpiBridge(baseDir, options, SetAcpi, AddLog, pending, bridges.DeviceIds);
-            rebootRequired = pending.Count != 0;
-            exit |= HandleCoreComponents(baseDir, options.DryRun, SetComponents, AddLog, pending, exit == 0, bridges.DeviceIds);
-            if (exit == 0 && !options.DryRun && !rebootRequired)
+            if (legacyWmi)
             {
-                var families = bridges.DeviceIds.Select(id => id == ClevoHardware.AcpiBridge1Id
-                    ? DriverFamily.Bridge1 : DriverFamily.Bridge).ToList();
-                if (CpuIdentity.NeedsPawnIo) families.Add(DriverFamily.Pawn);
-                if (!CleanSupersededPackages(families, AddLog))
+                // CLEVO_GET platforms do not use AcpiBridge or DCHU; only PawnIO may be needed.
+                SetAcpi(SetupText.T("Ready"), true);
+                rebootRequired = pending.Count != 0;
+                bool pawnReady = !CpuIdentity.NeedsPawnIo || pending.Contains("PawnIO") || ProbePawnDevice() == true;
+                if (pawnReady)
                 {
-                    SetComponents(SetupText.T("DriverCleanupPartial"), null);
-                    exit = CleanupIncomplete;
+                    SetComponents(SetupText.T(rebootRequired ? "FinishedReboot" : "ComponentsReady"),
+                        rebootRequired ? null : true);
+                    if (!rebootRequired) AddLog(SetupText.T("LogComponentsReady"));
+                }
+                else
+                {
+                    SetComponents(SetupText.T("PawnUnverified"), false);
+                    AddLog(SetupText.T("PawnUnverified"));
+                    exit = 1;
+                }
+            }
+            else
+            {
+                exit |= HandleAcpiBridge(baseDir, options, SetAcpi, AddLog, pending, bridgeIds);
+                rebootRequired = pending.Count != 0;
+                exit |= HandleCoreComponents(baseDir, options.DryRun, SetComponents, AddLog, pending, exit == 0, bridgeIds);
+                if (exit == 0 && !options.DryRun && !rebootRequired)
+                {
+                    var families = bridgeIds.Select(id => id == ClevoHardware.AcpiBridge1Id
+                        ? DriverFamily.Bridge1 : DriverFamily.Bridge).ToList();
+                    if (CpuIdentity.NeedsPawnIo) families.Add(DriverFamily.Pawn);
+                    if (!CleanSupersededPackages(families, AddLog))
+                    {
+                        SetComponents(SetupText.T("DriverCleanupPartial"), null);
+                        exit = CleanupIncomplete;
+                    }
                 }
             }
             if (rebootRequired) Log(SetupText.T("LogRebootRequired"), AddLog);

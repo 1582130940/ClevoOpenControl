@@ -51,14 +51,24 @@ public sealed partial class HardwareService
     private int WhiteKeyboardBrightnessMax => Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
 
     /// <summary>
-    /// Reads the white-only keyboard brightness through DCHU 0x3D. Firmware that does not
-    /// expose the read command returns false so the caller keeps the app-saved brightness.
+    /// Reads the white-only keyboard brightness through DCHU 0x3D or legacy CLEVO_GET
+    /// GetWhiteLedKB (0..5). Firmware that does not expose the read command returns false so
+    /// the caller keeps the app-saved brightness.
     /// </summary>
     private bool TryReadWhiteKeyboardBrightness(out int level)
     {
         level = 0;
         if (!IsWhiteOnlyKeyboard) return false;
         int max = WhiteKeyboardBrightnessMax;
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            if (ClevoWmiService.TryReadLegacyWhiteBrightness(out var legacy) && legacy >= 0 && legacy <= max)
+            {
+                level = legacy;
+                return true;
+            }
+            return false;
+        }
         if (DchuProtocol.TryGetInteger(61, out var raw) && raw >= 0 && raw <= max)
         {
             level = raw;
@@ -70,14 +80,16 @@ public sealed partial class HardwareService
     private bool SendWhiteKeyboardBrightness(int level)
     {
         int clamped = Math.Clamp(level, 0, WhiteKeyboardBrightnessMax);
-        bool ok = DchuProtocol.SetWhiteKeyboardBrightness(clamped);
+        bool ok = Capabilities.HasLegacyClevoWmi
+            ? ClevoWmiService.TrySetLegacyWhiteBrightness(clamped)
+            : DchuProtocol.SetWhiteKeyboardBrightness(clamped);
         if (!ok) AppEnvironment.Log($"White keyboard brightness write failed (level={clamped})");
         return ok;
     }
 
     private bool ApplyWhite(LightingWrite write, int level)
     {
-        if (!Capabilities.HasDchu) return false;
+        if (!Capabilities.HasDchu && !Capabilities.HasLegacyClevoWmi) return false;
         int max = WhiteKeyboardBrightnessMax;
         level = Math.Clamp(level, 0, max);
         int? ReadLevel() => write.Io.ReadWhite() is int value && value >= 0 && value <= max ? value : null;
