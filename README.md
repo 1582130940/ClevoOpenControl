@@ -27,7 +27,7 @@ controls are hidden, disabled or read-only.
 ## Screenshots
 
 These previews use simulated devices and readings from Safe mode. Available controls vary by model. Except for the
-language-specific tray and OSD previews, these screenshots are shared and shown in English. The version number and some
+language-specific tray and OSD previews, these screenshots are shared and shown in Simplified Chinese. The version number and some
 interface details in the screenshots may predate the current release; the current release is authoritative.
 
 | Dashboard | Cooling |
@@ -71,7 +71,7 @@ interface details in the screenshots may predate the current release; the curren
    hotkey functions. Restart Windows when prompted; BIOS and `ClevoXxx` firmware utilities can stay installed.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
    and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`. If neither bridge is detected or device
-   enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Desktop Runtime is
+   enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Runtime is
    missing, setup downloads and installs it from Microsoft; if that fails,
    it shows the official download link so the runtime can be installed manually and setup rerun.
 3. Setup installs a missing driver or updates an older one for each detected bridge. It skips healthy bindings
@@ -163,8 +163,8 @@ interface details in the screenshots may predate the current release; the curren
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
   Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
   zone count.
-  The light bar palette stays visible. Only Static accepts manual color changes. The Breathe preview cycles
-  through its seven colors, changing at the darkest point of each pulse.
+  The light bar palette stays visible. Only Static accepts manual color changes. The Breathe preview shows
+  a static snapshot at the phase selected by the speed setting; it does not animate or send periodic HID commands.
 - **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
   hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
   combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
@@ -267,7 +267,7 @@ policies, so Intel-only sensors, NVIDIA-only power controls and unavailable proc
 of failing. Flexikey macros and overclocking are not implemented.
 
 Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
-need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits use `nvidia-smi`; AMD GPU
+need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits are probed and set through `nvml.dll` with `nvidia-smi` queries and fallback; AMD GPU
 sensors depend on the AMD display driver; NPU usage needs Windows 11 and an NPU driver exposing ComputeAccelerator
 counters; HAGS and GPU device restart need Windows 10 2004 or later. The blue-light filter uses standard Windows GDI
 gamma ramps and is vendor-neutral across Intel, AMD and NVIDIA adapters. Bundled payload licensing, driver fallbacks
@@ -284,10 +284,11 @@ release page.
 
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
 first, then run the installer. Setup verifies the Clevo Insyde ACPI bridge hardware before installing drivers. When the
-.NET 11 Desktop Runtime is missing, setup downloads and installs it from Microsoft, showing the official download link
+.NET 11 Runtime is missing, setup downloads and installs it from Microsoft, showing the official download link
 if that fails, then launches the setup helper for component checks and driver repair. Settings, trend history and logs
 are kept under `%LOCALAPPDATA%\ClevoOpenControl` for installed builds, while local build runs keep them beside the
-executable; in-place updates preserve installed data and uninstall removes it.
+executable; in-place updates preserve installed data and remove obsolete program files, while uninstall
+removes installed files, installation markers and the LocalAppData data.
 
 ## Build
 

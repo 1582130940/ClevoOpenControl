@@ -42,6 +42,15 @@
     "startMenuShortcut": "on",
     "launchAfterInstall": "optionalOn",
     "allowDowngrade": true,
+    "cleanup": {
+      "removeFiles": [
+        ".coc-logon-choice",
+        "Wpf.Ui.dll",
+        "Wpf.Ui.Abstractions.dll",
+        "Microsoft.Web.WebView2*.dll",
+        "WebView2Loader.dll"
+      ]
+    },
     "minWindowsBuild": 17763,
     "restartManager": "off",
     "closeProcesses": [
@@ -214,7 +223,9 @@
   ],
   "uninstall": {
     "removeData": [
-      "{LocalAppData}\\ClevoOpenControl"
+      "{LocalAppData}\\ClevoOpenControl",
+      "{InstallDir}\\.coc-install-id",
+      "{InstallDir}\\.coc-logon-choice"
     ]
   },
   "ui": {

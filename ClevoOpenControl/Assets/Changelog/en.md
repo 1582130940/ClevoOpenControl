@@ -1,3 +1,10 @@
+## 0.0.6.2
+- Fixed the main-window border, title-bar spacing, caption hover state, OSD size/shape and centered lock glyphs, tray shape and original sidebar/tray icons.
+- Fixed theme-following colors, control states, text clarity, high-contrast resources and dialog sizing.
+- Unified Settings control widths and fixed Chinese label clipping.
+- Reduced tray memory use and unused package files; installer upgrades now clean obsolete files.
+- Fixed high-DPI window sizing and removed redundant navigation tooltips.
+
 ## 0.0.6.1
 - Fixed startup, packaging and page loading issues after the WinUI 3 migration.
 - Restored the original window sizing, control styling, navigation, spacing and theme switching.

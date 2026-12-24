@@ -20,8 +20,8 @@ system-wide.
 
 1. Convert one self-contained module at a time and verify parity against the managed
    implementation with read-only tests and golden vectors before wiring it in.
-2. Keep UI output, Fluent styling, system animation settings, JSON localization and the
-   installer layout unchanged during conversion.
+2. Keep UI output, WinUI styling and theme, JSON localization and the installer layout
+   unchanged during conversion.
 3. Do not convert WinUI pages/controls, themes or other UI-facing code that would make upstream
    syncing harder.
 4. Keep Win32/DLL/process/WMI adapters in C#; only pure, deterministic rules cross into Rust.

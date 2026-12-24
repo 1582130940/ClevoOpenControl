@@ -27,7 +27,7 @@ The following third-party components are used or bundled:
 - **[.NET Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** by y4Nkk — GPL-3.0-or-later. The keycap
-  geometry and 120-LED layout facts in `Controls/PerKeyLayout.cs` and related protocol notes were derived from this
+  geometry and 120-LED layout facts in `ClevoOpenControl.UI/Controls/PerKeyLayout.cs` and related protocol notes were derived from this
   project.
 
 ## Vendor and OEM binary payloads
