@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System.Runtime.InteropServices;
-
 namespace ClevoOpenControl.Services;
 
 /// <summary>
@@ -11,26 +9,12 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 public static class LightingIdleState
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LASTINPUTINFO
-    {
-        public uint cbSize;
-        public uint dwTime;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
-
     /// <summary>Time elapsed since the last keyboard or mouse input.</summary>
     public static TimeSpan GetIdleTime()
     {
         try
         {
-            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
-            if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
-            uint now = unchecked((uint)Environment.TickCount);
-            uint idleMs = unchecked(now - info.dwTime);
-            return TimeSpan.FromMilliseconds(idleMs);
+            return TimeSpan.FromMilliseconds(SystemNative.GetIdleTimeMs());
         }
         catch
         {
