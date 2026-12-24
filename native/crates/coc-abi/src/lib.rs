@@ -18,10 +18,11 @@ use coc_core::trend_codec;
 use coc_core::update_rules;
 use coc_protocol as protocol;
 use coc_safety as safety;
+use coc_win32 as win32;
 use std::mem::align_of;
 use std::slice;
 
-pub const ABI_VERSION: u32 = 21;
+pub const ABI_VERSION: u32 = 22;
 const MAX_POINTS: usize = 256;
 const MAX_PACKET: usize = 256;
 const MAX_DISPLAY_MODES: usize = 4096;
@@ -111,6 +112,38 @@ fn write_points(
 #[no_mangle]
 pub extern "C" fn coc_abi_version() -> u32 {
     ABI_VERSION
+}
+
+#[no_mangle]
+pub extern "C" fn coc_process_set_background(background: i32) -> i32 {
+    if win32::set_background(background != 0) {
+        0
+    } else {
+        -1
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_process_trim_working_set() -> i32 {
+    if win32::trim_working_set() {
+        0
+    } else {
+        -1
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_system_idle_time_ms() -> u64 {
+    win32::idle_time_ms()
+}
+
+#[no_mangle]
+pub extern "C" fn coc_system_on_ac_power() -> i32 {
+    match win32::is_on_ac_power() {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    }
 }
 
 #[no_mangle]
@@ -3231,5 +3264,12 @@ mod tests {
             },
             0
         );
+    }
+
+    #[test]
+    fn win32_abi_read_only_queries() {
+        assert!(coc_system_idle_time_ms() <= u64::from(u32::MAX));
+        let ac = coc_system_on_ac_power();
+        assert!((-1..=1).contains(&ac));
     }
 }

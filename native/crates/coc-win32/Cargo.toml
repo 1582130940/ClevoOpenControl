@@ -1,0 +1,19 @@
+[package]
+name = "coc-win32"
+version = "0.0.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "coc_win32"
+path = "src/lib.rs"
+
+[dependencies]
+windows-sys = { version = "=0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }

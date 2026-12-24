@@ -15,6 +15,7 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
 | .NET 11 Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
 | Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
+| windows-sys 0.101.0 (compiled into `coc_native.dll`) | MIT / Apache-2.0 | Win32 process power/priority, working-set trim, idle time and AC power status bindings |
 
 The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
 project's GPL-3.0-or-later license. LibreHardwareMonitorLib loads vendor libraries supplied by the

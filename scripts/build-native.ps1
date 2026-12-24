@@ -20,8 +20,21 @@ if (Test-Path $portableCargo) {
     $cargo = $systemCargo.Source
 }
 
+$binutilsBin = Join-Path $toolsRoot "binutils\bin"
+if (Test-Path (Join-Path $binutilsBin "as.exe")) {
+    $env:PATH = "$binutilsBin;$env:PATH"
+} elseif (-not (Get-Command as -ErrorAction SilentlyContinue)) {
+    throw "GNU binutils assembler not found. Run scripts\setup-env.ps1 to install the portable toolchain."
+}
+
 $manifest = Join-Path $root "native\Cargo.toml"
 $profile = if ($Configuration -ieq "Debug") { "debug" } else { "release" }
+& $cargo fetch --manifest-path $manifest --offline --locked 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Fetching locked Rust crates into the portable cargo cache..."
+    & $cargo fetch --manifest-path $manifest --locked
+    if ($LASTEXITCODE -ne 0) { throw "Rust dependency fetch failed" }
+}
 $cargoArgs = @("build", "--manifest-path", $manifest, "--offline", "--locked")
 if ($profile -eq "release") { $cargoArgs += "--release" }
 & $cargo @cargoArgs

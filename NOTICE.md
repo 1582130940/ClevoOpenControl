@@ -7,6 +7,9 @@ any other OEM or ODM. All product names and trademarks belong to their respectiv
 The following third-party components are used or bundled:
 
 - **[Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/)** 2.7.2 — MIT License.
+- **[windows-rs (windows-sys)](https://github.com/microsoft/windows-rs)** 0.101.0 — MIT OR Apache-2.0 License. Official
+  Rust bindings for Win32 used by `native/crates/coc-win32` for process priority, EcoQoS, memory priority,
+  working-set trimming, idle time and AC power status.
 - **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License; Feather-derived icons are also covered by the
   MIT License. Line icons rendered by the shared `VectorIcon` control.
 - **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
@@ -19,6 +22,8 @@ The following third-party components are used or bundled:
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — MIT License. Used to build the installer.
 - **[Rust](https://www.rust-lang.org/)** — MIT / Apache-2.0 licenses. Portable compiler toolchain used to build
   `coc_native.dll`; the toolchain itself is not redistributed.
+- **[GNU binutils](https://www.gnu.org/software/binutils/)** 2.47 — GPL-3.0-or-later licenses. Portable assembler
+  and import-library tool used by the Rust GNU target during builds; not redistributed.
 - **[PawnIO](https://github.com/namazso/PawnIO)** — LGPL-2.1-or-later. PawnIO 2.2.0 is bundled as
   `drivers\PawnIO_setup.exe`; its download is pinned and verified by SHA-256 in `scripts/fetch-deps.ps1`.
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules

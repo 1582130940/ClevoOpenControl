@@ -708,14 +708,24 @@ internal static class WinUiRegressionTests
             "WinUI text surfaces must use integer sizes, the app font stack and no unnecessary scale transform.");
 
         string processPower = Read("ClevoOpenControl.Core", "Services", "ProcessPowerService.cs");
+        string systemNative = Read("ClevoOpenControl.Core", "Services", "SystemNative.cs");
+        string win32Source = Read("native", "crates", "coc-win32", "src", "lib.rs");
         Check(processPower.Contains("TrimWorkingSet()", StringComparison.Ordinal) &&
-              processPower.Contains("SetProcessWorkingSetSize", StringComparison.Ordinal) &&
-              processPower.Contains("ProcessMemoryPriorityClass = 0", StringComparison.Ordinal) &&
-              processPower.Contains("MemoryPriorityLow", StringComparison.Ordinal) &&
+              processPower.Contains("SystemNative.SetProcessBackground", StringComparison.Ordinal) &&
+              processPower.Contains("SystemNative.TrimProcessWorkingSet", StringComparison.Ordinal) &&
+              !processPower.Contains("DllImport", StringComparison.Ordinal) &&
+              systemNative.Contains("coc_process_set_background", StringComparison.Ordinal) &&
+              systemNative.Contains("coc_process_trim_working_set", StringComparison.Ordinal) &&
+              win32Source.Contains("windows_sys::Win32::System::Threading::", StringComparison.Ordinal) &&
+              win32Source.Contains("SetProcessWorkingSetSize", StringComparison.Ordinal) &&
+              win32Source.Contains("ProcessMemoryPriority", StringComparison.Ordinal) &&
+              win32Source.Contains("MEMORY_PRIORITY_VERY_LOW", StringComparison.Ordinal) &&
+              win32Source.Contains("GetLastInputInfo", StringComparison.Ordinal) &&
+              win32Source.Contains("GetSystemPowerStatus", StringComparison.Ordinal) &&
               Read("ClevoOpenControl", "App.xaml.cs").Contains("ScheduleWorkingSetTrim()", StringComparison.Ordinal) &&
               Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("MaxWindowHeight(workArea)", StringComparison.Ordinal) &&
               !Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("Math.Max(480, workArea.Height - 24)", StringComparison.Ordinal),
-            "Hidden tray windows must trim the working set and lower memory priority, and all height clamps must share the small-screen floor.");
+            "Hidden tray windows must trim the working set and lower memory priority through the windows-sys native helpers, and all height clamps must share the small-screen floor.");
 
         string installConfig = Read("installer", "fluentsetup.json");
         Check(installConfig.Contains("\"removeFiles\"", StringComparison.Ordinal) &&

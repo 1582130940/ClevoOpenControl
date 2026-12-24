@@ -231,7 +231,7 @@ ClevoOpenControl\             主程序入口与主窗口
 ClevoOpenControl.SetupHelper\ 本地化安装助手
 ClevoOpenControl.Probe\       只读能力与遥测探测工具（需要管理员权限）
 ClevoOpenControl.Tests\       离线回归测试程序（不随应用安装）
-native\                       Rust 工作区（可移植核心逻辑，生成 coc_native.dll）
+native\                       Rust 工作区（可移植逻辑与 Win32 系统辅助，生成 coc_native.dll）
 drivers\                      PawnIO、AcpiBridge 驱动包与 DCHU 组件
 installer\                    FluentSetup 工程
 scripts\                      环境与构建脚本
@@ -243,8 +243,8 @@ scripts\                      环境与构建脚本
 .\scripts\setup-env.ps1 -Build -Installer
 ```
 
-脚本会将便携版 .NET 11 SDK、Rust 工具链和 FluentSetup CLI 下载到 `.tools\`，编译原生内核、主程序并生成安装包。
-已有工具链时，只需重建安装包：
+脚本会将便携版 .NET 11 SDK、Rust 工具链、GNU binutils 和 FluentSetup CLI 下载到 `.tools\`，将锁定版本的 Rust
+依赖拉取到便携 cargo 缓存，编译原生内核、主程序并生成安装包。已有工具链时，只需重建安装包：
 
 ```powershell
 .\scripts\build.ps1 -Installer
@@ -301,6 +301,8 @@ scripts\                      环境与构建脚本
 |---|---|---|---|
 | [.NET SDK / .NET 11 Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | 运行时与编译工具链 |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | 原生内核编译工具链 |
+| [GNU binutils](https://www.gnu.org/software/binutils/) | 2.47 | GPL-3.0-or-later | Rust GNU 目标的便携汇编器与 dlltool |
+| [windows-rs（windows-sys）](https://github.com/microsoft/windows-rs) | 0.101.0 | MIT / Apache-2.0 | 原生内核中的 Win32 进程与系统绑定 |
 | [Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/) | 2.7.2 | MIT | WinUI 3 控件、窗口与主题 |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | 音量与静音控制 |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | 自启动任务 |

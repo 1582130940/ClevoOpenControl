@@ -6,7 +6,7 @@ namespace ClevoOpenControl;
 internal static class NativeRuntime
 {
     internal const string Library = "coc_native";
-    internal const uint ExpectedAbiVersion = 21;
+    internal const uint ExpectedAbiVersion = 22;
 
     [DllImport(Library, EntryPoint = "coc_abi_version", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern uint AbiVersion();

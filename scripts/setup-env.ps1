@@ -90,7 +90,56 @@ if ($Force -or -not (Test-Path $cargoExe)) {
 $env:RUSTUP_HOME = $rustupHome
 $env:CARGO_HOME = $cargoHome
 & $cargoExe --version
-Write-Host "Environment ready: portable .NET SDK, Rust toolchain and FluentSetup CLI in .tools."
+
+# 4. Portable GNU binutils helpers used by rustc for windows-sys raw-dylib imports.
+$binutilsDir = Join-Path $tools "binutils"
+$binutilsBin = Join-Path $binutilsDir "bin"
+$needBinutils = $Force -or -not (Test-Path (Join-Path $binutilsBin "as.exe")) -or -not (Test-Path (Join-Path $binutilsBin "dlltool.exe"))
+if ($needBinutils) {
+    $binutilsMirror = if ($env:MSYS2_MINGW_MIRROR) { ($env:MSYS2_MINGW_MIRROR).TrimEnd("/") } else { "https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/mingw64" }
+    $binutilsPackages = [ordered]@{
+        "mingw-w64-x86_64-binutils-2.47-5-any.pkg.tar.zst" = "a5e6de675bcd9d47bdb94f555ab6af9589a4c7dc813ab053c1c9c71f4aa03406"
+        "mingw-w64-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst" = "be68d7f260633284b910c588c6d82ee304a81c8817a686d2cd9df83f872c27af"
+        "mingw-w64-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst" = "50e915aa36fdbe6c84acc8954e939275609ba051cdb4eeeff3884453c28efde0"
+        "mingw-w64-x86_64-zlib-1.4-3-any.pkg.tar.zst" = "5b9d8501886814d21a621635c28855737218c21dac97701a71b66e4ae8cd5e7e"
+        "mingw-w64-x86_64-zstd-1.6.0-1-any.pkg.tar.zst" = "a923bc374cafd840cc05d7a35cafe84b3a8623469afe47c847ebc77509f82d7d"
+    }
+    $tarExe = Join-Path $env:SystemRoot "System32\tar.exe"
+    if (-not (Test-Path $tarExe)) { throw "Windows tar.exe is required to extract the GNU binutils packages." }
+    $binutilsTmp = Join-Path $tools "binutils-download"
+    if (Test-Path $binutilsTmp) { Remove-Item $binutilsTmp -Recurse -Force }
+    $binutilsExtract = Join-Path $binutilsTmp "extract"
+    New-Item -ItemType Directory -Force -Path $binutilsExtract | Out-Null
+    foreach ($name in $binutilsPackages.Keys) {
+        $archive = Join-Path $binutilsTmp $name
+        $url = "$binutilsMirror/$name"
+        Write-Host "Downloading $url"
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+        } catch {
+            $fallback = "https://repo.msys2.org/mingw/mingw64/$name"
+            Write-Host "Retrying $fallback"
+            Invoke-WebRequest -Uri $fallback -OutFile $archive -UseBasicParsing
+        }
+        $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $binutilsPackages[$name]) {
+            throw "Checksum mismatch for $name (expected $($binutilsPackages[$name]), got $actual)"
+        }
+        & $tarExe -xf $archive -C $binutilsExtract
+        if ($LASTEXITCODE -ne 0) { throw "Failed to extract $name" }
+    }
+    if (Test-Path $binutilsDir) { Remove-Item $binutilsDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $binutilsBin | Out-Null
+    foreach ($file in @("as.exe", "dlltool.exe", "libiconv-2.dll", "libintl-8.dll", "libz-1.dll", "libzstd.dll")) {
+        $source = Join-Path $binutilsExtract "mingw64\bin\$file"
+        if (-not (Test-Path $source)) { throw "GNU binutils payload is missing $file" }
+        Copy-Item -LiteralPath $source -Destination (Join-Path $binutilsBin $file) -Force
+    }
+    Remove-Item $binutilsTmp -Recurse -Force
+    Write-Host "Portable GNU binutils installed in .tools\binutils."
+}
+
+Write-Host "Environment ready: portable .NET SDK, Rust toolchain, GNU binutils and FluentSetup CLI in .tools."
 
 if ($Build) {
     & (Join-Path $PSScriptRoot "build.ps1") -Installer:$Installer

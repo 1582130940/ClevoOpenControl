@@ -304,7 +304,7 @@ ClevoOpenControl\             application entry and main window
 ClevoOpenControl.SetupHelper\ localized setup helper
 ClevoOpenControl.Probe\       read-only capability and telemetry probe (requires administrator)
 ClevoOpenControl.Tests\       offline regression executable (not installed)
-native\                       Rust workspace for portable core logic (coc_native.dll)
+native\                       Rust workspace for portable logic and Win32 system helpers (coc_native.dll)
 drivers\                      PawnIO, AcpiBridge packages and DCHU files
 installer\                    FluentSetup project
 scripts\                      environment and build scripts
@@ -316,8 +316,9 @@ From the repository root, run:
 .\scripts\setup-env.ps1 -Build -Installer
 ```
 
-This downloads the portable .NET 11 SDK, Rust toolchain and FluentSetup CLI into `.tools\`, builds the native core,
-app and generates the installer. With the toolchain already available, rebuild the installer with:
+This downloads the portable .NET 11 SDK, Rust toolchain, GNU binutils and FluentSetup CLI into `.tools\`, fetches the
+locked Rust crates into the portable cargo cache, builds the native core, app and generates the installer. With the
+toolchain already available, rebuild the installer with:
 
 ```powershell
 .\scripts\build.ps1 -Installer
@@ -378,6 +379,8 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 |---|---|---|---|
 | [.NET SDK / .NET 11 Runtime](https://dotnet.microsoft.com/) | 11.0.101 / 11.0.x | MIT | Runtime and build toolchain |
 | [Rust](https://www.rust-lang.org/) | 1.100.1 | MIT / Apache-2.0 | Native core build toolchain |
+| [GNU binutils](https://www.gnu.org/software/binutils/) | 2.47 | GPL-3.0-or-later | Portable assembler and dlltool for the Rust GNU target |
+| [windows-rs (windows-sys)](https://github.com/microsoft/windows-rs) | 0.101.0 | MIT / Apache-2.0 | Win32 process and system bindings in the native core |
 | [Windows App SDK (WinUI)](https://learn.microsoft.com/windows/apps/windows-app-sdk/) | 2.7.2 | MIT | WinUI 3 controls, windows and theming |
 | [NAudio.Wasapi](https://github.com/naudio/NAudio) | 3.4.0 | MIT | Volume and mute control |
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |

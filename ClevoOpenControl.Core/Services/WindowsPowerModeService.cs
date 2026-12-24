@@ -29,20 +29,6 @@ public static class WindowsPowerModeService
     [DllImport("powrprof.dll", EntryPoint = "PowerGetUserConfiguredDCPowerMode")]
     private static extern uint PowerGetUserConfiguredDCPowerMode(out Guid powerMode);
 
-    [DllImport("kernel32.dll")]
-    private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SYSTEM_POWER_STATUS
-    {
-        public byte ACLineStatus;
-        public byte BatteryFlag;
-        public byte BatteryLifePercent;
-        public byte SystemStatusFlag;
-        public int BatteryLifeTime;
-        public int BatteryFullLifeTime;
-    }
-
     /// <summary>
     /// True when powrprof exports the overlay scheme API used by Windows Settings. Older Windows
     /// builds without the export hide the card instead of failing on every change.
@@ -148,8 +134,8 @@ public static class WindowsPowerModeService
     {
         try
         {
-            if (GetSystemPowerStatus(out var status) && status.ACLineStatus != 255)
-                return status.ACLineStatus == 1;
+            int state = SystemNative.IsOnAcPower();
+            if (state >= 0) return state == 1;
         }
         catch { }
         return true;
