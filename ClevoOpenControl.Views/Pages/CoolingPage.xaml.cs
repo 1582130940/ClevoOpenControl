@@ -731,7 +731,7 @@ public partial class CoolingPage : UserControl
                     Stroke = gridBrush,
                     StrokeThickness = 1,
                 });
-                AddCanvasText($"{pct}%", 6, y - 8, labelBrush, 11.5);
+                AddCanvasText($"{pct}%", 6, y - 8, labelBrush, 12);
             }
             FanCurveCanvas.Children.Add(new Line
             {

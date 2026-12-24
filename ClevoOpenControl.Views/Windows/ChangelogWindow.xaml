@@ -3,18 +3,18 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" FontFamily="{StaticResource AppFontFamily}" />
         <ScrollViewer x:Name="ChangelogViewer" Grid.Row="1"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="True"
                       PreviewKeyDown="ChangelogViewer_PreviewKeyDown">
-            <RichTextBlock x:Name="ChangelogText" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="20,2,8,24" />
+            <RichTextBlock x:Name="ChangelogText" FontFamily="{StaticResource AppFontFamily}" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="20,2,8,24" />
         </ScrollViewer>
         <Border Grid.Row="2" Background="{ThemeResource ApplicationBackgroundBrush}"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"

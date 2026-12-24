@@ -36,6 +36,8 @@ public static class WindowHelper
     private const int WsExLayered = 0x00080000;
     private const uint LwaAlpha = 0x00000002;
     private const int WmGetMinMaxInfo = 0x0024;
+    private const uint WmNcMouseMove = 0x00A0;
+    private const int HtNowhere = 0;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
@@ -47,6 +49,8 @@ public static class WindowHelper
     private const uint MonitorDefaultToNearest = 2;
     private const int DwmwaNcRenderingPolicy = 2;
     private const int DwmwaTransitionsForcedisabled = 3;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwaBorderColor = 34;
     private const int DwmNcRenderingDisabled = 1;
@@ -65,6 +69,7 @@ public static class WindowHelper
     private static readonly Dictionary<IntPtr, SubclassProc> Subclasses = new();
     private static readonly Dictionary<IntPtr, IntPtr> OwnerHwnds = new();
     private static readonly HashSet<IntPtr> BorderlessHwnds = new();
+    private static readonly HashSet<IntPtr> LayeredHwnds = new();
     private static readonly Dictionary<XamlRoot, WeakReference<Window>> RootMap = new();
 
     public static IntPtr GetHwnd(Window window)
@@ -84,14 +89,17 @@ public static class WindowHelper
     public static void Configure(Window window, double width, double height,
         double minWidth = 0, double minHeight = 0, bool resizable = true,
         bool showInTaskbar = true, bool showMinimize = false, bool center = true,
-        bool backdrop = true, bool border = true, TitleBar? titleBar = null)
+        bool backdrop = true, bool border = true, TitleBar? titleBar = null,
+        bool layered = false)
     {
         Track(window);
-        try { ThemeService.ApplyToWindow(window); } catch { }
         var appWindow = window.AppWindow;
         bool customTitleBar = border && titleBar is not null;
         if (appWindow.Presenter is OverlappedPresenter presenter)
         {
+            // Custom-titlebar windows keep the presenter's system title bar so the native
+            // caption buttons stay available; the DWM border color is set per theme below
+            // to remove the stale black frame after a light-theme switch.
             if (!customTitleBar) presenter.SetBorderAndTitleBar(border, false);
             presenter.IsResizable = resizable;
             presenter.IsMaximizable = resizable;
@@ -115,10 +123,9 @@ public static class WindowHelper
             }
             catch { }
         }
-        else if (!border)
-        {
-            try { window.ExtendsContentIntoTitleBar = true; } catch { }
-        }
+        // A borderless window must keep the full client height. Setting
+        // ExtendsContentIntoTitleBar on a titlebar-less window leaves a 1px strip that
+        // shows the Window's default white/black background above the content.
         try
         {
             string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
@@ -132,8 +139,9 @@ public static class WindowHelper
             if (!border)
             {
                 BorderlessHwnds.Add(hwnd);
+                if (layered) LayeredHwnds.Add(hwnd); else LayeredHwnds.Remove(hwnd);
+                ApplyBorderlessFrame(hwnd, layered);
                 ApplyDwmChrome(hwnd, false);
-                ApplyBorderlessFrame(hwnd);
             }
             else
             {
@@ -163,6 +171,21 @@ public static class WindowHelper
                 EnsureSubclass(hwnd);
             }
         }
+        try { ThemeService.ApplyToWindow(window); } catch { }
+        if (customTitleBar)
+        {
+            try
+            {
+                if (AppWindowTitleBar.IsCustomizationSupported())
+                {
+                    appWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+                    appWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+                }
+            }
+            catch { }
+            ApplyTitleBarTheme(window, ThemeService.Resolve(AppServices.Settings.Current.Theme));
+            AttachTitleBarInsetFix(window, titleBar!);
+        }
 
         double scale = GetScale(window);
         int pixelWidth = Math.Max(1, (int)Math.Round(width * scale));
@@ -187,10 +210,10 @@ public static class WindowHelper
     /// <summary>
     /// Makes a helper window a real borderless popup. Keeping WS_THICKFRAME/WS_CAPTION
     /// lets DWM paint a frame and cast a shadow, which appears as a black line above the
-    /// tray menu. A layered WS_POPUP has no frame and no shadow; the rounded region clips
-    /// the corners consistently on every Windows version.
+    /// tray menu. A WS_POPUP with DWM-native rounded corners has no frame; layered OSD
+    /// windows keep WS_EX_LAYERED for whole-window opacity and use a region fallback.
     /// </summary>
-    private static void ApplyBorderlessFrame(IntPtr hwnd)
+    private static void ApplyBorderlessFrame(IntPtr hwnd, bool layered)
     {
         try
         {
@@ -200,9 +223,10 @@ public static class WindowHelper
             SetWindowLongPtr(hwnd, GwlStyle, new IntPtr(style));
 
             int exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt32();
-            exStyle = (exStyle & ~WsExAppWindow) | WsExToolWindow | WsExLayered;
+            exStyle = (exStyle & ~WsExAppWindow) | WsExToolWindow;
+            if (layered) exStyle |= WsExLayered; else exStyle &= ~WsExLayered;
             SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(exStyle));
-            SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha);
+            if (layered) SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha);
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFramechanged);
         }
@@ -218,31 +242,93 @@ public static class WindowHelper
         try
         {
             int dark = ThemeService.Resolve(AppServices.Settings.Current.Theme) == ElementTheme.Dark ? 1 : 0;
-            TryDwmSet(hwnd, 20, dark);
-            TryDwmSet(hwnd, 19, dark);
+            if (!TryDwmSet(hwnd, DwmwaUseImmersiveDarkMode, dark))
+                TryDwmSet(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, dark);
         }
         catch { }
-        // Never let DWM paint an outline around the content. A bounded window otherwise
-        // keeps a dark 1px frame after switching to the light theme even though the client
-        // area and title bar have already repainted.
-        TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone);
         if (border)
         {
-            TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerRound);
+            // DWMWA_COLOR_NONE leaves a black 1px line on this Windows build after a
+            // theme change; an explicit theme-matched border keeps the rounded frame
+            // subtle and readable in both light and dark modes.
+            bool darkBorder;
+            try { darkBorder = ThemeService.Resolve(AppServices.Settings.Current.Theme) == ElementTheme.Dark; }
+            catch { darkBorder = true; }
+            TryDwmSet(hwnd, DwmwaBorderColor, darkBorder ? 0x003A3A3A : 0x00E5E5E5);
+            if (SupportsDwmRoundedCorners())
+                TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerRound);
             return;
         }
-        // DWM non-client rendering always paints a frame/shadow on a popup. Disable it
-        // completely and use the rounded window region for the visible shape.
-        TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerDoNotRound);
+
+        bool layered = LayeredHwnds.Contains(hwnd);
+        if (!layered && SupportsDwmRoundedCorners())
+        {
+            // Windows 11: DWM rounds the opaque popup surface itself. Keep non-client
+            // rendering enabled and never combine this with SetWindowRgn.
+            TryDwmSet(hwnd, DwmwaNcRenderingPolicy, DwmNcRenderingEnabled);
+            TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerRound);
+            TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone);
+            return;
+        }
+
+        // Windows 10 fallback and globally-alpha-layered OSD windows cannot use DWM
+        // rounded corners, so disable DWM non-client rendering and clip with a region.
         TryDwmSet(hwnd, DwmwaNcRenderingPolicy, DwmNcRenderingDisabled);
+        TryDwmSet(hwnd, DwmwaWindowCornerPreference, DwmWindowCornerDoNotRound);
+        TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone);
         ApplyBorderlessRegion(hwnd);
     }
+
+    /// <summary>
+    /// WinUI's TitleBar template applies AppWindowTitleBar.RightInset (physical pixels) as
+    /// a DIP column width. At non-100% scaling that leaves an oversized gap between the
+    /// right header and the system caption buttons. Keep the template's right padding column
+    /// aligned with the real caption-button inset in DIPs.
+    /// </summary>
+    private static void AttachTitleBarInsetFix(Window window, TitleBar titleBar)
+    {
+        void Apply()
+        {
+            if (!IsWindowAlive(window)) return;
+            try
+            {
+                if (FindTitleBarLayout(titleBar) is not Grid layout || layout.ColumnDefinitions.Count == 0) return;
+                if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+                int rightInset = window.AppWindow.TitleBar.RightInset;
+                if (rightInset <= 0) return;
+                double scale = GetScale(window);
+                if (scale <= 0) scale = 1.0;
+                double dip = Math.Max(0, rightInset / scale);
+                var column = layout.ColumnDefinitions[layout.ColumnDefinitions.Count - 1];
+                if (column.Width.IsAbsolute && Math.Abs(column.Width.Value - dip) < 0.25) return;
+                column.Width = new GridLength(dip);
+            }
+            catch { }
+        }
+        titleBar.Loaded += (_, _) => Apply();
+        titleBar.LayoutUpdated += (_, _) => Apply();
+        Apply();
+    }
+
+    private static Grid? FindTitleBarLayout(DependencyObject root)
+    {
+        if (root is Grid grid && grid.Name == "PART_LayoutRoot") return grid;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+            if (FindTitleBarLayout(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
+        return null;
+    }
+
+    private static bool SupportsDwmRoundedCorners() => Environment.OSVersion.Version.Build >= 22000;
+
+    private static bool UsesRegionFallback(IntPtr hwnd) =>
+        !SupportsDwmRoundedCorners() || LayeredHwnds.Contains(hwnd);
 
     private static void ApplyBorderlessRegion(IntPtr hwnd)
     {
         try
         {
-            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
+            if (!UsesRegionFallback(hwnd) || hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rect)) return;
             int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
             if (width <= 0 || height <= 0) return;
             double scale = GetDpiForWindow(hwnd) / 96.0;
@@ -278,9 +364,10 @@ public static class WindowHelper
         if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, false);
     }
 
-    private static void TryDwmSet(IntPtr hwnd, int attribute, int value)
+    private static bool TryDwmSet(IntPtr hwnd, int attribute, int value)
     {
-        try { DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int)); } catch { }
+        try { return DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int)) == 0; }
+        catch { return false; }
     }
 
     public static void TryEnableMica(Window window)
@@ -326,6 +413,7 @@ public static class WindowHelper
             MinSizes.Remove(hwnd);
             OwnerHwnds.Remove(hwnd);
             BorderlessHwnds.Remove(hwnd);
+            LayeredHwnds.Remove(hwnd);
         }
         if (window.Content is FrameworkElement root && root.XamlRoot is { } xamlRoot) RootMap.Remove(xamlRoot);
         for (int i = AllWindows.Count - 1; i >= 0; i--)
@@ -627,12 +715,12 @@ public static class WindowHelper
             bool borderless = hwnd != IntPtr.Zero && BorderlessHwnds.Contains(hwnd);
             if (borderless)
             {
-                ApplyBorderlessFrame(hwnd);
                 ApplyDwmChrome(hwnd, false);
             }
             else if (hwnd != IntPtr.Zero)
             {
                 ApplyDwmChrome(hwnd, true);
+                if (!IsWindowVisible(hwnd)) ClearStaleCaptionHover(hwnd);
             }
             window.AppWindow.Show();
             if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, !borderless);
@@ -645,6 +733,25 @@ public static class WindowHelper
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>
+    /// Clears WinUI's cached caption hover before a hidden window is shown. Clicking the
+    /// close button ends InputNonClientPointerSource tracking while the pointer is still
+    /// on the button, so the leave event is dropped and the close button stays red after
+    /// reopening from the tray. A non-client move with HTNOWHERE raises pointer-exited for
+    /// the previous caption region before the first visible frame.
+    /// </summary>
+    private static void ClearStaleCaptionHover(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (!GetCursorPos(out POINT cursor)) return;
+            long lParam = ((long)(ushort)cursor.Y << 16) | (ushort)cursor.X;
+            SendMessageW(hwnd, WmNcMouseMove, new IntPtr(HtNowhere), new IntPtr(lParam));
+        }
+        catch { }
     }
 
     public static void Hide(Window window)
@@ -726,9 +833,6 @@ public static class WindowHelper
         IntPtr hwnd = GetHwnd(window);
         if (hwnd != IntPtr.Zero)
         {
-            int dark = theme == ElementTheme.Dark ? 1 : 0;
-            try { DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); } catch { }
-            try { DwmSetWindowAttribute(hwnd, 19, ref dark, sizeof(int)); } catch { }
             // Re-assert corner preference, border color and borderless clipping after a theme
             // change; DWM can restore a stale dark frame otherwise.
             ApplyDwmChrome(hwnd, !BorderlessHwnds.Contains(hwnd));
@@ -796,6 +900,7 @@ public static class WindowHelper
     }
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
@@ -812,12 +917,12 @@ public static class WindowHelper
     [DllImport("user32.dll")] private static extern bool EnableWindow(IntPtr hwnd, bool enable);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id, IntPtr data);
     [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id);
     [DllImport("comctl32.dll")] private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    [DllImport("user32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 }

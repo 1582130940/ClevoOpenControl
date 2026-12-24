@@ -45,7 +45,7 @@ Each `<code>.json` file is a flat UTF-8 JSON object mapping a key to a string. K
 The app reads strings through `ILocalizationService`, implemented by `LocalizationService` and exposed as `AppServices.Loc`:
 
 ```csharp
-string title = AppServices.Loc["Settings.Title"];
+string title = AppServices.Loc["Settings.General"];
 string message = AppServices.Loc.Format("Components.StatusMissing", missing);
 IReadOnlyList<LanguageInfo> languages = AppServices.Loc.AvailableLanguages;
 ```
@@ -74,4 +74,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-languages.ps
 
 ## Screenshots
 
-README screenshots are shared by all README languages, except the language-specific tray and OSD previews. The shared previews are shown in English and come from Safe mode. Their version number and some interface details may be older than the current release; the current release is authoritative. Refresh them only when the interface has a clearly visible change; small fixes and wording updates do not require new screenshots.
+README screenshots are shared by all README languages, except the language-specific tray and OSD previews. The shared previews are shown in Simplified Chinese and come from Safe mode. Their version number and some interface details may be older than the current release; the current release is authoritative. Refresh them only when the interface has a clearly visible change; small fixes and wording updates do not require new screenshots.

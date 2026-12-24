@@ -417,6 +417,14 @@ public partial class App : Application
             AppServices.Tray.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
         }
         _startupComplete = true;
+        // One trim after a tray-only start has settled (fonts/theme/tray initialized).
+        var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        trimTimer.Tick += (_, _) =>
+        {
+            trimTimer.Stop();
+            ScheduleWorkingSetTrim();
+        };
+        trimTimer.Start();
         if (_pendingShowRequest)
         {
             _pendingShowRequest = false;
@@ -497,6 +505,27 @@ public partial class App : Application
         AppServices.Telemetry.Paused = !active;
         AppServices.TrayStatus?.SetForeground(active);
         if (active) _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
+        else ScheduleWorkingSetTrim();
+    }
+
+    /// <summary>
+    /// Trims the working set after the window has been hidden or a tray-only start has
+    /// settled. Skipped while the fan scheduler is active so cooling work stays responsive.
+    /// </summary>
+    private void ScheduleWorkingSetTrim()
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(600).ConfigureAwait(false);
+            UiThread.Post(() =>
+            {
+                if (_exitRequested || _lastActivityActive != false) return;
+                if (!ProcessPowerService.ShouldThrottle(false,
+                        AppServices.FanController?.IsActive == true, AppServices.Hardware.FanAutoRestorePending))
+                    return;
+                _ = Task.Run(ProcessPowerService.TrimWorkingSet);
+            });
+        });
     }
 
     private static string JoinHardwareIds(IEnumerable<string> ids) =>

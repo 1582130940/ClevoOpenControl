@@ -7,23 +7,11 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="UiLayoutTests.cs" />
-    <Compile Remove="UiCapabilityTests.cs" />
-    <Compile Remove="UiLightingTemperatureTests.cs" />
-    <Compile Remove="ComboBoxLayoutTests.cs" />
-    <Compile Remove="ControlMetricsTests.cs" />
-    <Compile Remove="PreviewTests.cs" />
-    <Compile Remove="TrayMenuTests.cs" />
-    <Compile Remove="LightingColorTests.cs" />
     <Compile Include="..\ClevoOpenControl.SetupHelper\DriverPolicy.cs" Link="DriverPolicy.cs" />
     <Compile Include="..\ClevoOpenControl.SetupHelper\DriverRetention.cs" Link="DriverRetention.cs" />
     <Compile Include="..\ClevoOpenControl.UI\Controls\ProcessorPolicyEditor.cs" Link="ProcessorPolicyEditor.cs" />
     <EmbeddedResource Include="..\drivers\AcpiBridge\AcpiBridge.Inf" LogicalName="AcpiBridge.inf" />
     <EmbeddedResource Include="..\drivers\AcpiBridge1\AcpiBridge1.Inf" LogicalName="AcpiBridge1.inf" />
-    <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\LightingPage.xaml" LogicalName="Preview.Lighting.xaml" />
-    <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\DashboardPage.xaml" LogicalName="Preview.Dashboard.xaml" />
-    <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\PowerPage.xaml" LogicalName="Preview.Power.xaml" />
-    <EmbeddedResource Include="..\ClevoOpenControl.Views\Pages\CoolingPage.xaml" LogicalName="Preview.Cooling.xaml" />
     <ProjectReference Include="..\ClevoOpenControl.Core\ClevoOpenControl.Core.csproj" />
     <!-- Diagnostics loads the local language catalog. A missing translation would write a preview log. -->
     <None Include="..\ClevoOpenControl\Assets\Lang\*.json" Link="Assets\Lang\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

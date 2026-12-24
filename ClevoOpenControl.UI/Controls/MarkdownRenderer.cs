@@ -28,17 +28,22 @@ public static class MarkdownRenderer
             FontFamily = ResolveFont(),
             FontSize = 13,
         };
-        RenderInto(target, markdown);
+        RenderInto(target, markdown, themeSource);
         return target;
     }
 
-    public static void RenderInto(RichTextBlock target, string? markdown)
+    public static void RenderInto(RichTextBlock target, string? markdown) =>
+        RenderInto(target, markdown, null);
+
+    public static void RenderInto(RichTextBlock target, string? markdown, FrameworkElement? themeSource)
     {
         target.Blocks.Clear();
-        target.Foreground = ThemeResources.PrimaryText(target);
+        var source = themeSource ?? target;
+        target.FontFamily = ResolveFont();
+        target.FontSize = 13;
+        target.Foreground = ThemeResources.PrimaryText(source);
         if (string.IsNullOrWhiteSpace(markdown)) return;
-        var themeSource = target;
-        var secondary = ThemeResources.SecondaryText(themeSource);
+        var secondary = ThemeResources.SecondaryText(source);
         if (markdown.Length > 512 * 1024) markdown = markdown[..(512 * 1024)];
         var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int i = 0;
@@ -84,7 +89,7 @@ public static class MarkdownRenderer
                     Margin = new Thickness(0, level <= 1 ? 2 : 10, 0, 4),
                     TextAlignment = TextAlignment.Left,
                 };
-                AddInlines(p, text, themeSource);
+                AddInlines(p, text, source);
                 target.Blocks.Add(p);
                 i++;
                 continue;
@@ -118,7 +123,7 @@ public static class MarkdownRenderer
                     Margin = new Thickness(14, 4, 0, 8),
                     TextAlignment = TextAlignment.Left,
                 };
-                AddInlines(p, "▎ " + string.Join(" ", quote), themeSource);
+                AddInlines(p, "▎ " + string.Join(" ", quote), source);
                 target.Blocks.Add(p);
                 continue;
             }
@@ -127,7 +132,7 @@ public static class MarkdownRenderer
             {
                 while (i < lines.Length && IsBullet(lines[i].TrimStart(), out var item))
                 {
-                    var p = BuildParagraph("• " + item, themeSource);
+                    var p = BuildParagraph("• " + item, source);
                     p.Margin = new Thickness(14, 2, 0, 6);
                     target.Blocks.Add(p);
                     i++;
@@ -140,7 +145,7 @@ public static class MarkdownRenderer
                 int number = 1;
                 while (i < lines.Length && IsOrdered(lines[i].TrimStart(), out var item))
                 {
-                    var p = BuildParagraph($"{number}. {item}", themeSource);
+                    var p = BuildParagraph($"{number}. {item}", source);
                     p.Margin = new Thickness(14, 2, 0, 6);
                     target.Blocks.Add(p);
                     number++;
@@ -161,7 +166,7 @@ public static class MarkdownRenderer
                 i++;
             }
             if (paragraphLines.Count > 0)
-                target.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines), themeSource));
+                target.Blocks.Add(BuildParagraph(string.Join(" ", paragraphLines), source));
         }
     }
 

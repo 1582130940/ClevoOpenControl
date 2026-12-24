@@ -37,7 +37,7 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartSpline" />
                                 <TextBlock x:Name="FanCurveTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="156" Padding="8,5,0,7" Margin="8,0,0,0"
+                            <ComboBox x:Name="FanSelectorCombo" Grid.Column="1" Width="160" Padding="8,5,0,7" Margin="8,0,0,0"
                                       DisplayMemberPath="Value" SelectedValuePath="Key" VerticalAlignment="Center"
                                       SelectionChanged="FanSelectorCombo_SelectionChanged" />
                         </Grid>
@@ -161,11 +161,11 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <controls:CardHeaderControl x:Name="FanModeHeader" IconKind="Fan" VerticalAlignment="Center" />
-                                <Grid Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" Width="150">
+                                <Grid Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" Width="124">
                                     <ComboBox x:Name="FanModeCombo"
                                               DisplayMemberPath="Label"
                                               SelectionChanged="FanModeCombo_SelectionChanged" />
-                                    <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,32,0"
+                                    <TextBlock x:Name="FanModePlaceholder" IsHitTestVisible="False" Visibility="Collapsed" Margin="12,0,38,0"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource MetricLabelStyle}" />
                                 </Grid>
                             </Grid>

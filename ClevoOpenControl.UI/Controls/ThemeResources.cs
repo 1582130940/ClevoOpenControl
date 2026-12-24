@@ -112,10 +112,10 @@ public static class ThemeResources
                 color = dark ? Color.FromArgb(255, 0xFF, 0xFF, 0xFF) : Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
                 return true;
             case "TextFillColorSecondaryBrush":
-                color = dark ? Color.FromArgb(204, 0xFF, 0xFF, 0xFF) : Color.FromArgb(204, 0x1A, 0x1A, 0x1A);
+                color = dark ? Color.FromArgb(197, 0xFF, 0xFF, 0xFF) : Color.FromArgb(158, 0x00, 0x00, 0x00);
                 return true;
             case "TextFillColorTertiaryBrush":
-                color = dark ? Color.FromArgb(153, 0xFF, 0xFF, 0xFF) : Color.FromArgb(153, 0x1A, 0x1A, 0x1A);
+                color = dark ? Color.FromArgb(135, 0xFF, 0xFF, 0xFF) : Color.FromArgb(114, 0x00, 0x00, 0x00);
                 return true;
             case "ControlFillColorDefaultBrush":
                 color = dark ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xF9, 0xF9, 0xF9);
@@ -150,7 +150,7 @@ public static class ThemeResources
                 return true;
             case "SolidBackgroundFillColorTertiaryBrush":
             case "ContextMenuBackground":
-                color = dark ? Color.FromArgb(255, 0x28, 0x28, 0x28) : Color.FromArgb(255, 0xFF, 0xFF, 0xFF);
+                color = dark ? Color.FromArgb(255, 0x2B, 0x2B, 0x2B) : Color.FromArgb(255, 0xF9, 0xF9, 0xF9);
                 return true;
             case "AccentFillColorDefaultBrush":
                 color = AccentFillColorForTheme(dark);
@@ -165,16 +165,16 @@ public static class ThemeResources
                 color = dark ? Color.FromArgb(16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(12, 0x00, 0x00, 0x00);
                 return true;
             case "SystemFillColorCriticalBrush":
-                color = dark ? Color.FromArgb(255, 0xFF, 0x6B, 0x6B) : Color.FromArgb(255, 0xC4, 0x2B, 0x1C);
+                color = dark ? Color.FromArgb(255, 0xFF, 0x99, 0xA4) : Color.FromArgb(255, 0xC4, 0x2B, 0x1C);
                 return true;
             case "SystemFillColorSuccessBrush":
                 color = dark ? Color.FromArgb(255, 0x6C, 0xCB, 0x5F) : Color.FromArgb(255, 0x0F, 0x7B, 0x0F);
                 return true;
             case "SystemFillColorCautionBrush":
-                color = dark ? Color.FromArgb(255, 0xF5, 0xB9, 0x42) : Color.FromArgb(255, 0xCA, 0x50, 0x10);
+                color = dark ? Color.FromArgb(255, 0xFC, 0xE1, 0x00) : Color.FromArgb(255, 0x9D, 0x5D, 0x00);
                 return true;
             case "SystemFillColorCautionBackgroundBrush":
-                color = dark ? Color.FromArgb(51, 0xF5, 0xB9, 0x42) : Color.FromArgb(31, 0xCA, 0x50, 0x10);
+                color = dark ? Color.FromArgb(255, 0x43, 0x35, 0x19) : Color.FromArgb(255, 0xFF, 0xF4, 0xCE);
                 return true;
             default:
                 return false;

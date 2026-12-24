@@ -94,7 +94,7 @@ public partial class MainWindow : Window, IShellWindow
             titleBar: AppTitleBar);
         var workArea = WindowHelper.GetWorkArea(this);
         double maxWidth = Math.Max(640, workArea.Width - 24);
-        double maxHeight = Math.Max(480, workArea.Height - 24);
+        double maxHeight = MaxWindowHeight(workArea);
         _minWidth = Math.Min(1061, maxWidth);
         _minHeight = Math.Min(582, maxHeight);
         WindowHelper.SetMinSize(this, _minWidth, _minHeight);
@@ -234,15 +234,6 @@ public partial class MainWindow : Window, IShellWindow
         NavMiscText.Text = loc["Nav.Misc"];
         NavSettingsText.Text = loc["Nav.Settings"];
         NavAboutText.Text = loc["Nav.About"];
-        ToolTipService.SetToolTip(NavDashboard, loc["Nav.Dashboard"]);
-        ToolTipService.SetToolTip(NavCooling, loc["Nav.Cooling"]);
-        ToolTipService.SetToolTip(NavPower, loc["Nav.Power"]);
-        ToolTipService.SetToolTip(NavLighting, loc["Nav.Lighting"]);
-        ToolTipService.SetToolTip(NavTemperature, loc["Nav.Temperature"]);
-        ToolTipService.SetToolTip(NavBattery, loc["Nav.Battery"]);
-        ToolTipService.SetToolTip(NavMisc, loc["Nav.Misc"]);
-        ToolTipService.SetToolTip(NavSettings, loc["Nav.Settings"]);
-        ToolTipService.SetToolTip(NavAbout, loc["Nav.About"]);
         AutomationProperties.SetName(NavDashboard, loc["Nav.Dashboard"]);
         AutomationProperties.SetName(NavCooling, loc["Nav.Cooling"]);
         AutomationProperties.SetName(NavPower, loc["Nav.Power"]);
@@ -542,6 +533,8 @@ public partial class MainWindow : Window, IShellWindow
             WindowHelper.SetMaximized(this, _lastMaximized);
     }
 
+    private static double MaxWindowHeight(Rect workArea) => Math.Max(240, workArea.Height - 24);
+
     /// <summary>Restores the default window size and centers it on the current monitor.</summary>
     public void ResetWindowPlacement()
     {
@@ -550,7 +543,7 @@ public partial class MainWindow : Window, IShellWindow
         _lastMaximized = false;
         var workArea = WindowHelper.GetWorkArea(this);
         double maxWidth = Math.Max(640, workArea.Width - 24);
-        double maxHeight = Math.Max(480, workArea.Height - 24);
+        double maxHeight = MaxWindowHeight(workArea);
         _minWidth = Math.Min(1061, maxWidth);
         _minHeight = Math.Min(582, maxHeight);
         WindowHelper.SetMinSize(this, _minWidth, _minHeight);
@@ -605,7 +598,7 @@ public partial class MainWindow : Window, IShellWindow
             return;
 
         var workArea = WindowHelper.GetWorkArea(this);
-        double maxHeight = Math.Max(480, workArea.Height - 24);
+        double maxHeight = MaxWindowHeight(workArea);
         double width = RootGrid.ActualWidth > 10
             ? current.Width
             : Math.Clamp(current.Width, 640, Math.Max(640, workArea.Width - 24));
@@ -649,7 +642,7 @@ public partial class MainWindow : Window, IShellWindow
             var workArea = WindowHelper.GetWorkArea(this);
             var size = WindowHelper.GetSize(this);
             double width = Math.Min(size.Width, Math.Max(640, workArea.Width - 24));
-            double height = Math.Min(size.Height, Math.Max(480, workArea.Height - 24));
+            double height = Math.Min(size.Height, MaxWindowHeight(workArea));
             if (Math.Abs(width - size.Width) > 1 || Math.Abs(height - size.Height) > 1)
                 WindowHelper.Resize(this, width, height);
             WindowHelper.CenterOnScreen(this, null, width, height);

@@ -83,6 +83,7 @@ public partial class DashboardPage : UserControl
     private int _statePolling;
     private int _systemStateGeneration;
     private int _gpuActivityRefreshing;
+    private string _gpuActivityDotBrush = "TextFillColorTertiaryBrush";
     private int _dashboardColumns;
     private DisplayModeSnapshot? _displaySnapshot;
     private bool _displayModeLoading;
@@ -196,6 +197,8 @@ public partial class DashboardPage : UserControl
         UpdateLockIndicator(_capsIndicator, _lastCapsLockState == true);
         UpdateLockIndicator(_numIndicator, _lastNumLockState == true);
         UpdateLockIndicator(_scrollIndicator, _lastScrollLockState == true);
+        GpuActivityDot.Background = ThemeResources.Brush(GpuActivityDot, _gpuActivityDotBrush,
+            ActivityFallbackColor(_gpuActivityDotBrush, ThemeResources.IsDark(GpuActivityDot)));
     }
 
     public void RefreshFanSelection()
@@ -314,9 +317,10 @@ public partial class DashboardPage : UserControl
     }
 
     // Avoid 3+1 telemetry rows; with three cards in two columns, let the last fill its row.
-    private void BalanceCardRow(AdaptiveCardPanel row)
+    private void BalanceCardRow(AdaptiveCardPanel row, double? availableWidth = null)
     {
-        int fit = AdaptiveCardPanel.ComputeColumnCount(row.ActualWidth, row.Spacing, row.MinColumnWidth, 4);
+        double width = availableWidth is > 1 ? availableWidth.Value : row.ActualWidth;
+        int fit = AdaptiveCardPanel.ComputeColumnCount(width, row.Spacing, row.MinColumnWidth, 4);
         int visible = row.Children.Cast<UIElement>().Count(child => child.Visibility == Visibility.Visible);
         if (row == TelemetryPanel) row.MaxColumns = visible == 4 && fit == 3 ? 2 : 4;
         AdaptiveCardPanel.SetSpan(row == TelemetryPanel ? StorageCard : WinPowerCard, visible == 3 && fit == 2 ? 2 : 1);
@@ -333,6 +337,7 @@ public partial class DashboardPage : UserControl
         var content = PageScroll.Content as FrameworkElement;
         double contentWidth = Math.Max(0, pageWidth - PageScroll.Padding.Left - PageScroll.Padding.Right -
             (content is not null ? content.Margin.Left + content.Margin.Right : 0));
+        BalanceCardRow(TelemetryPanel, contentWidth);
         int columns = contentWidth >= 1180 ? 3 : contentWidth >= 780 ? 2 : 1;
         if (!force && _dashboardColumns == columns) return;
         _dashboardColumns = columns;
@@ -344,7 +349,7 @@ public partial class DashboardPage : UserControl
         {
             PowerRow.MaxColumns = 4;
             MoveToPanel(PowerRow, GpuSwitchCard);
-            BalanceCardRow(PowerRow);
+            BalanceCardRow(PowerRow, contentWidth);
             GpuSwitchCard.Margin = new Thickness(0);
             MoveToPanel(WideControlPanel, DisplayCard);
             MoveToPanel(WideControlPanel, DisplayModeCard);
@@ -365,7 +370,7 @@ public partial class DashboardPage : UserControl
         MoveToPanel(RightControlColumn, DisplayModeCard, 0);
         MoveToPanel(RightControlColumn, SystemCard, 1);
         MoveToPanel(RightControlColumn, LockKeysCard, 2);
-        BalanceCardRow(PowerRow);
+        BalanceCardRow(PowerRow, contentWidth);
         bool hasDisplay = DisplayCard.Visibility == Visibility.Visible;
         GpuSwitchCard.Margin = hasDisplay ? new Thickness(0, 0, 0, 12) : default;
         DisplayCard.Margin = new Thickness(0);
@@ -1013,6 +1018,7 @@ public partial class DashboardPage : UserControl
                 : loc["Gpu.Activity.TitleIntegrated"];
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         GpuActivityStatus.Text = status;
+        _gpuActivityDotBrush = dotBrush;
         GpuActivityDot.Background = ThemeResources.Brush(GpuActivityDot, dotBrush,
             ActivityFallbackColor(dotBrush, ThemeResources.IsDark(GpuActivityDot)));
         GpuActivityPanel.Visibility = Visibility.Visible;

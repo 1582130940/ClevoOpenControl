@@ -402,6 +402,11 @@ public sealed class LightBarPreview : Grid
     {
         try
         {
+            if (Application.Current is not null) return ThemeResources.IsDark(this);
+        }
+        catch { }
+        try
+        {
             if (ActualTheme != ElementTheme.Default) return ActualTheme == ElementTheme.Dark;
             if (ThemeResources.TryResource("ApplicationBackgroundBrush", out Brush background) &&
                 background is SolidColorBrush brush)

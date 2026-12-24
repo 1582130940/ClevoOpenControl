@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace ClevoOpenControl.Controls;
 
 /// <summary>
-/// Adds the WPF mixed/custom presentation to WinUI's sealed, bool-only ToggleSwitch.
+/// Adds the mixed/custom presentation to WinUI's sealed, bool-only ToggleSwitch.
 /// The shared template's MixedStates group hides the knob/track and shows a centered dash.
 /// </summary>
 public sealed class ToggleSwitchMixed : DependencyObject

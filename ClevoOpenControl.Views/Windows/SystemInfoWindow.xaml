@@ -3,13 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
+        <TitleBar x:Name="DialogTitleBar" Grid.Row="0" FontFamily="{StaticResource AppFontFamily}" />
         <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
             <StackPanel x:Name="RowsPanel" VerticalAlignment="Center" />
         </Border>

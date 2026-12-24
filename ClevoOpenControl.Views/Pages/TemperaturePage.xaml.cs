@@ -192,7 +192,7 @@ public partial class TemperaturePage : UserControl
         for (int p = 0; p < pairs; p++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
             if (p < pairs - 1) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
         }
     }

@@ -4,7 +4,7 @@
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
     <Grid x:Name="RootGrid" Background="{ThemeResource ContextMenuBackground}"
-          Loaded="RootGrid_Loaded" PreviewKeyDown="RootGrid_PreviewKeyDown">
+          Loaded="RootGrid_Loaded" PreviewKeyDown="RootGrid_PreviewKeyDown" UseLayoutRounding="True">
         <controls:TrayMenuContent x:Name="MenuContent" />
     </Grid>
 </Window>

@@ -32,5 +32,5 @@ public static class OsdGeometry
     }
 
     public static (double Width, double Height) ClampCardSize(double widthDip, double heightDip) =>
-        (Math.Clamp(Math.Ceiling(widthDip), 108, 420), Math.Clamp(Math.Ceiling(heightDip), 68, 160));
+        (Math.Clamp(Math.Ceiling(widthDip), 108, 420), Math.Clamp(Math.Ceiling(heightDip), 60, 160));
 }

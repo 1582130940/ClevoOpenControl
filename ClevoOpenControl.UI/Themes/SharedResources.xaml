@@ -5,16 +5,7 @@
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#FF202020" />
-            <SolidColorBrush x:Key="TextFillColorLightPrimaryBrush" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="TextFillColorDarkPrimaryBrush" Color="#FF000000" />
-            <SolidColorBrush x:Key="PaletteRedColor" Color="#FFC42B1C" />
-            <SolidColorBrush x:Key="PaletteOrangeColor" Color="#FFCA5010" />
-            <SolidColorBrush x:Key="PaletteGreenColor" Color="#FF0F7B0F" />
-            <SolidColorBrush x:Key="PaletteLightBlueColor" Color="#FF0078D4" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="#FF2B2B2B" />
-            <SolidColorBrush x:Key="ContextMenuBorderBrush" Color="#FF3A3A3A" />
-            <SolidColorBrush x:Key="ControlStrongFillColorLight" Color="#FFE6E6E6" />
-            <SolidColorBrush x:Key="ControlStrongFillColorDark" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FF3A3A3A" />
@@ -24,8 +15,19 @@
             <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource SystemAccentColor}" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#FF383838" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#FF222222" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#FF262626" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FF383838" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#FF222222" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#FF262626" />
             <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#FF3A3A3A" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#FF2F2F2F" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#FF303030" />
             <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FF2B2B2B" />
             <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="Transparent" />
@@ -48,16 +50,7 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#FF202020" />
-            <SolidColorBrush x:Key="TextFillColorLightPrimaryBrush" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="TextFillColorDarkPrimaryBrush" Color="#FF000000" />
-            <SolidColorBrush x:Key="PaletteRedColor" Color="#FFC42B1C" />
-            <SolidColorBrush x:Key="PaletteOrangeColor" Color="#FFCA5010" />
-            <SolidColorBrush x:Key="PaletteGreenColor" Color="#FF0F7B0F" />
-            <SolidColorBrush x:Key="PaletteLightBlueColor" Color="#FF0078D4" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="#FF2B2B2B" />
-            <SolidColorBrush x:Key="ContextMenuBorderBrush" Color="#FF3A3A3A" />
-            <SolidColorBrush x:Key="ControlStrongFillColorLight" Color="#FFE6E6E6" />
-            <SolidColorBrush x:Key="ControlStrongFillColorDark" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FF3A3A3A" />
@@ -67,8 +60,19 @@
             <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource SystemAccentColor}" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#FF383838" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#FF222222" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#FF262626" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#FF2D2D2D" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FF383838" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#FF222222" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#FF262626" />
             <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#FF3A3A3A" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#FF2F2F2F" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#FF303030" />
             <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FF2B2B2B" />
             <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="Transparent" />
@@ -91,16 +95,7 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#FFF3F3F3" />
-            <SolidColorBrush x:Key="TextFillColorLightPrimaryBrush" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="TextFillColorDarkPrimaryBrush" Color="#FF000000" />
-            <SolidColorBrush x:Key="PaletteRedColor" Color="#FFC42B1C" />
-            <SolidColorBrush x:Key="PaletteOrangeColor" Color="#FFCA5010" />
-            <SolidColorBrush x:Key="PaletteGreenColor" Color="#FF0F7B0F" />
-            <SolidColorBrush x:Key="PaletteLightBlueColor" Color="#FF0078D4" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="#FFF9F9F9" />
-            <SolidColorBrush x:Key="ContextMenuBorderBrush" Color="#FFE5E5E5" />
-            <SolidColorBrush x:Key="ControlStrongFillColorLight" Color="#FFE6E6E6" />
-            <SolidColorBrush x:Key="ControlStrongFillColorDark" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FFD5D5D5" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FFD5D5D5" />
@@ -110,8 +105,19 @@
             <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFD5D5D5" />
             <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource SystemAccentColor}" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#FFF9F9F9" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#FFF0F0F0" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#FFE5E5E5" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#FFEDEDED" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFF9F9F9" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FFF0F0F0" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#FFE5E5E5" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#FFEDEDED" />
             <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#FFD5D5D5" />
             <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#FFD5D5D5" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#FFC8C8C8" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#FFDCDCDC" />
             <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFF9F9F9" />
             <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#FFE5E5E5" />
             <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="Transparent" />
@@ -131,6 +137,51 @@
             <SolidColorBrush x:Key="SliderTrackFillDisabled" Color="#FFC5C5C5" />
             <SolidColorBrush x:Key="SliderTrackValueFillDisabled" Color="#FFC5C5C5" />
             <SolidColorBrush x:Key="SliderTickFillDisabled" Color="#FFC5C5C5" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="ContextMenuBackground" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="CircleElevationBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{ThemeResource SystemColorButtonFaceColor}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush Color="{ThemeResource SystemColorButtonFaceColor}" x:Key="ComboBoxDropDownBackground" />
+            <SolidColorBrush Color="{ThemeResource SystemColorWindowTextColor}" x:Key="ComboBoxDropDownBorderBrush" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="Transparent" />
+            <SolidColorBrush Color="Transparent" x:Key="ComboBoxBackgroundBorderBrushFocused" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="RepeatButtonBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="RepeatButtonBorderBrushPointerOver" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="SliderTrackFillDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="SliderTrackValueFillDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="SliderTickFillDisabled" Color="{ThemeResource SystemColorGrayTextColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -165,7 +216,15 @@
     <winui:TextCommandBarFlyout x:Key="AppTextCommandBarContextFlyout" Placement="BottomEdgeAlignedLeft" AreOpenCloseAnimationsEnabled="False" />
     <winui:TextCommandBarFlyout x:Key="AppTextCommandBarSelectionFlyout" Placement="TopEdgeAlignedLeft" AreOpenCloseAnimationsEnabled="False" />
 
+    <Style x:Key="DialogButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+
     <Style TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+        <Setter Property="PrimaryButtonStyle" Value="{StaticResource DialogButtonStyle}" />
+        <Setter Property="SecondaryButtonStyle" Value="{StaticResource DialogButtonStyle}" />
+        <Setter Property="CloseButtonStyle" Value="{StaticResource DialogButtonStyle}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContentDialog">
@@ -308,10 +367,7 @@
                         </VisualStateManager.VisualStateGroups>
                         <Grid x:Name="LayoutRoot" Visibility="Collapsed">
                             <Rectangle x:Name="SmokeLayerBackground" Fill="{ThemeResource ContentDialogSmokeFill}" />
-                            <Border x:Name="BackgroundElement" Background="{TemplateBinding Background}" FlowDirection="{TemplateBinding FlowDirection}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" BackgroundSizing="InnerBorderEdge" CornerRadius="{TemplateBinding CornerRadius}" MinWidth="{ThemeResource ContentDialogMinWidth}" MaxWidth="{ThemeResource ContentDialogMaxWidth}" MinHeight="{ThemeResource ContentDialogMinHeight}" MaxHeight="{ThemeResource ContentDialogMaxHeight}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                <Border.RenderTransform>
-                                    <ScaleTransform x:Name="ScaleTransform" />
-                                </Border.RenderTransform>
+                            <Border x:Name="BackgroundElement" Background="{TemplateBinding Background}" FlowDirection="{TemplateBinding FlowDirection}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" BackgroundSizing="InnerBorderEdge" CornerRadius="{TemplateBinding CornerRadius}" MinWidth="{ThemeResource ContentDialogMinWidth}" MaxWidth="{ThemeResource ContentDialogMaxWidth}" MinHeight="{ThemeResource ContentDialogMinHeight}" MaxHeight="{ThemeResource ContentDialogMaxHeight}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid x:Name="DialogSpace" CornerRadius="{ThemeResource OverlayCornerRadius}">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="*" />
@@ -323,7 +379,7 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
                                             </Grid.RowDefinitions>
-                                            <ContentControl x:Name="Title" Margin="{ThemeResource ContentDialogTitleMargin}" Content="{TemplateBinding Title}" ContentTemplate="{TemplateBinding TitleTemplate}" FontSize="20" FontFamily="{StaticResource ContentControlThemeFontFamily}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Left" VerticalAlignment="Top" IsTabStop="False">
+                                            <ContentControl x:Name="Title" Margin="{ThemeResource ContentDialogTitleMargin}" Content="{TemplateBinding Title}" ContentTemplate="{TemplateBinding TitleTemplate}" FontSize="20" FontFamily="{StaticResource AppFontFamily}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Left" VerticalAlignment="Top" IsTabStop="False">
                                                 <ContentControl.Template>
                                                     <ControlTemplate TargetType="ContentControl">
                                                         <ContentPresenter Content="{TemplateBinding Content}"
@@ -337,7 +393,7 @@
                                                     </ControlTemplate>
                                                 </ContentControl.Template>
                                             </ContentControl>
-                                            <ContentPresenter x:Name="Content" ContentTemplate="{TemplateBinding ContentTemplate}" Content="{TemplateBinding Content}" FontSize="{StaticResource ControlContentThemeFontSize}" FontFamily="{StaticResource ContentControlThemeFontFamily}" Foreground="{TemplateBinding Foreground}" Grid.Row="1" TextWrapping="Wrap" />
+                                            <ContentPresenter x:Name="Content" ContentTemplate="{TemplateBinding ContentTemplate}" Content="{TemplateBinding Content}" FontSize="13" FontFamily="{StaticResource AppFontFamily}" Foreground="{TemplateBinding Foreground}" Grid.Row="1" TextWrapping="Wrap" />
                                         </Grid>
                                     </ScrollViewer>
                                     <Grid x:Name="CommandSpace" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" XYFocusKeyboardNavigation="Enabled" Padding="{ThemeResource ContentDialogPadding}" Background="{TemplateBinding Background}">
@@ -376,7 +432,7 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource TextControlBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
         <Setter Property="Padding" Value="10,0" />
@@ -397,11 +453,12 @@
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="BorderElement.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                        <Setter Target="BorderElement.BorderBrush" Value="{ThemeResource TextControlBorderBrushPointerOver}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Focused">
                                     <VisualState.Setters>
-                                        <Setter Target="BorderElement.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                        <Setter Target="BorderElement.BorderBrush" Value="{ThemeResource TextControlBorderBrushFocused}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -449,11 +506,12 @@
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="BorderElement.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                        <Setter Target="BorderElement.BorderBrush" Value="{ThemeResource TextControlBorderBrushPointerOver}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Focused">
                                     <VisualState.Setters>
-                                        <Setter Target="BorderElement.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                        <Setter Target="BorderElement.BorderBrush" Value="{ThemeResource TextControlBorderBrushFocused}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -491,6 +549,7 @@
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="UseSystemFocusVisuals" Value="True" />
         <!-- A dropdown list only scrolls vertically; disabling the horizontal rail also
@@ -583,10 +642,6 @@
                                 <VisualState x:Name="Focused">
 
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="HighlightBackground"
-                        Storyboard.TargetProperty="Opacity"
-                        To="1"
-                        Duration="0" />
                                         <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
                                         <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ContentPresenter" Storyboard.TargetProperty="Foreground">
                                             <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ComboBoxForegroundFocused}" />
@@ -602,10 +657,6 @@
                                 <VisualState x:Name="FocusedPressed">
 
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="HighlightBackground"
-                        Storyboard.TargetProperty="Opacity"
-                        To="1"
-                        Duration="0" />
                                         <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
                                         <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ContentPresenter" Storyboard.TargetProperty="Foreground">
                                             <DiscreteObjectKeyFrame KeyTime="0" Value="{ThemeResource ComboBoxForegroundFocusedPressed}" />
@@ -689,8 +740,8 @@
                             <ColumnDefinition Width="38" />
                         </Grid.ColumnDefinitions>
                         <ContentPresenter x:Name="HeaderContentPresenter" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" FlowDirection="{TemplateBinding FlowDirection}" Foreground="{ThemeResource ComboBoxHeaderForeground}" FontWeight="{ThemeResource ComboBoxHeaderThemeFontWeight}" LineHeight="20" Margin="{ThemeResource ComboBoxTopHeaderMargin}" TextWrapping="Wrap" VerticalAlignment="Top" Visibility="Collapsed" x:DeferLoadStrategy="Lazy" />
-                        <Border x:Name="HighlightBackground" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="-4" Background="{ThemeResource ComboBoxBackgroundFocused}" BorderBrush="{ThemeResource ComboBoxBackgroundBorderBrushFocused}" BorderThickness="{StaticResource ComboBoxBackgroundBorderThicknessFocused}" CornerRadius="{StaticResource ComboBoxHiglightBorderCornerRadius}" Opacity="0" />
-                        <Border x:Name="Background" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Translation="0,0,1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Control.IsTemplateFocusTarget="True" MinWidth="{ThemeResource ComboBoxThemeMinWidth}" />
+                        <Border x:Name="HighlightBackground" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="-4" Background="{ThemeResource ComboBoxBackgroundFocused}" BorderBrush="{ThemeResource ComboBoxBackgroundBorderBrushFocused}" BorderThickness="0" CornerRadius="{StaticResource ComboBoxHiglightBorderCornerRadius}" Opacity="0" />
+                        <Border x:Name="Background" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Control.IsTemplateFocusTarget="True" MinWidth="{ThemeResource ComboBoxThemeMinWidth}" />
                         <Rectangle x:Name="Pill" Style="{StaticResource ComboBoxItemPill}" Margin="1,0,0,0" Grid.Row="1" Grid.Column="0" Opacity="0">
                             <Rectangle.RenderTransform>
                                 <CompositeTransform x:Name="PillTransform" ScaleY="1" />
@@ -881,6 +932,8 @@
                                         <Setter Target="BottomTickBar.Fill" Value="{ThemeResource SliderTickFillDisabled}" />
                                         <Setter Target="LeftTickBar.Fill" Value="{ThemeResource SliderTickFillDisabled}" />
                                         <Setter Target="RightTickBar.Fill" Value="{ThemeResource SliderTickFillDisabled}" />
+                                        <Setter Target="HorizontalThumb.Opacity" Value="0.4" />
+                                        <Setter Target="VerticalThumb.Opacity" Value="0.4" />
                                     </VisualState.Setters>
                                 </VisualState>
                             </VisualStateGroup>

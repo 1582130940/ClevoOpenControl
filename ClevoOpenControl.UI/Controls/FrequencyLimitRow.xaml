@@ -1,7 +1,7 @@
 <UserControl x:Class="ClevoOpenControl.Controls.FrequencyLimitRow"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="using:ClevoOpenControl.Controls">
+             xmlns:controls="using:ClevoOpenControl.Controls" UseLayoutRounding="True">
     <StackPanel Margin="0,0,0,10">
         <TextBlock x:Name="RowTitle" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
         <Grid Margin="0,6,0,0">

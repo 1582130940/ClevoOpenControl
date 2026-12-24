@@ -119,17 +119,15 @@ public partial class SystemInfoWindow : Window
         _formattedText = sb.ToString();
         CopyButton.IsEnabled = _formattedText.Length > 0;
         _loaded = true;
-        FitToContent(entries.Count);
+        FitToContent();
     }
 
-    /// <summary>Fits the hidden window to all rows before the first frame is shown.</summary>
-    private void FitToContent(int rowCount)
+    /// <summary>Fits the hidden window to the measured rows before the first frame is shown.</summary>
+    private void FitToContent()
     {
-        // Layout: 48 title bar + 2/12 card margins + 2x14 padding + 2 border + 32 footer
-        // + 16 bottom margin = 140 DIP, plus 4-5 DIP rounding per row. Reserve a small
-        // margin so the content is fully visible and no scrollbar can ever be needed.
-        double height = Math.Clamp(146 + rowCount * 26, 240, 764);
-        WindowHelper.Resize(this, WindowWidth, height);
+        // Measure the actual wrapped rows instead of assuming one line per row: long BIOS
+        // and motherboard strings wrap and would otherwise push the last row below the window.
+        WindowHelper.FitHeightToContent(this, RootGrid, maxHeight: 764, minHeight: 240);
     }
 
     private static double MeasureLabelWidth(IReadOnlyList<(string Label, string Value)> entries)

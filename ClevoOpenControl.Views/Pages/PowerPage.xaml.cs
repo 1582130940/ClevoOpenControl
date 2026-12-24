@@ -14,7 +14,7 @@ namespace ClevoOpenControl.Views;
 public sealed record ParkingOption(CoreParkingReading Reading, string Caption, string Status)
 {
     public bool IsOn => Reading.Preset == true;
-    // WPF ProcessorSwitch showed the centered dash whenever an enabled switch had no
+    // The processor switch shows the centered dash whenever an enabled switch has no
     // preset: mixed AC/DC or a custom equal pair.
     public bool IsMixed => Reading.Editable && Reading.Preset is null;
 }
@@ -855,7 +855,7 @@ public partial class PowerPage : UserControl
 
     private void GpuDefaultButton_Click(object sender, RoutedEventArgs e)
     {
-        // Matches the WPF card: Reset moves the draft back to the default limit; Apply
+        // Reset moves the draft back to the default limit; Apply
         // commits it through the verified write path.
         if (_writing || _gpuInfo is not { } info) return;
         double value = Math.Clamp(info.DefaultW, info.MinW, info.MaxW);

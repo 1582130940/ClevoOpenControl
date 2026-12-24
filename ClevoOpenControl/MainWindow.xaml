@@ -3,14 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" Grid.Row="0" Title="Clevo Open Control">
+        <TitleBar x:Name="AppTitleBar" Grid.Row="0" Title="Clevo Open Control" FontFamily="{StaticResource AppFontFamily}" AutoRefreshDragRegions="True">
             <TitleBar.Resources>
+                <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
                 <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
                 <VerticalAlignment x:Key="TitleBarContentVerticalAlignment">Center</VerticalAlignment>
                 <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource GlyphButtonBackgroundPointerOverColor}" />
@@ -31,7 +32,7 @@
                 </StackPanel>
             </TitleBar.Content>
             <TitleBar.RightHeader>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
                     <Button x:Name="CcWarningButton" Visibility="Collapsed" Width="28" Height="28" Margin="0,0,4,0"
                             Style="{StaticResource ThemeGlyphButtonStyle}" Content="&#xE7BA;"
                             Click="CcWarningButton_Click" />
@@ -60,55 +61,55 @@
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Home" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavHome" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavDashboardText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavCooling" Tag="cooling">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Pulse" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavCooling" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavCoolingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavPower" Tag="power">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Power" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavPower" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavPowerText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavTemperature" Tag="temperature">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Temperature" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavTemperature" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavTemperatureText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavLighting" Tag="lighting">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Lightbulb" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavLighting" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavLightingText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavBattery" Tag="battery">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Battery" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavBattery" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavBatteryText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavMisc" Tag="misc">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Keyboard" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavMisc" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavMiscText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavSettings" Tag="settings">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Settings" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavSettings" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavSettingsText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavAbout" Tag="about">
                         <StackPanel HorizontalAlignment="Center">
-                            <controls:VectorIcon Kind="Info" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <controls:FluentIcon Kind="NavAbout" Width="20" Height="20" HorizontalAlignment="Center" />
                             <TextBlock x:Name="NavAboutText" Style="{StaticResource NavLabelStyle}" />
                         </StackPanel>
                     </ListBoxItem>
@@ -120,7 +121,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Border x:Name="UpdateBanner" Grid.Row="0" Style="{StaticResource CardStyle}" Margin="12,8,12,0" Padding="14,10" Visibility="Collapsed">
+                <Border x:Name="UpdateBanner" Grid.Row="0" Style="{StaticResource CardStyle}" Margin="20,8,20,0" Padding="14,10" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

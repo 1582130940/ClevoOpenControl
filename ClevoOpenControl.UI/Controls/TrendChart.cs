@@ -381,10 +381,7 @@ public sealed class TrendChart : Grid
         double x2 = _plot.X + Math.Clamp((to - _windowStart).TotalSeconds / _totalSeconds, 0, 1) * _plot.Width;
         double rx = Math.Min(x1, x2);
         double rw = Math.Abs(x2 - x1);
-        Color ac = Color.FromArgb(255, 0x00, 0x78, 0xD4);
-        if (ThemeResources.TryResource("AccentFillColorDefaultBrush", out Brush accentBrush) &&
-            accentBrush is SolidColorBrush accentScb)
-            ac = accentScb.Color;
+        Color ac = ThemeResources.AccentFillColor(this);
         if (rw >= 1)
         {
             var rect = new Rectangle
@@ -421,7 +418,7 @@ public sealed class TrendChart : Grid
         Brush borderBrush = ThemeResources.Brush(this, "ControlStrokeColorSecondaryBrush",
             Color.FromArgb(180, 128, 128, 128));
         FontFamily fontFamily = ResolveFontFamily();
-        const double fontSize = 11.5;
+        const double fontSize = 12;
 
         var rows = new List<(TrendSeries Series, double Value, string Text, double TextWidth)>();
         double maxRowWidth = 0;

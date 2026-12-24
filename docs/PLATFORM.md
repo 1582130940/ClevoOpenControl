@@ -13,7 +13,8 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
-| .NET 11 Desktop Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
+| .NET 11 Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
+| Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
 
 The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
 project's GPL-3.0-or-later license. LibreHardwareMonitorLib loads vendor libraries supplied by the
@@ -28,7 +29,7 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | Present ACPI bridge(s) + `CCDCHUService` for CLV0002 + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
-| NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry, `nvidia-smi.exe` fallback and power limits, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
+| NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry and power-limit probing/setting, `nvidia-smi.exe` for limit queries and fallback, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
 | AMD GPU temperature, clocks, power | AMD driver (`atiadlxx.dll` via LibreHardwareMonitor) | Usage/VRAM use Windows counters; other sensors stay hidden |
 | NPU usage | Windows 11 + driver exposing `ComputeAccelerator` counters | NPU row hidden |
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
@@ -59,7 +60,7 @@ There is no live timer getter for `121/24`. Lighting edits check affected cache 
 attempt to restore their original bytes and replay prior commands on failure. Neither cache
 read-back nor command acceptance verifies physical light output. Only Static permits manual light-bar
 palette edits. Scan retains its separate protocol slot. Breathe is a firmware effect without a
-color argument; its seven-color preview does not send periodic HID commands.
+color argument; its seven-color preview is a static snapshot and does not send periodic HID commands.
 
 The Fn listener enables events with `0x46` after registration, including after resume. It keeps
 the `OutLog` fallback until direct events are ready and limits retries on reconnection.
@@ -230,8 +231,9 @@ need two samples. CPU frequency is an estimate based on processor performance an
 frequency; NPU sampling is independent of GPU sleep.
 
 - **NVIDIA (GTX 10-series through RTX 50-series)** — telemetry reads `nvml.dll` directly from the driver
-  locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power limits always use
-  `nvidia-smi` because its CSV fields distinguish requested and enforced limits. `N/A` fields stay hidden. When the GPU
+  locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power-limit queries use
+  `nvidia-smi` because its CSV fields distinguish requested and enforced limits, while writes try the NVML setters first
+  and fall back to `nvidia-smi -pl`. `N/A` fields stay hidden. When the GPU
   sensor enhancement option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
   primary interface leaves empty (such as memory junction temperature). The GPU power-limit card is shown only when the driver reports a
   software-writable power-limit interface (NVML power management mode/limit query) and a writable range (`min < max`);

@@ -202,15 +202,15 @@
                                 <StackPanel>
                                     <TextBlock x:Name="RbCustomTitle" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
                                     <TextBlock x:Name="RbCustomDesc" Style="{StaticResource CaptionTextStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                    <controls:AdaptiveCardPanel x:Name="CustomPanel" MaxColumns="2" MinColumnWidth="90" Spacing="8" MaxWidth="240" Margin="0,8,0,0"
+                                    <controls:AdaptiveCardPanel x:Name="CustomPanel" MaxColumns="2" MinColumnWidth="88" Spacing="8" MaxWidth="208" Margin="0,8,0,0"
                                                                 IsHitTestVisible="False">
                                         <StackPanel>
                                             <TextBlock x:Name="CustomStartLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="CustomStartCombo" IsEnabled="False" ItemTemplate="{StaticResource PercentItemTemplate}" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                                            <ComboBox x:Name="CustomStartCombo" IsEnabled="False" ItemTemplate="{StaticResource PercentItemTemplate}" SelectionChanged="CustomThreshold_SelectionChanged" />
                                         </StackPanel>
                                         <StackPanel>
                                             <TextBlock x:Name="CustomStopLabel" Style="{StaticResource MetricLabelStyle}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="CustomStopCombo" IsEnabled="False" ItemTemplate="{StaticResource PercentItemTemplate}" Padding="6,0,22,0" SelectionChanged="CustomThreshold_SelectionChanged" />
+                                            <ComboBox x:Name="CustomStopCombo" IsEnabled="False" ItemTemplate="{StaticResource PercentItemTemplate}" SelectionChanged="CustomThreshold_SelectionChanged" />
                                         </StackPanel>
                                     </controls:AdaptiveCardPanel>
                                 </StackPanel>

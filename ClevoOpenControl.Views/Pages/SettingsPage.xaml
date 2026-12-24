@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:ClevoOpenControl.Controls"
              UseLayoutRounding="True">
+    <UserControl.Resources>
+        <x:Double x:Key="SettingsFieldWidth">196</x:Double>
+    </UserControl.Resources>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
@@ -18,21 +21,21 @@
                             <TextBlock x:Name="GeneralTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LanguageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="LanguageCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind LanguageLabel}"
+                            <ComboBox x:Name="LanguageCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind LanguageLabel}"
                                       SelectionChanged="LanguageCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="ThemeLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="ThemeCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind ThemeLabel}"
+                            <ComboBox x:Name="ThemeCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind ThemeLabel}"
                                       SelectionChanged="ThemeCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="IntervalLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="IntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind IntervalLabel}"
+                            <ComboBox x:Name="IntervalCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind IntervalLabel}"
                                       SelectionChanged="IntervalCombo_SelectionChanged" />
                         </Grid>
                         <Grid x:Name="VramClockRow" x:FieldModifier="internal" Visibility="Collapsed" MinHeight="32" Margin="0,8,0,0">
@@ -60,9 +63,9 @@
                             <TextBlock x:Name="WindowTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="StartupBehaviorLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="StartupBehaviorCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind StartupBehaviorLabel}"
+                            <ComboBox x:Name="StartupBehaviorCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind StartupBehaviorLabel}"
                                       SelectionChanged="StartupBehaviorCombo_SelectionChanged" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
@@ -104,18 +107,18 @@
                                           Toggled="AutoUpdateToggle_Click" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="UpdateIntervalLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="UpdateIntervalCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind UpdateIntervalLabel}"
+                            <ComboBox x:Name="UpdateIntervalCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind UpdateIntervalLabel}"
                                       SelectionChanged="UpdateIntervalCombo_SelectionChanged" />
                         </Grid>
                         <TextBlock x:Name="UpdateStatusText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8" />
-                        <controls:UniformGrid Rows="1" HorizontalAlignment="Left">
-                            <controls:AppButton x:Name="CheckUpdateButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Appearance="Primary"
-                                                Click="CheckUpdateButton_Click" Margin="0,0,4,0" />
-                            <controls:AppButton x:Name="OpenUpdateButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}"
-                                                Click="OpenUpdateButton_Click" Margin="4,0,0,0" />
-                        </controls:UniformGrid>
+                        <controls:WrapPanel>
+                            <controls:AppButton x:Name="CheckUpdateButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" Appearance="Primary"
+                                                Click="CheckUpdateButton_Click" Margin="0,0,8,0" />
+                            <controls:AppButton x:Name="OpenUpdateButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160"
+                                                Click="OpenUpdateButton_Click" />
+                        </controls:WrapPanel>
                     </StackPanel>
                 </Border>
 
@@ -130,7 +133,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdEnableLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <controls:AppButton x:Name="OsdPreviewButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
+                                <controls:AppButton x:Name="OsdPreviewButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="OsdPreviewButton_Click" Margin="0,0,10,0" />
                                 <ToggleSwitch x:Name="OsdToggle" x:FieldModifier="internal" VerticalAlignment="Center"
                                               AutomationProperties.LabeledBy="{x:Bind OsdEnableLabel}"
                                               Toggled="OsdToggle_Click" />
@@ -146,9 +149,9 @@
                             <TextBlock x:Name="OsdOpacityValue" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" />
                         </Grid>
                         <Grid MinHeight="32" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="OsdDurationLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="OsdDurationCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind OsdDurationLabel}"
+                            <ComboBox x:Name="OsdDurationCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind OsdDurationLabel}"
                                       SelectionChanged="OsdDurationCombo_SelectionChanged" />
                         </Grid>
                     </StackPanel>
@@ -171,12 +174,12 @@
                                           AutomationProperties.LabeledBy="{x:Bind CcShieldLabel}"
                                           Toggled="CcShieldToggle_Click" />
                         </Grid>
-                        <controls:UniformGrid Rows="1" HorizontalAlignment="Left">
-                            <controls:AppButton x:Name="ImportCcButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" IsEnabled="False"
-                                                Click="ImportCcButton_Click" Margin="0,0,4,0" />
-                            <controls:AppButton x:Name="CleanCcButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" IsEnabled="False"
-                                                Click="CleanCcButton_Click" Margin="4,0,0,0" />
-                        </controls:UniformGrid>
+                        <controls:WrapPanel>
+                            <controls:AppButton x:Name="ImportCcButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" IsEnabled="False"
+                                                Click="ImportCcButton_Click" Margin="0,0,8,0" />
+                            <controls:AppButton x:Name="CleanCcButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" IsEnabled="False"
+                                                Click="CleanCcButton_Click" />
+                        </controls:WrapPanel>
                     </StackPanel>
                 </Border>
 
@@ -206,10 +209,10 @@
                             <StackPanel x:Name="AcpiDevicePanel" x:FieldModifier="internal" />
                         </StackPanel>
 
-                        <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,10,0,0">
-                            <controls:AppButton x:Name="SetupHelperButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="SetupHelperButton_Click" Margin="0,0,4,0" />
-                            <controls:AppButton x:Name="OpenDriversButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="OpenDriversButton_Click" Margin="4,0,0,0" />
-                        </controls:UniformGrid>
+                        <controls:WrapPanel Margin="0,10,0,0">
+                            <controls:AppButton x:Name="SetupHelperButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
+                            <controls:AppButton x:Name="OpenDriversButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" Click="OpenDriversButton_Click" />
+                        </controls:WrapPanel>
                     </StackPanel>
                 </Border>
 
@@ -221,15 +224,15 @@
                             <TextBlock x:Name="LogsTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Grid MinHeight="32">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock x:Name="LogRetentionLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
-                            <ComboBox x:Name="LogRetentionCombo" x:FieldModifier="internal" Grid.Column="1" AutomationProperties.LabeledBy="{x:Bind LogRetentionLabel}"
+                            <ComboBox x:Name="LogRetentionCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind LogRetentionLabel}"
                                       SelectionChanged="LogRetentionCombo_SelectionChanged" />
                         </Grid>
-                        <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,10,0,0">
-                            <controls:AppButton x:Name="OpenLogsButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="OpenLogsButton_Click" Margin="0,0,4,0" />
-                            <controls:AppButton x:Name="ExportDiagnosticsButton" x:FieldModifier="internal" Style="{StaticResource AppButtonStyle}" Click="ExportDiagnosticsButton_Click" Margin="4,0,0,0" />
-                        </controls:UniformGrid>
+                        <controls:WrapPanel Margin="0,10,0,0">
+                            <controls:AppButton x:Name="OpenLogsButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" Click="OpenLogsButton_Click" Margin="0,0,8,0" />
+                            <controls:AppButton x:Name="ExportDiagnosticsButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="160" Click="ExportDiagnosticsButton_Click" />
+                        </controls:WrapPanel>
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

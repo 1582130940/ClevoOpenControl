@@ -72,6 +72,9 @@ public partial class LightingPage : UserControl
         _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
         _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
         KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
+        LightingPanel.SizeChanged += (_, _) => SyncPreviewHeights();
+        KeyboardCard.SizeChanged += (_, _) => SyncPreviewHeights();
+        LightBarCard.SizeChanged += (_, _) => SyncPreviewHeights();
         Loaded += (_, _) =>
         {
             AppServices.Hardware.CapabilitiesChanged -= OnCapabilitiesChanged;
@@ -98,6 +101,39 @@ public partial class LightingPage : UserControl
         if (!IsLoaded || !_ready) return;
         BuildEditors();
         UpdateZoneSwatches();
+    }
+
+    private void SyncPreviewHeights()
+    {
+        bool keyboardVisible = KeyboardCard.Visibility == Visibility.Visible && KeyboardCard.ActualWidth > 1;
+        bool barVisible = LightBarCard.Visibility == Visibility.Visible && LightBarCard.ActualWidth > 1;
+        if (!keyboardVisible && !barVisible) return;
+        if (keyboardVisible && barVisible)
+        {
+            double cardWidth = Math.Min(KeyboardCard.ActualWidth, LightBarCard.ActualWidth);
+            double height = KeyboardLightingPreview.NaturalHeight(Math.Max(120, cardWidth - 30));
+            SetPreviewHeight(KeyboardPreviewHost, height);
+            SetPreviewHeight(LightBarPreviewHost, height);
+            return;
+        }
+        if (keyboardVisible)
+        {
+            SetPreviewHeight(KeyboardPreviewHost,
+                KeyboardLightingPreview.NaturalHeight(Math.Max(120, KeyboardCard.ActualWidth - 30)));
+            SetPreviewHeight(LightBarPreviewHost, double.NaN);
+        }
+        else
+        {
+            SetPreviewHeight(KeyboardPreviewHost, double.NaN);
+            SetPreviewHeight(LightBarPreviewHost, double.NaN);
+        }
+    }
+
+    private static void SetPreviewHeight(FrameworkElement host, double height)
+    {
+        if (!double.IsNaN(height) && Math.Abs(host.Height - height) <= 0.5) return;
+        if (double.IsNaN(height) && double.IsNaN(host.Height)) return;
+        host.Height = height;
     }
 
     private void OnCapabilitiesChanged(object? sender, EventArgs e)
@@ -216,9 +252,9 @@ public partial class LightingPage : UserControl
         ZoneEditPanel.Visibility = ZoneFillAllButton.Visibility = VisibleIf(colors.ZoneSelector);
         // Hardware determines whether the palette takes space; the effect only gates editing.
         ColorEditorPanel.Visibility = VisibleIf(_ready && HasKeyboard && (PerKey || ZoneCount > 0));
-        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor);
+        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor, dim: false);
         LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(_ready && Caps.HasLightBar);
-        SetPaletteEnabled(LightBarColorHeader, colors.BarColor);
+        SetPaletteEnabled(LightBarColorHeader, colors.BarColor, dim: false);
         SetPaletteEnabled(LightBarPalettePanel, colors.BarColor);
     }
 
@@ -228,12 +264,12 @@ public partial class LightingPage : UserControl
         SetDescendantsEnabled(card, enabled);
     }
 
-    private static void SetPaletteEnabled(Panel panel, bool enabled)
+    private static void SetPaletteEnabled(Panel panel, bool enabled, bool dim = true)
     {
-        double opacity = enabled ? 1 : 0.4;
-        if (panel.Opacity == opacity && panel.IsHitTestVisible == enabled) return;
-        panel.Opacity = opacity;
-        panel.IsHitTestVisible = enabled;
+        // Keep headings and hints fully readable; controls dim through disabled brushes.
+        double opacity = dim && !enabled ? 0.4 : 1;
+        if (panel.Opacity != opacity) panel.Opacity = opacity;
+        if (panel.IsHitTestVisible != enabled) panel.IsHitTestVisible = enabled;
         SetDescendantsEnabled(panel, enabled);
     }
 
@@ -524,7 +560,7 @@ public partial class LightingPage : UserControl
         }
         // Always reload the current draft, even when disabled. SetColor does not raise ColorChanged.
         _picker.SetColor(SelectedColor);
-        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor);
+        SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor, dim: false);
     }
 
     private void KeyboardColorPicker_ColorChanged(object? sender, EventArgs e)

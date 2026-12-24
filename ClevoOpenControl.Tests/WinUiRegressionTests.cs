@@ -6,7 +6,7 @@ namespace ClevoOpenControl.Tests;
 
 /// <summary>
 /// Offline source-level checks for the WinUI control templates and layout rules that
-/// regressed during the WPF to WinUI migration. These tests never construct pages or
+/// regressed during the migration to WinUI 3. These tests never construct pages or
 /// windows and never touch the desktop, hardware or DCHU.
 /// </summary>
 internal static class WinUiRegressionTests
@@ -176,8 +176,18 @@ internal static class WinUiRegressionTests
         Check(start >= 0, "DashboardPage.MeasureNaturalHeight is missing.");
         int layout = code.IndexOf("UpdateDashboardLayout(pageWidth, force: true)", start, StringComparison.Ordinal);
         int measure = code.IndexOf("content.Measure(", start, StringComparison.Ordinal);
-        Check(layout > start && measure > layout,
-            "MeasureNaturalHeight must apply the responsive layout before measuring content.");
+        Check(layout > start && measure > layout &&
+              code.Contains("BalanceCardRow(TelemetryPanel, contentWidth)", StringComparison.Ordinal) &&
+              code.Contains("double? availableWidth = null", StringComparison.Ordinal),
+            "MeasureNaturalHeight must balance the telemetry rows from the target width before measuring content.");
+        string xaml = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
+        Check(xaml.Contains("x:Name=\"WinPowerDcCombo\" Grid.Column=\"2\" Grid.Row=\"1\"", StringComparison.Ordinal) &&
+              xaml.Contains("TextTrimming=\"CharacterEllipsis\"", StringComparison.Ordinal) &&
+              xaml.Contains("ToolTipService.ToolTip=\"{x:Bind Display}\"", StringComparison.Ordinal) &&
+              code.Contains("Grid.SetColumnSpan(WinPowerAcCombo, cap.HasBattery ? 1 : 3)", StringComparison.Ordinal) &&
+              code.Contains("_gpuActivityDotBrush = dotBrush", StringComparison.Ordinal) &&
+              code.Contains("ThemeResources.Brush(GpuActivityDot, _gpuActivityDotBrush,", StringComparison.Ordinal),
+            "Dashboard AC/DC power selectors must stay side by side, truncate long labels with tooltips, and the GPU activity dot must follow theme switches.");
     }
 
     private static void BorderlessWindowsSuppressDwmFrame()
@@ -187,12 +197,25 @@ internal static class WinUiRegressionTests
             "Borderless windows must keep non-client rendering enabled and set the border color to none.");
         Check(helper.Contains("TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone)", StringComparison.Ordinal),
             "Borderless windows must set DWMWA_BORDER_COLOR to none.");
+        Check(helper.Contains("darkBorder ? 0x003A3A3A : 0x00E5E5E5", StringComparison.Ordinal),
+            "Bordered windows must use the active theme's DWM border color instead of the stale black frame.");
+        Check(helper.Contains("if (!customTitleBar) presenter.SetBorderAndTitleBar(border, false);", StringComparison.Ordinal) &&
+              helper.Contains("window.SetTitleBar(titleBar);", StringComparison.Ordinal) &&
+              helper.Contains("AttachTitleBarInsetFix(window, titleBar!)", StringComparison.Ordinal) &&
+              helper.Contains("double dip = Math.Max(0, rightInset / scale);", StringComparison.Ordinal),
+            "Custom-titlebar windows must keep the presenter title bar and scale the caption-button inset to DIPs.");
         Check(helper.Contains("ApplyBorderlessChrome", StringComparison.Ordinal) &&
               helper.Contains("BorderlessHwnds.Contains(hwnd)", StringComparison.Ordinal),
             "Borderless chrome must be re-applied when a hidden window is shown again.");
         string osd = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
         Check(osd.Contains("WindowHelper.ApplyBorderlessChrome(this)", StringComparison.Ordinal),
             "The OSD must re-apply borderless chrome after AppWindow.Show.");
+        int clearHover = helper.IndexOf("ClearStaleCaptionHover(hwnd)", StringComparison.Ordinal);
+        int showWindow = helper.IndexOf("window.AppWindow.Show();", StringComparison.Ordinal);
+        Check(helper.Contains("WmNcMouseMove = 0x00A0", StringComparison.Ordinal) &&
+              helper.Contains("new IntPtr(HtNowhere)", StringComparison.Ordinal) &&
+              clearHover >= 0 && showWindow > clearHover,
+            "Hidden custom-titlebar windows must clear WinUI's stale caption hover before AppWindow.Show.");
     }
 
     private static void SettingsDropdownsPersistOffUiThread()
@@ -357,11 +380,11 @@ internal static class WinUiRegressionTests
         string sysInfo = Read("ClevoOpenControl.Views", "Windows", "SystemInfoWindow.xaml.cs");
         string sysInfoXaml = Read("ClevoOpenControl.Views", "Windows", "SystemInfoWindow.xaml");
         Check(sysInfo.Contains("ShowForOwnerAsync", StringComparison.Ordinal) &&
-              sysInfo.Contains("146 + rowCount * 26", StringComparison.Ordinal) &&
-              sysInfo.Contains("WindowHelper.Resize(this, WindowWidth, height);", StringComparison.Ordinal) &&
+              sysInfo.Contains("WindowHelper.FitHeightToContent(this, RootGrid, maxHeight: 764, minHeight: 240);", StringComparison.Ordinal) &&
+              !sysInfo.Contains("146 + rowCount * 26", StringComparison.Ordinal) &&
               !sysInfoXaml.Contains("<ScrollViewer", StringComparison.Ordinal) &&
               sysInfoXaml.Contains("VerticalAlignment=\"Center\"", StringComparison.Ordinal),
-            "System info must load, fit all rows and center them without a scrollbar.");
+            "System info must measure all wrapped rows, fit them before showing and center them without a scrollbar.");
         string powerSvc = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Power.cs");
         Check(powerSvc.Contains("_softwareGpuLimitW = watts;", StringComparison.Ordinal) &&
               powerSvc.Contains("info.RequestedW = software;", StringComparison.Ordinal),
@@ -382,14 +405,16 @@ internal static class WinUiRegressionTests
               tray.IndexOf("PlaceAtAnchor();", trayPlace + 1) > tray.IndexOf("WindowHelper.Show(this);", StringComparison.Ordinal) &&
               !tray.Contains("RootGrid.Opacity = 0", StringComparison.Ordinal),
             "The tray menu must be positioned both before and immediately after Show so WinUI cannot override its anchor.");
-        Check(windowHelper.Contains("ApplyBorderlessFrame(hwnd);", StringComparison.Ordinal) &&
+        Check(windowHelper.Contains("ApplyBorderlessFrame(hwnd, layered);", StringComparison.Ordinal) &&
               windowHelper.Contains("style |= WsPopup;", StringComparison.Ordinal) &&
               windowHelper.Contains("DwmwaNcRenderingPolicy, DwmNcRenderingDisabled", StringComparison.Ordinal) &&
+              windowHelper.Contains("DwmwaNcRenderingPolicy, DwmNcRenderingEnabled", StringComparison.Ordinal) &&
+              windowHelper.Contains("DwmwaWindowCornerPreference, DwmWindowCornerRound", StringComparison.Ordinal) &&
               windowHelper.Contains("DwmwaBorderColor, DwmColorNone", StringComparison.Ordinal) &&
               windowHelper.Contains("SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha)", StringComparison.Ordinal) &&
               windowHelper.Contains("SetWindowRgn", StringComparison.Ordinal) &&
               tray.Contains("WindowHelper.ApplyBorderlessRegion(this);", StringComparison.Ordinal),
-            "Borderless tool windows must be layered WS_POPUP windows without a DWM frame or shadow.");
+            "Borderless tool windows must be WS_POPUP popups; DWM rounds opaque Windows 11 popups while layered OSD windows keep a region fallback.");
 
         string wrap = Read("ClevoOpenControl.UI", "Controls", "WrapPanel.cs");
         Check(wrap.Contains("availableLine + 0.5", StringComparison.Ordinal) &&
@@ -452,8 +477,9 @@ internal static class WinUiRegressionTests
         string mainWindowCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
         Check(mainWindowCode.Contains("WindowHelper.SetMaximized(this, _lastMaximized);", StringComparison.Ordinal) &&
               mainWindowCode.Contains("pageScroll.ChangeView(null, 0d, null, true);", StringComparison.Ordinal) &&
-              mainWindowCode.Contains("AppTitleBar.Title = loc[\"App.Name\"];", StringComparison.Ordinal),
-            "Tray restore must reapply the maximized state and the TitleBar title must follow the language.");
+              mainWindowCode.Contains("AppTitleBar.Title = loc[\"App.Name\"];", StringComparison.Ordinal) &&
+              !mainWindowCode.Contains("ToolTipService.SetToolTip(NavDashboard", StringComparison.Ordinal),
+            "Tray restore must reapply the maximized state, the TitleBar title must follow the language and visible nav labels must not duplicate tooltips.");
 
         string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
         Check(dashboard.Contains("await Task.Run(ReadDashboard)", StringComparison.Ordinal) &&
@@ -476,22 +502,38 @@ internal static class WinUiRegressionTests
         string firstRun = Read("ClevoOpenControl.Views", "Windows", "FirstRunNoticeWindow.xaml");
         Check(firstRun.Contains("BringIntoViewOnFocusChange=\"False\"", StringComparison.Ordinal),
             "Initial dialog focus must not animate-scroll the notice checklist.");
+        string lightingXaml = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml");
+        string lightingCode = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
+        Check(!lightingXaml.Contains("StretchRows=\"True\"", StringComparison.Ordinal) &&
+              lightingXaml.Contains("x:Name=\"KeyboardPreviewHost\"", StringComparison.Ordinal) &&
+              lightingXaml.Contains("x:Name=\"LightBarPreviewHost\"", StringComparison.Ordinal) &&
+              lightingCode.Contains("SyncPreviewHeights()", StringComparison.Ordinal) &&
+              lightingCode.Contains("bool keyboardVisible =", StringComparison.Ordinal) &&
+              lightingCode.Contains("SetDescendantsEnabled(panel, enabled);", StringComparison.Ordinal) &&
+              !lightingCode.Contains("panel.Opacity == opacity && panel.IsHitTestVisible == enabled) return;", StringComparison.Ordinal),
+            "Keyboard and light-bar previews must share a height without stretching the shorter card, and disabled palettes must stay fully disabled.");
         string trend = Read("ClevoOpenControl.UI", "Controls", "TrendChart.cs");
         Check(trend.Contains("Decimate(seriesValues[series], sampleLimit)", StringComparison.Ordinal),
             "Trend charts must decimate long ranges before building polylines.");
 
         string cooling = Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml");
         Check(cooling.Contains("FanEditorColumn\" Width=\"284\"", StringComparison.Ordinal) &&
-              cooling.CountOccurrences("<ColumnDefinition Width=\"80\" />") == 6,
-            "Fan-curve headers need enough width for the localized Duty label.");
+              cooling.CountOccurrences("<ColumnDefinition Width=\"80\" />") == 6 &&
+              cooling.Contains("x:Name=\"FanSelectorCombo\" Grid.Column=\"1\" Width=\"160\"", StringComparison.Ordinal),
+            "Fan-curve headers and the fan selector need enough width for the localized Chinese labels.");
         string coolingCode = Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml.cs");
         Check(coolingCode.Contains("FanOffsetToggle.IsOn || canSelectCustom", StringComparison.Ordinal) &&
               coolingCode.Contains("HasTurboFanSwitch || cap.HasFanOffsetControl", StringComparison.Ordinal),
             "Cooling capability gating must include fan offset and keep an active offset switch usable.");
 
         string settings = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
-        Check(!settings.Contains("Width=\"176\"", StringComparison.Ordinal),
-            "Settings ComboBox columns must be wide enough for the English update-interval labels.");
+        Check(settings.Contains("<x:Double x:Key=\"SettingsFieldWidth\">196</x:Double>", StringComparison.Ordinal) &&
+              settings.CountOccurrences("Width=\"{StaticResource SettingsFieldWidth}\"") == 7 &&
+              settings.CountOccurrences("<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>") == 15 &&
+              settings.CountOccurrences("Style=\"{StaticResource CompactAppButtonStyle}\" Width=\"160\"") == 8 &&
+              !settings.Contains("UniformGrid Rows=\"1\" HorizontalAlignment=\"Left\"", StringComparison.Ordinal) &&
+              settings.Contains("<controls:WrapPanel>"),
+            "Settings ComboBoxes and action buttons must share aligned widths while staying compact.");
 
         string gpu = Read("ClevoOpenControl.Views", "Windows", "DiscreteGpuWindow.xaml.cs");
         Check(gpu.Contains("AppWindow.Closing +=", StringComparison.Ordinal) &&
@@ -509,7 +551,7 @@ internal static class WinUiRegressionTests
               osd.Contains("SetLayeredWindowAttributes", StringComparison.Ordinal) &&
               osd.Contains("WsExLayered", StringComparison.Ordinal) &&
               osd.Contains("_fadeStartTick", StringComparison.Ordinal) &&
-              osd.Contains("_icon.FontSize = iconFontGlyph ? 19 : 21;", StringComparison.Ordinal) &&
+              osd.Contains("_icon.FontSize = iconFontGlyph ? 17 : 19;", StringComparison.Ordinal) &&
               !osd.Contains("Width = 26,", StringComparison.Ordinal) &&
               osd.Contains("MeasureCard();", StringComparison.Ordinal) &&
               osd.Contains("HorizontalAlignment = HorizontalAlignment.Center,", StringComparison.Ordinal),
@@ -527,9 +569,24 @@ internal static class WinUiRegressionTests
             "The OSD must measure and position at its final bottom-center rect before fading in.");
         Check(osd.Contains("BorderThickness = new Thickness(0),", StringComparison.Ordinal) &&
               !osd.Contains("BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF))", StringComparison.Ordinal) &&
-              !osd.Contains("_root.Background", StringComparison.Ordinal),
-            "The OSD must not draw a border ring or an opaque root background behind the card.");
+              osd.Contains("_root = new Grid { Background = cardBackground }", StringComparison.Ordinal) &&
+              osd.Contains("CornerRadius = new CornerRadius(8),", StringComparison.Ordinal) &&
+              osd.Contains("private const double CardHeightDip = 60;", StringComparison.Ordinal) &&
+              osd.Contains("MinWidth = 108,", StringComparison.Ordinal) &&
+              osd.Contains("Height = CardHeightDip,", StringComparison.Ordinal) &&
+              !osd.Contains("Width = CardWidthDip,", StringComparison.Ordinal) &&
+              osd.Contains("WindowHelper.Configure(this, 160, (int)CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,", StringComparison.Ordinal) &&
+              osd.Contains("center: false, backdrop: false, border: false, layered: true);", StringComparison.Ordinal) &&
+              osd.Contains("TryCreateCharacterGeometry(glyph)", StringComparison.Ordinal) &&
+              osd.Contains("\"A\" => \"M 13.53 14", StringComparison.Ordinal) &&
+              osd.Contains("\"1\" => \"M 9.55 0", StringComparison.Ordinal) &&
+              osd.Contains("\"S\" => \"M 2.67 13.23", StringComparison.Ordinal),
+            "The OSD must keep a fixed height, hug content width, center vector lock glyphs, and use layered opacity with a region fallback.");
         string helper = Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs");
+        string osdSource = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
+        Check(osdSource.Contains("[DllImport(\"gdi32.dll\")] private static extern IntPtr CreateRoundRectRgn", StringComparison.Ordinal) &&
+              helper.Contains("[DllImport(\"gdi32.dll\")] private static extern IntPtr CreateRoundRectRgn", StringComparison.Ordinal),
+            "Window regions must import CreateRoundRectRgn from gdi32.dll; a user32 import fails silently.");
         Check(helper.Contains("DwmwaBorderColor, DwmColorNone", StringComparison.Ordinal) &&
               helper.Contains("DwmwaNcRenderingPolicy, DwmNcRenderingDisabled", StringComparison.Ordinal) &&
               helper.Contains("style |= WsPopup;", StringComparison.Ordinal) &&
@@ -610,7 +667,19 @@ internal static class WinUiRegressionTests
         Check(toggleTemplate.Contains("x:Name=\"MixedStates\"", StringComparison.Ordinal) &&
               toggleTemplate.Contains("x:Name=\"MixedTrack\"", StringComparison.Ordinal) &&
               toggleTemplate.Contains("<Thumb x:Name=\"SwitchThumb\"", StringComparison.Ordinal),
-            "The ToggleSwitch template must keep its input thumb and provide the WPF mixed-state dash.");
+            "The ToggleSwitch template must keep its input thumb and provide the mixed-state dash.");
+        string mainXaml = Read("ClevoOpenControl", "MainWindow.xaml");
+        string traySource = Read("ClevoOpenControl.UI", "Controls", "TrayMenuContent.xaml.cs");
+        Check(mainXaml.Contains("<controls:FluentIcon Kind=\"NavPower\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("<controls:FluentIcon Kind=\"NavHome\"", StringComparison.Ordinal) &&
+              !mainXaml.Contains("<controls:VectorIcon Kind=\"Power\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("<controls:FluentIcon Kind=\"NavCooling\"", StringComparison.Ordinal) &&
+              traySource.Contains("FluentIconKind.ModePerformance", StringComparison.Ordinal) &&
+              traySource.Contains("FluentIconKind.ModeQuiet", StringComparison.Ordinal) &&
+              traySource.Contains("FluentIconKind.TrayExit", StringComparison.Ordinal) &&
+              traySource.Contains("FluentIconKind.ModeEntertainment", StringComparison.Ordinal) &&
+              !traySource.Contains("\\uE9D2") && !traySource.Contains("\\uE7E8"),
+            "Sidebar and tray menus must use the original Fluent icon shapes instead of mismatched line glyphs.");
         string navTemplate = Block(Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml"), "<Style x:Key=\"NavItemStyle\"");
         Check(!navTemplate.Contains("<ColumnDefinition Width=\"4\" />", StringComparison.Ordinal) &&
               navTemplate.Contains("HorizontalContentAlignment=\"{TemplateBinding HorizontalContentAlignment}\"", StringComparison.Ordinal) &&
@@ -626,6 +695,34 @@ internal static class WinUiRegressionTests
         string themes = Read("ClevoOpenControl.UI", "Controls", "ThemeResources.cs");
         Check(themes.Contains("AccentFillColorForTheme(dark)", StringComparison.Ordinal),
             "Code-created accent brushes must resolve the active dark or light accent shade.");
+
+        string trendChart = Read("ClevoOpenControl.UI", "Controls", "TrendChart.cs");
+        string markdownCode = Read("ClevoOpenControl.UI", "Controls", "MarkdownRenderer.cs");
+        Check(!trendChart.Contains("11.5", StringComparison.Ordinal) && !coolingCode.Contains("11.5", StringComparison.Ordinal) &&
+              trendChart.Contains("const double fontSize = 12;", StringComparison.Ordinal) &&
+              markdownCode.Contains("target.FontFamily = ResolveFont();", StringComparison.Ordinal) &&
+              markdownCode.Contains("target.FontSize = 13;", StringComparison.Ordinal) &&
+              shared.Contains("x:Key=\"DialogButtonStyle\"", StringComparison.Ordinal) &&
+              shared.Contains("FontFamily=\"{StaticResource AppFontFamily}\"", StringComparison.Ordinal) &&
+              !shared.Contains("ScaleTransform", StringComparison.Ordinal),
+            "WinUI text surfaces must use integer sizes, the app font stack and no unnecessary scale transform.");
+
+        string processPower = Read("ClevoOpenControl.Core", "Services", "ProcessPowerService.cs");
+        Check(processPower.Contains("TrimWorkingSet()", StringComparison.Ordinal) &&
+              processPower.Contains("SetProcessWorkingSetSize", StringComparison.Ordinal) &&
+              processPower.Contains("ProcessMemoryPriorityClass = 0", StringComparison.Ordinal) &&
+              processPower.Contains("MemoryPriorityLow", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "App.xaml.cs").Contains("ScheduleWorkingSetTrim()", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("MaxWindowHeight(workArea)", StringComparison.Ordinal) &&
+              !Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("Math.Max(480, workArea.Height - 24)", StringComparison.Ordinal),
+            "Hidden tray windows must trim the working set and lower memory priority, and all height clamps must share the small-screen floor.");
+
+        string installConfig = Read("installer", "fluentsetup.json");
+        Check(installConfig.Contains("\"removeFiles\"", StringComparison.Ordinal) &&
+              installConfig.Contains("\".coc-logon-choice\"", StringComparison.Ordinal) &&
+              installConfig.Contains("{InstallDir}\\\\.coc-install-id", StringComparison.Ordinal) &&
+              installConfig.Contains("{InstallDir}\\\\.coc-logon-choice", StringComparison.Ordinal),
+            "Installer must clean the temporary logon marker and remove installation markers on uninstall.");
     }
 
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -26,6 +27,7 @@ public partial class InlineColorPicker : UserControl
     ];
 
     private bool _updating;
+    private readonly HashSet<TextBox> _invalidFields = new();
 
     public event EventHandler? ColorChanged;
 
@@ -38,6 +40,25 @@ public partial class InlineColorPicker : UserControl
         Spectrum.ColorChanged += (_, _) => SyncFromSpectrum();
         HueBar.ValueChanged += (_, _) => SyncFromHue();
         ApplyColor(SelectedRgb, raiseEvent: false);
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        ThemeService.ThemeApplied -= OnThemeApplied;
+        ThemeService.ThemeApplied += OnThemeApplied;
+        RefreshValidationBrushes();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => ThemeService.ThemeApplied -= OnThemeApplied;
+
+    private void OnThemeApplied(object? sender, EventArgs e) => UiThread.Post(RefreshValidationBrushes);
+
+    private void RefreshValidationBrushes()
+    {
+        foreach (var box in _invalidFields)
+            box.BorderBrush = ErrorBrush(box);
     }
 
     private void BuildPresets()
@@ -172,7 +193,7 @@ public partial class InlineColorPicker : UserControl
         finally { _updating = false; }
     }
 
-    private static void SetValidation(TextBox box, bool valid)
+    private void SetValidation(TextBox box, bool valid)
     {
         if (valid) ClearError(box);
         else SetError(box, "0–255");
@@ -186,19 +207,24 @@ public partial class InlineColorPicker : UserControl
         ClearError(HexBox);
     }
 
-    private static void SetError(TextBox box, string message)
+    private void SetError(TextBox box, string message)
     {
         ToolTipService.SetToolTip(box, message);
         AutomationProperties.SetHelpText(box, message);
-        box.BorderBrush = ThemeResources.Brush(box, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
+        _invalidFields.Add(box);
+        box.BorderBrush = ErrorBrush(box);
     }
 
-    private static void ClearError(TextBox box)
+    private void ClearError(TextBox box)
     {
         ToolTipService.SetToolTip(box, null);
         box.ClearValue(AutomationProperties.HelpTextProperty);
         box.ClearValue(Control.BorderBrushProperty);
+        _invalidFields.Remove(box);
     }
+
+    private static Brush ErrorBrush(TextBox box) =>
+        ThemeResources.Brush(box, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
 
     private static (double H, double S, double V) Hsv(int rgb)
     {

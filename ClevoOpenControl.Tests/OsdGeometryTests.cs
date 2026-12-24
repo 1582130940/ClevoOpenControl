@@ -28,7 +28,7 @@ internal static class OsdGeometryTests
         Check(OsdGeometry.BottomCenter(tiny, 200, 68, 1.0) == (0, 0, 200, 68),
             "An oversized card clamps to the work area top-left");
 
-        Check(OsdGeometry.ClampCardSize(100, 40) == (108, 68), "Minimum card size");
+        Check(OsdGeometry.ClampCardSize(100, 40) == (108, 60), "Minimum card size");
         Check(OsdGeometry.ClampCardSize(500, 300) == (420, 160), "Maximum card size");
     }
 

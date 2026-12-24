@@ -28,11 +28,12 @@ From the repository root:
 This downloads the portable .NET 11 SDK and FluentSetup CLI into `.tools\`, publishes the app and setup helper into
 `publish\app`, copies the driver payloads and creates `installer\dist\ClevoOpenControl-<version>-Setup.exe`.
 `scripts\build.ps1 -Installer` runs `setup-env.ps1` automatically when the toolchain is missing. Nothing is installed
-system-wide.
+system-wide. Installer builds use a fresh temporary staging folder; `publish\app` is an incrementally refreshed
+local-run mirror and is not swept, so keep stale files out of it when testing preview builds.
 
 To refresh the driver payload from local OEM packages, run `scripts\fetch-deps.ps1`.
 
-When the .NET 11 Desktop Runtime is missing, FluentSetup downloads Microsoft's official installer
+When the .NET 11 Runtime is missing, FluentSetup downloads Microsoft's official installer
 (`requirements.dotNet[0].download`, signature checked) and installs it silently. If the download or installation
 fails, setup stops and shows the official .NET download page (`helpUrl`) so the runtime can be installed manually
 and setup rerun. The setup helper (`afterInstall`) runs on both first install and updates to verify the private DCHU
@@ -48,6 +49,9 @@ no logs or user data. Both original driver packages ship unchanged, regardless o
 
 - Installs the app, setup helper and dependencies into `%ProgramFiles%\Clevo Open Control`.
 - Allows replacing a newer installed version with this package instead of stopping at the downgrade check.
+- Updates automatically remove files recorded by the previous installation that are no longer part of the new
+  package. `install.cleanup.removeFiles` also removes known untracked leftovers (the temporary logon marker and
+  obsolete WPF-UI or WebView2 files) without sweeping unrelated files from the install folder.
 - Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` first; missing ACPI hardware cancels and rolls back the install.
 - Runs `ClevoOpenControl.SetupHelper.exe --silent` to check the app-private `DCHU\InsydeDCHU.dll`, the
   detected bridges and their drivers, `CCDCHUService` for CLV0002 and PawnIO (Intel CPUs and
@@ -62,7 +66,8 @@ no logs or user data. Both original driver packages ship unchanged, regardless o
   uninstall devices or disable Windows Update.
 - Applies the selected elevated logon task preference once per install or upgrade.
 - Records an installation ID for the next profile check. Setup does not reset fan mode or apply power policies.
-- Uninstall removes the task and `%LocalAppData%\ClevoOpenControl`; in-place updates keep settings and trend history.
+- Uninstall removes the task, installation markers and `%LocalAppData%\ClevoOpenControl`; in-place updates keep
+  settings and trend history.
 
 The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
 Settings, with component and driver status, progress, log copy and re-check. It reads the same `Assets\Lang\*.json`

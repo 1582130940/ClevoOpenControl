@@ -132,6 +132,19 @@ try {
         $webViewFiles -contains $_.Name
     } | Remove-Item -Force
 
+    # Drop unused Windows App SDK managed projections/metadata plus the Mono.Posix helpers
+    # pulled transitively by LibreHardwareMonitor. Native WinUI/runtime files and the
+    # resources projection referenced by Microsoft.WinUI stay in place.
+    $unusedPayload = @('Mono.Posix.NETStandard.dll', 'MonoPosixHelper.dll', 'libMonoPosixHelper.dll',
+        'Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll',
+        'PushNotificationsLongRunningTask.ProxyStub.dll')
+    Get-ChildItem -LiteralPath $appPublish -File | Where-Object {
+        $name = $_.Name
+        ($unusedPayload -contains $name) -or
+        ($name -like 'Microsoft.Windows.*.Projection.dll' -and $name -ne 'Microsoft.Windows.ApplicationModel.Resources.Projection.dll') -or
+        ($name -like 'Microsoft.Windows.*.winmd' -and $name -ne 'Microsoft.Windows.ApplicationModel.Resources.winmd')
+    } | Remove-Item -Force
+
     $payloadBytes = (Get-ChildItem -LiteralPath $appPublish -Recurse -File | Measure-Object -Property Length -Sum).Sum
     Write-Host ("Payload size: {0:N1} MB" -f ($payloadBytes / 1MB))
 

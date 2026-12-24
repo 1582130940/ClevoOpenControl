@@ -45,7 +45,7 @@
                                     <TextBlock x:Name="BackendText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" />
                                 </Border>
                             </Grid>
-                            <Border Grid.Row="1" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="Transparent" Margin="0,0,0,8">
+                            <Border x:Name="KeyboardPreviewHost" x:FieldModifier="internal" Grid.Row="1" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="Transparent" Margin="0,0,0,8">
                                 <controls:KeyboardLightingPreview x:Name="KeyboardPreview" x:FieldModifier="internal" />
                             </Border>
                             <TextBlock x:Name="KeyboardSummary" x:FieldModifier="internal" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
@@ -121,7 +121,7 @@
                                     </controls:WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <StackPanel x:Name="ColorEditorPanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" Margin="{StaticResource LightingGroupGap}">
+                            <StackPanel x:Name="ColorEditorPanel" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False" Margin="{StaticResource LightingGroupGap}">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Palette" />
                                     <TextBlock x:Name="ColorLabel" x:FieldModifier="internal" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
@@ -156,8 +156,8 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Lightbulb" />
                                 <TextBlock x:Name="LightBarTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <Border Grid.Row="1" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="Transparent" Margin="0,0,0,8">
-                                <controls:LightBarPreview x:Name="LightBarPreviewControl" x:FieldModifier="internal" MinHeight="62" />
+                            <Border x:Name="LightBarPreviewHost" x:FieldModifier="internal" Grid.Row="1" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="Transparent" Margin="0,0,0,8">
+                                <controls:LightBarPreview x:Name="LightBarPreviewControl" x:FieldModifier="internal" MinHeight="62" VerticalAlignment="Center" />
                             </Border>
                             <TextBlock x:Name="LightBarSummary" x:FieldModifier="internal" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <Border Grid.Row="3" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
@@ -217,7 +217,7 @@
                             </StackPanel>
                             <controls:UniformGrid x:Name="LightBarEffectPanel" x:FieldModifier="internal" Columns="3" Margin="-3,0,-3,0" />
 
-                            <Grid x:Name="LightBarColorHeader" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False"
+                            <Grid x:Name="LightBarColorHeader" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False"
                                   Margin="{StaticResource LightingHeadingGap}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -231,7 +231,7 @@
                                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                                 <TextBlock x:Name="LightBarColorHint" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
-                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Visibility="Collapsed" Opacity="0.4" IsHitTestVisible="False" />
+                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False" />
                             <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
                                 <controls:AppButton x:Name="LightBarOffButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,0" />
                                 <controls:AppButton x:Name="LightBarRestoreButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,0" />

@@ -247,6 +247,7 @@ public sealed class OsdWindow : Window
     private readonly TextBlock _subtitle;
     private readonly TextBlock _icon;
     private readonly Path _iconPath;
+    private readonly Path _iconCharPath;
     private readonly Path _iconSlash;
     private readonly DispatcherTimer _fadeTimer;
     private double _fadeFrom, _fadeTo, _fadeDuration, _fadeElapsed;
@@ -257,7 +258,10 @@ public sealed class OsdWindow : Window
     private int _opacityPercent = 50;
     private byte _windowAlpha;
     private volatile bool _shown;
-    private double _cardWidthDip = 150, _cardHeightDip = 68;
+    private const double CardHeightDip = 60;
+    private double _cardWidthDip = 160, _cardHeightDip = CardHeightDip;
+    private int _regionWidth, _regionHeight;
+    private double _regionScale = 1.0;
     private double _lastRasterizationScale = 1.0;
     private XamlRoot? _xamlRoot;
 
@@ -318,10 +322,22 @@ public sealed class OsdWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
         };
+        _iconCharPath = new Path
+        {
+            Width = 14,
+            Height = 14,
+            Stretch = Stretch.Uniform,
+            Fill = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
+            Stroke = null,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+        };
         _iconPath = new Path
         {
-            Width = 22,
-            Height = 19,
+            Width = 19,
+            Height = 16,
             Stretch = Stretch.Uniform,
             Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             StrokeThickness = 1.7,
@@ -336,8 +352,8 @@ public sealed class OsdWindow : Window
         };
         _iconSlash = new Path
         {
-            Width = 27,
-            Height = 27,
+            Width = 24,
+            Height = 24,
             Stretch = Stretch.Uniform,
             Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             StrokeThickness = 2.1,
@@ -353,19 +369,19 @@ public sealed class OsdWindow : Window
         var iconHost = new Grid();
         iconHost.Children.Add(_icon);
         iconHost.Children.Add(_iconPath);
+        iconHost.Children.Add(_iconCharPath);
         iconHost.Children.Add(_iconSlash);
         _iconBadge = new Border
         {
-            Width = 38,
-            Height = 38,
+            Width = 34,
+            Height = 34,
             CornerRadius = new CornerRadius(4),
             Background = new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x6C, 0xBD)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(0),
             Child = iconHost,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 14, 0),
+            Margin = new Thickness(0, 0, 12, 0),
         };
 
         _title = new TextBlock
@@ -388,32 +404,32 @@ public sealed class OsdWindow : Window
         texts.Children.Add(_title);
         texts.Children.Add(_subtitle);
 
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
+        var panel = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         panel.Children.Add(_iconBadge);
+        Grid.SetColumn(texts, 1);
         panel.Children.Add(texts);
 
+        var cardBackground = new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1E, 0x27));
         _card = new Border
         {
             MinWidth = 108,
-            Background = new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1E, 0x27)),
+            Height = CardHeightDip,
+            Background = cardBackground,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0),
-            Padding = new Thickness(14, 10, 14, 10),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 9, 14, 9),
             Child = panel,
         };
         // A WinUI Window has no per-pixel transparency. The card fills the whole window and
-        // whole-window opacity is applied through WS_EX_LAYERED, so the desktop shows through
-        // instead of a system backdrop or an opaque root rectangle behind the rounded corners.
-        _root = new Grid();
+        // whole-window opacity is applied through WS_EX_LAYERED; the root uses the same
+        // surface color so no Window background can leak at the rounded corners.
+        _root = new Grid { Background = cardBackground };
         _root.Children.Add(_card);
         Content = _root;
-        WindowHelper.Configure(this, 150, 68, resizable: false, showInTaskbar: false, showMinimize: false,
-            center: false, backdrop: false, border: false);
+        WindowHelper.Configure(this, 160, (int)CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,
+            center: false, backdrop: false, border: false, layered: true);
         _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
         _fadeTimer.Tick += OnFadeTick;
         ApplyOpacity();
@@ -460,6 +476,7 @@ public sealed class OsdWindow : Window
         ApplyWindowAlpha((byte)Math.Round(_fadeFrom + (_fadeTo - _fadeFrom) * eased));
         if (t < 1) return;
         _fadeTimer.Stop();
+        if (_fadeIn) ApplyCurrentRegion();
         if (!_fadeIn && _shown && _animationVersion == _fadeVersion)
         {
             ApplyWindowAlpha(0);
@@ -547,21 +564,42 @@ public sealed class OsdWindow : Window
             _icon.Text = string.Empty;
             _icon.Visibility = Visibility.Collapsed;
             _iconPath.Visibility = Visibility.Visible;
+            _iconCharPath.Visibility = Visibility.Collapsed;
             _iconSlash.Visibility = Visibility.Collapsed;
             return;
         }
+        Geometry? character = TryCreateCharacterGeometry(glyph);
+        if (character is not null)
+        {
+            _icon.Text = string.Empty;
+            _icon.Visibility = Visibility.Collapsed;
+            _iconPath.Visibility = Visibility.Collapsed;
+            _iconCharPath.Data = character;
+            _iconCharPath.Visibility = Visibility.Visible;
+            return;
+        }
         _iconPath.Visibility = Visibility.Collapsed;
+        _iconCharPath.Visibility = Visibility.Collapsed;
         _icon.Visibility = Visibility.Visible;
         bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
         _icon.FontFamily = iconFontGlyph
             ? ThemeResources.IconFont
-            : new FontFamily("Segoe UI Variable Display, Segoe UI");
-        // Match the original optical sizes: Fluent glyphs at 19, letter/number
-        // lock indicators at 21. The badge grid centers the auto-sized text block
-        // vertically; pinning Height would top-align the glyph inside its box.
-        _icon.FontSize = iconFontGlyph ? 19 : 21;
+            : new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
+        _icon.FontSize = iconFontGlyph ? 17 : 19;
         _icon.FontWeight = iconFontGlyph ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
         _icon.Text = glyph;
+    }
+
+    private static Geometry? TryCreateCharacterGeometry(string glyph)
+    {
+        string? data = glyph switch
+        {
+            "A" => "M 13.53 14 L 10.98 14 L 9.72 10.44 L 4.22 10.44 L 3.01 14 L 0.47 14 L 5.71 0 L 8.33 0 Z M 9.11 8.54 L 7.17 2.96 C 7.11 2.78 7.05 2.48 6.98 2.08 L 6.94 2.08 C 6.88 2.45 6.82 2.74 6.75 2.96 L 4.82 8.54 Z",
+            "1" => "M 9.55 0 L 9.55 14 L 7.33 14 L 7.33 2.71 C 6.93 3 6.5 3.24 6.04 3.44 C 5.57 3.64 5.05 3.82 4.45 3.97 L 4.45 2.08 C 4.82 1.96 5.18 1.83 5.52 1.7 C 5.87 1.57 6.21 1.42 6.54 1.25 C 6.88 1.09 7.21 0.9 7.55 0.7 C 7.89 0.49 8.25 0.26 8.61 0 Z",
+            "S" => "M 2.67 13.23 L 2.67 10.92 C 2.88 11.11 3.12 11.28 3.41 11.43 C 3.7 11.58 4 11.71 4.32 11.81 C 4.64 11.92 4.96 12 5.29 12.05 C 5.61 12.11 5.9 12.14 6.17 12.14 C 7.12 12.14 7.82 11.98 8.28 11.67 C 8.75 11.35 8.98 10.9 8.98 10.3 C 8.98 9.98 8.9 9.7 8.75 9.46 C 8.59 9.22 8.38 9.01 8.1 8.81 C 7.82 8.62 7.5 8.43 7.12 8.25 C 6.75 8.07 6.35 7.88 5.92 7.69 C 5.46 7.44 5.03 7.2 4.63 6.94 C 4.24 6.69 3.89 6.41 3.6 6.11 C 3.31 5.8 3.08 5.46 2.91 5.07 C 2.74 4.69 2.66 4.24 2.66 3.72 C 2.66 3.09 2.8 2.53 3.09 2.06 C 3.38 1.59 3.75 1.21 4.22 0.9 C 4.69 0.6 5.23 0.37 5.82 0.22 C 6.42 0.07 7.03 0 7.66 0 C 9.07 0 10.11 0.16 10.76 0.48 L 10.76 2.7 C 9.99 2.15 9 1.87 7.79 1.87 C 7.46 1.87 7.12 1.9 6.79 1.96 C 6.46 2.03 6.17 2.13 5.9 2.28 C 5.64 2.42 5.43 2.61 5.27 2.83 C 5.1 3.06 5.02 3.33 5.02 3.66 C 5.02 3.96 5.08 4.22 5.21 4.44 C 5.34 4.66 5.52 4.86 5.76 5.04 C 6 5.23 6.3 5.41 6.65 5.58 C 7 5.75 7.4 5.94 7.86 6.14 C 8.34 6.39 8.78 6.64 9.2 6.91 C 9.62 7.19 9.99 7.48 10.31 7.81 C 10.62 8.14 10.88 8.5 11.06 8.9 C 11.25 9.3 11.34 9.76 11.34 10.27 C 11.34 10.96 11.2 11.53 10.93 12.01 C 10.65 12.48 10.27 12.86 9.81 13.16 C 9.34 13.46 8.8 13.67 8.19 13.8 C 7.57 13.93 6.93 14 6.25 14 C 6.02 14 5.74 13.98 5.41 13.95 C 5.08 13.91 4.74 13.86 4.4 13.8 C 4.05 13.73 3.72 13.65 3.41 13.56 C 3.11 13.46 2.86 13.35 2.67 13.23 Z",
+            _ => null,
+        };
+        return data is null ? null : TryCreateGeometry(data);
     }
 
     public void HideAnimated()
@@ -615,6 +653,7 @@ public sealed class OsdWindow : Window
             WindowHelper.ApplyBorderlessChrome(this);
             ShowWindow(hwnd, SwShowNoActivate);
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+            WindowHelper.ApplyBorderlessChrome(this);
         }
         catch { }
     }
@@ -636,9 +675,20 @@ public sealed class OsdWindow : Window
             // One call sets size and position together: no resize-then-move jump.
             SetWindowPos(hwnd, IntPtr.Zero, place.X, place.Y, place.Width, place.Height,
                 SwpNoZOrder | SwpNoActivate);
+            _regionWidth = place.Width;
+            _regionHeight = place.Height;
+            _regionScale = scale;
             ApplyRoundedRegion(hwnd, place.Width, place.Height, scale);
         }
         catch { }
+    }
+
+    private void ApplyCurrentRegion()
+    {
+        if (!_shown || _regionWidth <= 0 || _regionHeight <= 0) return;
+        IntPtr hwnd = WindowHelper.GetHwnd(this);
+        if (hwnd != IntPtr.Zero && IsWindowVisible(hwnd))
+            ApplyRoundedRegion(hwnd, _regionWidth, _regionHeight, _regionScale);
     }
 
     private static IntPtr ResolveTargetMonitor(IntPtr osdHwnd, out double scale)
@@ -675,8 +725,8 @@ public sealed class OsdWindow : Window
 
     private static void ApplyRoundedRegion(IntPtr hwnd, int width, int height, double scale)
     {
-        // Borderless OSD windows disable DWM non-client rendering (to avoid its frame and
-        // shadow), so the rounded shape is always supplied by a window region.
+        // Layered windows cannot use DWM rounded corners, so the region is the active
+        // shape path on every OS version.
         try
         {
             int radius = Math.Max(1, (int)Math.Round(8 * scale));
@@ -729,7 +779,8 @@ public sealed class OsdWindow : Window
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    [DllImport("user32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 }

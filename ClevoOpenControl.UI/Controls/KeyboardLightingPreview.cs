@@ -225,6 +225,9 @@ public sealed class KeyboardLightingPreview : Grid
         PointerCanceled += OnPointerCanceled;
     }
 
+    /// <summary>Natural preview height for a given width, including the outer padding.</summary>
+    public static double NaturalHeight(double width) => Math.Max(64, width * PerKeyLayout.Height / PerKeyLayout.Width + 12);
+
     /// <summary>Re-renders the preview from the current state (kept for callers that invalidate manually).</summary>
     public void InvalidateVisual() => UpdateVisuals();
 
@@ -376,7 +379,7 @@ public sealed class KeyboardLightingPreview : Grid
         double width = double.IsInfinity(availableSize.Width)
             ? PerKeyLayout.Width
             : Math.Max(120, availableSize.Width);
-        double natural = width * PerKeyLayout.Height / PerKeyLayout.Width + 12;
+        double natural = NaturalHeight(width);
         double height = double.IsInfinity(availableSize.Height) ? natural : Math.Min(availableSize.Height, natural);
         var desired = new Size(width, Math.Max(64, height));
         base.MeasureOverride(desired);
@@ -741,6 +744,11 @@ public sealed class KeyboardLightingPreview : Grid
 
     private bool IsDarkTheme()
     {
+        try
+        {
+            if (Application.Current is not null) return ThemeResources.IsDark(this);
+        }
+        catch { }
         try
         {
             if (ActualTheme != ElementTheme.Default) return ActualTheme == ElementTheme.Dark;

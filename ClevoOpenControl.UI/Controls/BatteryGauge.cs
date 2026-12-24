@@ -24,7 +24,6 @@ public sealed class BatteryGauge : Grid
     private readonly Rectangle _body = new();
     private readonly Rectangle _fill = new();
     private readonly Polygon _bolt = new() { Stretch = Stretch.None };
-    private readonly SolidColorBrush _whiteBrush = new(Color.FromArgb(255, 255, 255, 255));
 
     public double Level
     {
@@ -148,7 +147,7 @@ public sealed class BatteryGauge : Grid
             Place(_bolt, minX, minY, Math.Max(0.1, maxX - minX), Math.Max(0.1, maxY - minY));
             double fillFraction = (Level / 100.0) * innerW;
             bool overFill = fillFraction >= bodyW * 0.54;
-            _bolt.Fill = overFill ? _whiteBrush : fill;
+            _bolt.Fill = overFill ? new SolidColorBrush(ThemeResources.OnAccentColor(this)) : fill;
             _bolt.Visibility = Visibility.Visible;
         }
         else _bolt.Visibility = Visibility.Collapsed;
