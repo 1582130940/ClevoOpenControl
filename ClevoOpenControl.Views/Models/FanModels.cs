@@ -66,9 +66,16 @@ public static class FanOptionBuilder
         placeholder.Visibility = combo.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public static List<FanOption> Build(PowerMode powerMode, LocalizationService loc, bool hasTurbo)
+    public static List<FanOption> Build(PowerMode powerMode, LocalizationService loc, HardwareCapabilities caps)
     {
         var options = new List<FanOption> { new() { Mode = FanMode.Auto, Label = loc["FanMode.Auto"] } };
+        if (caps.HasLegacyClevoEc)
+        {
+            // The legacy EC only accepts Auto and full-speed Max.
+            options.Add(new FanOption { Mode = FanMode.Max, Label = loc["FanMode.Max"] });
+            return options;
+        }
+        bool hasTurbo = caps.HasFanTurbo;
         switch (powerMode)
         {
             case PowerMode.Performance:

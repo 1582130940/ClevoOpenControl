@@ -14,13 +14,13 @@ public static class ComponentHealth
     public static List<string> GetMissing(HardwareCapabilities caps, AppSettings settings)
     {
         if (AppEnvironment.IsSafeMode) return [];
-        return Evaluate(caps, CpuIdentity.NeedsPawnIo, settings);
+        return Evaluate(caps, CpuIdentity.NeedsPawnIo || caps.HasLegacyClevoEc, settings);
     }
 
     internal static List<string> Evaluate(HardwareCapabilities caps, bool needsPawnIo, AppSettings? settings = null)
     {
         var missing = new List<string>();
-        bool legacy = caps.HasLegacyClevoWmi;
+        bool legacy = caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc;
         int bridges = ClevoHardware.CoreMaskFromIds(caps.AcpiDevices.Select(d => d.DeviceId));
         bool bad = !legacy && caps.AcpiDevices.Any(d => ClevoHardware.CoreAcpiIds.Contains(d.DeviceId, StringComparer.OrdinalIgnoreCase) &&
             (!Version.TryParse(d.DriverVersion, out _) || !string.Equals(d.Status, "OK", StringComparison.OrdinalIgnoreCase)));

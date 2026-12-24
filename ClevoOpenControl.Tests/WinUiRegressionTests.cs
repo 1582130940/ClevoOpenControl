@@ -526,6 +526,11 @@ internal static class WinUiRegressionTests
         Check(coolingCode.Contains("FanOffsetToggle.IsOn || canSelectCustom", StringComparison.Ordinal) &&
               coolingCode.Contains("HasTurboFanSwitch || cap.HasFanOffsetControl", StringComparison.Ordinal),
             "Cooling capability gating must include fan offset and keep an active offset switch usable.");
+        string fanModels = Read("ClevoOpenControl.Views", "Models", "FanModels.cs");
+        Check(fanModels.Contains("HasLegacyClevoEc", StringComparison.Ordinal) &&
+              fanModels.Contains("// The legacy EC only accepts Auto and full-speed Max.", StringComparison.Ordinal) &&
+              fanModels.Contains("options.Add(new FanOption { Mode = FanMode.Max, Label = loc[\"FanMode.Max\"] });\n            return options;", StringComparison.Ordinal),
+            "Legacy EC fan options must only offer Auto and Max.");
 
         string settings = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
         Check(settings.Contains("<x:Double x:Key=\"SettingsFieldWidth\">196</x:Double>", StringComparison.Ordinal) &&

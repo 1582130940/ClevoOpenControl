@@ -50,6 +50,7 @@ public sealed partial class HardwareService : IDisposable
     public PawnIoAmdCpu AmdCpu { get; } = new();
     public PawnIoSmbusMemoryTemperature MemoryTemp { get; } = new();
     public LightBarService LightBar { get; } = new();
+    internal ClevoEcService LegacyEc { get; } = new();
     private readonly object _memoryTempGate = new();
     private readonly object _hardwareWriteGate = new();
     private readonly object _capabilityUpdateGate = new();
@@ -407,6 +408,8 @@ public sealed partial class HardwareService : IDisposable
             hasIntelGpu = gpuNames.Any(OsHardwareProvider.IsIntelGpuName);
             Os.AssignNvidiaIndices(gpuDevices, hasNvidiaGpu && !gpuCapabilitiesDeferred);
         }
+        int discreteGpuCount = gpuDevices.Count(g => g.IsDiscrete);
+        if (discreteGpuCount == 0 && discreteGpuName is not null) discreteGpuCount = 1;
         if (gpuCapabilitiesDeferred)
         {
             Volatile.Write(ref _gpuCapabilitiesDeferred, 1);
@@ -453,6 +456,19 @@ public sealed partial class HardwareService : IDisposable
             AppEnvironment.Log($"Legacy CLEVO_GET WMI platform: package13={hasFanInfo}, " +
                                $"fanCount={legacyReportedCount?.ToString() ?? "n/a"}, flags122=0x{legacyFlags122:X8}");
         }
+        // Oldest Clevo platforms have no CLV0001/CLV0002 ACPI devices, no DCHU and no CLEVO_GET.
+        // Keep the platform gated on the PCI subsystem signature so other OEMs never touch the EC.
+        bool legacyEc = isClevoPlatform && !hasDchu && !legacyWmi && !identity.acpiQueryFailed &&
+            acpiDevices.Count == 0;
+        bool legacyEcAccess = false;
+        ClevoEcStatus legacyEcStatus = default;
+        if (legacyEc)
+        {
+            legacyEcAccess = LegacyEc.TryProbe(out legacyEcStatus);
+            AppEnvironment.Log($"Legacy Clevo EC platform: PawnIO access={legacyEcAccess}, " +
+                $"fans={LegacyEcRules.FanCount(null, discreteGpuCount)}, discreteGpus={discreteGpuCount}" +
+                (legacyEcAccess ? $", CPU={legacyEcStatus.CpuTemp}C, GPU={legacyEcStatus.GpuTemp}C" : string.Empty));
+        }
         if (usesCachedCapabilityPage)
             AppEnvironment.Log("DCHU live capability packet unavailable; using cached AppSettings page 7");
         bool extendedCap = cap is not null && cap[0] == 1;
@@ -496,6 +512,11 @@ public sealed partial class HardwareService : IDisposable
         // Fan telemetry package 12: CPU temp at [18], GPU1 at [21], GPU2 at [24], SYS at [40].
         double? ecCpuTemp = PlausibleTemp(buf12[18]);
         double? ecGpuTemp = PlausibleTemp(buf12[21]);
+        if (legacyEcAccess)
+        {
+            ecCpuTemp ??= PlausibleTemp(legacyEcStatus.CpuTemp);
+            ecGpuTemp ??= PlausibleTemp(legacyEcStatus.GpuTemp);
+        }
 
         bool packages = hasDchu && DchuProtocol.HasPackageChannel;
         int rawKbType = hasDchu && hasFanInfo ? buf13[15]
@@ -549,6 +570,13 @@ public sealed partial class HardwareService : IDisposable
                     hasLegacyFanTable = true;
                 }
             }
+        }
+        else if (legacyEc)
+        {
+            // One CPU fan plus one fan per detected discrete GPU (up to three channels); the
+            // legacy EC has no fan-count register, and access is already confirmed by the probe.
+            fanMask = legacyEcAccess ? LegacyEcRules.FanMask(null, discreteGpuCount) : 0;
+            fanControl = fanMask != 0;
         }
         else
         {
@@ -674,7 +702,8 @@ public sealed partial class HardwareService : IDisposable
             HasIntelGpu = hasIntelGpu,
             HasDchu = hasDchu,
             HasLegacyClevoWmi = legacyWmi,
-            AllowSoftwareFanCurve = !legacyWmi,
+            HasLegacyClevoEc = legacyEc,
+            AllowSoftwareFanCurve = !legacyWmi && !legacyEc,
             HasPackageChannel = packages,
             CanMigrateHardwareSettings = hasDchu && hasFanInfo && (fanControl || (fanless && keyboardFlags.HasValue)),
             FanTableReadIncomplete = incomplete,

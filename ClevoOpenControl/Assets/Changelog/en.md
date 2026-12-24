@@ -1,3 +1,8 @@
+## 0.0.7.1
+- Added basic support for older Clevo platforms without DCHU or `CLEVO_GET` WMI through the signed PawnIO `LpcACPIEC` module instead of NTPort: CPU/GPU temperatures, fan telemetry, and Auto/Max fan control.
+- Legacy EC platforms expose only detected fan channels (CPU fan plus one per discrete GPU, up to three), force Auto/Max, hide curves, power modes and GPU switching, and pass the installer hardware check while skipping AcpiBridge/DCHU steps and verifying PawnIO.
+- Note: the 0.0.7.x legacy-device support (`CLEVO_GET` WMI and legacy EC) is based on protocol references and offline tests only and has not been verified on physical older Clevo hardware. Please report any issue with model, firmware behavior and logs.
+
 ## 0.0.7.0
 - Added basic support for pre-DCHU Control Center 2.0-era AMI/Insyde platforms through legacy `CLEVO_GET` WMI: power modes, fan telemetry and modes, four-point fan curves, and legacy white/RGB keyboard lighting.
 - Legacy platforms pass the installer hardware check and skip AcpiBridge/DCHU setup while still verifying PawnIO.

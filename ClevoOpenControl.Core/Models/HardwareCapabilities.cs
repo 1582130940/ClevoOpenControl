@@ -35,6 +35,11 @@ public sealed class HardwareCapabilities
     public bool HasDchu { get; set; }
     /// <summary>Legacy CLEVO_GET WMI platform without DCHU (early AMI/Insyde Control Center 2.0 era).</summary>
     public bool HasLegacyClevoWmi { get; set; }
+    /// <summary>
+    /// Older Clevo platform without DCHU, CLEVO_GET WMI or CLV0001/CLV0002 ACPI devices; EC access
+    /// relies on the signed PawnIO LpcACPIEC module and the legacy 0x99 fan protocol.
+    /// </summary>
+    public bool HasLegacyClevoEc { get; set; }
     /// <summary>Manual C1 duty scheduling is only available on DCHU platforms.</summary>
     public bool AllowSoftwareFanCurve { get; set; } = true;
     /// <summary>

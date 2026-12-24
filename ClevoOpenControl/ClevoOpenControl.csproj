@@ -44,8 +44,9 @@
     <None Update="Assets\PawnIO\IntelMSR.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\IntelMSR.bin" />
     <None Update="Assets\PawnIO\AMDFamily17.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\AMDFamily17.bin" />
     <None Update="Assets\PawnIO\SmbusI801.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\SmbusI801.bin" />
+    <None Update="Assets\PawnIO\LpcACPIEC.bin" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\LpcACPIEC.bin" />
     <None Update="Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\COPYING.txt" />
-    <Content Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\AMDFamily17.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\AMDFamily17.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\LpcACPIEC.bin;Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\ClevoOpenControl.UI\Assets\logo.png" Link="Assets\logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\ClevoOpenControl.Views\Assets\Donate\*.png" Link="Assets\Donate\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

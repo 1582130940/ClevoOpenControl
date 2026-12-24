@@ -949,6 +949,7 @@ public sealed partial class HardwareService
         {
             try { RestoreFirmwareFanAuto(); } catch { }
         }
+        try { LegacyEc.Dispose(); } catch { }
         try { Pch.Dispose(); } catch { }
         try { PmtPch.Dispose(); } catch { }
         try { Msr.Dispose(); } catch { }

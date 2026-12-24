@@ -874,7 +874,7 @@ public partial class DashboardPage : UserControl
     {
         var loc = AppServices.Loc;
         var options = _powerMode is PowerMode power
-            ? FanOptionBuilder.Build(power, loc, AppServices.Hardware.Capabilities.HasFanTurbo) : [];
+            ? FanOptionBuilder.Build(power, loc, AppServices.Hardware.Capabilities) : [];
         if (_powerMode is not { } profile || !AppServices.CanUseFanProfile(profile))
             options.RemoveAll(o => o.Mode == FanMode.Custom);
         _displayedFan = known ? current : null;
@@ -889,7 +889,9 @@ public partial class DashboardPage : UserControl
             FanModeCombo.IsEnabled = known && _powerMode.HasValue;
             FanRuleDesc.Text = loc[handedBack ? "Fan.Mode.HandedBack" :
                 AppServices.Hardware.UsingSoftwareCurve && AppServices.FanController?.IsActive == true
-                    ? "Fan.Mode.SoftwareRunning" : "Controls.FanRule.Desc"];
+                    ? "Fan.Mode.SoftwareRunning"
+                    : AppServices.Hardware.Capabilities.HasLegacyClevoEc
+                        ? "Fan.Mode.DescLegacy" : "Controls.FanRule.Desc"];
             FanRuleNotice.Text = AppServices.FanSelectionNotice(_powerMode, _displayedFan, savedOnly, hasOverlay, handedBack) ?? string.Empty;
             FanRuleNotice.Visibility = FanRuleNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -1949,7 +1951,8 @@ public partial class DashboardPage : UserControl
         PowerModeTitle.Text = loc["Controls.PowerMode"];
         PowerModeDesc.Text = loc["Controls.PowerMode.Desc"];
         FanRuleTitle.Text = loc["Controls.FanRule"];
-        FanRuleDesc.Text = loc["Controls.FanRule.Desc"];
+        FanRuleDesc.Text = loc[AppServices.Hardware.Capabilities.HasLegacyClevoEc
+            ? "Fan.Mode.DescLegacy" : "Controls.FanRule.Desc"];
         ReloadPowerModeOptions();
 
         WinPowerTitle.Text = loc["PowerModeWindows.Title"];

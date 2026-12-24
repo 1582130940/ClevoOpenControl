@@ -70,15 +70,16 @@ interface details in the screenshots may predate the current release; the curren
    `CLEVOCO.FnhotkeysandOSD`) from Windows Settings → Apps. COC takes over both the hardware controls and the Fn
    hotkey functions. Restart Windows when prompted; BIOS and `ClevoXxx` firmware utilities can stay installed.
 2. Download the latest installer from [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest)
-   and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`, or on pre-DCHU AMI/Insyde models the legacy
-   `CLEVO_GET` WMI interface (`ACPI\PNP0C14\0_0`). If none is detected or device
-   enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Runtime is
+   and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`; pre-DCHU AMI/Insyde models may instead expose
+   the legacy `CLEVO_GET` WMI interface (`ACPI\PNP0C14\0_0`), and older Clevo models without those interfaces are
+   recognized by the Clevo PCI subsystem vendor ID (`0x1558`) when no bridge device exists. If none is detected or
+   device enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Runtime is
    missing, setup downloads and installs it from Microsoft; if that fails,
    it shows the official download link so the runtime can be installed manually and setup rerun.
 3. Setup installs a missing driver or updates an older one for each detected bridge. It skips healthy bindings
    at the same or a higher version. Only AcpiBridge1 (`ACPI\CLV0002`) requires `CCDCHUService`.
    The service uses the original driver package; COC and Probe use their own
-   `DCHU\InsydeDCHU.dll` with `SetDCHU_DataEx`. On legacy `CLEVO_GET` platforms setup skips
+   `DCHU\InsydeDCHU.dll` with `SetDCHU_DataEx`. On legacy `CLEVO_GET` and older legacy EC platforms setup skips
    AcpiBridge and DCHU steps and only checks PawnIO.
    Intel and AMD family 17h–1Ah systems use a shared PawnIO driver. Setup runs the full `PawnIO_setup.exe`
    only for a missing or confirmed older driver. An accessible device without a reliable version record is reused.
@@ -263,15 +264,24 @@ interface details in the screenshots may predate the current release; the curren
 
 Clevo Open Control requires administrator privileges: the app, setup helper and probe tool use a `requireAdministrator`
 manifest and refuse to run with a filtered token. Setup requires at least one Clevo Insyde bridge
-(`ACPI\CLV0001` or `ACPI\CLV0002`), or the legacy `CLEVO_GET` WMI interface on pre-DCHU
-AMI/Insyde models. A matching ID does not guarantee that every feature works.
+(`ACPI\CLV0001` or `ACPI\CLV0002`), the legacy `CLEVO_GET` WMI interface on pre-DCHU
+AMI/Insyde models, or a Clevo PCI subsystem signature (`0x1558`) on older models without either interface.
+A matching ID does not guarantee that every feature works.
 Capability probing gates each feature by CPU vendor, GPU vendor, firmware flags and OS
 policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
 of failing. Flexikey macros and overclocking are not implemented.
 
 Legacy `CLEVO_GET` WMI platforms are supported at a basic level: power modes, fan telemetry,
-modes and four-point curves, and legacy RGB or white keyboard lighting. Features that require
-DCHU (charging thresholds, GPU switching, Fn events, light bar and per-key RGB) stay hidden.
+modes and four-point curves, and legacy RGB or white keyboard lighting. Older Clevo models with
+neither DCHU nor `CLEVO_GET` use the signed PawnIO `LpcACPIEC` module instead of NTPort for
+CPU/GPU temperatures, fan telemetry (one CPU fan plus one fan per discrete GPU, up to three) and
+Auto/Max fan control. Features that require DCHU (charging thresholds, GPU switching, Fn events,
+light bar and per-key RGB) stay hidden on both legacy transports.
+
+> [!NOTE]
+> The 0.0.7.x legacy device support (`CLEVO_GET` WMI and legacy EC) was implemented from protocol
+> references and offline tests only; it has not been verified on physical older Clevo hardware.
+> Please report any issue with your model, firmware behavior and logs.
 
 Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
 need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits are probed and set through `nvml.dll` with `nvidia-smi` queries and fallback; AMD GPU
@@ -393,7 +403,7 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [TaskScheduler](https://github.com/dahall/TaskScheduler) | 2.12.2 | MIT | Auto-start task |
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI queries and fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
-| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus and read-only AMD family 17h–1Ah telemetry |
+| [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus, read-only AMD family 17h–1Ah and legacy Clevo EC telemetry |
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Vector icons, including icons derived from Feather |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |

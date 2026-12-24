@@ -49,6 +49,13 @@ public static class ClevoHardware
         return result;
     }
 
+    /// <summary>True when any PCI device declares Clevo's subsystem vendor ID 0x1558.</summary>
+    public static bool HasPciSignature()
+    {
+        using var os = new OsHardwareProvider();
+        return os.GetClevoModelId() != 0;
+    }
+
     public static string BuildSignature(IEnumerable<string> ids) =>
         string.Join(";", ids.Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -100,9 +107,9 @@ public static class HardwareEnvironment
         bool boardChanged = hadPreviousBoard
                             && !string.IsNullOrWhiteSpace(caps.BoardName)
                             && !string.Equals(previousBoard!.Trim(), caps.BoardName.Trim(), StringComparison.OrdinalIgnoreCase);
-        if (caps.HasLegacyClevoWmi)
+        if (caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc)
         {
-            // Pre-DCHU AMI/Insyde platforms use CLEVO_GET WMI instead of CLV0001/CLV0002.
+            // Pre-DCHU platforms use CLEVO_GET WMI or the legacy EC ports instead of CLV0001/CLV0002.
             bool hadPrevious = !string.IsNullOrWhiteSpace(previousModel) ||
                 !string.IsNullOrWhiteSpace(previousBoard) || !string.IsNullOrWhiteSpace(previousAcpiSignature);
             return new HardwareEnvironmentReport(

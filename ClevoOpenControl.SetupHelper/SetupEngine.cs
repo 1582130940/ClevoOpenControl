@@ -45,11 +45,16 @@ public static partial class SetupEngine
         emit?.Invoke(line);
     }
 
+    // An older Clevo without CLV0001/CLV0002 devices, DCHU or CLEVO_GET uses the EC ports.
+    // Require zero bridge devices so a modern machine with an unbound bridge still gets repaired.
+    private static bool IsLegacyEcPlatform(BridgeInventory? bridges) =>
+        bridges is { Supported: false } && !ClevoWmiService.IsAvailable() && ClevoHardware.HasPciSignature();
+
     // An unbound device is still present and is precisely what setup needs to repair.
     public static int CheckAcpiHardwareOnly(bool prompt)
     {
         var bridges = BridgeInventory.Detect();
-        if (bridges is { Supported: true } || ClevoWmiService.IsAvailable()) return 0;
+        if (bridges is { Supported: true } || ClevoWmiService.IsAvailable() || IsLegacyEcPlatform(bridges)) return 0;
         if (prompt)
             MessageBoxW(IntPtr.Zero, GateFailure(bridges), SetupText.T("AcpiGateTitle"),
                 0x00000010u | 0x00010000u | 0x00040000u);
@@ -119,7 +124,8 @@ public static partial class SetupEngine
             }
             var bridges = BridgeInventory.Detect();
             bool legacyWmi = bridges is not { Supported: true } && ClevoWmiService.IsAvailable();
-            if (bridges is not { Supported: true } && !legacyWmi)
+            bool legacyEc = !legacyWmi && IsLegacyEcPlatform(bridges);
+            if (bridges is not { Supported: true } && !legacyWmi && !legacyEc)
             {
                 string reason = GateFailure(bridges);
                 SetAcpi(reason, false);
@@ -131,7 +137,7 @@ public static partial class SetupEngine
             IReadOnlyList<string> bridgeIds = bridges?.DeviceIds ?? [];
             try
             {
-                exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog, () => pending.Add("PawnIO"));
+                exit |= HandlePawnIo(baseDir, options.DryRun, SetPawn, AddLog, () => pending.Add("PawnIO"), legacyEc);
             }
             catch (Exception ex)
             {
@@ -139,12 +145,13 @@ public static partial class SetupEngine
                 AddLog(SetupText.T("LogWarn", "PawnIO", ex.Message));
                 exit = 1;
             }
-            if (legacyWmi)
+            if (legacyWmi || legacyEc)
             {
-                // CLEVO_GET platforms do not use AcpiBridge or DCHU; only PawnIO may be needed.
+                // CLEVO_GET and legacy EC platforms do not use AcpiBridge or DCHU; only PawnIO is needed.
                 SetAcpi(SetupText.T("Ready"), true);
                 rebootRequired = pending.Count != 0;
-                bool pawnReady = !CpuIdentity.NeedsPawnIo || pending.Contains("PawnIO") || ProbePawnDevice() == true;
+                bool pawnNeeded = legacyEc || CpuIdentity.NeedsPawnIo;
+                bool pawnReady = !pawnNeeded || pending.Contains("PawnIO") || ProbePawnDevice() == true;
                 if (pawnReady)
                 {
                     SetComponents(SetupText.T(rebootRequired ? "FinishedReboot" : "ComponentsReady"),

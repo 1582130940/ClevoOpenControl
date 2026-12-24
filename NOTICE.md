@@ -27,7 +27,7 @@ The following third-party components are used or bundled:
 - **[PawnIO](https://github.com/namazso/PawnIO)** — LGPL-2.1-or-later. PawnIO 2.2.0 is bundled as
   `drivers\PawnIO_setup.exe`; its download is pinned and verified by SHA-256 in `scripts/fetch-deps.ps1`.
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules
-  `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin`, `SmbusI801.bin` and `AMDFamily17.bin` are distributed
+  `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin`, `SmbusI801.bin`, `AMDFamily17.bin` and `LpcACPIEC.bin` are distributed
   in `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
 - **[.NET Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
   when missing on the target machine.

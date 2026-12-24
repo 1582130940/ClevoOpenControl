@@ -137,7 +137,12 @@ public sealed class TrayStatusService : IDisposable
         }
         PowerMode? power = null;
         FanMode? fan = null;
-        try { if (_hardware.TryGetPowerMode(out var mode)) power = mode; } catch { }
+        try
+        {
+            if (_hardware.Capabilities.CanSwitchPowerMode && _hardware.TryGetPowerMode(out var mode))
+                power = mode;
+        }
+        catch { }
         try { if (_hardware.TryGetFanMode(out var mode, out bool savedOnly) && !savedOnly) fan = mode; } catch { }
         lock (_gate)
         {

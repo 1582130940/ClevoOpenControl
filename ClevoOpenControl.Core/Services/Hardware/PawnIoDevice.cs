@@ -111,13 +111,12 @@ internal sealed class PawnIoDevice : IDisposable
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>Executes a read-only module function. Input and output cells are 64-bit little-endian values.</summary>
+    /// <summary>Executes a module function. Input and output cells are 64-bit little-endian values.</summary>
     public bool TryExecute(string name, ulong[]? input, int outputLength, out ulong[] output)
     {
         output = new ulong[Math.Max(0, outputLength)];
         if (_handle == IntPtr.Zero || _handle == InvalidHandle) return false;
-        // All bundled modules are read-only. Bound the marshalled payload so an accidental or
-        // corrupted call cannot overflow the IOCTL buffer.
+        // Bound the marshalled payload so an accidental or corrupted call cannot overflow the IOCTL buffer.
         if (string.IsNullOrEmpty(name) || name.Length > 31) return false;
         if (input is not null && input.Length > 32) return false;
         if (outputLength is < 0 or > 64) return false;
@@ -134,13 +133,16 @@ internal sealed class PawnIoDevice : IDisposable
 
         var outBuf = new byte[Math.Max(1, outputLength) * 8];
         var inPtr = Marshal.AllocHGlobal(inBuf.Length);
-        var outPtr = Marshal.AllocHGlobal(outBuf.Length);
+        var outPtr = outputLength == 0 ? IntPtr.Zero : Marshal.AllocHGlobal(outBuf.Length);
         try
         {
             Marshal.Copy(inBuf, 0, inPtr, inBuf.Length);
+            uint outSize = outputLength == 0 ? 0u : (uint)outBuf.Length;
             bool ok = DeviceIoControl(_handle, IoctlExecuteFn, inPtr, (uint)inBuf.Length,
-                outPtr, (uint)outBuf.Length, out uint returned, IntPtr.Zero);
-            if (!ok || returned != outBuf.Length) return false;
+                outPtr, outSize, out uint returned, IntPtr.Zero);
+            if (!ok) return false;
+            if (outputLength == 0) return returned == 0;
+            if (returned != outBuf.Length) return false;
             Marshal.Copy(outPtr, outBuf, 0, outBuf.Length);
             for (int i = 0; i < outputLength; i++)
                 output[i] = BitConverter.ToUInt64(outBuf, i * 8);
@@ -149,7 +151,7 @@ internal sealed class PawnIoDevice : IDisposable
         finally
         {
             Marshal.FreeHGlobal(inPtr);
-            Marshal.FreeHGlobal(outPtr);
+            if (outPtr != IntPtr.Zero) Marshal.FreeHGlobal(outPtr);
         }
     }
 

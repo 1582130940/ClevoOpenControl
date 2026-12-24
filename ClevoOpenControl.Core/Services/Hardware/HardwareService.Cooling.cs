@@ -30,6 +30,13 @@ public sealed partial class HardwareService
             mode = (PowerMode)Volatile.Read(ref _legacyPowerMode);
             return true;
         }
+        if (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl)
+        {
+            // The legacy EC has no power-mode protocol. A stable placeholder keeps the shared
+            // fan-mode selector usable while every power-mode control stays hidden.
+            mode = PowerMode.Quiet;
+            return true;
+        }
         if (!DchuProtocol.TryReadApp(1, 1, 1, out var data) || data[0] > 3) return false;
         mode = PowerModeExtensions.FromHardware(data[0]);
         return true;
@@ -147,7 +154,7 @@ public sealed partial class HardwareService
         if (result is not (FanModeResult.Applied or FanModeResult.Unconfirmed)) return result;
         if (!TryGetPowerMode(out var current) || current != powerMode || mask != FanLayout.ManualMask)
             result = FanModeResult.ProfileChanged;
-        else if (!AppEnvironment.IsSafeMode && !Capabilities.HasLegacyClevoWmi &&
+        else if (!AppEnvironment.IsSafeMode && !Capabilities.HasLegacyClevoWmi && !Capabilities.HasLegacyClevoEc &&
                  !StoreFanByte(FanSlotAddress(powerMode), (byte)FanRulesNative.ModeSlotValue((int)fanMode)))
             result = FanModeResult.SlotNotSaved;
         else if (!_settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode)))
@@ -205,7 +212,8 @@ public sealed partial class HardwareService
     /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
     public bool TryReadLiveFanMode(out FanMode mode)
     {
-        if (Capabilities.HasLegacyClevoWmi)
+        if (Capabilities.HasLegacyClevoWmi ||
+            (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl))
         {
             mode = LegacyWmiRules.FromLegacyMode(Volatile.Read(ref _legacyFanMode)) ?? FanMode.Auto;
             return true;
@@ -311,7 +319,8 @@ public sealed partial class HardwareService
             savedOnly = _fullDutyUnverified;
             return true;
         }
-        if (Capabilities.HasLegacyClevoWmi)
+        if (Capabilities.HasLegacyClevoWmi ||
+            (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl))
         {
             mode = LegacyWmiRules.FromLegacyMode(Volatile.Read(ref _legacyFanMode)) ?? FanMode.Auto;
             return true;
@@ -380,6 +389,23 @@ public sealed partial class HardwareService
                 return FanModeResult.Rejected;
             }
             Volatile.Write(ref _legacyFanMode, legacyValue);
+            return FanModeResult.Applied;
+        }
+        if (Capabilities.HasLegacyClevoEc)
+        {
+            if (!LegacyEcRules.SupportsFanMode(mode))
+            {
+                AppEnvironment.Log($"Legacy EC fan mode {mode} is not supported");
+                return FanModeResult.Rejected;
+            }
+            _softwareSession = null;
+            _fanHandback = null;
+            if (!LegacyEc.TrySetFanMode(mode, Capabilities.FanChannelMask))
+            {
+                AppEnvironment.Log($"Legacy EC fan mode {mode}: EC command 0x99 failed");
+                return FanModeResult.Rejected;
+            }
+            Volatile.Write(ref _legacyFanMode, LegacyWmiRules.ToLegacyMode(mode));
             return FanModeResult.Applied;
         }
 
@@ -526,7 +552,7 @@ public sealed partial class HardwareService
     private bool ApplyManualFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        if (Capabilities.HasLegacyClevoWmi) return false;
+        if (Capabilities.HasLegacyClevoWmi || Capabilities.HasLegacyClevoEc) return false;
         int mask = FanLayout.ManualMask;
         if (mask == 0 || duties is null || duties.Count == 0 || FanAutoRestorePending) return false;
         if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
@@ -562,9 +588,11 @@ public sealed partial class HardwareService
         _softwareSession = null;
         _fanHandback = null;
         if (invalidateScheduler) _fanControlGeneration++;
-        if (Capabilities.HasLegacyClevoWmi)
+        if (Capabilities.HasLegacyClevoWmi || Capabilities.HasLegacyClevoEc)
         {
-            bool sent = ClevoWmiService.TrySetLegacyFanMode(FanMode.Auto);
+            bool sent = Capabilities.HasLegacyClevoEc
+                ? LegacyEc.TrySetFanMode(FanMode.Auto, Capabilities.FanChannelMask)
+                : ClevoWmiService.TrySetLegacyFanMode(FanMode.Auto);
             if (sent)
             {
                 Volatile.Write(ref _legacyFanMode, 0);
@@ -578,7 +606,7 @@ public sealed partial class HardwareService
             else
             {
                 SetRestorePending(true);
-                AppEnvironment.Log("Legacy fan automatic control restore failed: SystemControlFunction Auto rejected");
+                AppEnvironment.Log("Legacy fan automatic control restore failed: Auto rejected");
             }
             return sent;
         }
@@ -805,9 +833,25 @@ public sealed partial class HardwareService
         int reportedMask = FanLayout.ManualMask;
         bool hasRpm = true;
         bool fromDchu = DchuProtocol.TryGetBuffer(12, out var b);
-        if ((!fromDchu &&
-             (!allowWmi || !Capabilities.HasClevoWmi || !ClevoWmiService.TryReadFanTelemetry(out b, out reportedMask, out hasRpm))) ||
-            !FanTelemetryNative.TryDecodeFanStatus(b, out var t))
+        if (!fromDchu)
+        {
+            if (allowWmi && Capabilities.HasClevoWmi &&
+                ClevoWmiService.TryReadFanTelemetry(out b, out reportedMask, out hasRpm))
+            {
+            }
+            else if (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl &&
+                     LegacyEc.TryReadFanTelemetry(out b, out _))
+            {
+                reportedMask = FanLayout.ManualMask;
+                hasRpm = true;
+            }
+            else
+            {
+                status = new FanStatus();
+                return false;
+            }
+        }
+        if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t))
         {
             status = new FanStatus();
             return false;
@@ -937,6 +981,11 @@ public sealed partial class HardwareService
         if (telemetry is { Length: > 18 } && PlausibleTemp(telemetry[18]) is { } ec)
         {
             temperatureC = ec;
+            return true;
+        }
+        if (Capabilities.HasLegacyClevoEc && LegacyEc.TryReadCpuTemperature(out var legacyEcTemp))
+        {
+            temperatureC = legacyEcTemp;
             return true;
         }
         var tz = Os.GetThermalZoneTemperatureC();

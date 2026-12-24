@@ -10,9 +10,9 @@ namespace ClevoOpenControl.SetupHelper;
 public static partial class SetupEngine
 {
     private static int HandlePawnIo(string baseDir, bool dryRun, Action<string, bool?> setStatus,
-        Action<string> log, Action markReboot)
+        Action<string> log, Action markReboot, bool required = false)
     {
-        if (!CpuIdentity.NeedsPawnIo)
+        if (!required && !CpuIdentity.NeedsPawnIo)
         {
             setStatus(SetupText.T("PawnNotRequired"), true);
             return 0;

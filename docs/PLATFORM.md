@@ -11,7 +11,7 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | AcpiBridge (`ACPI\CLV0001`) | OEM Insyde/Clevo, unmodified | EC/DCHU bridge and Fn event device; used for driver repair |
 | AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` driver package; its bundled `InsydeDCHU.dll` is installed for the service only and never loaded by the app |
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
-| PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry and read-only AMD Zen CPU telemetry |
+| PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry, read-only AMD Zen CPU telemetry and legacy Clevo EC access |
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
 | .NET 11 Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
 | Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
@@ -21,7 +21,8 @@ The AcpiBridge and DCHU binaries remain under their OEM licenses and are not cov
 project's GPL-3.0-or-later license. LibreHardwareMonitorLib loads vendor libraries supplied by the
 installed display driver (`nvapi64.dll`/`nvml.dll`, `atiadlxx.dll`, `ControlLib.dll`) and does not
 bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; bundled modules are
-`IntelMSR.bin`, `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `SmbusI801.bin` and `AMDFamily17.bin`.
+`IntelMSR.bin`, `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `SmbusI801.bin`, `AMDFamily17.bin` and
+`LpcACPIEC.bin` (EC ports 0x62/0x66 only).
 
 ## Feature dependencies
 
@@ -29,7 +30,9 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 |---|---|---|
 | Power modes, fan control, PL1/PL2, GPU switch, camera, touchpad, charge thresholds, keyboard/light-bar settings | Present ACPI bridge(s) + `CCDCHUService` for CLV0002 + app-private `DCHU\InsydeDCHU.dll` | Feature hidden; setup helper checks bundled components and repairs AcpiBridge/CCDCHUService |
 | Legacy power modes, fan telemetry/modes, four-point fan curves, legacy RGB and white keyboard lighting | Pre-DCHU `CLEVO_GET` WMI (`root\WMI`, `ACPI\PNP0C14\0_0`) with the required methods; no AcpiBridge or DCHU needed | DCHU-only controls stay hidden; setup helper checks PawnIO and skips AcpiBridge/DCHU steps |
+| Legacy EC temperatures, fan telemetry and Auto/Max fan control | Older Clevo platform without AcpiBridge devices, DCHU or `CLEVO_GET`; PawnIO signed `LpcACPIEC` module reading EC ports 0x62/0x66 under `Global\Access_EC` | Curves, power modes, GPU switching and other DCHU controls stay hidden; unsupported fan modes are rejected and setup helper checks PawnIO only |
 | Intel CPU temperature, per-core temperatures, package power, voltage, live RAPL limits, PCH temperature, DDR5 SPD temperature | PawnIO + signed Intel modules | CPU temperature falls back to ACPI/EC; MSR-only readings stay hidden |
+| Legacy platform test status | Protocol references and offline tests only | The 0.0.7.x `CLEVO_GET` WMI and legacy EC paths have not been verified on physical older Clevo hardware; report any issue with model, firmware behavior and logs |
 | AMD 17h–1Ah CPU temperature, package power, voltage | PawnIO + signed `AMDFamily17` (read-only MSR/SMN) | CPU temperature falls back to ACPI/EC; power and voltage stay hidden |
 | NVIDIA telemetry, VRAM temperature, GPU power limit | NVIDIA driver (`nvml.dll` for telemetry and power-limit probing/setting, `nvidia-smi.exe` for limit queries and fallback, `nvapi64.dll`) | Windows GPU counters remain; unsupported fields and power controls stay hidden |
 | AMD GPU temperature, clocks, power | AMD driver (`atiadlxx.dll` via LibreHardwareMonitor) | Usage/VRAM use Windows counters; other sensors stay hidden |
@@ -90,7 +93,13 @@ and the four-point curves come from `PackageReadEC` (13), live telemetry from `G
 (12), and curves are written with `PackageWriteEC` (14) using the Control Center 2.0 middle
 points and all three slopes. Fan and power modes use `SystemControlFunction` (121) sub-commands
 1 and 25; this transport has no C1 software scheduler or live fan-mode readback, so active
-software control is disabled there. An incomplete table preserves saved curves and blocks edits and
+software control is disabled there. On older Clevo platforms with neither DCHU nor `CLEVO_GET`, COC
+uses the signed PawnIO `LpcACPIEC` module under the shared `Global\Access_EC` mutex instead of the
+obsolete NTPort driver. CPU/GPU temperatures come from EC registers 0x07/0xCD, fan counters from
+0xD0..0xD3 and 0xE0/0xE1 and duties from 0xCE/0xCF; Auto and Max use EC command 0x99 with 100% duty
+for Max. The fan count is the CPU fan plus one per detected discrete GPU, up to three channels.
+Power modes, curves and GPU switching stay hidden because this platform has no DCHU or WMI
+transport. An incomplete table preserves saved curves and blocks edits and
 active control. It is not a software-only layout. With manual slots but no table protocol,
 software curves run only under active control in Custom mode. Firmware table writes always
 require live Custom mode on buffer 13 byte 14. Page 4 offset 5 alone cannot authorize control.
@@ -178,9 +187,11 @@ On supported CPUs the driver bound to the `ROOT\PawnIO` hardware ID takes preced
 uninstall entry. Setup compares normalized four-part versions, uses the full installer for a
 missing or older driver, and checks device access. It never uninstalls the shared device or service.
 
-Setup needs at least one present Clevo Insyde bridge. It checks only those present, and only
-CLV0002 needs `CCDCHUService`. A single bridge does not imply support for every DCHU command.
-If a previously seen bridge disappears on unchanged hardware, COC preserves the previous profile.
+Setup needs at least one present Clevo Insyde bridge, a Clevo `CLEVO_GET` WMI interface, or a Clevo
+PCI subsystem signature (`0x1558`) with no bridge device present for legacy EC access. It checks only
+the present bridges, and only CLV0002 needs `CCDCHUService`. A single bridge does not imply support
+for every DCHU command. If a previously seen bridge disappears on unchanged hardware, COC preserves
+the previous profile.
 
 After verifying the current bindings, setup can retire strictly older matching ACPI and PawnIO
 packages. It checks the original INF name, hardware ID, class, provider, service and catalog signer,
@@ -189,6 +200,9 @@ identity, pending restart or in-use package prevents removal. No Windows Update 
 
 - **Intel** — `IntelMSR` supplies temperature, package power, voltage and live RAPL limits;
   `IntelPCHThermal`/`IntelOOBMSM` supply PCH temperature; `SmbusI801` reads DDR5 SPD temperatures.
+- **Legacy Clevo EC** — `LpcACPIEC` only permits port I/O on the ACPI EC data/status ports
+  0x62/0x66 under the shared `Global\Access_EC` mutex; it replaces the obsolete NTPort/dpmemio
+  drivers for older Clevo models without DCHU.
 - **AMD family 17h–1Ah** — `AMDFamily17` is read-only: Tctl/Tdie, package energy/power and SVI2
   voltage via `ioctl_read_msr`/`ioctl_read_smn` only (SMN serialized by `Global\Access_PCI`). No SMU
   mailbox, PM-table or MSR writes are issued. Zen 4/5 models 0x61/0x44 commonly hide SVI2 voltage,

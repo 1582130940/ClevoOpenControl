@@ -292,7 +292,7 @@ public partial class CoolingPage : UserControl
         _softwareRunning = snapshot.SoftwareRunning && _fanMode == FanMode.Custom && !_savedOnly &&
             (AppEnvironment.IsSafeMode || AppServices.FanController?.IsActive == true);
         var power = _powerMode.GetValueOrDefault();
-        var options = _powerMode.HasValue ? FanOptionBuilder.Build(power, loc, cap.HasFanTurbo) : new List<FanOption>();
+        var options = _powerMode.HasValue ? FanOptionBuilder.Build(power, loc, cap) : new List<FanOption>();
         _missingCurves = _powerMode.HasValue ? AppServices.Settings.Read(s => s.MissingFanCurves(power, _layout)) : 0;
         UpdateRepairCard();
         if (_layout.CurveMask == 0 || _missingCurves != 0) options.RemoveAll(o => o.Mode == FanMode.Custom);
@@ -938,7 +938,8 @@ public partial class CoolingPage : UserControl
 
         bool inactive = mode == FanMode.Custom && _layout.CanSchedule && !ActiveFanToggle.IsOn &&
             AppServices.Settings.Current.ActiveFanControl && (!AppEnvironment.IsSafeMode || LocalOnly);
-        FanModeHeader.Subtitle = loc[_handedBack ? "Fan.Mode.HandedBack" : _softwareRunning ? "Fan.Mode.SoftwareRunning" : "Fan.Mode.Desc"];
+        FanModeHeader.Subtitle = loc[_handedBack ? "Fan.Mode.HandedBack" : _softwareRunning ? "Fan.Mode.SoftwareRunning"
+            : AppServices.Hardware.Capabilities.HasLegacyClevoEc ? "Fan.Mode.DescLegacy" : "Fan.Mode.Desc"];
         FanModeHeader.Notice = AppServices.FanSelectionNotice(_powerMode, mode, _savedOnly, turboOn || noiselessOn, _handedBack);
         ActiveFanHeader.Notice = inactive ? loc["Fan.Mode.Inactive"] : null;
         string? tip = mode == FanMode.Custom ? null : loc["Fan.Mode.EnablingSwitchesCustom"];

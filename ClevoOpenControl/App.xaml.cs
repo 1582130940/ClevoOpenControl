@@ -251,7 +251,8 @@ public partial class App : Application
                 settings.LastHardwareModel, settings.LastHardwareBoard, settings.LastHardwareAcpi);
             bool identityChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged;
             bool capabilityChanged = HardwareConfigMigrator.HasCapabilityChanged(settings, caps);
-            bool supportedHardware = caps.IsClevoPlatform && (caps.HasDchu || caps.HasLegacyClevoWmi) &&
+            bool supportedHardware = caps.IsClevoPlatform &&
+                (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc) &&
                 hardwareReport.AcpiComplete;
             _fnSupported = supportedHardware;
             if (supportedHardware && !settings.CcConfigImported && !hardwareReport.HadPreviousSnapshot)
