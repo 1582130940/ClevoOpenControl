@@ -1,3 +1,6 @@
+## 0.0.6.3
+- Moved process power/throttling, working-set trimming, idle-time and AC-power calls into the Rust native core using windows-sys; raised the native ABI to 22.
+
 ## 0.0.6.2
 - Fixed the main-window border, title-bar spacing, caption hover state, OSD size/shape and centered lock glyphs, tray shape and original sidebar/tray icons.
 - Fixed theme-following colors, control states, text clarity, high-contrast resources and dialog sizing.
