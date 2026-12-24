@@ -4,6 +4,7 @@ members = [
     "crates/coc-core",
     "crates/coc-protocol",
     "crates/coc-safety",
+    "crates/coc-win32",
     "crates/coc-abi",
 ]
 

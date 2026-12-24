@@ -13,3 +13,4 @@ crate-type = ["cdylib"]
 coc-core = { path = "../coc-core" }
 coc-protocol = { path = "../coc-protocol" }
 coc-safety = { path = "../coc-safety" }
+coc-win32 = { path = "../coc-win32" }
