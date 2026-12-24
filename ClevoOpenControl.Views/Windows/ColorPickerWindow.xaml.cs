@@ -22,6 +22,7 @@ public partial class ColorPickerWindow : Window, IDialogResult
     ];
 
     private bool _updating;
+    private bool _hexBoxInvalid;
 
     public int SelectedRgb { get; private set; }
 
@@ -39,7 +40,28 @@ public partial class ColorPickerWindow : Window, IDialogResult
         Spectrum.ColorChanged += (_, _) => SyncFromSpectrum();
         HueBar.ValueChanged += (_, _) => SyncFromHue();
         WindowHelper.FitHeightToContent(this, RootGrid, minHeight: 320);
+        RootGrid.Loaded += (_, _) =>
+        {
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
+            RefreshHexValidationBrush();
+        };
+        RootGrid.Unloaded += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
+        Closed += (_, _) => ThemeService.ThemeApplied -= OnThemeApplied;
     }
+
+    private void OnThemeApplied(object? sender, EventArgs e) => UiThread.Post(RefreshHexValidationBrush);
+
+    private void RefreshHexValidationBrush()
+    {
+        if (_hexBoxInvalid)
+            HexBox.BorderBrush = HexErrorBrush();
+        else
+            HexBox.ClearValue(Control.BorderBrushProperty);
+    }
+
+    private Brush HexErrorBrush() =>
+        ThemeResources.Brush(HexBox, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
 
     public async Task<bool?> ShowDialogAsync(Window? owner = null) => await WindowHelper.ShowDialogAsync(this, owner);
 
@@ -184,6 +206,7 @@ public partial class ColorPickerWindow : Window, IDialogResult
 
     private void SetHexValidity(bool valid)
     {
+        _hexBoxInvalid = !valid;
         OkButton.IsEnabled = valid;
         if (valid)
         {
@@ -198,7 +221,7 @@ public partial class ColorPickerWindow : Window, IDialogResult
         HexError.Visibility = Visibility.Visible;
         AutomationProperties.SetHelpText(HexBox, message);
         ToolTipService.SetToolTip(HexBox, message);
-        HexBox.BorderBrush = ThemeResources.Brush(HexBox, "SystemFillColorCriticalBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
+        HexBox.BorderBrush = HexErrorBrush();
     }
 
     private void UpdateVisuals()
