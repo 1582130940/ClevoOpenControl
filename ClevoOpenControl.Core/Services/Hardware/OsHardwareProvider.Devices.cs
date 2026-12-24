@@ -112,11 +112,16 @@ public sealed partial class OsHardwareProvider
         return _memoryInfo;
     }
 
-    public double? GetGpuMemoryTotalMb(string? gpuName)
+    public double? GetGpuMemoryTotalMb(string? gpuName, int? nvidiaIndex = null)
     {
         try
         {
-            if ((gpuName is null || IsNvidiaGpuName(gpuName)) &&
+            if (nvidiaIndex is int index)
+            {
+                var sample = GetNvidiaTelemetrySample(index);
+                if (sample.MemTotalMb.HasValue) return sample.MemTotalMb;
+            }
+            else if ((gpuName is null || IsNvidiaGpuName(gpuName)) &&
                 TryGetNvidiaTelemetry(out _, out _, out _, out _, out var _, out var total, out _, out _) && total.HasValue)
                 return total;
         }

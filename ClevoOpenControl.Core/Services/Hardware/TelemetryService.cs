@@ -228,9 +228,23 @@ public sealed class TelemetryService : IDisposable
         snap.CpuFanRpm = caps.HasCpuFan ? Rpm(0) : null;
         snap.SystemFanRpm = caps.HasSystemFan ? Rpm(3) : null;
         if (IsSleeping(snap.GpuPowerState)) return;
-        // A sparse EC mask may expose only the second physical GPU fan (slot 3).
-        bool useGpu2 = (caps.FanChannelMask & 0x06) == 0x04;
-        if (caps.HasGpuFan) snap.GpuFanRpm = Rpm(useGpu2 ? 2 : 1);
+        // Physical fan slots: bit 1 = Fan 2 (GPU1), bit 2 = Fan 3 (GPU2/GPU 2). A sparse
+        // mask may expose only slot 2; three-fan models expose both and must report both.
+        bool hasFan2 = (caps.FanChannelMask & 0x02) != 0;
+        bool hasFan3 = (caps.FanChannelMask & 0x04) != 0;
+        bool useGpu2 = !hasFan2 && hasFan3;
+        if (caps.HasGpuFan)
+        {
+            if (hasFan2)
+            {
+                snap.GpuFanRpm = Rpm(1);
+                if (hasFan3) snap.GpuFan2Rpm = Rpm(2);
+            }
+            else if (hasFan3)
+            {
+                snap.GpuFanRpm = Rpm(2);
+            }
+        }
         if (caps.HasGpuTemperature) snap.GpuTemperatureC ??= useGpu2 ? fans?.Gpu2TemperatureC : fans?.GpuTemperatureC;
     }
 
@@ -243,64 +257,149 @@ public sealed class TelemetryService : IDisposable
 
     private void PollGpu(TelemetrySnapshot snap, HardwareCapabilities caps, OsHardwareProvider os)
     {
-        if (IsSleeping(snap.GpuPowerState) || !(caps.HasDiscreteGpu || caps.HasIntegratedGpu)) return;
-        var gpu = caps.HasNvidiaGpu ? os.GetNvidiaTelemetrySample() : default;
-        if (gpu.HasAny)
+        if (!(caps.HasDiscreteGpu || caps.HasIntegratedGpu || caps.Gpus.Count > 0)) return;
+        var gpus = new List<GpuDeviceInfo>(caps.Gpus);
+        if (gpus.Count == 0)
         {
-            snap.GpuUsagePercent = gpu.Usage;
-            snap.GpuClockMhz = gpu.ClockMhz;
-            snap.GpuTemperatureC = gpu.TempC;
+            // Fallback for capability snapshots without the adapter list (tests and old profiles).
             if (caps.HasDiscreteGpu)
-            {
-                (snap.GpuMemoryClockMhz, snap.GpuMemoryClockEffectiveMhz) = OsHardwareProvider.NormalizeNvidiaMemoryClock(
-                    gpu.MemClockMhz, gpu.MaxMemClockMhz, gpu.MemBusWidthBits);
-                snap.GpuMemoryTemperatureC = gpu.MemTempC;
-                snap.GpuPowerW = gpu.PowerW;
-                snap.GpuMemoryUsedMb = gpu.MemUsedMb;
-                snap.GpuMemoryTotalMb = gpu.MemTotalMb;
-            }
-            _hardware.ConfirmGpuCapabilitiesAfterWake(true, gpu.TempC, gpu.PowerW);
+                gpus.Add(new GpuDeviceInfo
+                {
+                    Id = "discrete:" + caps.DiscreteGpuName, Name = caps.DiscreteGpuName, IsDiscrete = true,
+                    Vendor = OsHardwareProvider.VendorFromName(caps.DiscreteGpuName), NvidiaIndex = 0,
+                });
+            if (caps.HasIntegratedGpu)
+                gpus.Add(new GpuDeviceInfo
+                {
+                    Id = "integrated:" + caps.IntegratedGpuName, Name = caps.IntegratedGpuName, IsDiscrete = false,
+                    Vendor = OsHardwareProvider.VendorFromName(caps.IntegratedGpuName),
+                });
         }
-        else
+        var readings = new List<GpuTelemetryReading>(gpus.Count);
+        bool anyDiscreteSleeping = false;
+        foreach (var gpu in gpus)
         {
-            // Neither usage nor dedicated memory may be taken from an unfiltered wildcard.
-            var adapter = os.FindGpuAdapter(snap.GpuName);
-            snap.GpuUsagePercent = os.SampleGpuUtilization(adapter);
-            if (caps.HasDiscreteGpu)
+            var state = _hardware.DiscreteGpu.GetAdapterPowerState(gpu);
+            if (gpu.IsDiscrete && IsSleeping(state)) anyDiscreteSleeping = true;
+            readings.Add(new GpuTelemetryReading
             {
-                snap.GpuMemoryTotalMb = os.GetGpuMemoryTotalMb(snap.GpuName);
-                snap.GpuMemoryUsedMb = os.SampleGpuMemoryUsedMb(adapter);
+                Id = gpu.Id,
+                Name = gpu.Name,
+                IsDiscrete = gpu.IsDiscrete,
+                Vendor = gpu.Vendor,
+                PowerState = state,
+            });
+        }
+        snap.GpuReadings = readings;
+        var primaryGpu = gpus.FirstOrDefault(g => !string.IsNullOrWhiteSpace(caps.GpuName) &&
+                                                  OsHardwareProvider.GpuNamesMatch(g.Name, caps.GpuName))
+                         ?? gpus.FirstOrDefault(g => g.IsDiscrete) ?? gpus.FirstOrDefault();
+        var primaryReading = primaryGpu is null
+            ? null
+            : readings.FirstOrDefault(r => string.Equals(r.Id, primaryGpu.Id, StringComparison.OrdinalIgnoreCase));
+        if (primaryReading is not null)
+            snap.GpuPowerState = caps.HasDiscreteGpu ? primaryReading.PowerState : GpuPowerState.Unknown;
+
+        for (int i = 0; i < gpus.Count; i++)
+        {
+            var gpu = gpus[i];
+            var reading = readings[i];
+            if (reading.IsSleeping) continue;
+
+            var nv = gpu.Vendor == GpuVendor.Nvidia && gpu.IsDiscrete
+                ? os.GetNvidiaTelemetrySample(gpu.NvidiaIndex >= 0 ? gpu.NvidiaIndex : 0)
+                : default;
+            if (nv.HasAny)
+            {
+                reading.UsagePercent = nv.Usage;
+                reading.ClockMhz = nv.ClockMhz;
+                reading.TemperatureC = nv.TempC;
+                if (gpu.IsDiscrete)
+                {
+                    (reading.MemoryClockMhz, reading.MemoryClockEffectiveMhz) =
+                        OsHardwareProvider.NormalizeNvidiaMemoryClock(nv.MemClockMhz, nv.MaxMemClockMhz, nv.MemBusWidthBits);
+                    reading.MemoryTemperatureC = nv.MemTempC;
+                    reading.PowerW = nv.PowerW;
+                    reading.MemoryUsedMb = nv.MemUsedMb;
+                    reading.MemoryTotalMb = nv.MemTotalMb;
+                }
+                if (ReferenceEquals(reading, primaryReading))
+                    _hardware.ConfirmGpuCapabilitiesAfterWake(true, nv.TempC, nv.PowerW);
+            }
+            // Windows GPU counters are LUID-scoped and work for Intel, AMD and NVIDIA adapters.
+            // Neither usage nor dedicated memory may come from an unfiltered wildcard.
+            var adapter = os.FindGpuAdapter(gpu.Id, gpu.Name);
+            reading.UsagePercent ??= os.SampleGpuUtilization(adapter);
+            if (gpu.IsDiscrete)
+            {
+                reading.MemoryTotalMb ??= os.GetGpuMemoryTotalMb(gpu.Name,
+                    gpu.Vendor == GpuVendor.Nvidia ? gpu.NvidiaIndex : null);
+                reading.MemoryUsedMb ??= os.SampleGpuMemoryUsedMb(adapter);
             }
         }
 
         if (!GpuSensorEnhancementEnabled)
         {
             _lhm?.Invalidate();
-            return;
         }
-        bool needsLhm = !snap.GpuTemperatureC.HasValue || !snap.GpuClockMhz.HasValue || !snap.GpuUsagePercent.HasValue ||
-            (caps.HasDiscreteGpu && (!snap.GpuMemoryTemperatureC.HasValue || !snap.GpuMemoryClockMhz.HasValue ||
-             !snap.GpuPowerW.HasValue || !snap.GpuMemoryUsedMb.HasValue || !snap.GpuMemoryTotalMb.HasValue));
-        if (!needsLhm || Environment.TickCount64 < _lhmPollNotBeforeMs) return;
-        _lhm ??= new LhmSensorService();
-        if (_lhm.Sample() is not { } lhm) return;
-        snap.GpuTemperatureC ??= lhm.CoreTempC;
-        snap.GpuClockMhz ??= lhm.CoreClockMhz;
-        snap.GpuUsagePercent ??= lhm.UsagePercent;
-        if (!caps.HasDiscreteGpu) return;
-        snap.GpuMemoryTemperatureC ??= lhm.MemoryTempC;
-        if (!snap.GpuMemoryClockMhz.HasValue && lhm.MemoryClockMhz.HasValue)
+        else if (!anyDiscreteSleeping && Environment.TickCount64 >= _lhmPollNotBeforeMs &&
+                 readings.Any(r => !r.IsSleeping && NeedsLhm(r)))
         {
-            if (caps.HasNvidiaGpu)
-                (snap.GpuMemoryClockMhz, snap.GpuMemoryClockEffectiveMhz) = OsHardwareProvider.NormalizeNvidiaMemoryClock(
-                    lhm.MemoryClockMhz, gpu.MaxMemClockMhz, gpu.MemBusWidthBits);
-            else
-                snap.GpuMemoryClockMhz = lhm.MemoryClockMhz;
+            _lhm ??= new LhmSensorService();
+            if (_lhm.SampleAll() is { Count: > 0 } entries)
+            {
+                var used = new HashSet<int>();
+                for (int i = 0; i < gpus.Count; i++)
+                {
+                    var gpu = gpus[i];
+                    var reading = readings[i];
+                    if (reading.IsSleeping) continue;
+                    int index = GpuSelectionRules.MatchLhmEntry(entries, used, gpu.Name);
+                    if (index < 0) continue;
+                    used.Add(index);
+                    var lhm = entries[index].Sample;
+                    reading.TemperatureC ??= lhm.CoreTempC;
+                    reading.ClockMhz ??= lhm.CoreClockMhz;
+                    reading.UsagePercent ??= lhm.UsagePercent;
+                    if (gpu.IsDiscrete)
+                    {
+                        reading.MemoryTemperatureC ??= lhm.MemoryTempC;
+                        if (!reading.MemoryClockMhz.HasValue && lhm.MemoryClockMhz.HasValue)
+                        {
+                            if (gpu.Vendor == GpuVendor.Nvidia)
+                            {
+                                var nv = os.GetNvidiaTelemetrySample(gpu.NvidiaIndex >= 0 ? gpu.NvidiaIndex : 0);
+                                (reading.MemoryClockMhz, reading.MemoryClockEffectiveMhz) =
+                                    OsHardwareProvider.NormalizeNvidiaMemoryClock(lhm.MemoryClockMhz,
+                                        nv.MaxMemClockMhz, nv.MemBusWidthBits);
+                            }
+                            else reading.MemoryClockMhz = lhm.MemoryClockMhz;
+                        }
+                    }
+                    reading.PowerW ??= lhm.PowerW;
+                    reading.MemoryUsedMb ??= lhm.MemoryUsedMb;
+                    reading.MemoryTotalMb ??= lhm.MemoryTotalMb;
+                }
+            }
         }
-        snap.GpuPowerW ??= lhm.PowerW;
-        snap.GpuMemoryUsedMb ??= lhm.MemoryUsedMb;
-        snap.GpuMemoryTotalMb ??= lhm.MemoryTotalMb;
+
+        if (primaryReading is null || primaryReading.IsSleeping) return;
+        snap.GpuName = primaryReading.Name;
+        snap.GpuUsagePercent = primaryReading.UsagePercent;
+        snap.GpuClockMhz = primaryReading.ClockMhz;
+        snap.GpuMemoryClockMhz = primaryReading.MemoryClockMhz;
+        snap.GpuMemoryClockEffectiveMhz = primaryReading.MemoryClockEffectiveMhz;
+        snap.GpuTemperatureC = primaryReading.TemperatureC;
+        snap.GpuMemoryTemperatureC = primaryReading.MemoryTemperatureC;
+        snap.GpuPowerW = primaryReading.PowerW;
+        snap.GpuMemoryUsedMb = primaryReading.MemoryUsedMb;
+        snap.GpuMemoryTotalMb = primaryReading.MemoryTotalMb;
     }
+
+    private static bool NeedsLhm(GpuTelemetryReading reading) =>
+        !reading.TemperatureC.HasValue || !reading.ClockMhz.HasValue || !reading.UsagePercent.HasValue ||
+        (reading.IsDiscrete && (!reading.MemoryTemperatureC.HasValue || !reading.MemoryClockMhz.HasValue ||
+            !reading.PowerW.HasValue || !reading.MemoryUsedMb.HasValue || !reading.MemoryTotalMb.HasValue));
 
     /// <summary>Polls EC/PawnIO/MSR sensors and returns per-DIMM memory temperature readings.</summary>
     private List<MemoryTemperatureReading> PollHardware(TelemetrySnapshot snap, HardwareCapabilities caps)
@@ -412,6 +511,42 @@ public sealed class TelemetryService : IDisposable
             snap.GpuMemoryUsedMb = 1536;
             snap.GpuMemoryTotalMb = 24576;
         }
+        var mockReadings = new List<GpuTelemetryReading>();
+        if (caps.HasDiscreteGpu)
+        {
+            mockReadings.Add(new GpuTelemetryReading
+            {
+                Id = caps.Gpus.FirstOrDefault(g => g.IsDiscrete)?.Id ?? "safe:discrete",
+                Name = SafeModeData.GpuName,
+                IsDiscrete = true,
+                Vendor = GpuVendor.Nvidia,
+                PowerState = GpuPowerState.Active,
+                UsagePercent = 17,
+                ClockMhz = 2100,
+                MemoryClockMhz = 1750,
+                MemoryClockEffectiveMhz = caps.HasNvidiaGpu ? 28002 : null,
+                TemperatureC = caps.HasGpuTemperature ? 46 : null,
+                MemoryTemperatureC = caps.HasGpuTemperature ? 58 : null,
+                PowerW = caps.HasGpuPower ? 28 : null,
+                MemoryUsedMb = 1536,
+                MemoryTotalMb = 24576,
+            });
+        }
+        if (caps.HasIntegratedGpu)
+        {
+            mockReadings.Add(new GpuTelemetryReading
+            {
+                Id = caps.Gpus.FirstOrDefault(g => !g.IsDiscrete)?.Id ?? "safe:integrated",
+                Name = SafeModeData.IntegratedGpuName,
+                IsDiscrete = false,
+                Vendor = caps.HasAmdGpu ? GpuVendor.Amd : GpuVendor.Intel,
+                PowerState = GpuPowerState.Active,
+                UsagePercent = 17,
+                ClockMhz = caps.HasGpuTemperature ? 1200 : null,
+                TemperatureC = caps.HasGpuTemperature ? 45 : null,
+            });
+        }
+        snap.GpuReadings = mockReadings;
         snap.NpuName = caps.HasNpu ? SafeModeData.NpuName : null;
         if (caps.HasNpu && caps.HasNpuUsage) snap.NpuUsagePercent = 4.5;
         if (caps.HasBattery) ApplyBattery(snap, SafeModeData.CreateBatteryDetails());

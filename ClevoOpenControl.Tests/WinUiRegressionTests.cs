@@ -183,6 +183,7 @@ internal static class WinUiRegressionTests
         string xaml = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
         Check(xaml.Contains("x:Name=\"WinPowerDcCombo\" Grid.Column=\"2\" Grid.Row=\"1\"", StringComparison.Ordinal) &&
               xaml.Contains("TextTrimming=\"CharacterEllipsis\"", StringComparison.Ordinal) &&
+              xaml.Contains("x:Name=\"GpuNameText\" Style=\"{StaticResource CaptionTextStyle}\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\" MaxLines=\"1\"", StringComparison.Ordinal) &&
               xaml.Contains("ToolTipService.ToolTip=\"{x:Bind Display}\"", StringComparison.Ordinal) &&
               code.Contains("Grid.SetColumnSpan(WinPowerAcCombo, cap.HasBattery ? 1 : 3)", StringComparison.Ordinal) &&
               code.Contains("_gpuActivityDotBrush = dotBrush", StringComparison.Ordinal) &&

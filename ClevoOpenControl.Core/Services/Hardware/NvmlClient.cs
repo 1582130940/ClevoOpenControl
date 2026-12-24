@@ -51,6 +51,9 @@ internal sealed class NvmlClient : IDisposable
     private delegate int GetHandleDelegate(uint index, out IntPtr device);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetNameDelegate(IntPtr device, [Out] byte[] name, uint length);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int GetTemperatureDelegate(IntPtr device, uint sensor, out uint temperature);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -131,6 +134,7 @@ internal sealed class NvmlClient : IDisposable
     private ShutdownDelegate? _shutdown;
     private GetCountDelegate? _getCount;
     private GetHandleDelegate? _getHandle;
+    private GetNameDelegate? _getName;
     private GetTemperatureDelegate? _getTemperature;
     private GetPowerUsageDelegate? _getPowerUsage;
     private GetUtilizationDelegate? _getUtilization;
@@ -147,15 +151,17 @@ internal sealed class NvmlClient : IDisposable
     private bool _disposed;
     private DateTime _nextAttemptUtc = DateTime.MinValue;
 
-    internal bool TrySample(out NvmlSample sample)
+    internal bool TrySample(out NvmlSample sample) => TrySample(0, out sample);
+
+    internal bool TrySample(int index, out NvmlSample sample)
     {
         sample = default;
         lock (_gate)
         {
-            if (!EnsureInitialized() || _getHandle is null) return false;
+            if (index < 0 || !EnsureInitialized() || _getHandle is null) return false;
             try
             {
-                if (_getHandle(0, out var device) != 0 || device == IntPtr.Zero) return false;
+                if (_getHandle((uint)index, out var device) != 0 || device == IntPtr.Zero) return false;
                 var result = new NvmlSample();
                 if (_getTemperature is not null && _getTemperature(device, NvmlTemperatureGpu, out uint temp) == 0 && temp is > 0 and < 150)
                     result.TempC = temp;
@@ -188,6 +194,41 @@ internal sealed class NvmlClient : IDisposable
                 }
                 if (!result.HasAny) return false;
                 sample = result;
+                return true;
+            }
+            catch
+            {
+                InvalidateInitialized();
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Returns each NVML device ordinal and its reported adapter name, when available.</summary>
+    internal bool TryGetDeviceNames(out List<string> names)
+    {
+        names = [];
+        lock (_gate)
+        {
+            if (!EnsureInitialized() || _getCount is null || _getHandle is null || _getName is null) return false;
+            try
+            {
+                if (_getCount(out uint count) != 0 || count is 0 or > 16) return false;
+                var result = new List<string>((int)count);
+                for (uint index = 0; index < count; index++)
+                {
+                    if (_getHandle(index, out var device) != 0 || device == IntPtr.Zero)
+                    {
+                        result.Add(string.Empty);
+                        continue;
+                    }
+                    var buffer = new byte[128];
+                    string name = string.Empty;
+                    if (_getName(device, buffer, (uint)buffer.Length) == 0)
+                        name = System.Text.Encoding.ASCII.GetString(buffer).TrimEnd('\0').Trim();
+                    result.Add(name);
+                }
+                names = result;
                 return true;
             }
             catch
@@ -284,6 +325,7 @@ internal sealed class NvmlClient : IDisposable
             _shutdown = BindFirst<ShutdownDelegate>(library, "nvmlShutdown");
             _getCount = BindFirst<GetCountDelegate>(library, "nvmlDeviceGetCount_v2", "nvmlDeviceGetCount");
             _getHandle = BindFirst<GetHandleDelegate>(library, "nvmlDeviceGetHandleByIndex_v2", "nvmlDeviceGetHandleByIndex");
+            _getName = BindFirst<GetNameDelegate>(library, "nvmlDeviceGetName");
             _getTemperature = BindFirst<GetTemperatureDelegate>(library, "nvmlDeviceGetTemperature");
             _getPowerUsage = BindFirst<GetPowerUsageDelegate>(library, "nvmlDeviceGetPowerUsage");
             _getUtilization = BindFirst<GetUtilizationDelegate>(library, "nvmlDeviceGetUtilizationRates");
@@ -372,6 +414,7 @@ internal sealed class NvmlClient : IDisposable
         _shutdown = null;
         _getCount = null;
         _getHandle = null;
+        _getName = null;
         _getTemperature = null;
         _getPowerUsage = null;
         _getUtilization = null;

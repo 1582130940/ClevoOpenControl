@@ -100,6 +100,8 @@ public sealed class HardwareCapabilities
     public bool GpuIntegratedSupported { get; set; }
     public bool GpuHybridSupported { get; set; }
     public bool GpuDiscreteSupported { get; set; }
+    /// <summary>Present display adapters in probe order; used by the dashboard GPU selector.</summary>
+    public IReadOnlyList<GpuDeviceInfo> Gpus { get; set; } = [];
 
     public bool HasTouchpadControl { get; set; }
     public bool HasCameraControl { get; set; }
@@ -196,6 +198,10 @@ public sealed class TelemetrySnapshot
     public double? GpuPowerW { get; set; }
     public double? GpuMemoryUsedMb { get; set; }
     public double? GpuMemoryTotalMb { get; set; }
+    /// <summary>Second GPU fan RPM when the EC exposes both GPU fan channels (physical Fan 2 and Fan 3).</summary>
+    public int? GpuFan2Rpm { get; set; }
+    /// <summary>Per-adapter telemetry for systems with an integrated GPU and one or more discrete GPUs.</summary>
+    public List<GpuTelemetryReading> GpuReadings { get; set; } = [];
 
     public string? NpuName { get; set; }
     public double? NpuUsagePercent { get; set; }
@@ -314,6 +320,47 @@ public sealed class GpuSwitchInfo
     public bool SupportsHybrid { get; set; }
     public bool SupportsDiscrete { get; set; }
     public bool SupportsDynamic { get; set; }
+}
+
+public enum GpuVendor
+{
+    Unknown,
+    Intel,
+    Amd,
+    Nvidia,
+}
+
+/// <summary>Stable identity of one present display adapter for the telemetry selector.</summary>
+public sealed class GpuDeviceInfo
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public bool IsDiscrete { get; set; }
+    public GpuVendor Vendor { get; set; }
+    public ulong? Luid { get; set; }
+    public uint? PhysAddr { get; set; }
+    /// <summary>NVML device ordinal for NVIDIA adapters, or -1 when not applicable.</summary>
+    public int NvidiaIndex { get; set; } = -1;
+}
+
+/// <summary>One sampled adapter. Fields that the adapter or driver does not expose stay null.</summary>
+public sealed class GpuTelemetryReading
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public bool IsDiscrete { get; set; }
+    public GpuVendor Vendor { get; set; }
+    public GpuPowerState PowerState { get; set; } = GpuPowerState.Unknown;
+    public double? UsagePercent { get; set; }
+    public double? ClockMhz { get; set; }
+    public double? MemoryClockMhz { get; set; }
+    public double? MemoryClockEffectiveMhz { get; set; }
+    public double? TemperatureC { get; set; }
+    public double? MemoryTemperatureC { get; set; }
+    public double? PowerW { get; set; }
+    public double? MemoryUsedMb { get; set; }
+    public double? MemoryTotalMb { get; set; }
+    public bool IsSleeping => PowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
 }
 
 public sealed class GpuPowerLimitInfo

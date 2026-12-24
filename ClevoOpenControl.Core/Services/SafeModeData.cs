@@ -15,7 +15,7 @@ public static class SafeModeData
     public const string BoardVendor = "Safe mode";
     public const string CpuName = "Safe mode CPU";
     public const string GpuName = "Safe mode GPU";
-    public const string IntegratedGpuName = "Safe mode GPU";
+    public const string IntegratedGpuName = "Safe mode iGPU";
     public const string NpuName = "Safe mode NPU";
     public const string DisplayPanelName = "Safe mode panel";
     public const int BrightnessPercent = 80;

@@ -228,6 +228,24 @@ public sealed partial class HardwareService : IDisposable
                 HasIntegratedGpu = true,
                 IntegratedGpuName = SafeModeData.IntegratedGpuName,
                 DiscreteGpuName = SafeModeData.GpuName,
+                Gpus =
+                [
+                    new GpuDeviceInfo
+                    {
+                        Id = "safe:discrete",
+                        Name = SafeModeData.GpuName,
+                        IsDiscrete = true,
+                        Vendor = GpuVendor.Nvidia,
+                        NvidiaIndex = 0,
+                    },
+                    new GpuDeviceInfo
+                    {
+                        Id = "safe:integrated",
+                        Name = SafeModeData.IntegratedGpuName,
+                        IsDiscrete = false,
+                        Vendor = GpuVendor.Intel,
+                    },
+                ],
                 HasNpu = true,
                 HasNpuUsage = true,
                 HasMemoryTemperature = true,
@@ -374,6 +392,21 @@ public sealed partial class HardwareService : IDisposable
         double? gpuPower = hasNvidiaGpu ? device.Item8 : null;
         bool gpuPowerLimit = hasNvidiaGpu && device.Item9;
         bool gpuCapabilitiesDeferred = device.Item11;
+        var gpuDevices = Os.GetGpuDevices().ToList();
+        if (gpuDevices.Count > 0)
+        {
+            var deviceNames = gpuDevices.Select(g => g.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (deviceNames.Count > 0) gpuNames = deviceNames;
+            discreteGpuName = gpuDevices.FirstOrDefault(g => g.IsDiscrete)?.Name ?? discreteGpuName;
+            integratedGpuName = gpuDevices.FirstOrDefault(g => !g.IsDiscrete)?.Name ?? integratedGpuName;
+            gpuName = discreteGpuName ?? gpuNames.FirstOrDefault() ?? Os.GetGpuName();
+            hasNvidiaGpu = gpuNames.Any(OsHardwareProvider.IsNvidiaGpuName);
+            hasAmdGpu = gpuNames.Any(OsHardwareProvider.IsAmdGpuName);
+            hasIntelGpu = gpuNames.Any(OsHardwareProvider.IsIntelGpuName);
+            Os.AssignNvidiaIndices(gpuDevices, hasNvidiaGpu && !gpuCapabilitiesDeferred);
+        }
         if (gpuCapabilitiesDeferred)
         {
             Volatile.Write(ref _gpuCapabilitiesDeferred, 1);
@@ -660,6 +693,7 @@ public sealed partial class HardwareService : IDisposable
             HasIntegratedGpu = integratedGpuName is not null,
             IntegratedGpuName = integratedGpuName ?? string.Empty,
             DiscreteGpuName = discreteGpuName ?? string.Empty,
+            Gpus = gpuDevices,
             HasNpu = npuName is not null,
             HasNpuUsage = hasNpuUsage,
             HasMemoryTemperature = memoryTempAvailable,

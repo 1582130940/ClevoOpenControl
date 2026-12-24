@@ -62,6 +62,7 @@ public partial class DashboardPage : UserControl
     private PowerMode? _powerMode;
     private FanMode? _displayedFan;
     private GpuSwitchInfo? _gpuInfo;
+    private string? _selectedGpuId;
     private readonly DispatcherTimer _lockTimer;
     private readonly DispatcherTimer _blueTimer;
     private readonly DispatcherTimer _brightnessTimer;
@@ -275,6 +276,7 @@ public partial class DashboardPage : UserControl
         try
         {
             UpdatePowerRowLayout(cap);
+            UpdateGpuSelector();
             GpuSwitchCard.Visibility = cap.HasGpuSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasGpuSwitch)
             {
@@ -916,6 +918,92 @@ public partial class DashboardPage : UserControl
         _powerMode = AppServices.Hardware.TryGetPowerMode(out var actual) ? actual : null;
         ReloadPowerModeOptions();
         ReloadFanRuleOptions();
+    }
+
+    // -----------------------------------------------------------------
+    // GPU telemetry selector (integrated / one or more discrete adapters)
+    // -----------------------------------------------------------------
+    private IReadOnlyList<GpuDeviceInfo> DisplayGpus()
+    {
+        var caps = AppServices.Hardware.Capabilities;
+        if (caps.Gpus.Count > 0) return caps.Gpus;
+        var result = new List<GpuDeviceInfo>();
+        if (caps.HasDiscreteGpu && !string.IsNullOrWhiteSpace(caps.DiscreteGpuName))
+            result.Add(new GpuDeviceInfo
+            {
+                Id = "discrete:" + caps.DiscreteGpuName, Name = caps.DiscreteGpuName, IsDiscrete = true,
+            });
+        if (caps.HasIntegratedGpu && !string.IsNullOrWhiteSpace(caps.IntegratedGpuName))
+            result.Add(new GpuDeviceInfo
+            {
+                Id = "integrated:" + caps.IntegratedGpuName, Name = caps.IntegratedGpuName, IsDiscrete = false,
+            });
+        return result;
+    }
+
+    private string GpuRoleLabel(GpuDeviceInfo gpu)
+    {
+        var loc = AppServices.Loc;
+        if (!gpu.IsDiscrete) return loc["Controls.Gpu.IntegratedGpu"];
+        var discrete = DisplayGpus().Where(g => g.IsDiscrete).ToList();
+        if (discrete.Count <= 1) return loc["Controls.Gpu.DiscreteGpu"];
+        int index = discrete.FindIndex(g => string.Equals(g.Id, gpu.Id, StringComparison.OrdinalIgnoreCase)) + 1;
+        return $"{loc["Controls.Gpu.DiscreteGpu"]} {Math.Max(1, index)}";
+    }
+
+    private void UpdateGpuSelector()
+    {
+        if (GpuSelectButton is null || GpuSelectText is null) return;
+        var caps = AppServices.Hardware.Capabilities;
+        var gpus = DisplayGpus();
+        if (gpus.Count == 0)
+        {
+            GpuSelectButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_selectedGpuId is null || !gpus.Any(g => string.Equals(g.Id, _selectedGpuId, StringComparison.OrdinalIgnoreCase)))
+        {
+            var primary = gpus.FirstOrDefault(g =>
+                              !string.IsNullOrWhiteSpace(caps.GpuName) &&
+                              OsHardwareProvider.GpuNamesMatch(g.Name, caps.GpuName))
+                          ?? gpus.FirstOrDefault(g => g.IsDiscrete) ?? gpus[0];
+            _selectedGpuId = primary.Id;
+        }
+        var selected = gpus.FirstOrDefault(g => string.Equals(g.Id, _selectedGpuId, StringComparison.OrdinalIgnoreCase))
+                       ?? gpus[0];
+        bool multiple = gpus.Count > 1;
+        GpuSelectButton.Visibility = multiple ? Visibility.Visible : Visibility.Collapsed;
+        GpuSelectText.Text = GpuRoleLabel(selected) + "  \u25BE";
+        string label = multiple ? AppServices.Loc["Overview.GpuSelect"] : GpuRoleLabel(selected);
+        ToolTipService.SetToolTip(GpuSelectButton, multiple ? label : null);
+        AutomationProperties.SetName(GpuSelectButton, label);
+    }
+
+    private void GpuSelectButton_Click(object sender, RoutedEventArgs e)
+    {
+        var gpus = DisplayGpus();
+        if (gpus.Count <= 1) return;
+        var flyout = new MenuFlyout();
+        foreach (var gpu in gpus)
+        {
+            string role = GpuRoleLabel(gpu);
+            string id = gpu.Id;
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = $"{role} · {gpu.Name}",
+                IsChecked = string.Equals(gpu.Id, _selectedGpuId, StringComparison.OrdinalIgnoreCase),
+            };
+            item.Click += (_, _) =>
+            {
+                if (string.Equals(_selectedGpuId, id, StringComparison.OrdinalIgnoreCase)) return;
+                _selectedGpuId = id;
+                UpdateGpuSelector();
+                UpdateTelemetry(_snapshot);
+                _ = AppServices.Telemetry?.PollOnceAsync();
+            };
+            flyout.Items.Add(item);
+        }
+        flyout.ShowAt(GpuSelectButton);
     }
 
     // -----------------------------------------------------------------
@@ -1594,19 +1682,42 @@ public partial class DashboardPage : UserControl
         var caps = AppServices.Hardware.Capabilities;
 
         CpuNameText.Text = string.IsNullOrWhiteSpace(s.CpuName) ? caps.CpuName : s.CpuName;
-        string gpuName = string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName;
-        var gpuVisibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu || s.GpuTemperatureC.HasValue || s.GpuFanRpm.HasValue
-            ? Visibility.Visible : Visibility.Collapsed;
-        if (s.GpuPowerState == GpuPowerState.D3Sleep || s.GpuPowerState == GpuPowerState.Disabled)
+        UpdateGpuSelector();
+        var gpuReadings = s.GpuReadings;
+        GpuTelemetryReading? gpuReading = null;
+        if (gpuReadings.Count > 0)
         {
-            string stateKey = s.GpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
+            if (!string.IsNullOrWhiteSpace(_selectedGpuId))
+                gpuReading = gpuReadings.FirstOrDefault(r =>
+                    string.Equals(r.Id, _selectedGpuId, StringComparison.OrdinalIgnoreCase));
+            if (gpuReading is null)
+            {
+                gpuReading = gpuReadings.FirstOrDefault(r =>
+                                !string.IsNullOrWhiteSpace(caps.GpuName) &&
+                                OsHardwareProvider.GpuNamesMatch(r.Name, caps.GpuName))
+                            ?? gpuReadings.FirstOrDefault(r => r.IsDiscrete) ?? gpuReadings[0];
+                _selectedGpuId = gpuReading.Id;
+            }
+        }
+        bool gpuPrimary = gpuReading is null ||
+                          (string.IsNullOrWhiteSpace(s.GpuName) || OsHardwareProvider.GpuNamesMatch(gpuReading.Name, s.GpuName));
+        string gpuName = (gpuReading?.Name ??
+                          (string.IsNullOrWhiteSpace(s.GpuName) ? caps.GpuName : s.GpuName))
+                         .ReplaceLineEndings(" ").Trim();
+        var gpuPowerState = gpuReading?.PowerState ?? s.GpuPowerState;
+        var gpuVisibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu || gpuReadings.Count > 0 ||
+                            s.GpuTemperatureC.HasValue || s.GpuFanRpm.HasValue
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (gpuPowerState == GpuPowerState.D3Sleep || gpuPowerState == GpuPowerState.Disabled)
+        {
+            string stateKey = gpuPowerState == GpuPowerState.D3Sleep ? "Gpu.State.D3" : "Gpu.State.Disabled";
             GpuNameText.Text = $"{gpuName} · {loc[stateKey]}";
-            ToolTipService.SetToolTip(GpuNameText, s.GpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null);
+            ToolTipService.SetToolTip(GpuNameText, gpuPowerState == GpuPowerState.D3Sleep ? loc["Gpu.State.PollingPausedTip"] : null);
         }
         else
         {
             GpuNameText.Text = gpuName;
-            ToolTipService.SetToolTip(GpuNameText, null);
+            ToolTipService.SetToolTip(GpuNameText, gpuName);
         }
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
@@ -1615,35 +1726,63 @@ public partial class DashboardPage : UserControl
         CpuTempValue.Text = Temp(s.CpuTemperatureC);
         CpuPowerValue.Text = Watt(s.CpuPowerW);
 
-        GpuUsageValue.Text = Percent(s.GpuUsagePercent);
-        GpuClockValue.Text = s.GpuClockMhz.HasValue ? $"{s.GpuClockMhz.Value:0} MHz" : loc["Common.Dash"];
+        double? gpuUsage = gpuReading is not null ? gpuReading.UsagePercent : s.GpuUsagePercent;
+        double? gpuClock = gpuReading is not null ? gpuReading.ClockMhz : s.GpuClockMhz;
+        double? gpuTemp = gpuReading is not null
+            ? gpuReading.TemperatureC ?? (gpuPrimary ? s.GpuTemperatureC : null)
+            : s.GpuTemperatureC;
+        double? gpuPower = gpuReading is not null ? gpuReading.PowerW : s.GpuPowerW;
+        double? gpuMemClock = gpuReading is not null ? gpuReading.MemoryClockMhz : s.GpuMemoryClockMhz;
+        double? gpuMemEffective = gpuReading is not null ? gpuReading.MemoryClockEffectiveMhz : s.GpuMemoryClockEffectiveMhz;
+        double? gpuVramUsed = gpuReading is not null ? gpuReading.MemoryUsedMb : s.GpuMemoryUsedMb;
+        double? gpuVramTotal = gpuReading is not null ? gpuReading.MemoryTotalMb : s.GpuMemoryTotalMb;
+        GpuUsageValue.Text = Percent(gpuUsage);
+        GpuClockValue.Text = gpuClock.HasValue ? $"{gpuClock.Value:0} MHz" : loc["Common.Dash"];
         bool showEffectiveClock = AppServices.Settings.Current.VramClockDisplay == VramClockDisplayMode.Effective;
-        bool usingEffective = showEffectiveClock && s.GpuMemoryClockEffectiveMhz.HasValue;
+        bool usingEffective = showEffectiveClock && gpuMemEffective.HasValue;
         GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
-        double? vramClock = usingEffective ? s.GpuMemoryClockEffectiveMhz : s.GpuMemoryClockMhz;
+        double? vramClock = usingEffective ? gpuMemEffective : gpuMemClock;
         GpuMemClockValue.Text = vramClock.HasValue
             ? $"{vramClock.Value:0} MHz" + (usingEffective ? $" ({loc["Overview.EffectiveSuffix"]})" : string.Empty)
             : loc["Common.Dash"];
-        ToolTipService.SetToolTip(GpuMemClockValue, s.GpuMemoryClockMhz.HasValue && s.GpuMemoryClockEffectiveMhz.HasValue
-            ? string.Format(loc["Overview.VramClockTooltip"], s.GpuMemoryClockMhz.Value, s.GpuMemoryClockEffectiveMhz.Value)
+        ToolTipService.SetToolTip(GpuMemClockValue, gpuMemClock.HasValue && gpuMemEffective.HasValue
+            ? string.Format(loc["Overview.VramClockTooltip"], gpuMemClock.Value, gpuMemEffective.Value)
             : null);
-        GpuFanValue.Text = s.GpuFanRpm.HasValue ? $"{s.GpuFanRpm.Value} RPM" : loc["Common.Dash"];
-        GpuTempValue.Text = Temp(s.GpuTemperatureC);
-        GpuPowerValue.Text = Watt(s.GpuPowerW);
-        GpuVramValue.Text = s.GpuMemoryUsedMb.HasValue
-            ? FormatVram(s.GpuMemoryUsedMb.Value, s.GpuMemoryTotalMb)
-            : loc["Common.Dash"];
+        // Physical GPU fan rows: Fan 2 (slot 1) and Fan 3 (slot 2). A single-fan or
+        // integrated-only system has neither; a three-fan model reports both.
+        int? FanRpm(int slot) => s.FanReadings is { HasRpm: true } f && (f.ReportedMask & (1 << slot)) != 0
+            ? f.GetRpm(slot) : null;
+        int fanMask = caps.FanChannelMask;
+        int? fan2 = (fanMask & 0x02) != 0 ? FanRpm(1) : null;
+        int? fan3 = (fanMask & 0x04) != 0 ? FanRpm(2) : null;
+        if (s.FanReadings is null)
+        {
+            fan2 = s.GpuFanRpm;
+            fan3 = s.GpuFan2Rpm;
+        }
+        GpuFanLabel.Text = loc["Overview.ShortFan2"];
+        GpuFan2Label.Text = loc["Overview.ShortFan3"];
+        GpuFanValue.Text = fan2.HasValue ? $"{fan2.Value} RPM" : loc["Common.Dash"];
+        GpuFan2Value.Text = fan3.HasValue ? $"{fan3.Value} RPM" : loc["Common.Dash"];
+        GpuTempValue.Text = Temp(gpuTemp);
+        GpuPowerValue.Text = Watt(gpuPower);
+        GpuVramValue.Text = gpuVramUsed.HasValue
+            ? FormatVram(gpuVramUsed.Value, gpuVramTotal)
+            : gpuVramTotal.HasValue
+                ? (gpuVramTotal.Value >= 1024 ? $"{gpuVramTotal.Value / 1024.0:0} GB" : $"{gpuVramTotal.Value:0} MB")
+                : loc["Common.Dash"];
         ToolTipService.SetToolTip(GpuVramValue, GpuVramValue.Text);
 
-        // Only show rows backed by telemetry/capability: single-fan machines have no GPU fan,
-        // integrated-only GPUs expose no clock/power/VRAM/fan values, and so on.
-        SetRowVisible(GpuUsageLabel, s.GpuUsagePercent.HasValue);
-        SetRowVisible(GpuClockLabel, s.GpuClockMhz.HasValue);
-        SetRowVisible(GpuMemClockLabel, s.GpuMemoryClockMhz.HasValue || s.GpuMemoryClockEffectiveMhz.HasValue);
-        SetRowVisible(GpuFanLabel, s.GpuFanRpm.HasValue);
-        SetRowVisible(GpuTempLabel, s.GpuTemperatureC.HasValue);
-        SetRowVisible(GpuPowerLabel, s.GpuPowerW.HasValue);
-        SetRowVisible(GpuVramLabel, s.GpuMemoryUsedMb.HasValue || s.GpuMemoryTotalMb.HasValue);
+        // Only show rows backed by telemetry: an integrated GPU exposes no dedicated VRAM or
+        // power when its driver does not provide them, and absent adapters hide their rows.
+        SetRowVisible(GpuUsageLabel, gpuUsage.HasValue);
+        SetRowVisible(GpuClockLabel, gpuClock.HasValue);
+        SetRowVisible(GpuMemClockLabel, gpuMemClock.HasValue || gpuMemEffective.HasValue);
+        SetRowVisible(GpuFanLabel, fan2.HasValue);
+        SetRowVisible(GpuFan2Label, fan3.HasValue);
+        SetRowVisible(GpuTempLabel, gpuTemp.HasValue);
+        SetRowVisible(GpuPowerLabel, gpuPower.HasValue);
+        SetRowVisible(GpuVramLabel, gpuVramUsed.HasValue || gpuVramTotal.HasValue);
 
         // Mainboard / battery
         PchTempValue.Text = Temp(s.PchTemperatureC);
@@ -1850,7 +1989,8 @@ public partial class DashboardPage : UserControl
         GpuUsageLabel.Text = loc["Overview.ShortUsage"];
         GpuClockLabel.Text = loc["Overview.ShortClock"];
         GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
-        GpuFanLabel.Text = loc["Overview.ShortFan"];
+        GpuFanLabel.Text = loc["Overview.ShortFan2"];
+        GpuFan2Label.Text = loc["Overview.ShortFan3"];
         GpuTempLabel.Text = loc["Overview.ShortTemp"];
         GpuPowerLabel.Text = loc["Overview.ShortPower"];
         GpuVramLabel.Text = loc["Overview.ShortVram"];
@@ -1865,6 +2005,7 @@ public partial class DashboardPage : UserControl
         DiskUsageLabel.Text = loc["Overview.ShortUsage"];
         DiskCapacityLabel.Text = loc["Overview.ShortCapacity"];
 
+        UpdateGpuSelector();
         GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
         GpuActivityTitle.Text = loc["Gpu.Activity.Title"];

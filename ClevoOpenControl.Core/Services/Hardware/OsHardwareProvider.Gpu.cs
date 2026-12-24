@@ -22,8 +22,7 @@ public sealed partial class OsHardwareProvider
     // FanController all read the same values, so share a short-lived result instead of running
     // the tool multiple times per poll.
     private readonly object _nvidiaTelemetryGate = new();
-    private long _nextNvidiaTelemetryMs;
-    private NvmlClient.NvmlSample _nvidiaTelemetryCache;
+    private readonly Dictionary<int, (NvmlClient.NvmlSample Sample, long NextMs)> _nvidiaTelemetryCache = new();
 
     public bool TryGetNvidiaTelemetry(out double? usage, out double? clockMhz, out double? tempC, out double? powerW,
         out double? memUsedMb, out double? memTotalMb, out double? memClockMhz, out double? memTempC)
@@ -41,42 +40,42 @@ public sealed partial class OsHardwareProvider
     }
 
     // Return a value copy including the clock metadata from the very same read.
-    internal NvmlClient.NvmlSample GetNvidiaTelemetrySample()
+    internal NvmlClient.NvmlSample GetNvidiaTelemetrySample() => GetNvidiaTelemetrySample(0);
+
+    internal NvmlClient.NvmlSample GetNvidiaTelemetrySample(int index)
     {
         lock (_nvidiaTelemetryGate)
         {
-            if (_disposed || AppEnvironment.IsSafeMode) return default;
-            if (Environment.TickCount64 >= _nextNvidiaTelemetryMs)
+            if (_disposed || AppEnvironment.IsSafeMode || index < 0) return default;
+            long now = Environment.TickCount64;
+            if (!_nvidiaTelemetryCache.TryGetValue(index, out var cached) || now >= cached.NextMs)
             {
-                _nvidiaTelemetryCache = ReadNvidiaTelemetry();
-                _nextNvidiaTelemetryMs = Environment.TickCount64 + 3000;
+                cached = (ReadNvidiaTelemetry(index), now + 3000);
+                _nvidiaTelemetryCache[index] = cached;
             }
-            return _nvidiaTelemetryCache;
+            return cached.Sample;
         }
     }
 
     internal void InvalidateNvidiaTelemetry()
     {
-        lock (_nvidiaTelemetryGate)
-        {
-            _nvidiaTelemetryCache = default;
-            _nextNvidiaTelemetryMs = 0;
-        }
+        lock (_nvidiaTelemetryGate) _nvidiaTelemetryCache.Clear();
     }
 
-    private NvmlClient.NvmlSample ReadNvidiaTelemetry()
+    private NvmlClient.NvmlSample ReadNvidiaTelemetry(int index)
     {
         var sample = new NvmlClient.NvmlSample();
         try
         {
             // Direct NVML queries avoid spawning nvidia-smi (~80 ms, 15-90 ms CPU) on every
             // telemetry/fan poll. The CLI remains the fallback when NVML is unavailable.
-            if (_nvml.TrySample(out var nvml)) return nvml;
+            if (_nvml.TrySample(index, out var nvml)) return nvml;
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return sample;
+            string device = index > 0 ? $"-i {index} " : string.Empty;
 
             if (TryRunNvidiaTelemetry(nvidiaSmi,
-                    "--query-gpu=utilization.gpu,clocks.current.graphics,clocks.current.memory,temperature.gpu,temperature.memory,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
+                    device + "--query-gpu=utilization.gpu,clocks.current.graphics,clocks.current.memory,temperature.gpu,temperature.memory,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
                     out var line) && NvidiaParseNative.TryParseTelemetryCsv(line, 8, out var telemetry))
             {
                 sample.Usage = telemetry.Usage;
@@ -87,12 +86,12 @@ public sealed partial class OsHardwareProvider
                 sample.PowerW = telemetry.PowerW;
                 sample.MemUsedMb = telemetry.MemUsedMb;
                 sample.MemTotalMb = telemetry.MemTotalMb;
-                sample.MaxMemClockMhz = TryReadNvidiaMaxMemoryClock(nvidiaSmi);
+                sample.MaxMemClockMhz = TryReadNvidiaMaxMemoryClock(nvidiaSmi, device);
                 return sample;
             }
             // Older drivers without memory clock/temperature fields: fall back to the 6-field query.
             if (TryRunNvidiaTelemetry(nvidiaSmi,
-                    "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
+                    device + "--query-gpu=utilization.gpu,clocks.current.graphics,temperature.gpu,power.draw,memory.used,memory.total --format=csv,noheader,nounits",
                     out line) && NvidiaParseNative.TryParseTelemetryCsv(line, 6, out telemetry))
             {
                 sample.Usage = telemetry.Usage;
@@ -108,9 +107,9 @@ public sealed partial class OsHardwareProvider
         catch { return sample; }
     }
 
-    private static uint? TryReadNvidiaMaxMemoryClock(string nvidiaSmi)
+    private static uint? TryReadNvidiaMaxMemoryClock(string nvidiaSmi, string device)
     {
-        if (!TryRunNvidiaTelemetry(nvidiaSmi, "--query-gpu=clocks.max.memory --format=csv,noheader,nounits", out var line))
+        if (!TryRunNvidiaTelemetry(nvidiaSmi, device + "--query-gpu=clocks.max.memory --format=csv,noheader,nounits", out var line))
             return null;
         return uint.TryParse(line.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mhz) && mhz > 0
             ? mhz
@@ -125,8 +124,16 @@ public sealed partial class OsHardwareProvider
     {
         lock (_nvidiaTelemetryGate)
         {
-            maxMemClockMhz = _nvidiaTelemetryCache.MaxMemClockMhz;
-            busWidthBits = _nvidiaTelemetryCache.MemBusWidthBits;
+            if (_nvidiaTelemetryCache.TryGetValue(0, out var cached))
+            {
+                maxMemClockMhz = cached.Sample.MaxMemClockMhz;
+                busWidthBits = cached.Sample.MemBusWidthBits;
+            }
+            else
+            {
+                maxMemClockMhz = null;
+                busWidthBits = null;
+            }
         }
     }
 
@@ -397,13 +404,114 @@ public sealed partial class OsHardwareProvider
         }
     }
 
-    public GpuAdapterInfo? FindGpuAdapter(string? gpuName)
+    public GpuAdapterInfo? FindGpuAdapter(string? gpuName) => FindGpuAdapter(null, gpuName);
+
+    public GpuAdapterInfo? FindGpuAdapter(string? deviceId, string? gpuName)
     {
         var adapters = GetGpuAdapters();
         if (adapters.Count == 0) return null;
+        if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            var exact = adapters.FirstOrDefault(a =>
+                string.Equals(a.DeviceInstanceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null) return exact;
+        }
         if (!string.IsNullOrWhiteSpace(gpuName))
             return adapters.FirstOrDefault(a => GpuNamesMatch(a.Name, gpuName));
         return adapters.FirstOrDefault(a => a.IsDiscrete) ?? adapters[0];
+    }
+
+    internal static GpuVendor VendorFromName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return GpuVendor.Unknown;
+        if (IsNvidiaGpuName(name)) return GpuVendor.Nvidia;
+        if (IsAmdGpuName(name)) return GpuVendor.Amd;
+        if (IsIntelGpuName(name)) return GpuVendor.Intel;
+        return GpuVendor.Unknown;
+    }
+
+    /// <summary>Builds the selectable adapter list from present PnP display adapters.</summary>
+    public IReadOnlyList<GpuDeviceInfo> GetGpuDevices()
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            return
+            [
+                new GpuDeviceInfo
+                {
+                    Id = "safe:discrete", Name = SafeModeData.GpuName, IsDiscrete = true,
+                    Vendor = GpuVendor.Nvidia, NvidiaIndex = 0,
+                },
+                new GpuDeviceInfo
+                {
+                    Id = "safe:integrated", Name = SafeModeData.IntegratedGpuName, IsDiscrete = false,
+                    Vendor = GpuVendor.Intel,
+                },
+            ];
+        }
+        var result = new List<GpuDeviceInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var adapter in GetGpuAdapters())
+        {
+            string name = adapter.Name?.Trim() ?? string.Empty;
+            if (name.Length == 0 || IsVirtualGpuName(name)) continue;
+            string id = string.IsNullOrWhiteSpace(adapter.DeviceInstanceId)
+                ? $"gpu:{result.Count}:{NormalizeGpuName(name)}"
+                : adapter.DeviceInstanceId;
+            if (!seen.Add(id)) continue;
+            result.Add(new GpuDeviceInfo
+            {
+                Id = id,
+                Name = name,
+                IsDiscrete = adapter.IsDiscrete,
+                Vendor = VendorFromName(name),
+                Luid = adapter.Luid,
+                PhysAddr = adapter.PhysAddr,
+            });
+        }
+        if (result.Count == 0)
+        {
+            foreach (string name in GetGpuNames())
+            {
+                if (string.IsNullOrWhiteSpace(name) || IsVirtualGpuName(name)) continue;
+                string id = $"gpu:{result.Count}:{NormalizeGpuName(name)}";
+                if (!seen.Add(id)) continue;
+                result.Add(new GpuDeviceInfo
+                {
+                    Id = id, Name = name.Trim(), IsDiscrete = IsDiscreteGpuName(name), Vendor = VendorFromName(name),
+                });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Maps NVIDIA PnP adapters to NVML ordinals by name when NVML is available, else by order.</summary>
+    internal void AssignNvidiaIndices(IList<GpuDeviceInfo> gpus, bool allowNvml)
+    {
+        var nvidia = gpus.Where(g => g.Vendor == GpuVendor.Nvidia).ToArray();
+        if (nvidia.Length == 0) return;
+        List<string>? names = allowNvml && _nvml.TryGetDeviceNames(out var found) ? found : null;
+        var used = new HashSet<int>();
+        if (names is { Count: > 0 })
+        {
+            foreach (var gpu in nvidia)
+            {
+                for (int i = 0; i < names.Count; i++)
+                {
+                    if (used.Contains(i) || !GpuNamesMatch(gpu.Name, names[i])) continue;
+                    gpu.NvidiaIndex = i;
+                    used.Add(i);
+                    break;
+                }
+            }
+        }
+        int next = 0;
+        foreach (var gpu in nvidia.Where(g => g.NvidiaIndex < 0))
+        {
+            while (used.Contains(next)) next++;
+            gpu.NvidiaIndex = next;
+            used.Add(next);
+        }
     }
 
     /// <summary>Without a LUID, a wildcard maximum could belong to a different GPU or the NPU.</summary>

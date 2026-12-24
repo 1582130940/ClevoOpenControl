@@ -70,6 +70,13 @@ public sealed class DiscreteGpuService : IDisposable
     /// <summary>Returns the discrete adapter's current power state without waking it.</summary>
     public GpuPowerState GetDiscretePowerState() => _power.GetState();
 
+    /// <summary>Returns one adapter's power state without waking it (used by the GPU selector).</summary>
+    public GpuPowerState GetAdapterPowerState(GpuDeviceInfo gpu)
+    {
+        if (AppEnvironment.IsSafeMode) return GpuPowerState.Active;
+        return _power.GetState(new GpuAdapterInfo(gpu.Id, gpu.Name, gpu.Luid, gpu.PhysAddr));
+    }
+
     private const int Windows10Version2004Build = 19041;
     private static readonly TimeSpan RestartCooldown = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AdapterCacheLifetime = TimeSpan.FromSeconds(5);

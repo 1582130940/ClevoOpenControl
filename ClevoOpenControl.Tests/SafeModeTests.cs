@@ -44,6 +44,9 @@ internal static class SafeModeTests
               intel.MemoryModules.Sum(m => m.CapacityGb) == intel.MemoryTotalGb &&
               !TelemetryService.NeedsCounterWarmup(hardware.Capabilities, intel),
             "The full safe profile must have consistent synthetic sensors without warming OS counters");
+        Check(hardware.Capabilities.Gpus.Count == 2 && intel.GpuReadings.Count == 2 &&
+              intel.GpuReadings.Any(g => g.IsDiscrete) && intel.GpuReadings.Any(g => !g.IsDiscrete),
+            "Safe mode must preview the integrated/discrete GPU selector");
         DiagnosticPackage(hardware, intel, settings);
         await SparseAndClassicFans(hardware, telemetry);
         await IntegratedAndMissingDevices(hardware, telemetry);
