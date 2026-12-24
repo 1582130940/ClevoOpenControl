@@ -1,3 +1,7 @@
+## 0.0.7.1
+- Added basic legacy EC platform support (CPU/GPU temperature, fan telemetry, and Auto/Max fan control) via signed PawnIO.
+- Legacy EC platforms expose only detected fan channels and hide unsupported curves, power modes, and GPU switching.
+
 ## 0.0.7.0
 - Added basic legacy WMI platform support for older Control Center 2.0 systems: power modes, fan telemetry and 4-point curves, and legacy single/3-zone/white keyboard lighting.
 - Installer hardware detection now supports legacy platforms while still verifying PawnIO installation.

@@ -65,12 +65,12 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
    `CLEVOCO.FnhotkeysandOSD`。COC 会接管两者的硬件控制与 Fn 热键功能。按提示重启电脑；BIOS 与 `ClevoXxx`
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
-   安装程序要求至少存在 `ACPI\CLV0001` 或 `ACPI\CLV0002` 之一，或在 DCHU 之前的 AMI/Insyde 机型上检测到旧版 `CLEVO_GET` WMI 接口（`ACPI\PNP0C14\0_0`）；都未检测到或设备枚举失败时，安装会停止并回滚已复制的文件。
+   安装程序要求至少存在 `ACPI\CLV0001` 或 `ACPI\CLV0002` 之一；在 DCHU 之前的 AMI/Insyde 机型上，也可能通过旧版 `CLEVO_GET` WMI 接口（`ACPI\PNP0C14\0_0`）识别；没有上述接口的更老蓝天机型，在没有 ACPI 桥设备时会按蓝天 PCI 子系统厂商 ID（`0x1558`）识别。都未检测到或设备枚举失败时，安装会停止并回滚已复制的文件。
    缺少 .NET 11 Runtime 时，安装程序会从 Microsoft 官方
    下载并安装；若失败，会显示官方下载链接，以便手动安装运行时后重新运行安装程序。
 3. 安装助手会为每个检测到的 ACPI 桥安装缺失的驱动，或更新较旧的驱动。已正常绑定且版本相同或更高时跳过。
    只有 AcpiBridge1（`ACPI\CLV0002`）需要 `CCDCHUService`。该服务使用原厂驱动包；COC 和 Probe 则使用各自的
-   `DCHU\InsydeDCHU.dll`（支持 `SetDCHU_DataEx`）。旧版 `CLEVO_GET` 平台会跳过 AcpiBridge 与 DCHU 步骤，仅检查并按需安装 PawnIO。
+   `DCHU\InsydeDCHU.dll`（支持 `SetDCHU_DataEx`）。旧版 `CLEVO_GET` 平台和更老的旧 EC 平台会跳过 AcpiBridge 与 DCHU 步骤，仅检查并按需安装 PawnIO。
    Intel 与 AMD 17h–1Ah 系列处理器共用同一个 PawnIO 驱动。仅在驱动缺失或确认版本较旧时，安装助手才运行完整的
    `PawnIO_setup.exe`。设备可访问但版本记录不可靠时会沿用现有驱动。COC 从自己的 `PawnIO\` 目录加载已签名的模块，
    其他处理器使用 ACPI、EC 或 Windows 回退。
@@ -196,12 +196,18 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
 
 Clevo Open Control 需要管理员权限：主程序、安装助手与探测工具均使用 `requireAdministrator` 清单，并拒绝在
 非提升令牌下运行。安装程序要求至少检测到一个 Clevo Insyde ACPI 桥（`ACPI\CLV0001` 或 `ACPI\CLV0002`），
-或在 DCHU 之前的 AMI/Insyde 机型上检测到旧版 `CLEVO_GET` WMI 接口。
+或在 DCHU 之前的 AMI/Insyde 机型上检测到旧版 `CLEVO_GET` WMI 接口，或在没有上述接口的更老机型上检测到蓝天 PCI 子系统签名（`0x1558`）。
 即使设备 ID 匹配，也不能保证所有功能都可用。能力探测会根据 CPU 厂商、显卡厂商、固件标志和系统策略逐项判断功能，
 因此 Intel 专用传感器、NVIDIA 专用功耗控制以及不可用的处理器设置会被隐藏，而不是报错。Flexikey 宏与超频功能尚未实现。
 
 旧版 `CLEVO_GET` WMI 平台提供基础支持：性能模式、风扇遥测、模式与四点曲线，以及旧式 RGB 或白背光键盘灯光。
-依赖 DCHU 的功能（充电阈值、显卡切换、Fn 事件、灯条与单键 RGB）在这些机型上保持隐藏。
+既没有 DCHU 也没有 `CLEVO_GET` 的更老蓝天机型使用签名的 PawnIO `LpcACPIEC` 模块（替代 NTPort）读取处理器/显卡温度、
+风扇遥测（处理器风扇加每张独显一个风扇，最多三个）并提供自动/最大风扇模式。依赖 DCHU 的功能（充电阈值、显卡切换、Fn 事件、
+灯条与单键 RGB）在两种旧平台上均保持隐藏。
+
+> [!NOTE]
+> 0.0.7.x 的老设备兼容（`CLEVO_GET` WMI 与旧 EC）仅依据协议参考和离线测试实现，尚未在实体老款蓝天机型上验证。
+> 如遇到问题，请反馈机型、固件行为和日志。
 
 部分功能依赖本机已安装的驱动与 Windows 版本：Intel 遥测与 AMD 17h–1Ah CPU 遥测需要随安装包提供的 PawnIO 驱动；
 NVIDIA 遥测使用驱动中的 `nvml.dll`（回退 `nvidia-smi`），功耗上限优先通过 `nvml.dll` 探测和设置，`nvidia-smi` 用于读取上限并作为回退；AMD GPU 传感器依赖 AMD 显示驱动；NPU 使用率需要

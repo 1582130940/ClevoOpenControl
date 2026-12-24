@@ -37,6 +37,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [machenike-clevo-keyboard-rgb](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb) | MIT | Legacy DCHU 103 1-/3-zone keyboard routing, KB type gating and 7-bit EC colour range |
 | [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
 | [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU command 70 read priming and return-value behavior |
+| [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 | Legacy Clevo EC register map (0x07/0xCD/0xCE/0xCF/0xD0..0xD3), third-fan counters and the 0x99 fan duty/auto packet reference; no code included |
 
 Local proprietary references (reviewed for protocol compatibility; not redistributed):
 
@@ -60,6 +61,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.2.17 | Turbo fan detection, fan mode interlocks and input sizing |
 | 0.0.2.18 | Visible disable reasons and per-app GPU closing |
 | 0.0.7.0 | Basic legacy `CLEVO_GET` WMI support for Control Center 2.0-era platforms |
+| 0.0.7.1 | Legacy Clevo EC support through PawnIO `LpcACPIEC` for platforms without DCHU or `CLEVO_GET` |
 
 ## Repository groups
 

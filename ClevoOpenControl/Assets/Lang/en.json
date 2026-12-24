@@ -417,6 +417,7 @@
   "Fan.Mode.FullDutyPending": "Full duty requested, not verified on all fans.",
   "Fan.Mode.DutyFailed": "Full duty was not verified on all fans. Firmware control was requested.",
   "Fan.Mode.Desc": "Fan policy applied to the current power mode",
+  "Fan.Mode.DescLegacy": "Applied directly to the EC (auto or maximum)",
   "Mode.PowerSaving": "Power saving",
   "Controls.FnWinSwap": "Fn/Win swap",
   "Fan.CoolingUnsupported": "No fan control interface was detected on this device.",

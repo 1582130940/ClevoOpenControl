@@ -417,6 +417,7 @@
   "Fan.Mode.FullDutyPending": "已请求满速，尚未读到全部风扇的满速反馈。",
   "Fan.Mode.DutyFailed": "未能核实所有风扇的满速输出，已请求交还固件控制。",
   "Fan.Mode.Desc": "当前性能模式下应用的风扇策略",
+  "Fan.Mode.DescLegacy": "直接应用到 EC（自动或最大）",
   "Mode.PowerSaving": "省电",
   "Controls.FnWinSwap": "Fn/Win 交换",
   "Fan.CoolingUnsupported": "未检测到可用的风扇控制接口。",
