@@ -1,7 +1,8 @@
-# Control Center 3.0 v7.102 reference
+# Control Center 3.0 v7.102 and legacy Control Center 2.0 reference
 
-Decompilation and resource review of `Control Center 3.0 Package v7.102` (x64) for feature
-parity and safe absorption. This is a reference inventory, not an implementation plan.
+Decompilation and resource review of `Control Center 3.0 Package v7.102` (x64) and the earlier
+Control Center 2.0 / OBSIDIAN-PC generation for feature parity and safe absorption. This is a
+reference inventory, not an implementation plan.
 COC distinguishes saved AppSettings bytes, accepted device commands and live readings.
 A cache match or a successful command does not establish the physical result.
 
@@ -116,12 +117,31 @@ generations.
 | DCHU output | A shared 4096-byte output block accommodates vendor DLL writes. COC resets the sentinel before each call, checks the mirrored byte for packets and copies only the requested range for AppSettings. |
 | DCHU return values | COC treats positive `SetDCHU_Data` returns (often the command ID) as command acceptance, not proof of enforcement. `SetDCHU_DataEx` package calls require a return of 4 and a valid output packet. |
 | Capability fallback | COC prefers package 8, then a valid cached AppSettings page 7. When live flag data is missing, it queries integers 16, 96 and 122 separately. A missing reply is not proof that a previously saved feature is unsupported. |
-| Clevo WMI | GUID `ABBC0F6D-8EA1-11D1-00A0-C90629100000`: `GET_FANINFO1/2` `0x63`/`0x64`, `GET_FANINFO3` `0x6E`, `SET_FANSPEED_VALUE` `0x68`, `OPT` `0x79`/`0x19`; EC registers CPU 0x07, GPU 0xCD, duty 0xCE/0xCF, RPM 0xD0–0xD3; EC command `0x99` sets duty; RPM = `2156220 / raw` |
+| Clevo WMI | The pre-DCHU `CLEVO_GET` interface (`root\WMI`, instance `ACPI\PNP0C14\0_0`) is documented below. It is separate from the older `ABBC0F6D-8EA1-11D1-00A0-C90629100000` WMI GUID used for cross-checks. |
+
+## Legacy Control Center 2.0 and CLEVO_GET WMI
+
+Reference review of `Control Center 2.0 v1.0.79` and the third-party `OBSIDIAN-PC`
+(ControlStation 1.4.7, FanControl 2.4.9 and KeyboardLED 1.0.4) for pre-DCHU AMI/Insyde
+platforms. These packages are proprietary references and are not redistributed.
+
+| Item | Protocol / layout |
+|---|---|
+| WMI transport | `root\WMI` class `CLEVO_GET`, instance `ACPI\PNP0C14\0_0`; methods take `Data` (uint) or `Bytes` (byte[]) |
+| Live telemetry | `GetECLiveInfo` (12), 255-byte buffer: tach counters `[2..3]` CPU, `[4..5]` GPU1, `[6..7]` GPU2; duty `[16]` CPU, `[19]` GPU1, `[22]` GPU2; temperature `[18]` CPU, `[21]` GPU1, `[24]` GPU2, `[40]` SYS; RPM = `2156250 / counter` |
+| Static info | `PackageReadEC` (13), 255-byte buffer: fan count `[12]`; MAXQ available when `[14] == 5`; keyboard type at `[15]` uses the low nibble, or the full byte when the low nibble is 6 (types 6/22/38); three 4-point curves at `[16..39]` as fan-major `(temperature, duty)` pairs |
+| Feature flags | `BiosSpecialFeature` (122) uint: bit 0 fan speed, bit 4 custom fan, bit 15 fanless, bit 16 fan absent; `BIOS_special_feature_list` (82); `GetFANCount` (56) |
+| Fan modes | `SystemControlFunction` (121), `Data = (sub << 24) \| value`; sub 1: 0 Auto, 1 Max, 2 OC, 3 Silent, 5 MaxQ, 6 Custom |
+| Fan curves | `PackageWriteEC` (14), 255-byte payload: middle points T2/D2/T3/D3 at `[2..13]` (4 bytes per fan); big-endian slopes R12/R23/R34 at `[14..31]` (6 bytes per fan); T1/T4 stay EC-owned |
+| Power modes | `SystemControlFunction` (121) sub 25: 0 Quiet, 1 Power Saving, 2 Performance, 3 Entertainment |
+| Keyboard | `SetKBLED` (103) uses the same packed packets as DCHU 103; white-only `GetWhiteLedKB` (61) / `SetWhiteLedKB` (39) use brightness 0..5 |
+| COC scope | Basic support when DCHU is unavailable: power modes, fan telemetry/modes/4-point curves, legacy white/RGB lighting. This transport has no C1 software scheduler or live fan-mode readback; DCHU-only features remain hidden |
 
 ## Feature parity summary
 
 Implemented in COC: 4 power modes and firmware masks, fan modes/curves/offset/Turbo/Noiseless/active
-scheduler/curve hysteresis/JSON import-export, PL1/PL2/EPP/P-state/core-unpark/HAGS, GPU mode
+scheduler/curve hysteresis/JSON import-export, basic legacy `CLEVO_GET` power/fan/keyboard support,
+PL1/PL2/EPP/P-state/core-unpark/HAGS, GPU mode
 switch, NVIDIA board power limit, GPU management (per-app grouping/usage/close and guarded
 discrete-device restart), internal display resolution/refresh, battery charge modes/health/cycles/
 capacities/manufacture date, all keyboard backends and light bar, keyboard sleep timer, Fn keys,
@@ -145,7 +165,7 @@ Not implemented from CC 7.102:
    read-back verification and rollback where applicable.
 3. CPU/GPU OC, direct EC/MSR/SMU writes, hypervisor disabling and benchmark/anti-cheat tricks are
    intentionally excluded.
-4. Clevo-only DCHU/ACPI/WMI paths require a Clevo ACPI bridge or PCI subsystem signature; no
-   non-Clevo ODM (Tongfang/Uniwill/TUXEDO) device identifiers are used.
+4. Clevo-only DCHU/ACPI/WMI paths require a Clevo ACPI bridge, PCI subsystem signature or the
+   Clevo `CLEVO_GET` WMI instance; no non-Clevo ODM (Tongfang/Uniwill/TUXEDO) device identifiers are used.
 5. The power-mode selector accepts only modes 0–3. On supported firmware, `121/25` may also
    carry the saved Turbo Fan and DTT flags. Neither flag is a separate power mode.

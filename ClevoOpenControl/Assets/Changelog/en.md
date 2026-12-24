@@ -1,3 +1,7 @@
+## 0.0.7.0
+- Added basic legacy WMI platform support for older Control Center 2.0 systems: power modes, fan telemetry and 4-point curves, and legacy single/3-zone/white keyboard lighting.
+- Installer hardware detection now supports legacy platforms while still verifying PawnIO installation.
+
 ## 0.0.6.4
 - Added a dashboard GPU selector for systems with an integrated GPU and one or more discrete GPUs, including dual-GPU models; each adapter reports its own temperature, clocks, VRAM, power and usage when available.
 - Label the CPU fan row Fan 1 and split GPU fan readouts on three-fan models into Fan 2 and Fan 3, hiding GPU fan rows on single-fan and integrated-only systems.

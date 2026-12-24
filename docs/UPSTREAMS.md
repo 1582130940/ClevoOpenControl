@@ -38,6 +38,13 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
 | [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU command 70 read priming and return-value behavior |
 
+Local proprietary references (reviewed for protocol compatibility; not redistributed):
+
+| Reference | Used for |
+|---|---|
+| Control Center 2.0 v1.0.79 | Pre-DCHU AMI/Insyde `CLEVO_GET` WMI transport, package 12/13/14 layouts, `SystemControlFunction` fan/power modes, legacy keyboard and white-backlight methods |
+| OBSIDIAN-PC (ControlStation 1.4.7, FanControl 2.4.9, KeyboardLED 1.0.4) | Third-party controller cross-check for the same legacy WMI methods and four-point fan curve format |
+
 ## Absorption timeline
 
 | Version | Absorbed or applied |
@@ -52,6 +59,7 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | 0.0.2.16 | CPU, GPU and firmware capability gates and GPU activity management |
 | 0.0.2.17 | Turbo fan detection, fan mode interlocks and input sizing |
 | 0.0.2.18 | Visible disable reasons and per-app GPU closing |
+| 0.0.7.0 | Basic legacy `CLEVO_GET` WMI support for Control Center 2.0-era platforms |
 
 ## Repository groups
 
