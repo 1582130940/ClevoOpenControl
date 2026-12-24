@@ -1,3 +1,8 @@
+## 0.0.6.4
+- Added a dashboard GPU selector for systems with an integrated GPU and one or more discrete GPUs, including dual-GPU models; each adapter reports its own temperature, clocks, VRAM, power and usage when available.
+- Label the CPU fan row Fan 1 and split GPU fan readouts on three-fan models into Fan 2 and Fan 3, hiding GPU fan rows on single-fan and integrated-only systems.
+- Keep the GPU adapter name on one line so the GPU card no longer leaves an empty row between the name and the first metric.
+
 ## 0.0.6.3
 - Moved process power/throttling, working-set trimming, idle-time and AC-power calls into the Rust native core using windows-sys; raised the native ABI to 22.
 
