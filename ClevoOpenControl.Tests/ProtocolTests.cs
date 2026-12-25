@@ -28,5 +28,15 @@ internal static class ProtocolTests
         if (DchuProtocol.ValidWhiteReading(0, 0) || DchuProtocol.ValidWhiteReading(61, int.MinValue) ||
             !DchuProtocol.ValidWhiteReading(61, 0) || !DchuProtocol.ValidWhiteReading(5, 5) ||
             DchuProtocol.ValidWhiteReading(61, 6)) throw new Exception("Invalid white level readback");
+        if (!DchuProtocolRulesNative.ValidateSetData(121, [1, 0, 0, 41], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(121, [0, 0, 0, 41], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(121, [2, 0, 0, 41], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(121, [1, 1, 0, 41], 4))
+            throw new Exception("Anti-dust command allow-list changed");
+        if (!DchuProtocolRulesNative.ValidateSetData(19, [0, 0, 0, 0], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(19, [1, 0, 0, 0], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(19, [2, 0, 0, 0], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(19, [1, 0, 0, 1], 4))
+            throw new Exception("Airplane hotkey command allow-list changed");
     }
 }

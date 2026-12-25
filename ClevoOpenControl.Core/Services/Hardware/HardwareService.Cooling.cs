@@ -49,7 +49,12 @@ public sealed partial class HardwareService
 
     private bool SetPowerModeCore(PowerMode mode)
     {
-        if (AppEnvironment.IsSafeMode) { _mockMode = mode; return true; }
+        if (AppEnvironment.IsSafeMode)
+        {
+            _mockMode = mode;
+            ApplyPcieAspmCore(_settings.Current.PcieAspm, mode);
+            return true;
+        }
         if (!Capabilities.CanSwitchPowerMode || !Enum.IsDefined(typeof(PowerMode), mode))
             return false;
         if (!GetAvailablePowerModes().Contains(mode))
@@ -88,6 +93,7 @@ public sealed partial class HardwareService
             (offset, data) => DchuProtocol.WriteAppByte(1, offset, data),
             () => DchuProtocol.SetSubCommand(121, 25, payload));
         Volatile.Write(ref _acceptedPowerMode, accepted ? (int)mode : -1);
+        if (accepted) ApplyPcieAspmCore(_settings.Current.PcieAspm, mode);
         return accepted;
     }
 
@@ -375,6 +381,9 @@ public sealed partial class HardwareService
             AppEnvironment.Log("Fan mode Custom rejected: Turbo Fan is enabled");
             return FanModeResult.Rejected;
         }
+        // Selecting a fan policy takes the fans back from a running dust routine first.
+        if (_antiDustActive && !StopAntiDustCore(restoreMode: false, forceClear: false))
+            return FanModeResult.Rejected;
 
         if (Capabilities.HasLegacyClevoWmi)
         {
@@ -585,6 +594,7 @@ public sealed partial class HardwareService
     private bool RestoreFirmwareFanAutoCore(bool invalidateScheduler = true)
     {
         if (AppEnvironment.IsSafeMode) return true;
+        if (_antiDustActive) StopAntiDustCore(restoreMode: false, forceClear: true);
         _softwareSession = null;
         _fanHandback = null;
         if (invalidateScheduler) _fanControlGeneration++;
@@ -647,6 +657,123 @@ public sealed partial class HardwareService
             if (!_manualFanOverrideFromCustom && !FanAutoRestorePending &&
                 TryGetFanMode(out var mode) && mode != FanMode.Custom) return true;
             return RestoreFirmwareFanAutoCore();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // One-shot fan dust-cleaning routine (DCHU 121/41, WMI 96 bit 7)
+    // ---------------------------------------------------------------------
+    private const int AntiDustDurationMs = 60_000;
+    private volatile bool _antiDustActive;
+    private long _antiDustUntilMs;
+    private FanMode? _antiDustPreviousMode;
+    private Timer? _antiDustTimer;
+
+    public bool AntiDustActive => _antiDustActive;
+    public event EventHandler? AntiDustStateChanged;
+
+    public bool StartAntiDust()
+    {
+        bool started;
+        lock (_hardwareWriteGate) { started = StartAntiDustCore(); }
+        if (started) AntiDustStateChanged?.Invoke(this, EventArgs.Empty);
+        return started;
+    }
+
+    public bool StopAntiDust()
+    {
+        bool stopped;
+        lock (_hardwareWriteGate) { stopped = StopAntiDustCore(restoreMode: true, forceClear: false); }
+        if (stopped) AntiDustStateChanged?.Invoke(this, EventArgs.Empty);
+        return stopped;
+    }
+
+    private bool StartAntiDustCore()
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            _antiDustUntilMs = Environment.TickCount64 + AntiDustDurationMs;
+            _antiDustActive = true;
+            _antiDustTimer?.Dispose();
+            _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, AntiDustDurationMs, Timeout.Infinite);
+            return true;
+        }
+        if (!Capabilities.HasAntiDustFan || !Capabilities.HasDchu) return false;
+        if (_antiDustActive) return true;
+        FanMode? previous = TryGetFanMode(out var mode) && Enum.IsDefined(mode) ? mode : null;
+        if (_manualFanOverride || FanAutoRestorePending)
+        {
+            if (!RestoreFirmwareFanAutoCore(invalidateScheduler: false))
+            {
+                AppEnvironment.Log("Fan anti-dust: could not release manual fan control");
+                return false;
+            }
+        }
+        if (!DchuProtocol.SetSubCommand(121, 41, 1))
+        {
+            AppEnvironment.Log("Fan anti-dust: firmware rejected 121/41 start");
+            return false;
+        }
+        _antiDustPreviousMode = previous;
+        _antiDustUntilMs = Environment.TickCount64 + AntiDustDurationMs;
+        _antiDustActive = true;
+        _antiDustTimer?.Dispose();
+        _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, AntiDustDurationMs, Timeout.Infinite);
+        AppEnvironment.Log($"Fan anti-dust started; previous fan mode={previous?.ToString() ?? "unknown"}");
+        return true;
+    }
+
+    // Caller holds _hardwareWriteGate. forceClear lets the expiry path retire a routine
+    // whose stop command failed, since the EC also ends the cycle on its own after ~60 s.
+    private bool StopAntiDustCore(bool restoreMode, bool forceClear)
+    {
+        if (!_antiDustActive) return false;
+        bool sent = AppEnvironment.IsSafeMode || DchuProtocol.SetSubCommand(121, 41, 0);
+        if (!sent)
+        {
+            AppEnvironment.Log("Fan anti-dust: firmware rejected 121/41 stop");
+            if (!forceClear) return false;
+        }
+        var previous = _antiDustPreviousMode;
+        _antiDustActive = false;
+        _antiDustUntilMs = 0;
+        _antiDustPreviousMode = null;
+        _antiDustTimer?.Dispose();
+        _antiDustTimer = null;
+        if (sent && restoreMode && !AppEnvironment.IsSafeMode && previous is { } fanMode)
+        {
+            // The EC leaves the fans at whatever duty the dust routine left behind;
+            // re-request the prior policy so stopping really hands control back.
+            var result = SetFanModeCore(fanMode, out _);
+            AppEnvironment.Log($"Fan anti-dust stopped; restore {fanMode}: {result}");
+        }
+        return true;
+    }
+
+    private void OnAntiDustTimer()
+    {
+        bool stopped;
+        lock (_hardwareWriteGate)
+        {
+            if (!_antiDustActive || Environment.TickCount64 < _antiDustUntilMs) return;
+            stopped = StopAntiDustCore(restoreMode: true, forceClear: true);
+        }
+        if (stopped) AntiDustStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void StopAntiDustForDispose()
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!_antiDustActive)
+            {
+                _antiDustTimer?.Dispose();
+                _antiDustTimer = null;
+                return;
+            }
+            StopAntiDustCore(restoreMode: false, forceClear: true);
+            _antiDustTimer?.Dispose();
+            _antiDustTimer = null;
         }
     }
 

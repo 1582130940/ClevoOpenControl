@@ -526,6 +526,11 @@ internal static class WinUiRegressionTests
         Check(coolingCode.Contains("FanOffsetToggle.IsOn || canSelectCustom", StringComparison.Ordinal) &&
               coolingCode.Contains("HasTurboFanSwitch || cap.HasFanOffsetControl", StringComparison.Ordinal),
             "Cooling capability gating must include fan offset and keep an active offset switch usable.");
+        Check(cooling.Contains("x:Name=\"AntiDustCard\"", StringComparison.Ordinal) &&
+              cooling.Contains("x:Name=\"AntiDustToggle\"", StringComparison.Ordinal) &&
+              coolingCode.Contains("HasAntiDustFan", StringComparison.Ordinal) &&
+              coolingCode.Contains("hw.StartAntiDust()", StringComparison.Ordinal),
+            "Fan dust cleaning must be gated on the WMI 96 bit 7 capability.");
         string fanModels = Read("ClevoOpenControl.Views", "Models", "FanModels.cs");
         Check(fanModels.Contains("HasLegacyClevoEc", StringComparison.Ordinal) &&
               fanModels.Contains("// The legacy EC only accepts Auto and full-speed Max.", StringComparison.Ordinal) &&
@@ -655,6 +660,19 @@ internal static class WinUiRegressionTests
         Check(powerXaml.Contains("x:Name=\"GpuMaxLimitLabel\"", StringComparison.Ordinal) &&
               powerXaml.Contains("x:Name=\"GpuMaxLimitValue\"", StringComparison.Ordinal),
             "The GPU power card must provide a dedicated Maximum readout.");
+        Check(powerXaml.Contains("x:Name=\"AspmCombo\"", StringComparison.Ordinal) &&
+              powerXaml.Contains("x:Name=\"AspmRow\"", StringComparison.Ordinal) &&
+              powerCode.Contains("HasPcieAspmControl", StringComparison.Ordinal) &&
+              powerCode.Contains("ApplyPcieAspm(", StringComparison.Ordinal),
+            "PCIe ASPM must be gated on the firmware capability and write through the active power plan.");
+        string appSource = Read("ClevoOpenControl", "App.xaml.cs");
+        string dashboardCode = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        Check(appSource.Contains("ApplyAirplaneHotkeySetting", StringComparison.Ordinal) &&
+              appSource.Contains("AirplaneHotkeyDisabled", StringComparison.Ordinal) &&
+              dashboardCode.Contains("ShowAirplaneControl", StringComparison.Ordinal) &&
+              dashboardCode.Contains("Controls.Airplane.NoWireless", StringComparison.Ordinal) &&
+              dashboardCode.Contains("IsEnabled = enabled", StringComparison.Ordinal),
+            "Airplane hotkey handling and the disabled UI toggle must cover platforms without WMI 122 bit 6.");
         foreach (string lang in new[] { "en.json", "zh-CN.json", "zh-TW.json" })
         {
             string json = Read("ClevoOpenControl", "Assets", "Lang", lang);

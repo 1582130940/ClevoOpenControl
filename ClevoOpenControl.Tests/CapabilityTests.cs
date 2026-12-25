@@ -12,6 +12,15 @@ internal static class CapabilityTests
             CapabilityRules.PhysicalSlots(true, 2, 255) != 0)
             throw new Exception("Only confirmed slots may be used for manual control");
 
+        if (!CapabilityRules.AntiDustFan(true, 3, 0x80) || CapabilityRules.AntiDustFan(false, 3, 0x80) ||
+            CapabilityRules.AntiDustFan(true, 0, 0x80) || CapabilityRules.AntiDustFan(true, 3, 0x40))
+            throw new Exception("Anti-dust must require DCHU, a fan channel and WMI 96 bit 7");
+
+        if (!CapabilityRules.AirplaneHotkeyCheck(true, 0x40) ||
+            CapabilityRules.AirplaneHotkeyCheck(true, 0x3F) ||
+            CapabilityRules.AirplaneHotkeyCheck(false, 0x40))
+            throw new Exception("Airplane hotkey check must require DCHU and WMI 122 bit 6");
+
         if (CapabilityRules.PowerModes(true, 3, false, 1, null) != (3, true) ||
             CapabilityRules.PowerModes(true, 3, true, 0, 1) != (0, true) ||
             CapabilityRules.PowerModes(true, 3, true, null, 1) != (3, false) ||

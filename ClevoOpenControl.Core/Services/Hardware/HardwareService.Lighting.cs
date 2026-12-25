@@ -943,6 +943,7 @@ public sealed partial class HardwareService
         }
         try { perKeyEngine?.Dispose(); } catch { }
         try { StopPerKeyEffect(); } catch { }
+        try { StopAntiDustForDispose(); } catch { }
         // Never leave a manual C1 override behind for the next process or after exiting, except
         // during an installer handoff where the next instance re-adopts the current fan duty.
         if (restoreFanAuto && _manualFanOverride)

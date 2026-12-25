@@ -78,6 +78,8 @@ public sealed class HardwareCapabilities
     /// <summary>Detected processor efficiency classes with nominal and maximum frequencies.</summary>
     public List<ProcessorCoreClassInfo> ProcessorClasses { get; set; } = [];
     public bool HasCoreUnparkControl { get; set; }
+    /// <summary>Firmware declares PCIe ASPM power-plan control (WMI 96 bit 9 or page 7 byte 16 bit 3).</summary>
+    public bool HasPcieAspmControl { get; set; }
     public bool HasGpuPowerLimit { get; set; }
 
     public bool HasFanControl { get; set; }
@@ -88,6 +90,8 @@ public sealed class HardwareCapabilities
     public bool HasGpuFan { get; set; }
     public bool HasSystemFan { get; set; }
     public bool HasFanTurbo { get; set; }
+    /// <summary>Firmware declares the one-shot fan dust-cleaning routine (WMI 96 bit 7).</summary>
+    public bool HasAntiDustFan { get; set; }
     public bool HasTurboFanSwitch { get; set; }
     public bool HasFanOffsetControl { get; set; }
     /// <summary>
@@ -115,6 +119,13 @@ public sealed class HardwareCapabilities
     public bool HasTouchpadControl { get; set; }
     public bool HasCameraControl { get; set; }
     public bool HasAirplaneControl { get; set; }
+    /// <summary>Firmware declares WMI 122 bit 6: use DCHU 19 to disable the airplane hotkey/OSD.</summary>
+    public bool HasAirplaneHotkeyCheck { get; set; }
+    public bool HasWirelessAdapter { get; set; }
+    /// <summary>Without a wireless adapter, airplane toggling is blocked on every platform.</summary>
+    public bool AirplaneHotkeyDisabled => !HasWirelessAdapter;
+    /// <summary>Show the airplane toggle disabled on Clevo systems without a wireless adapter.</summary>
+    public bool ShowAirplaneControl => HasAirplaneControl || (IsClevoPlatform && !HasWirelessAdapter);
     public bool HasKeyboardSettings { get; set; }
     public bool HasMicrophone { get; set; }
 

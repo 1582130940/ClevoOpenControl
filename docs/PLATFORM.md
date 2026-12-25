@@ -38,6 +38,8 @@ bundle them. PawnIO is pinned to 2.2.0 by SHA-256 in `scripts/fetch-deps.ps1`; b
 | AMD GPU temperature, clocks, power | AMD driver (`atiadlxx.dll` via LibreHardwareMonitor) | Usage/VRAM use Windows counters; other sensors stay hidden |
 | NPU usage | Windows 11 + driver exposing `ComputeAccelerator` counters | NPU row hidden |
 | Windows power mode | `powrprof.dll` `PowerSetActiveOverlayScheme` | Card hidden |
+| PCIe ASPM | WMI 96 bit 9 or page 7 byte 16 bit 3; active Windows power plan via `powrprof.dll` | Row hidden; Auto maps Performance/Entertainment to 1 and Quiet/Power saving to 2, with Off (0) available |
+| Airplane hotkey/OSD | WLAN detection via `wlanapi.dll`; DCHU 19 when WMI 122 bit 6 is present | Hotkey ignored and toggle disabled without a wireless adapter; firmware flag cleared only on capable platforms |
 | HAGS | Windows 10 2004+ and WDDM 2.7 driver | Row hidden |
 | Discrete GPU restart | Windows 10 2004+, administrator, Hybrid or Dynamic GPU mode, integrated GPU present, no display on dGPU, active GPU | Restart disabled with reason; closing GPU apps remains |
 | Keyboard backlight / light bar | Clevo keyboard type and matching transport. Per-key RGB requires `048D:8910`; the light bar independently requires `048D:8911`. | Unknown keyboard types and missing HID collections expose no corresponding controls |
@@ -103,6 +105,10 @@ transport. An incomplete table preserves saved curves and blocks edits and
 active control. It is not a software-only layout. With manual slots but no table protocol,
 software curves run only under active control in Custom mode. Firmware table writes always
 require live Custom mode on buffer 13 byte 14. Page 4 offset 5 alone cannot authorize control.
+On DCHU platforms whose firmware declares WMI 96 bit 7, Cooling offers one-shot fan dust cleaning
+(`121/41 = 1`, stop `0`). COC releases manual/software fan control first, stops the routine on demand
+or after about 60 seconds, and restores the previous fan mode. The control stays hidden when the bit is
+absent; legacy WMI/EC transports have no trigger.
 
 On controllers that return a valid fan layout but consistently report zero for the mode,
 an explicit Custom request can start a software curve via the independent manual channel.
@@ -162,9 +168,10 @@ The installer minimum is Windows 10 1809 (build 17763) on x64. Availability of n
 features and optional driver interfaces is checked separately.
 Features that require a newer OS remain version-gated: HAGS and `pnputil /restart-device`
 require Windows 10 2004 (build 19041). Optional interfaces degrade gracefully when absent:
-NVML falls back to `nvidia-smi`, Radio Management hides airplane control when its COM service
-is unavailable, and the Windows power-mode overlay card hides when `powrprof` lacks the export. Disk temperature prefers native NVMe SMART/health log pages and
-falls back to WMI SMART classes; airplane mode uses the Radio Management COM service.
+NVML falls back to `nvidia-smi`, airplane control is disabled when no wireless adapter is present
+or its COM service is unavailable, and the Windows power-mode overlay card hides when `powrprof`
+lacks the export. Disk temperature prefers native NVMe SMART/health log pages and
+falls back to WMI SMART classes.
 
 ## Windows requirements
 

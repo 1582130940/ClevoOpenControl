@@ -32,6 +32,18 @@ internal static class CapabilityRules
         };
     }
 
+    /// <summary>A dust-cleaning routine needs DCHU, a confirmed fan channel and WMI 96 bit 7.</summary>
+    internal static bool AntiDustFan(bool dchu, int fanMask, uint flags) =>
+        dchu && fanMask != 0 && (flags & 0x80) != 0;
+
+    /// <summary>PCIe ASPM control needs DCHU plus WMI 96 bit 9 or page 7 byte 16 bit 3.</summary>
+    internal static bool PcieAspm(bool dchu, uint flags, bool pageFlag) =>
+        dchu && ((flags & 0x200) != 0 || pageFlag);
+
+    /// <summary>Airplane hotkey/OSD disabling on missing wireless hardware needs DCHU and WMI 122 bit 6.</summary>
+    internal static bool AirplaneHotkeyCheck(bool dchu, uint flags) =>
+        dchu && (flags & 0x40) != 0;
+
     internal static int BrightnessSteps(KeyboardBackend backend, uint flags) =>
         backend == KeyboardBackend.WhiteOnly ? ((flags & 0x4000) != 0 ? 5 : 2) : 4;
 

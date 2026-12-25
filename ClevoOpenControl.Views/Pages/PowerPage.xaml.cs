@@ -19,6 +19,11 @@ public sealed record ParkingOption(CoreParkingReading Reading, string Caption, s
     public bool IsMixed => Reading.Editable && Reading.Preset is null;
 }
 
+public sealed record AspmOption(PcieAspmPreference Preference, string Caption)
+{
+    public override string ToString() => Caption;
+}
+
 public partial class PowerPage : UserControl
 {
     private readonly DispatcherTimer _livePowerTimer;
@@ -38,6 +43,8 @@ public partial class PowerPage : UserControl
     private float? _reportedPl1Time;
     private double? _registerPl1, _registerPl2, _registerPl1Time;
     private bool? _hags;
+    private PcieAspmReading? _aspm;
+    private bool _aspmInitializing;
     private GpuPowerLimitInfo? _gpuInfo;
     private bool _updatingGpu;
     private int _gpuRequest;
@@ -46,6 +53,7 @@ public partial class PowerPage : UserControl
     public PowerPage()
     {
         InitializeComponent();
+        PopulateAspmOptions();
         _trendRangeInitializing = true;
         TrendUi.InitializeRangeCombo(PowerTrendRangeCombo);
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, AppServices.Loc);
@@ -122,6 +130,7 @@ public partial class PowerPage : UserControl
         EppRow.Visibility = VisibleIf(cap.HasEppControl);
         MaxFreqSection.Visibility = VisibleIf(cap.HasMaxFrequencyControl);
         CoreUnparkRow.Visibility = VisibleIf(cap.HasCoreUnparkControl);
+        AspmRow.Visibility = VisibleIf(cap.HasPcieAspmControl);
         PowerPanel.Visibility = Visibility.Visible;
         UnsupportedCard.Visibility = Visibility.Collapsed;
         if (cap.HasPl1Pl2) _ = RefreshProfileAsync(keepDraft: false);
@@ -567,6 +576,7 @@ public partial class PowerPage : UserControl
         WindowsFeaturesCard.IsHitTestVisible = false;
         _switches = null;
         _hags = null;
+        bool aspmSupported = cap.HasPcieAspmControl;
         try
         {
             var data = await Task.Run(() =>
@@ -575,16 +585,20 @@ public partial class PowerPage : UserControl
                 bool? hags = hagsSupported && WindowsGraphicsSettingsService.TryReadHags(out bool value) ? value : null;
                 var switches = WindowsProcessorPolicyService.ReadSwitches(cap);
                 var policies = hardware.ReadProcessorPolicies();
-                return (hagsSupported, hags, switches, policies);
+                PcieAspmReading? aspm = aspmSupported && hardware.TryReadPcieAspm(out var reading) ? reading : null;
+                return (hagsSupported, hags, switches, policies, aspm);
             });
             if (!Current(generation) || request != _policyRequest) return;
             _hags = data.hags;
             SetToggle(HagsToggle, _hags == true);
             HagsToggle.IsEnabled = _hags.HasValue;
             ShowProcessorSwitches(data.switches);
+            ShowAspm(data.aspm);
             bool parking = data.switches.Parking.Count > 0;
             CoreUnparkRow.Visibility = VisibleIf(parking);
-            bool windows = data.hagsSupported || parking;
+            AspmRow.Visibility = VisibleIf(aspmSupported);
+            AspmDivider.Visibility = VisibleIf(aspmSupported && (data.hagsSupported || parking));
+            bool windows = data.hagsSupported || parking || aspmSupported;
             WindowsFeaturesCard.Visibility = VisibleIf(windows);
             HagsRow.Visibility = VisibleIf(data.hagsSupported);
             WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && parking);
@@ -599,14 +613,17 @@ public partial class PowerPage : UserControl
             if (!Current(generation) || request != _policyRequest) return;
             ShowPolicyEditors([], cap, null);
             ShowProcessorSwitches(null);
+            ShowAspm(null);
             SetToggle(HagsToggle, false);
             HagsToggle.IsEnabled = false;
             bool parking = cap.HasCoreUnparkControl;
             CoreUnparkRow.Visibility = VisibleIf(parking);
+            AspmRow.Visibility = VisibleIf(aspmSupported);
+            AspmDivider.Visibility = VisibleIf(aspmSupported && parking);
             HagsRow.Visibility = Visibility.Collapsed;
             WindowsFeaturesDivider.Visibility = Visibility.Collapsed;
-            WindowsFeaturesCard.Visibility = VisibleIf(parking);
-            bool available = parking || cap.HasPowerControls || cap.HasPowerReadings;
+            WindowsFeaturesCard.Visibility = VisibleIf(parking || aspmSupported);
+            bool available = parking || aspmSupported || cap.HasPowerControls || cap.HasPowerReadings;
             UnsupportedCard.Visibility = VisibleIf(!available);
             PowerPanel.Visibility = VisibleIf(available);
         }
@@ -742,6 +759,61 @@ public partial class PowerPage : UserControl
     {
         if (_writing) return;
         _ = RefreshGpuAsync();
+    }
+
+    private void PopulateAspmOptions()
+    {
+        var loc = AppServices.Loc;
+        var selected = AppServices.Settings.Current.PcieAspm;
+        var options = new[]
+        {
+            new AspmOption(PcieAspmPreference.Auto, loc["Power.Aspm.Auto"]),
+            new AspmOption(PcieAspmPreference.Off, loc["Power.Aspm.Off"]),
+            new AspmOption(PcieAspmPreference.Moderate, loc["Power.Aspm.Moderate"]),
+            new AspmOption(PcieAspmPreference.Maximum, loc["Power.Aspm.Maximum"]),
+        };
+        _aspmInitializing = true;
+        try
+        {
+            AspmCombo.ItemsSource = options;
+            AspmCombo.SelectedItem = options.FirstOrDefault(option => option.Preference == selected) ?? options[0];
+        }
+        finally { _aspmInitializing = false; }
+    }
+
+    private void SelectAspm(PcieAspmPreference preference)
+    {
+        if (AspmCombo.ItemsSource is not IEnumerable<AspmOption> options) return;
+        _aspmInitializing = true;
+        try { AspmCombo.SelectedItem = options.FirstOrDefault(option => option.Preference == preference); }
+        finally { _aspmInitializing = false; }
+    }
+
+    private void ShowAspm(PcieAspmReading? reading)
+    {
+        _aspm = reading;
+        var loc = AppServices.Loc;
+        AspmStatus.Text = reading is { } value && value.Ac is int ac && value.Dc is int dc
+            ? loc.Format("Power.AspmStatus", ac, dc)
+            : loc["Common.NotAvailable"];
+    }
+
+    private async void AspmCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_aspmInitializing || _writing || _policiesBusy || AspmCombo.SelectedItem is not AspmOption option) return;
+        var previous = AppServices.Settings.Current.PcieAspm;
+        if (option.Preference == previous) return;
+        if (!AppServices.Settings.Update(s => s.PcieAspm = option.Preference))
+        {
+            SelectAspm(previous);
+            ShowPreferenceWarning(AspmTitle.Text);
+            return;
+        }
+        var result = await WriteAsync(() => AppServices.Hardware.ApplyPcieAspm(option.Preference), AspmTitle.Text);
+        if (result is null) return;
+        if (!result.Value.Success && AppServices.Settings.Update(s => s.PcieAspm = previous))
+            SelectAspm(previous);
+        await RefreshPoliciesAsync([]);
     }
 
     private async Task RefreshGpuAsync()
@@ -923,6 +995,10 @@ public partial class PowerPage : UserControl
         WindowsFeaturesTitle.Text = loc["Settings.WindowsFeatures"];
         HagsLabel.Text = loc["Settings.Hags"];
         HagsDesc.Text = loc["Settings.Hags.Desc"];
+        AspmTitle.Text = loc["Power.Aspm"];
+        AspmDesc.Text = loc["Power.AspmDesc"];
+        PopulateAspmOptions();
+        ShowAspm(_aspm);
         _trendRangeInitializing = true;
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, loc);
         TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));

@@ -29,6 +29,7 @@ public sealed class AppSettings : IJsonOnDeserializing
     public VramClockDisplayMode VramClockDisplay { get; set; } = VramClockDisplayMode.Frequency;
     public bool CcShieldEnabled { get; set; } = true;
     public bool ShowPowerTrend { get; set; } = true;
+    public PcieAspmPreference PcieAspm { get; set; } = PcieAspmPreference.Auto;
     public bool ShowTemperatureTrend { get; set; } = true;
     public bool ShowBatteryTrend { get; set; } = true;
     public int TrendRangeMinutes { get; set; } = 60;

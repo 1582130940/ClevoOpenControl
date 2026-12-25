@@ -318,6 +318,16 @@ public partial class App : Application
                 hardwareReport.HadPreviousSnapshot, settings.CcConfigImported || noCcSettingsToImport, settings, caps);
             await ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
+        if (AppServices.Hardware.Capabilities.HasPcieAspmControl)
+        {
+            await Task.Run(AppServices.Hardware.ApplyPcieAspmOnStartup);
+            if (_exitRequested) return;
+        }
+        if (AppServices.Hardware.Capabilities.HasAirplaneHotkeyCheck)
+        {
+            await Task.Run(AppServices.Hardware.ApplyAirplaneHotkeySetting);
+            if (_exitRequested) return;
+        }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
             Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
         { Paused = true, GpuSensorEnhancementEnabled = settings.GpuSensorEnhancement };
@@ -652,6 +662,7 @@ public partial class App : Application
                     }
                 case 133: // F11: airplane mode
                     {
+                        if (AppServices.Hardware.Capabilities.AirplaneHotkeyDisabled) break;
                         // Firmware may also deliver the airplane key to Windows, which toggles the radio
                         // state and shows the native system OSD. Wait briefly and only toggle ourselves
                         // when the state did not change; feedback stays on the Windows system OSD.

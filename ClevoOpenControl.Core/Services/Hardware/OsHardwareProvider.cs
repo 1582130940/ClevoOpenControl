@@ -246,6 +246,23 @@ public sealed partial class OsHardwareProvider : IDisposable
     {
         try
         {
+            if (WlanOpenHandle(2, IntPtr.Zero, out _, out IntPtr handle) == 0 && handle != IntPtr.Zero)
+            {
+                try
+                {
+                    if (WlanEnumInterfaces(handle, IntPtr.Zero, out IntPtr list) == 0)
+                    {
+                        try { return list != IntPtr.Zero && Marshal.ReadInt32(list) > 0; }
+                        finally { if (list != IntPtr.Zero) WlanFreeMemory(list); }
+                    }
+                }
+                finally { WlanCloseHandle(handle, IntPtr.Zero); }
+            }
+        }
+        catch { }
+        // Fallback when the WLAN API or service is unavailable.
+        try
+        {
             using var searcher = new ManagementObjectSearcher("SELECT Name, NetConnectionID, PhysicalAdapter FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE");
             foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
@@ -931,6 +948,19 @@ public sealed partial class OsHardwareProvider : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanOpenHandle(uint dwClientVersion, IntPtr pReserved,
+        out uint pdwNegotiatedVersion, out IntPtr phClientHandle);
+
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanCloseHandle(IntPtr hClientHandle, IntPtr pReserved);
+
+    [DllImport("wlanapi.dll")]
+    private static extern uint WlanEnumInterfaces(IntPtr hClientHandle, IntPtr pReserved, out IntPtr ppInterfaceList);
+
+    [DllImport("wlanapi.dll")]
+    private static extern void WlanFreeMemory(IntPtr pMemory);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);

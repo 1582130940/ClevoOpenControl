@@ -207,8 +207,27 @@ public sealed partial class HardwareService
 
     private bool SetAirplaneModeCore(bool enabled)
     {
+        if (Capabilities.AirplaneHotkeyDisabled) return false;
         if (AppEnvironment.IsSafeMode) { _mockAirplane = enabled; return true; }
         return RadioManagementService.SetAirplaneMode(enabled);
+    }
+
+    /// <summary>
+    /// Matches Control Center 3.0 on platforms declaring WMI 122 bit 6: firmware airplane
+    /// hotkey/OSD is enabled only while a WLAN interface exists. Older platforms without
+    /// this flag keep their firmware behavior but still block the app hotkey and toggle.
+    /// </summary>
+    public bool ApplyAirplaneHotkeySetting()
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!Capabilities.HasDchu || !Capabilities.HasAirplaneHotkeyCheck) return false;
+            bool enabled = Capabilities.HasWirelessAdapter;
+            if (AppEnvironment.IsSafeMode) return true;
+            if (DchuProtocol.SetAirplaneHotkey(enabled)) return true;
+            AppEnvironment.Log($"DCHU airplane hotkey: could not set enable={enabled}");
+            return false;
+        }
     }
 
     public bool ToggleAirplaneMode(out bool enabled)
@@ -218,6 +237,11 @@ public sealed partial class HardwareService
 
     private bool ToggleAirplaneModeCore(out bool enabled)
     {
+        if (Capabilities.AirplaneHotkeyDisabled)
+        {
+            enabled = ReadAirplaneMode();
+            return false;
+        }
         enabled = !ReadAirplaneMode();
         bool ok = SetAirplaneMode(enabled);
         if (!ok) enabled = !enabled;

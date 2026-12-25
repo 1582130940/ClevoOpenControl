@@ -558,6 +558,12 @@ public static partial class DchuProtocol
     }
 
     /// <summary>
+    /// Enables or disables the firmware airplane hotkey/OSD (Clevo command 19, value 0/1).
+    /// Used only when the platform declares WMI 122 bit 6 and no WLAN interface is present.
+    /// </summary>
+    public static bool SetAirplaneHotkey(bool enabled) => SetSubCommand(19, 0, enabled ? 1u : 0u);
+
+    /// <summary>
     /// Enables BIOS Fn hotkey event delivery (Clevo command 0x46, value 0). Firmware only
     /// reports Fn events after this command and forgets it across sleep, so the app sends
     /// it at listener startup, after device reconnect and after every resume.

@@ -101,6 +101,43 @@ public sealed partial class HardwareService
         return result;
     }
 
+    // Windows PCIe ASPM is a power-plan policy, gated by the firmware capability bit.
+    public bool TryReadPcieAspm(out PcieAspmReading reading)
+    {
+        reading = Capabilities.HasPcieAspmControl ? WindowsPcieAspmService.Read() : default;
+        return reading.Readable;
+    }
+
+    public PowerWriteResult ApplyPcieAspm(PcieAspmPreference preference)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!Capabilities.HasPcieAspmControl || !Enum.IsDefined(preference))
+                return new(PowerWriteStatus.NotWritten, "ASPM");
+            PowerMode? mode = TryGetPowerMode(out var current) ? current : null;
+            return ApplyPcieAspmCore(preference, mode);
+        }
+    }
+
+    internal void ApplyPcieAspmOnStartup()
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!Capabilities.HasPcieAspmControl) return;
+            var preference = _settings.Current.PcieAspm;
+            if (!Enum.IsDefined(preference)) preference = PcieAspmPreference.Auto;
+            PowerMode? mode = TryGetPowerMode(out var current) ? current : null;
+            ApplyPcieAspmCore(preference, mode);
+        }
+    }
+
+    private PowerWriteResult ApplyPcieAspmCore(PcieAspmPreference preference, PowerMode? mode)
+    {
+        if (!Capabilities.HasPcieAspmControl) return new(PowerWriteStatus.NotWritten, "ASPM");
+        if (!Enum.IsDefined(preference)) preference = PcieAspmPreference.Auto;
+        return WindowsPcieAspmService.Apply(WindowsPcieAspmService.ValueFor(preference, mode));
+    }
+
     // Windows processor plan settings, never hardware feature switches.
     public PowerWriteResult ApplyPStates(bool enabled, ProcessorSwitchReading expected) => Capabilities.HasPStateControl
         ? WindowsProcessorPolicyService.ApplyPStates(enabled, expected) : new(PowerWriteStatus.NotWritten);

@@ -248,6 +248,18 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
+                        <Border x:Name="AntiDustCard" Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}" Padding="14,12" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <controls:CardHeaderControl x:Name="AntiDustHeader" IconKind="Sparkles" VerticalAlignment="Center" />
+                                <ToggleSwitch x:Name="AntiDustToggle" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                              MinWidth="0" OnContent="" OffContent=""
+                                              Toggled="AntiDustToggle_Click" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </controls:AdaptiveCardPanel>
                 <Border x:Name="FanRepairCard" Visibility="Collapsed" Style="{StaticResource CardStyle}" Padding="14,12">

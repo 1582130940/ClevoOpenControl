@@ -1298,10 +1298,11 @@ public partial class DashboardPage : UserControl
             AddToggleRow(SystemTogglePanel, loc["Controls.Camera"], camera ?? false,
                 v => AppServices.Hardware.SetCamera(v),
                 v => AppServices.Osd.Show(loc["Osd.Camera"], loc[v ? "Osd.CameraOn" : "Osd.CameraOff"], OsdGlyphs.Camera, !v));
-        if (cap.HasAirplaneControl)
+        if (cap.ShowAirplaneControl)
             // Airplane mode feedback is provided by the Windows system OSD, matching the F11 hotkey.
             AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], airplane ?? false,
-                v => AppServices.Hardware.SetAirplaneMode(v));
+                v => AppServices.Hardware.SetAirplaneMode(v),
+                enabled: cap.HasWirelessAdapter, disabledText: loc["Controls.Airplane.NoWireless"]);
         if (cap.HasKeyboardSettings)
         {
             var (winLock, swap, fnLock) = keyboard;
@@ -1371,7 +1372,8 @@ public partial class DashboardPage : UserControl
                 : ThemeResources.IsDark(dot) ? Color.FromArgb(255, 0x9A, 0x9A, 0x9A) : Color.FromArgb(255, 0x8A, 0x8A, 0x8A));
     }
 
-    private ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter, Action<bool>? feedback = null)
+    private ToggleSwitch AddToggleRow(Panel host, string label, bool initial, Func<bool, bool> setter,
+        Action<bool>? feedback = null, bool enabled = true, string? disabledText = null)
     {
         int index = host.Children.Count;
         var row = new Grid
@@ -1409,7 +1411,9 @@ public partial class DashboardPage : UserControl
         text.Foreground = ThemeResources.PrimaryText(this);
         var status = new TextBlock
         {
-            Text = initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
+            Text = !enabled
+                ? disabledText ?? AppServices.Loc["Common.NotAvailable"]
+                : initial ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"],
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 12,
             Margin = new Thickness(0, 0, 8, 0),
@@ -1418,6 +1422,7 @@ public partial class DashboardPage : UserControl
         var toggle = new ToggleSwitch
         {
             IsOn = initial,
+            IsEnabled = enabled,
             VerticalAlignment = VerticalAlignment.Center,
             MinWidth = 0,
             OnContent = string.Empty,
@@ -1425,6 +1430,7 @@ public partial class DashboardPage : UserControl
         };
         AutomationProperties.SetLabeledBy(toggle, text);
         AutomationProperties.SetName(toggle, label);
+        if (!enabled) AutomationProperties.SetHelpText(toggle, status.Text);
         toggle.Toggled += (_, _) =>
         {
             if (_suppressToggleEvents) return;

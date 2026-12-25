@@ -56,6 +56,8 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
             }
             true
         }
+        // Airplane hotkey/OSD enable flag (Clevo command 19): 0 disables, 1 enables.
+        19 => length == 4 && sub == 0 && payload[1] == 0 && payload[2] == 0 && value <= 1,
         34 => length == 4 && sub == 0 && value <= 1,
         103 => {
             length == 4
@@ -73,6 +75,8 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
                 14 => value <= 255,
                 24 => value == 0 || ((value & 0xFF) == 0xFF && (5..=43200).contains(&(value >> 8))),
                 25 => value <= 0xFF && (value & !0xC3u32) == 0,
+                // One-shot fan dust-cleaning routine: 1 starts, 0 stops.
+                41 => value <= 1,
                 _ => false,
             }
         }
@@ -316,10 +320,22 @@ mod tests {
         assert!(validate_set_data(34, &camera, 4));
         assert!(!validate_set_data(34, &[2, 0, 0, 0], 4));
 
+        // Airplane hotkey/OSD flag accepts only 0 or 1 without a sub-command.
+        assert!(validate_set_data(19, &[0, 0, 0, 0], 4));
+        assert!(validate_set_data(19, &[1, 0, 0, 0], 4));
+        assert!(!validate_set_data(19, &[2, 0, 0, 0], 4));
+        assert!(!validate_set_data(19, &[1, 0, 0, 1], 4));
+
         let mode = [1u8, 0, 0, 25];
         assert!(validate_set_data(121, &mode, 4));
         let bad_mode = [0u8, 1, 0, 25];
         assert!(!validate_set_data(121, &bad_mode, 4));
+
+        // Fan anti-dust start/stop is a single 0/1 flag.
+        assert!(validate_set_data(121, &[1, 0, 0, 41], 4));
+        assert!(validate_set_data(121, &[0, 0, 0, 41], 4));
+        assert!(!validate_set_data(121, &[2, 0, 0, 41], 4));
+        assert!(!validate_set_data(121, &[1, 1, 0, 41], 4));
 
         // Compatibility charge commands (Control Center 3.x EnergySave).
         assert!(validate_set_data(118, &[0, 0, 0, 5], 4));

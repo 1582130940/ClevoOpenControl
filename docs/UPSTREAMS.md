@@ -23,9 +23,11 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for optional GPU sensor enhancement |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
 | [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
+| [clevo-control-center-linux](https://github.com/sawongam/clevo-control-center-linux) | GPL-2.0 | FnKey capability flags, PCIe ASPM mapping and airplane hotkey reference |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
-| [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | White-only keyboard type 1 classification, 4096-byte DCHU native scratch buffer safety, capability/telemetry and FlexiCharger cross-check |
+| [Clevo-Helper](https://github.com/xyg-xjzzqy/Clevo-Helper) | MIT | White-only keyboard type 1 classification, 4096-byte DCHU native scratch buffer safety, fan anti-dust timing, capability/telemetry and FlexiCharger cross-check |
+| [OpenControlCenter](https://github.com/AlberttFrgk/OpenControlCenter) | MIT | DCHU fan anti-dust (`121/41`, WMI 96 bit 7) cross-check |
 | [CHelper](https://github.com/th4rv4/CHelper) | GPL-3.0 | DCHU `0x46` Fn-event enable at startup and after resume, `0x67`/`0x68`/`0x69`/`0x79` and package 21/22/34 protocol cross-checks |
 | [fcuk-control-center](https://github.com/kuheylanstudio/fcuk-control-center) | MIT | Fn-event enable renewal after wake and DCHU buffer-overrun safety reference |
 | [HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter) | MIT (driver headers GPL-2.0+) | White-only keyboard `0x27`/`0x3D` protocol, keyboard type map and fan telemetry cross-check |
@@ -62,6 +64,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.2.18 | Visible disable reasons and per-app GPU closing |
 | 0.0.7.0 | Basic legacy `CLEVO_GET` WMI support for Control Center 2.0-era platforms |
 | 0.0.7.1 | Legacy Clevo EC support through PawnIO `LpcACPIEC` for platforms without DCHU or `CLEVO_GET` |
+| 0.0.7.2 | One-shot fan dust cleaning, PCIe ASPM control and airplane hotkey handling |
 
 ## Repository groups
 

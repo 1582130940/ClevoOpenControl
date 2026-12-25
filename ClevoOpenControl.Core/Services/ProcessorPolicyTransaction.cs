@@ -78,7 +78,7 @@ internal static class ProcessorPolicyTransaction
     }
 
     internal static PowerWriteResult Apply(IProcessorPolicyStore store, Guid active, IReadOnlyList<PolicyWrite> pairs,
-        Action<string>? log = null)
+        Action<string>? log = null, string label = "Processor policy")
     {
         if (active == Guid.Empty || pairs.Count == 0) return new(PowerWriteStatus.NotWritten);
         var snapshot = new List<Index>(pairs.Count * 2);
@@ -91,7 +91,7 @@ internal static class ProcessorPolicyTransaction
         {
             int? current = Read(index);
             if (current == index.Before) return true;
-            log?.Invoke($"Processor policy changed at {index.Target}: expected={index.Before}, current={current}");
+            log?.Invoke($"{label} changed at {index.Target}: expected={index.Before}, current={current}");
             return false;
         }
         bool VerifyRequested()
@@ -121,7 +121,7 @@ internal static class ProcessorPolicyTransaction
                         return new(PowerWriteStatus.NotWritten, target);
                     if ((ac ? pair.ExpectedAc : pair.ExpectedDc) is int expected && before != expected)
                     {
-                        log?.Invoke($"Processor policy changed at {target}: expected={expected}, current={before}");
+                        log?.Invoke($"{label} changed at {target}: expected={expected}, current={before}");
                         return new(PowerWriteStatus.Stale, target);
                     }
                     snapshot.Add(new(pair, ac, before, ac ? pair.Ac : pair.Dc));

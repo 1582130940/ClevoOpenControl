@@ -21,6 +21,15 @@ public static class PowerModeExtensions
         (PowerMode)PowerRulesNative.PowerModeFromHardware(value);
 }
 
+/// <summary>PCIe ASPM policy written to the active Windows power plan.</summary>
+public enum PcieAspmPreference
+{
+    Auto = 0,
+    Off = 1,
+    Moderate = 2,
+    Maximum = 3,
+}
+
 /// <summary>Fan table IDs from the decompiled fan control component.</summary>
 public enum FanMode
 {

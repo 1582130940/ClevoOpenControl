@@ -1,3 +1,8 @@
+## 0.0.7.2
+- Added one-shot fan dust cleaning on DCHU platforms with WMI 96 bit 7: Cooling runs it for about 60 seconds (or stops it early) and restores the previous fan mode.
+- Added PCIe ASPM power-plan control on supported platforms: Performance/Entertainment 1, Quiet/Power saving 2 (default 1), with Off (0) selectable.
+- Disabled the airplane hotkey and toggle when no wireless adapter is present; platforms with WMI 122 bit 6 also clear the firmware hotkey flag.
+
 ## 0.0.7.1
 - Added basic support for older Clevo platforms without DCHU or `CLEVO_GET` WMI through the signed PawnIO `LpcACPIEC` module instead of NTPort: CPU/GPU temperatures, fan telemetry, and Auto/Max fan control.
 - Legacy EC platforms expose only detected fan channels (CPU fan plus one per discrete GPU, up to three), force Auto/Max, hide curves, power modes and GPU switching, and pass the installer hardware check while skipping AcpiBridge/DCHU steps and verifying PawnIO.

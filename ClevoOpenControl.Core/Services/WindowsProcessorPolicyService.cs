@@ -69,7 +69,7 @@ public static class WindowsProcessorPolicyService
 
     // PowerSetActiveScheme is process-external state. Serialize our readers and
     // writers, and still check the scheme and original values inside a transaction.
-    private static readonly object PolicyGate = new();
+    internal static readonly object PolicyGate = new();
     private static readonly NativeStore Windows = new();
     private static readonly PreviewStore Preview = new();
     private static IProcessorPolicyStore Store => AppEnvironment.IsSafeMode ? Preview : Windows;

@@ -31,7 +31,7 @@ public partial class CoolingPage : UserControl
     private readonly SemaphoreSlim _operations = new(1, 1);
     internal sealed record CoolingSnapshot(PowerMode? Power, FanMode? Fan, FanLayout Layout,
         Dictionary<int, FanCurve> Curves, bool? Noiseless, bool? Turbo, int? Offset, bool SavedOnly,
-        bool SoftwareRunning = false, bool ActiveRunning = false, bool HandedBack = false);
+        bool SoftwareRunning = false, bool ActiveRunning = false, bool HandedBack = false, bool AntiDust = false);
 
     private PowerMode? _powerMode;
     private FanMode? _fanMode;
@@ -66,6 +66,7 @@ public partial class CoolingPage : UserControl
             ThemeService.ThemeApplied += OnThemeApplied;
             AppServices.Hardware.FanAutoRestoreStateChanged += OnFanRestoreStateChanged;
             AppServices.Hardware.FullDutyStatusChanged += OnFullDutyChanged;
+            AppServices.Hardware.AntiDustStateChanged += OnAntiDustStateChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanRestoreStateChanged;
             UpdateRestoreWarning();
             _initialized = true;
@@ -77,6 +78,7 @@ public partial class CoolingPage : UserControl
             ThemeService.ThemeApplied -= OnThemeApplied;
             AppServices.Hardware.FanAutoRestoreStateChanged -= OnFanRestoreStateChanged;
             AppServices.Hardware.FullDutyStatusChanged -= OnFullDutyChanged;
+            AppServices.Hardware.AntiDustStateChanged -= OnAntiDustStateChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanRestoreStateChanged;
         };
     }
@@ -158,7 +160,7 @@ public partial class CoolingPage : UserControl
             caps.HasNoiselessMode && hw.TryReadNoiselessMode(out var quiet) ? quiet : null,
             caps.HasTurboFanSwitch && hw.TryReadTurboFan(out var turbo) ? turbo : null,
             caps.HasFanOffsetControl && hw.TryReadFanOffset(out var offset) ? offset : null, savedOnly,
-            running && hw.UsingSoftwareCurve, running, handedBack);
+            running && hw.UsingSoftwareCurve, running, handedBack, hw.AntiDustActive);
     }
 
     private async void ReloadAll()
@@ -172,7 +174,8 @@ public partial class CoolingPage : UserControl
         {
             if (revision != _revision) return;
             var cap = AppServices.Hardware.Capabilities;
-            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode || cap.HasTurboFanSwitch || cap.HasFanOffsetControl;
+            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode || cap.HasTurboFanSwitch ||
+                cap.HasFanOffsetControl || cap.HasAntiDustFan;
             CoolingPanel.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
             UpdateRestoreWarning();
@@ -368,7 +371,8 @@ public partial class CoolingPage : UserControl
         try
         {
             FanModeGroup.Visibility = cap.HasFanControl ? Visibility.Visible : Visibility.Collapsed;
-            FanExtrasGroup.Visibility = cap.HasNoiselessMode || cap.HasTurboFanSwitch || cap.HasFanOffsetControl ? Visibility.Visible : Visibility.Collapsed;
+            FanExtrasGroup.Visibility = cap.HasNoiselessMode || cap.HasTurboFanSwitch || cap.HasFanOffsetControl ||
+                cap.HasAntiDustFan ? Visibility.Visible : Visibility.Collapsed;
             FanOffsetCard.Visibility = cap.HasFanOffsetControl && _layout.CurveMask != 0
                 ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasFanOffsetControl)
@@ -387,10 +391,28 @@ public partial class CoolingPage : UserControl
             TurboFanCard.Visibility = cap.HasTurboFanSwitch ? Visibility.Visible : Visibility.Collapsed;
             if (cap.HasTurboFanSwitch)
                 SetToggle(TurboFanToggle, snapshot.Turbo == true);
+            AntiDustCard.Visibility = cap.HasAntiDustFan ? Visibility.Visible : Visibility.Collapsed;
+            if (cap.HasAntiDustFan)
+                ApplyAntiDustState(snapshot.AntiDust);
         }
         finally { _loading = previous; }
         RefreshFanOffsetPreview();
         UpdateFanControlInterlocks(_fanMode);
+    }
+
+    private void OnAntiDustStateChanged(object? sender, EventArgs e) => UiThread.Post(() =>
+    {
+        if (!IsLoaded) return;
+        ApplyAntiDustState(AppServices.Hardware.AntiDustActive);
+    });
+
+    private void ApplyAntiDustState(bool active)
+    {
+        bool previous = _syncingToggles;
+        _syncingToggles = true;
+        try { AntiDustToggle.IsOn = active; }
+        finally { _syncingToggles = previous; }
+        AntiDustHeader.Notice = active ? AppServices.Loc["Fan.AntiDust.Running"] : null;
     }
 
     private void UpdateFanOffsetEditorState(bool enabled)
@@ -533,6 +555,23 @@ public partial class CoolingPage : UserControl
             return (!enabled || EnsureAutomaticFanMode()) && hw.SetTurboFan(enabled);
         })) AppServices.Osd.Show(AppServices.Loc["Fan.TurboFan"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
             OsdGlyphs.FanMode, disabled: !enabled);
+    }
+
+    private async void AntiDustToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncingToggles) return;
+        bool start = AntiDustToggle.IsOn;
+        var hw = AppServices.Hardware;
+        bool ok = await ChangeAsync(() =>
+        {
+            if (!start) return hw.StopAntiDust();
+            if (AppServices.FanController?.IsActive == true && !AppServices.FanController.TryDeactivate())
+                return false;
+            if (hw.TryReadTurboFan(out bool turbo) && turbo && !hw.SetTurboFan(false)) return false;
+            return hw.StartAntiDust();
+        }, failure: () => AppServices.Loc["Fan.AntiDust.Failed"]);
+        if (ok) AppServices.Osd.Show(AppServices.Loc["Fan.AntiDust"], AppServices.Loc[start ? "Osd.On" : "Osd.Off"],
+            OsdGlyphs.FanMode, disabled: !start);
     }
 
     private void UpdateRepairCard()
@@ -1390,6 +1429,8 @@ public partial class CoolingPage : UserControl
         FanOffsetApplyButton.Content = loc["Common.Apply"];
         TurboFanHeader.Title = loc["Fan.TurboFan"];
         TurboFanHeader.Subtitle = loc["Fan.TurboFan.Desc"];
+        AntiDustHeader.Title = loc["Fan.AntiDust"];
+        AntiDustHeader.Subtitle = loc["Fan.AntiDust.Hint"];
         FanModeHeader.Title = loc["Controls.FanMode"];
         FanModeHeader.Subtitle = loc["Fan.Mode.Desc"];
         NoiselessHeader.Title = loc["Fan.Noiseless"];
@@ -1408,6 +1449,7 @@ public partial class CoolingPage : UserControl
         AutomationProperties.SetName(ActiveFanToggle, loc["Controls.Fan.Active"]);
         AutomationProperties.SetName(NoiselessToggle, loc["Fan.Noiseless"]);
         AutomationProperties.SetName(TurboFanToggle, loc["Fan.TurboFan"]);
+        AutomationProperties.SetName(AntiDustToggle, loc["Fan.AntiDust"]);
         FanTempHeader.Text = loc["Controls.Fan.Temp"];
         FanDutyHeader.Text = loc["Controls.Fan.Duty"];
         FanActualHeader.Text = loc["Controls.Fan.Actual"];

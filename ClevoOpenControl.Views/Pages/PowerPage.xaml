@@ -297,6 +297,18 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                            <Border x:Name="AspmDivider" Style="{StaticResource SectionDividerStyle}" Visibility="Collapsed" />
+                            <Grid x:Name="AspmRow" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="AspmTitle" Style="{StaticResource SubSectionTitleStyle}" Margin="0" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="AspmDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="AspmStatus" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ComboBox x:Name="AspmCombo" Grid.Column="1" MinWidth="196" VerticalAlignment="Center"
+                                          SelectionChanged="AspmCombo_SelectionChanged"
+                                          AutomationProperties.LabeledBy="{x:Bind AspmTitle}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
                     <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">

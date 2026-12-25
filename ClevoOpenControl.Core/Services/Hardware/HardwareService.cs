@@ -177,6 +177,7 @@ public sealed partial class HardwareService : IDisposable
                 HasMaxFrequencyControl = true,
                 ProcessorClasses = ProcessorFrequencyService.SafeModeClasses(),
                 HasCoreUnparkControl = true,
+                HasPcieAspmControl = true,
                 HasGpuPowerLimit = true,
                 HasFanControl = true,
                 FanCount = 2,
@@ -188,6 +189,7 @@ public sealed partial class HardwareService : IDisposable
                 HasGpuFan = true,
                 HasSystemFan = false,
                 HasFanTurbo = true,
+                HasAntiDustFan = true,
                 HasTurboFanSwitch = true,
                 HasFanOffsetControl = true,
                 HasNoiselessMode = true,
@@ -200,6 +202,8 @@ public sealed partial class HardwareService : IDisposable
                 HasTouchpadControl = true,
                 HasCameraControl = true,
                 HasAirplaneControl = true,
+                HasAirplaneHotkeyCheck = true,
+                HasWirelessAdapter = true,
                 HasKeyboardSettings = true,
                 HasMicrophone = true,
                 KeyboardBackend = KeyboardBackend.PerKey,
@@ -625,6 +629,9 @@ public sealed partial class HardwareService : IDisposable
         if (fanControl && legacyWmi)
             fanTurbo = hasFanInfo && LegacyWmiRules.SupportsMaxQ(buf13);
 
+        bool antiDustFan = CapabilityRules.AntiDustFan(hasDchu, fanMask, wmi96);
+        bool pcieAspm = CapabilityRules.PcieAspm(hasDchu, wmi96,
+            extendedCap && cap is { Length: > 16 } && (cap[16] & 0x08) != 0);
         bool noiselessMode = hasDchu && cap is not null && extendedCap && (cap[20] & 0x01) != 0;
         bool pl1Pl2 = hasDchu && cpuOcSupported;
         bool hasPowerModes = hasDchu || (legacyWmi && legacySystemControl);
@@ -638,6 +645,7 @@ public sealed partial class HardwareService : IDisposable
         bool camera = hasDchu && Os.HasCameraDevice();
         bool winFn = hasDchu && TryReadLiveKeyboard(out _);
         bool airplane = hasWireless && RadioManagementService.TryGetAirplaneMode(out _);
+        bool airplaneHotkeyCheck = CapabilityRules.AirplaneHotkeyCheck(hasDchu, wmi122);
         bool microphone = Os.HasMicrophone();
 
         // Battery charge protection: firmware package sub 30 with valid candidate lists.
@@ -732,6 +740,7 @@ public sealed partial class HardwareService : IDisposable
             HasMaxFrequencyControl = maxFrequency,
             ProcessorClasses = processorClasses,
             HasCoreUnparkControl = WindowsProcessorPolicyService.HasCoreParking(processorClasses),
+            HasPcieAspmControl = pcieAspm,
             HasGpuPowerLimit = gpuPowerLimit,
             HasFanControl = fanControl,
             FanCount = System.Numerics.BitOperations.PopCount((uint)fanMask),
@@ -740,6 +749,7 @@ public sealed partial class HardwareService : IDisposable
             HasGpuFan = (fanMask & 6) != 0,
             HasSystemFan = (fanMask & 8) != 0,
             HasFanTurbo = fanTurbo,
+            HasAntiDustFan = antiDustFan,
             HasTurboFanSwitch = hasTurboSwitch,
             HasFanOffsetControl = hasFanOffset,
             HasLegacyFanTable = hasLegacyFanTable,
@@ -753,6 +763,8 @@ public sealed partial class HardwareService : IDisposable
             HasTouchpadControl = touchpad,
             HasCameraControl = camera,
             HasAirplaneControl = airplane,
+            HasAirplaneHotkeyCheck = airplaneHotkeyCheck,
+            HasWirelessAdapter = hasWireless,
             HasKeyboardSettings = winFn,
             HasMicrophone = microphone,
             KeyboardBackend = backend,
