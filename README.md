@@ -95,9 +95,10 @@ interface details in the screenshots may predate the current release; the curren
 
 - **Dashboard** — CPU, GPU, mainboard, battery, memory and disk telemetry together with power modes, the default fan
   rule, Windows power mode, GPU switching, internal-display model and display modes, Fn and Win locks,
-  Caps/Num/Scroll status, and display and audio controls. Unsupported items are hidden automatically. VRAM clock can be
-  shown as the memory frequency or effective data rate. The tray menu and UI share the detected power modes.
-  The Dashboard warns when Control Center processes are still running or COC cannot verify the scan.
+  Caps/Num/Scroll status, and display and audio controls. Unsupported items are hidden automatically; when no
+  wireless adapter is present, the airplane hotkey and toggle are disabled. VRAM clock can be shown as the memory
+  frequency or effective data rate. The tray menu and UI share the detected power modes. The Dashboard warns when
+  Control Center processes are still running or COC cannot verify the scan.
 - **Responsive layout** — every page uses the same card layout. Cards keep their natural height, and wider or
   maximized windows gain extra columns instead of stretching single cards. The Dashboard stays compact at the default
   width and moves GPU switching into the upper row when maximized.
@@ -118,8 +119,9 @@ interface details in the screenshots may predate the current release; the curren
   are stored per fan and power mode. Classic four-point curves are global; only the two middle points are editable.
   Their duty range is 0–100%, but active control never requests less than 20%. On machines with manual control but
   no writable table, software curves run only with active control in Custom mode. An incomplete table is different:
-  COC keeps saved curves and blocks editing and active control until it can read the table. Fan offset, Turbo and
-  Noiseless depend on firmware support. If Max or MAX-Q cannot be confirmed, COC can request full duty via `0xC1`.
+  COC keeps saved curves and blocks editing and active control until it can read the table. Fan offset, Turbo,
+  Noiseless and one-shot dust cleaning depend on firmware support; dust cleaning runs for about 60 seconds and
+  restores the previous fan mode. If Max or MAX-Q cannot be confirmed, COC can request full duty via `0xC1`.
   Selecting a fan mode sends the request immediately. If a mode is shown only as saved, select it again to retry.
   Turning on active control or fan offset switches to **Custom**. The active control switch shows whether the
   scheduler is running. Where the firmware consistently returns a zero mode bitmap, active control can
@@ -139,7 +141,8 @@ interface details in the screenshots may predate the current release; the curren
   peak limit in watts are read-only. The GPU power-limit card shows the active current limit, the maximum
   writable limit and the default limit; the NVIDIA software request appears only when it differs from the current
   limit. It is hidden when the driver does not expose a software-writable power-limit interface or range.
-  Windows settings include HAGS, processor state range, EPP, maximum frequency and core parking where available.
+  Windows settings include HAGS, processor state range, EPP, maximum frequency, core parking and PCIe ASPM
+  where available.
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
   On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
   PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory

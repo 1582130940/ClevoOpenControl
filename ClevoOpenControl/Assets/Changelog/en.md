@@ -1,3 +1,8 @@
+## 0.0.7.2
+- Added one-shot fan dust cleaning on DCHU platforms with WMI 96 bit 7: Cooling runs it for about 60 seconds (or stops it early) and restores the previous fan mode.
+- Added PCIe ASPM power-plan control on supported platforms: Performance/Entertainment 1, Quiet/Power saving 2 (default 1), with Off (0) selectable.
+- Disabled the airplane hotkey and toggle when no wireless adapter is present; platforms with WMI 122 bit 6 also clear the firmware hotkey flag.
+
 ## 0.0.7.1
 - Added basic legacy EC platform support (CPU/GPU temperature, fan telemetry, and Auto/Max fan control) via signed PawnIO.
 - Legacy EC platforms expose only detected fan channels and hide unsupported curves, power modes, and GPU switching.

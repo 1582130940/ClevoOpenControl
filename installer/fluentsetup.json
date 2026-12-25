@@ -74,7 +74,7 @@
         "download": {
           "url": "https://aka.ms/dotnet/11.0/dotnet-runtime-win-x64.exe",
           "size": 0,
-          "signer": "Microsoft Corporation"
+          "signer": ".NET"
         },
         "arguments": [
           "/install",

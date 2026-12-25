@@ -44,7 +44,7 @@ Shared native payloads and observed roles:
 | CC30 dashboard | Performance/Entertainment/Power Saving/Quiet modes, Fn+3 cycling, quick power/fan/keyboard/Flexikey/GPU controls, 8 configurable app tiles, live CPU/GPU/battery/network monitor | DCHU `121/25` power payload (Turbo bit 6, DTT bit 7), `121/1` fan mode, `GetProductdll`, PowerShell/WMI sensors, GDI gamma ramp | Implemented: 4 power modes, fan rule, GPU switch, telemetry, blue-light filter, app launcher equivalent via Windows shortcuts; app tile editor not implemented |
 | CC30 system settings | Stop Charger, CPU Dynamic Boost for CPU, panel low refresh rate, Turbo fan, Noiseless mode, Auto/Manual fan, PgUp/PgDn enable, Fn lock F1–F12, Fn/Win swap, Win key disable | AppSettings page 4/8/9, `121/25`, `121/45`, `121/1`, `118`, `103` | Implemented: Fn lock/swap/Win lock, Turbo/Noiseless, fan modes, charge limits; panel low-refresh toggle replaced by documented Windows display-mode control; CPU Dynamic Boost toggle not implemented (no validated capability bit) |
 | CC30 system monitor | CPU/GPU frequencies, voltages, temperatures, fan RPM, battery, memory, disk, network throughput graphs | WMI/CIM, PDH counters, EC packages, PowerShell helpers | Implemented: live dashboard, trend charts, memory/disk/NPU/PCH telemetry and diagnostics |
-| Fan Speed Setting | 10-point curves for CPU/GPU1/GPU2/Case fans; Automatic/Noiseless/Maximum/MAX-Q/Silent/Custom modes; offset 0–100%; adaptive actions (Idle/Bursty/Semi-Active/Sustained); anti-dust manual and weekly scheduler; quiet-mode NVIDIA app-close prompt; battery threshold presets | `40/42` read / `41/43` write ten-point tables; `13/14` classic tables; `121/1` mode; `121/14` + page 4/7 offset; page 4/5 mode; package 55 + page 4/9 Noiseless; page 4/8 + `121/25` bit 6 Turbo; `121/34` anti-dust now; `121/40/41`, page 4/80/81, `118/1` scheduler | Implemented: per-slot ten-point curves, global classic four-point curves, table read-back, supported fan modes, offset, Noiseless/Turbo, interlocks, active control with hysteresis/trend prediction and JSON import/export. Not implemented: anti-dust, adaptive actions, weekly scheduler, quiet-mode GPU app prompt |
+| Fan Speed Setting | 10-point curves for CPU/GPU1/GPU2/Case fans; Automatic/Noiseless/Maximum/MAX-Q/Silent/Custom modes; offset 0–100%; adaptive actions (Idle/Bursty/Semi-Active/Sustained); anti-dust manual and weekly scheduler; quiet-mode NVIDIA app-close prompt; battery threshold presets | `40/42` read / `41/43` write ten-point tables; `13/14` classic tables; `121/1` mode; `121/14` + page 4/7 offset; page 4/5 mode; package 55 + page 4/9 Noiseless; page 4/8 + `121/25` bit 6 Turbo; `121/41` one-shot anti-dust start/stop (WMI 96 bit 7); `121/40`, page 4/80/81, `118/1` scheduler | Implemented: per-slot ten-point curves, global classic four-point curves, table read-back, supported fan modes, offset, Noiseless/Turbo, one-shot fan anti-dust, interlocks, active control with hysteresis/trend prediction and JSON import/export. Not implemented: adaptive actions, anti-dust weekly scheduler, quiet-mode GPU app prompt |
 | Battery Utility | Instant diagnostics, battery refresh (24 h+, AC required, cancels power timers), health states Healthy/Deteriorated/Needs replacing/Permanent Failure, cycle count, capacities, manufacture date, last refresh time | `battery.ini` thresholds (capacity/cycles/age), DCHU `121/28`, `121/29`, `118/7`, `118` `0x05000000`/`0x05000001`, AppSettings 493 flags, `powerlife.dll`, WMI battery classes | Implemented read-only health (values above 100% preserved), condition labels (Healthy/Deteriorated/Replace) from BatteryUtility capacity/cycle/age thresholds, cycle count, capacities, voltage, manufacture date and charge limits. Not implemented: battery refresh, diagnostic worker, permanent-failure classification, last-refresh timestamp |
 | LED Keyboard Setting | Whole/partial keyboard, Left/Mid/Right zones, effects Static/Breathe/Wave/Scan/Blink/Random/Ripple/Snake/Fade/Fn/Per-key, brightness 0–4, speed 1–3, sleep timer, palettes, per-key 120-LED matrix, light bar, logo LED | Legacy DCHU `103` packed packets; `121` LED effect/brightness; AppSettings keyboard slots; `perkey_api.dll` (`SetLEDStatus`, `GetLedData`); `LineLEDAPI.dll` (`SetLightBarData62`) | Implemented: white, legacy RGB, multi-zone and per-key keyboards, controller-specific effects, conditional sleep timer, palettes, presets, per-effect color memory, per-key row painting, light bar, off/restore, previews. Logo LED is not implemented |
 | Flexikey | Express Key/Text, Launch APP, Send Key, delay time, keyboard/mouse macro recording, profiles (max 12), import/export, Fn+Backspace toggle, FlexiAccess 2.0 QR/IP/port, headphone impedance (49/96/240/630 Ω), GPU switch, skin color | `HKFltrLib`, `HKKbdFltr.sys`, `HKMouFltr.sys`, `HKClipSvc`; `hp.dll`, `Audiodll.dll`; `GetProductdll` | Not implemented except GPU switch; macro filter driver and audio impedance need dedicated validation |
@@ -82,8 +82,8 @@ settings because the firmware block only persists static and scan palette slots.
 | Area | Observed layout / command | Use |
 |---|---|---|
 | Capability page 7 | Big-endian version `0x0000` (V0) or `0x0100` (V1); byte 17 low nibble = power-mode mask, high nibble = UI mode id; byte 16 bit 4 = Turbo fan; byte 18 bit 0 = MSHybrid switch; byte 19 bit 6 = NVIDIA PowerOff; byte 20 bit 0 = slow/Noiseless fan; bytes 20–21 additional SKU feature bits | Feature gating |
-| WMI flags | 16 bits: power mode, Flexikey, FlexiAccess, per-key KB, RGB KB, GPU OC, CPU OC, fan setting; 122 bit 15 FanLess, bits 20/23 OC/MSHybrid; 96 bit 7 anti-dust, bit 10 fan-offset disable, bit 12 DTT | Capability checks |
-| Fan | `121/1` fan mode; `121/14` offset; page 4/5 mode; page 4/7 offset; page 4/8 Turbo; page 4/9 Noiseless; page 4/70–73 per-power-mode fan slot; page 4/80–81 anti-dust state/schedule; `121/34` anti-dust now; `121/40/41` schedule; `118/1` time; package 55 Noiseless; curves `13`/`14` | Cooling controls |
+| WMI flags | 16 bits: power mode, Flexikey, FlexiAccess, per-key KB, RGB KB, GPU OC, CPU OC, fan setting; 122 bit 6 airplane hotkey check, bit 15 FanLess, bits 20/23 OC/MSHybrid; 96 bit 7 anti-dust, bit 9 ASPM, bit 10 fan-offset disable, bit 12 DTT | Capability checks |
+| Fan | `121/1` fan mode; `121/14` offset; page 4/5 mode; page 4/7 offset; page 4/8 Turbo; page 4/9 Noiseless; page 4/70–73 per-power-mode fan slot; page 4/80–81 anti-dust state/schedule; `121/41` anti-dust start (1) / stop (0), gated by WMI 96 bit 7; `121/40` scheduler; `118/1` time; package 55 Noiseless; curves `13`/`14` | Cooling controls |
 | Fan curve table | 10 levels: rising/falling temperatures at 22..31 and 32..41, falling RPM at 42..61, rising RPM at 62..81 (u16 BE), max RPM at 10..11, edit markers at 82..111; table header byte 0 = `128 + fan*16 + powerMode` | Curve read/write |
 | Power / CPU | `121/25` power mode with bit 6 Turbo and bit 7 DTT; AppSettings page 6 offsets 33/37/41 PL1/PL2/time, 49–92 CPU OC fields; page 1 offsets 1/16 mode; `121/45` panel refresh; `118` charge/battery commands | Power and CPU controls |
 | Power reporting | DCHU buffer 18: u32 LE `[8..12]` PL1 and `[12..16]` PL2 auto-scaled from uW/mW/W, u16 LE `[219..221]` PL1 time. No separate PL2 time. | Firmware report, not BIOS defaults, page 6 saved limits, a direct MSR read or measured power |
@@ -139,13 +139,12 @@ platforms. These packages are proprietary references and are not redistributed.
 
 ## Feature parity summary
 
-Implemented in COC: 4 power modes and firmware masks, fan modes/curves/offset/Turbo/Noiseless/active
-scheduler/curve hysteresis/JSON import-export, basic legacy `CLEVO_GET` power/fan/keyboard support,
-PL1/PL2/EPP/P-state/core-unpark/HAGS, GPU mode
-switch, NVIDIA board power limit, GPU management (per-app grouping/usage/close and guarded
-discrete-device restart), internal display resolution/refresh, battery charge modes/health/cycles/
-capacities/manufacture date, all keyboard backends and light bar, keyboard sleep timer, Fn keys,
-native Windows OSD, system monitor and trends, blue-light filter, diagnostics export.
+Implemented in COC: 4 power modes and firmware masks, fan modes/curves/offset/Turbo/Noiseless/one-shot anti-dust,
+active scheduler/curve hysteresis/JSON import-export, basic legacy `CLEVO_GET` power/fan/keyboard support,
+PL1/PL2/EPP/P-state/core-unpark/HAGS/PCIe ASPM, GPU mode switch, NVIDIA board power limit, GPU management
+(per-app grouping/usage/close and guarded discrete-device restart), internal display resolution/refresh,
+battery charge modes/health/cycles/capacities/manufacture date, all keyboard backends and light bar, keyboard
+sleep timer, Fn keys, native Windows OSD, system monitor and trends, blue-light filter, diagnostics export.
 
 Not implemented from CC 7.102:
 
@@ -153,7 +152,7 @@ Not implemented from CC 7.102:
 - Flexikey macro recording/injection, FlexiAccess, headphone impedance and custom key profiles.
 - Energy Save weekday schedules and automatic power-plan switching.
 - Battery refresh cycle, permanent-failure classification and last-refresh timestamp.
-- Fan anti-dust, adaptive fan actions, weekly scheduler and quiet-mode GPU-close prompt.
+- Adaptive fan actions, anti-dust weekly scheduler and quiet-mode GPU-close prompt.
 - Logo LED and CC branding/OSD skin assets.
 - Hardware panel-refresh command `121/45` and CPU Dynamic Boost toggle; display mode is instead
   controlled through documented Windows display APIs.
