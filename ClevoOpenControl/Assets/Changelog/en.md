@@ -1,21 +1,25 @@
+## 0.0.7.6
+- Flattened keyboard and light-bar previews with a compact light-bar height and smooth lighting animations.
+- Added subtle Fluent transitions respecting Windows animation settings, softened the light theme palette, and unified disabled color picker styling.
+- Generalized the Dashboard GPU activity panel for integrated, discrete, and hybrid GPUs, filtered implausible GPU power spikes, and polished title-bar and sidebar alignment.
+
 ## 0.0.7.5
 - Fixed changelog window wrapping and moved VRAM usage below VRAM clock on the Dashboard.
 - Kept GPU fans at full duty when software curves are active and discrete GPU temperature is unreadable.
 - Completed per-key Fn highlight and added Fn touchpad, backlight, camera, fan, airplane, and display key events with legacy BIOS keyboard fallback.
 
 ## 0.0.7.4
-- Unified capability-gated controls behind an `IFeature<T>` contract with constructor-injected services, and switched parsing regular expressions to source-generated implementations.
-- Added caller member and line information to diagnostic log entries; Fn hotkey listening now starts with its first subscriber and stops with the last one.
+- Unified hardware-gated controls behind `IFeature<T>` with constructor-injected services and source-generated regular expressions.
+- Added caller member/line logging; Fn hotkey listening now starts and stops with its subscribers.
 
 ## 0.0.7.3
-- Bundled the .NET 11 runtime as self-contained application files, removing the separate runtime download and prerequisite check.
-- Setup supports `/quiet` and `/silent` for unattended installation; bundled PawnIO and driver steps and the setup helper already run without UI.
-- Changed Chinese language codes to script tags (`zh-Hans` / `zh-Hant`); existing `zh-CN` / `zh-TW` settings are migrated automatically and old `--lang` values are still accepted.
+- Bundled the .NET 11 runtime as self-contained files; setup supports `/quiet` and `/silent` without a separate .NET install.
+- Changed Chinese language codes to `zh-Hans` / `zh-Hant` with settings migration and legacy `--lang` compatibility.
 
 ## 0.0.7.2
-- Added one-shot fan dust cleaning on DCHU platforms with WMI 96 bit 7: Cooling runs it for about 60 seconds (or stops it early) and restores the previous fan mode.
-- Added PCIe ASPM power-plan control on supported platforms: Performance/Entertainment 1, Quiet/Power saving 2 (default 1), with Off (0) selectable.
-- Disabled the airplane hotkey and toggle when no wireless adapter is present; platforms with WMI 122 bit 6 also clear the firmware hotkey flag.
+- Added one-shot fan dust cleaning (about 60 seconds, stoppable) that restores the previous fan mode.
+- Added PCIe ASPM power-plan control: Performance/Entertainment 1, Quiet/Power saving 2, with Off selectable.
+- Disabled the airplane hotkey when no wireless adapter is present and cleared the firmware hotkey flag where supported.
 
 ## 0.0.7.1
 - Added basic legacy EC platform support (CPU/GPU temperature, fan telemetry, and Auto/Max fan control) via signed PawnIO.

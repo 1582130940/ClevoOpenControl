@@ -655,6 +655,7 @@
   "Setup.ProcessTimeout": "Process timed out",
   "Setup.NotInstalled": "Not installed",
   "Gpu.Activity.Title": "Discrete GPU",
+  "Gpu.Activity.ManageTitle": "App management",
   "Gpu.Activity.Manage": "Manage",
   "Gpu.Activity.Active": "Active",
   "Gpu.Activity.Idle": "Idle",
