@@ -102,9 +102,9 @@ interface details in the screenshots may predate the current release; the curren
 - **Responsive layout** — every page uses the same card layout. Cards keep their natural height, and wider or
   maximized windows gain extra columns instead of stretching single cards. The Dashboard stays compact at the default
   width and moves GPU switching into the upper row when maximized.
-- **Temperature** — CPU package temperature plus per-core readings and PCH temperature on Intel CPUs, GPU core and
-  memory temperatures, memory module temperatures on Intel SMBus systems, and disk temperatures; unsupported cards
-  and sensors are hidden and unreadable sensors show N/A. Core columns adjust to the card width and the package value
+- **Temperature** — CPU package, max-core and readable per-core temperatures plus PCH temperature, GPU core, hotspot
+  and VRAM temperatures when reported, memory module temperatures on Intel SMBus systems, and one or two NVMe
+  temperatures; unavailable cards and GPU rows are hidden. Core columns adjust to the card width and the package value
   aligns with the value column. The PCH card shows the board model as reported by firmware, including nonempty OEM placeholders.
   The trend chart switches between 15 minutes, 1 hour and 3 hours.
 - **GPU activity** — the GPU switch card shows GPU activity in every graphics mode and opens a GPU management
@@ -133,7 +133,8 @@ interface details in the screenshots may predate the current release; the curren
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
   fan table or start active control. Review the curves before applying them.
-- **Performance** — live power appears above **Current power limits**. Compare three sources: DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
+- **Performance** — live power appears above **Current power limits** with available CPU package, IA, GT and DRAM
+  domains, GPU and 12VHPWR readings, four tiles per row; the total uses CPU package + GPU. Compare three sources: DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
   Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
   1–330 W with PL1 ≤ PL2. Enter a supported PL1 time in seconds (for example, `96`) or leave it blank to keep
@@ -145,11 +146,12 @@ interface details in the screenshots may predate the current release; the curren
   where available.
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
   On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
-  PawnIO `IntelMSR` module; PCH temperature uses `IntelPCHThermal` with `IntelOOBMSM` PMT as fallback; DDR5 memory
-  temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
+  PawnIO `IntelMSR` module, including RAPL package/IA/GT/DRAM energy counters; PCH temperature uses `IntelPCHThermal`
+  with `IntelOOBMSM` PMT as fallback; DDR5 memory temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
   module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are
   performed. Other CPUs and unavailable AMD sensors fall back to ACPI thermal zones or the EC telemetry package and
-  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART. GPU telemetry reads the NVIDIA driver's
+  unsupported readings stay hidden. Disk temperature prefers native NVMe SMART, including its second sensor when
+  reported. GPU telemetry reads the NVIDIA driver's
   `nvml.dll` directly and falls back to `nvidia-smi` with older-driver field fallbacks, and all vendors fall back to
   Windows GPU counters filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
   fields such as VRAM temperature that these interfaces do not report. NPU usage is read from the Windows neural GPU Engine
@@ -189,8 +191,9 @@ interface details in the screenshots may predate the current release; the curren
   confirms only that FlexiCharger is back off, the original thresholds remain unverified. Refresh to check them.
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
-- **System information** — click the model badge in the title bar for BIOS, EC, serial number, UUID, mainboard and
-  ACPI bridge information; the Windows edition is shown in the selected interface language.
+- **System information** — click the model badge in the title bar for BIOS, EC/ME firmware, serial number, UUID,
+  mainboard and ACPI bridge information; click the internal-display model pill for EDID details such as model, size,
+  manufacture date, resolution, pixel density, gamma, DPMS and input. The Windows edition follows the interface language.
 - **Settings** — choose one of three languages, a theme, the sampling interval, VRAM clock display and OSD options.
   Configure startup, minimize to tray on close, the tray status tooltip and the auto-start task. Control Center shielding,
   settings import and cleanup are separate actions. The driver and dependency card shows component status;

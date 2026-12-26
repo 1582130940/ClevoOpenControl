@@ -1,3 +1,8 @@
+## 0.0.7.7
+- Clicking the display model pill now shows EDID details (panel ID, size, resolution, pixel density, gamma, and input).
+- Expanded temperature and power telemetry with per-core CPU temps, GPU hotspot/VRAM, dual NVMe sensors, Intel ME firmware info, and multi-domain live power tiles.
+- Matched light-bar preview spacing and corner radius to the keyboard preview, and greyed out disabled color pickers immediately.
+
 ## 0.0.7.6
 - Flattened keyboard and light-bar previews with a compact light-bar height and smooth lighting animations.
 - Added subtle Fluent transitions respecting Windows animation settings, softened the light theme palette, and unified disabled color picker styling.
