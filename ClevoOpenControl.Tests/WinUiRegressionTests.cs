@@ -529,7 +529,8 @@ internal static class WinUiRegressionTests
         Check(cooling.Contains("x:Name=\"AntiDustCard\"", StringComparison.Ordinal) &&
               cooling.Contains("x:Name=\"AntiDustToggle\"", StringComparison.Ordinal) &&
               coolingCode.Contains("HasAntiDustFan", StringComparison.Ordinal) &&
-              coolingCode.Contains("hw.StartAntiDust()", StringComparison.Ordinal),
+              coolingCode.Contains("Features.AntiDust", StringComparison.Ordinal) &&
+              coolingCode.Contains("feature.SetState(", StringComparison.Ordinal),
             "Fan dust cleaning must be gated on the WMI 96 bit 7 capability.");
         string fanModels = Read("ClevoOpenControl.Views", "Models", "FanModels.cs");
         Check(fanModels.Contains("HasLegacyClevoEc", StringComparison.Ordinal) &&
@@ -663,13 +664,15 @@ internal static class WinUiRegressionTests
         Check(powerXaml.Contains("x:Name=\"AspmCombo\"", StringComparison.Ordinal) &&
               powerXaml.Contains("x:Name=\"AspmRow\"", StringComparison.Ordinal) &&
               powerCode.Contains("HasPcieAspmControl", StringComparison.Ordinal) &&
-              powerCode.Contains("ApplyPcieAspm(", StringComparison.Ordinal),
+              powerCode.Contains("Features.PcieAspm", StringComparison.Ordinal) &&
+              powerCode.Contains("feature.SetState(", StringComparison.Ordinal),
             "PCIe ASPM must be gated on the firmware capability and write through the active power plan.");
         string appSource = Read("ClevoOpenControl", "App.xaml.cs");
         string dashboardCode = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
         Check(appSource.Contains("ApplyAirplaneHotkeySetting", StringComparison.Ordinal) &&
               appSource.Contains("AirplaneHotkeyDisabled", StringComparison.Ordinal) &&
               dashboardCode.Contains("ShowAirplaneControl", StringComparison.Ordinal) &&
+              dashboardCode.Contains("Features.AirplaneMode", StringComparison.Ordinal) &&
               dashboardCode.Contains("Controls.Airplane.NoWireless", StringComparison.Ordinal) &&
               dashboardCode.Contains("IsEnabled = enabled", StringComparison.Ordinal),
             "Airplane hotkey handling and the disabled UI toggle must cover platforms without WMI 122 bit 6.");

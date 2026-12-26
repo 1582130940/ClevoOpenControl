@@ -11,8 +11,35 @@ namespace ClevoOpenControl.Services.Hardware;
 /// sample from the platform's PMT aggregator (Arrow Lake layout plus discovery from installed
 /// Intel PMT provider XML definitions).
 /// </summary>
-public sealed class PawnIoPmtPchTemperature : IDisposable
+public sealed partial class PawnIoPmtPchTemperature : IDisposable
 {
+    [GeneratedRegex(@"<TELEM:uniqueid>\s*(0x[0-9A-Fa-f]+)\s*</TELEM:uniqueid>")]
+    private static partial Regex UniqueIdRegex();
+
+    [GeneratedRegex(@"<TELEM:SampleGroup\b.*?</TELEM:SampleGroup>", RegexOptions.Singleline)]
+    private static partial Regex SampleGroupRegex();
+
+    [GeneratedRegex(@"<TELC:description>\s*Groupname\s+(0x[0-9A-Fa-f]+)\s*</TELC:description>")]
+    private static partial Regex GroupDescriptionRegex();
+
+    [GeneratedRegex(@"<TELC:sample\b([^>]*)>(.*?)</TELC:sample>", RegexOptions.Singleline)]
+    private static partial Regex SampleRegex();
+
+    [GeneratedRegex(@"name=""([^""]*)""")]
+    private static partial Regex NameAttributeRegex();
+
+    [GeneratedRegex(@"datatypeIDREF=""([^""]*)""")]
+    private static partial Regex DataTypeAttributeRegex();
+
+    [GeneratedRegex(@"<TELC:size>\s*(\d+)\s*</TELC:size>")]
+    private static partial Regex SizeRegex();
+
+    [GeneratedRegex(@"<TELC:lsb>\s*(\d+)\s*</TELC:lsb>")]
+    private static partial Regex LsbRegex();
+
+    [GeneratedRegex(@"<TELC:msb>\s*(\d+)\s*</TELC:msb>")]
+    private static partial Regex MsbRegex();
+
     private const int KnownArrowLakeHeaderOffset = 0x6340;
     private const int KnownArrowLakePchOffset = 0x6380;
     private static readonly HashSet<uint> KnownArrowLakeAggregatorIds =
@@ -173,16 +200,16 @@ public sealed class PawnIoPmtPchTemperature : IDisposable
     private static IEnumerable<PmtDescriptor> ParseDescriptors(string text)
     {
         var result = new List<PmtDescriptor>();
-        var idMatch = Regex.Match(text, @"<TELEM:uniqueid>\s*(0x[0-9A-Fa-f]+)\s*</TELEM:uniqueid>");
+        var idMatch = UniqueIdRegex().Match(text);
         if (!idMatch.Success) return result;
         uint aggregatorId = uint.Parse(idMatch.Groups[1].Value[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
         int headerOffset = -1;
         int pchOffset = -1;
-        foreach (Match groupMatch in Regex.Matches(text, @"<TELEM:SampleGroup\b.*?</TELEM:SampleGroup>", RegexOptions.Singleline))
+        foreach (Match groupMatch in SampleGroupRegex().Matches(text))
         {
             string group = groupMatch.Value;
-            var descMatch = Regex.Match(group, @"<TELC:description>\s*Groupname\s+(0x[0-9A-Fa-f]+)\s*</TELC:description>");
+            var descMatch = GroupDescriptionRegex().Match(group);
             if (!descMatch.Success) continue;
             int groupOffset = int.Parse(descMatch.Groups[1].Value[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
@@ -191,18 +218,18 @@ public sealed class PawnIoPmtPchTemperature : IDisposable
                 group.Contains("name=\"Sourceid\"", StringComparison.Ordinal))
                 headerOffset = groupOffset;
 
-            foreach (Match sample in Regex.Matches(group, @"<TELC:sample\b([^>]*)>(.*?)</TELC:sample>", RegexOptions.Singleline))
+            foreach (Match sample in SampleRegex().Matches(group))
             {
                 string attrs = sample.Groups[1].Value;
-                var nameMatch = Regex.Match(attrs, @"name=""([^""]*)""");
-                var typeMatch = Regex.Match(attrs, @"datatypeIDREF=""([^""]*)""");
+                var nameMatch = NameAttributeRegex().Match(attrs);
+                var typeMatch = DataTypeAttributeRegex().Match(attrs);
                 if (!nameMatch.Success || !string.Equals(nameMatch.Groups[1].Value, "PchTemp", StringComparison.OrdinalIgnoreCase)) continue;
                 if (typeMatch.Success && typeMatch.Groups[1].Value.IndexOf("temperature", StringComparison.OrdinalIgnoreCase) < 0) continue;
 
                 string body = sample.Groups[2].Value;
-                var sizeMatch = Regex.Match(body, @"<TELC:size>\s*(\d+)\s*</TELC:size>");
-                var lsbMatch = Regex.Match(body, @"<TELC:lsb>\s*(\d+)\s*</TELC:lsb>");
-                var msbMatch = Regex.Match(body, @"<TELC:msb>\s*(\d+)\s*</TELC:msb>");
+                var sizeMatch = SizeRegex().Match(body);
+                var lsbMatch = LsbRegex().Match(body);
+                var msbMatch = MsbRegex().Match(body);
                 if (!sizeMatch.Success || !lsbMatch.Success || !msbMatch.Success) continue;
                 if (!int.TryParse(sizeMatch.Groups[1].Value, out int size) || size != 8) continue;
                 if (!int.TryParse(lsbMatch.Groups[1].Value, out int lsb) || lsb % 8 != 0) continue;

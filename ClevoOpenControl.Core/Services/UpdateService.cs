@@ -27,8 +27,20 @@ public sealed class UpdateCheckResult
 /// The public releases Atom feed and latest-release redirect are used first; the GitHub REST API
 /// is used as a fallback over plain HttpClient to avoid shipping a large API client dependency.
 /// </summary>
-public sealed class UpdateService
+public sealed partial class UpdateService
 {
+    [GeneratedRegex("<br\\s*/?>|</p>|</li>|</h\\d>", RegexOptions.IgnoreCase)]
+    private static partial Regex BlockBreakRegex();
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"[ \t]+\n")]
+    private static partial Regex TrailingSpaceRegex();
+
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex BlankLinesRegex();
+
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
     private static readonly HttpClient Http = CreateClient(autoRedirect: true);
     private static readonly HttpClient NoRedirectHttp = CreateClient(autoRedirect: false);
@@ -263,11 +275,11 @@ public sealed class UpdateService
     {
         if (string.IsNullOrWhiteSpace(html)) return string.Empty;
         if (html.Length > 512 * 1024) html = html[..(512 * 1024)];
-        string text = Regex.Replace(html, "<br\\s*/?>|</p>|</li>|</h\\d>", "\n", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, "<[^>]+>", string.Empty);
+        string text = BlockBreakRegex().Replace(html, "\n");
+        text = TagRegex().Replace(text, string.Empty);
         text = WebUtility.HtmlDecode(text);
-        text = Regex.Replace(text, @"[ \t]+\n", "\n");
-        text = Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
+        text = TrailingSpaceRegex().Replace(text, "\n");
+        text = BlankLinesRegex().Replace(text, "\n\n").Trim();
         return text.Length > 200_000 ? text[..200_000] : text;
     }
 

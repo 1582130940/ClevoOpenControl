@@ -21,7 +21,7 @@ public sealed class FnHotkeyEventArgs : EventArgs
 /// upper bits are data (arithmetic shift). BIOS event delivery is enabled through DCHU 0x46
 /// at startup, after reconnect and after resume. No PowerShell, WMI subscription or log writes.
 /// </summary>
-public sealed partial class FnHotkeyService : IDisposable
+public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
 {
     private const string LogName = "OutLog";
     private const string SourceName = "PowerBIOSServer_Out";
@@ -32,9 +32,15 @@ public sealed partial class FnHotkeyService : IDisposable
     private CancellationTokenSource? _cts;
     private Thread? _thread;
     private bool _disposed;
-    private bool _restart;
 
-    public event EventHandler<FnHotkeyEventArgs>? HotkeyReceived;
+    public FnHotkeyService(Func<bool>? canStart = null) : base(canStart) { }
+
+    public event EventHandler<FnHotkeyEventArgs>? HotkeyReceived
+    {
+        add => AddSubscriber(value);
+        remove => RemoveSubscriber(value);
+    }
+
     public bool IsRunning { get; private set; }
     public string StatusText { get; private set; } = string.Empty;
 
@@ -48,7 +54,7 @@ public sealed partial class FnHotkeyService : IDisposable
         catch { return false; }
     }
 
-    public bool Start()
+    private bool StartThread()
     {
         lock (_gate)
         {
@@ -61,28 +67,30 @@ public sealed partial class FnHotkeyService : IDisposable
         }
     }
 
-    public void Restart()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            if (_thread is null) { Start(); return; }
-            _restart = true;
-            _cts!.Cancel();
-        }
-    }
-
-    public void Stop()
+    private void StopThread()
     {
         Thread? thread;
         lock (_gate)
         {
-            _restart = false;
             _cts?.Cancel();
             thread = _thread;
         }
         if (thread != Thread.CurrentThread) thread?.Join(1500);
     }
+
+    protected override bool StartCore()
+    {
+        try { return StartThread(); }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Fn hotkey listener start failed", ex);
+            return false;
+        }
+    }
+
+    protected override void StopCore() => StopThread();
+
+    protected override void DisposeCore() => _disposed = true;
 
     private void Run(CancellationTokenSource cts)
     {
@@ -144,7 +152,6 @@ public sealed partial class FnHotkeyService : IDisposable
                 _thread = null;
                 _cts = null;
                 cts.Dispose();
-                if (_restart && !_disposed) { _restart = false; Start(); }
             }
         }
     }
@@ -234,7 +241,7 @@ public sealed partial class FnHotkeyService : IDisposable
     private void Raise(int code, int data, int raw)
     {
         var args = new FnHotkeyEventArgs { Code = code, Data = data, Raw = raw };
-        try { HotkeyReceived?.Invoke(this, args); }
+        try { RaiseEvent(args); }
         catch (Exception ex) { AppEnvironment.Log($"Fn hotkey handler failed (code {code})", ex); }
     }
 
@@ -272,15 +279,7 @@ public sealed partial class FnHotkeyService : IDisposable
         return true;
     }
 
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-        }
-        Stop();
-    }
+    // Dispose is inherited from AutoListener; the base stops the backend before DisposeCore runs.
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool NotifyChangeEventLog(IntPtr log, Microsoft.Win32.SafeHandles.SafeWaitHandle changed);

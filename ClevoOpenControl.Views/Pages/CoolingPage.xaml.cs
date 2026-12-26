@@ -562,13 +562,14 @@ public partial class CoolingPage : UserControl
         if (_loading || _syncingToggles) return;
         bool start = AntiDustToggle.IsOn;
         var hw = AppServices.Hardware;
+        var feature = AppServices.Features.AntiDust;
         bool ok = await ChangeAsync(() =>
         {
-            if (!start) return hw.StopAntiDust();
+            if (!start) return feature.SetState(false).Success;
             if (AppServices.FanController?.IsActive == true && !AppServices.FanController.TryDeactivate())
                 return false;
             if (hw.TryReadTurboFan(out bool turbo) && turbo && !hw.SetTurboFan(false)) return false;
-            return hw.StartAntiDust();
+            return feature.SetState(true).Success;
         }, failure: () => AppServices.Loc["Fan.AntiDust.Failed"]);
         if (ok) AppServices.Osd.Show(AppServices.Loc["Fan.AntiDust"], AppServices.Loc[start ? "Osd.On" : "Osd.Off"],
             OsdGlyphs.FanMode, disabled: !start);

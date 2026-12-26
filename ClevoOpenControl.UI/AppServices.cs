@@ -10,6 +10,7 @@ public static class AppServices
     public static LocalizationService Loc => LocalizationService.Instance;
     public static SettingsService Settings { get; } = new();
     public static HardwareService Hardware { get; } = new(Settings);
+    public static HardwareFeatures Features { get; } = new(Hardware, Settings);
     private static TelemetryService? _telemetry;
     public static TrendHistoryService Trends { get; } = new();
     public static TelemetryService Telemetry
@@ -23,7 +24,10 @@ public static class AppServices
     }
     public static FanController FanController { get; set; } = null!;
     public static OsdService Osd { get; set; } = null!;
-    public static FnHotkeyService FnHotkeys { get; } = new();
+    public static FnHotkeyService FnHotkeys { get; } = new(() =>
+        !AppEnvironment.IsSafeMode &&
+        Hardware.Capabilities is { IsClevoPlatform: true, AcpiQueryFailed: false } caps &&
+        (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc));
     public static CcCompatibilityService CcCompatibility { get; } = new();
     public static CcCleanupService CcCleanup { get; } = new();
     public static CcShieldGuard CcGuard { get; } = new(CcCleanup, Settings);

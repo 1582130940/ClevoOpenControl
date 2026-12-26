@@ -15,10 +15,12 @@ internal sealed record PublishedDriver(DriverFamily Family, string PublishedName
     string StorePath, string Signer);
 
 // No localized pnputil text, friendly names or file-name prefixes authorize removal.
-internal static class DriverRetention
+internal static partial class DriverRetention
 {
-    internal static bool PublishedName(string? name) => name is not null &&
-        Regex.IsMatch(name, @"\Aoem[0-9]{1,10}\.inf\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"\Aoem[0-9]{1,10}\.inf\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PublishedNameRegex();
+
+    internal static bool PublishedName(string? name) => name is not null && PublishedNameRegex().IsMatch(name);
 
     // Only the known, single-device OEM packages. Unknown, multi-device or ambiguous
     // variants can still be used by Windows, but are not automatic cleanup candidates.

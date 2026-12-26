@@ -11,14 +11,17 @@ internal readonly record struct BridgeBinding(bool Present, bool Known, Version?
     internal bool Bound => Present && Known && Version is not null && !string.IsNullOrWhiteSpace(InfName);
 }
 
-internal static class DriverPolicy
+internal static partial class DriverPolicy
 {
+    [GeneratedRegex(@"(?im)^[ \t]*DriverVer\s*=\s*\d{1,2}/\d{1,2}/\d{4}\s*,\s*([0-9.]+)[ \t]*(?:;|\r?$)")]
+    private static partial Regex InfVersionRegex();
+
     internal static bool DeclaresDevice(string text, string id) => text.Split('\n').Any(line =>
         line.Split(';', 2)[0].Split(',').Skip(1).Any(field => field.Trim().Equals(id, StringComparison.OrdinalIgnoreCase)));
 
     internal static Version? InfVersion(string text)
     {
-        var match = Regex.Match(text, @"(?im)^[ \t]*DriverVer\s*=\s*\d{1,2}/\d{1,2}/\d{4}\s*,\s*([0-9.]+)[ \t]*(?:;|\r?$)");
+        var match = InfVersionRegex().Match(text);
         return match.Success && Version.TryParse(match.Groups[1].Value, out var version) ? version : null;
     }
 

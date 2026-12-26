@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -161,7 +162,8 @@ public static class AppEnvironment
     /// confirms them. Duplicate messages are suppressed for five minutes so polling failures do
     /// not flood the file.
     /// </summary>
-    public static void Log(string message, Exception? ex = null)
+    public static void Log(string message, Exception? ex = null,
+        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0)
     {
         try
         {
@@ -192,13 +194,13 @@ public static class AppEnvironment
                     if (RecentLogKeys.Count >= 512) RecentLogKeys.Clear();
                 }
                 RecentLogKeys[key] = now;
-                var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {key}";
-                if (ex is not null) line += Environment.NewLine + ex;
+                var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{member ?? "?"}:{line}] {key}";
+                if (ex is not null) text += Environment.NewLine + ex;
                 if (IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
                 if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
                 var path = Path.Combine(LogDir, "app.log");
                 if (IsReparsePoint(path)) return;
-                if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(line) + 2 > MaxLogBytes)
+                if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(text) + 2 > MaxLogBytes)
                 {
                     var backup = path + ".1";
                     try
@@ -209,7 +211,7 @@ public static class AppEnvironment
                     }
                     catch { try { if (!IsReparsePoint(path)) File.WriteAllText(path, string.Empty); } catch { } }
                 }
-                File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
+                File.AppendAllText(path, text + Environment.NewLine, Encoding.UTF8);
                 // Keep at most MaxLogBackups rotated files.
                 for (int i = MaxLogBackups + 1; i <= MaxLogBackups + 4; i++)
                 {
@@ -222,7 +224,8 @@ public static class AppEnvironment
     }
 
     /// <summary>Logs a diagnostic once per process; used for repeated unhandled hotkey events.</summary>
-    public static void LogOnce(string key, string message, Exception? ex = null)
+    public static void LogOnce(string key, string message, Exception? ex = null,
+        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0)
     {
         lock (LogOnceGate)
         {
@@ -230,7 +233,7 @@ public static class AppEnvironment
             if (LoggedOnceKeys.Count >= 1024) return;
             if (!LoggedOnceKeys.Add(key)) return;
         }
-        Log(message, ex);
+        Log(message, ex, member, line);
     }
 
     private static bool DetectInstalledCopy()

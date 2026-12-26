@@ -801,18 +801,12 @@ public partial class PowerPage : UserControl
     private async void AspmCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_aspmInitializing || _writing || _policiesBusy || AspmCombo.SelectedItem is not AspmOption option) return;
+        var feature = AppServices.Features.PcieAspm;
         var previous = AppServices.Settings.Current.PcieAspm;
         if (option.Preference == previous) return;
-        if (!AppServices.Settings.Update(s => s.PcieAspm = option.Preference))
-        {
-            SelectAspm(previous);
-            ShowPreferenceWarning(AspmTitle.Text);
-            return;
-        }
-        var result = await WriteAsync(() => AppServices.Hardware.ApplyPcieAspm(option.Preference), AspmTitle.Text);
+        var result = await WriteAsync(() => feature.SetState(option.Preference), AspmTitle.Text);
         if (result is null) return;
-        if (!result.Value.Success && AppServices.Settings.Update(s => s.PcieAspm = previous))
-            SelectAspm(previous);
+        if (!result.Value.Success) SelectAspm(AppServices.Settings.Current.PcieAspm);
         await RefreshPoliciesAsync([]);
     }
 

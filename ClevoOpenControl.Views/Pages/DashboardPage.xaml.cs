@@ -1301,7 +1301,7 @@ public partial class DashboardPage : UserControl
         if (cap.ShowAirplaneControl)
             // Airplane mode feedback is provided by the Windows system OSD, matching the F11 hotkey.
             AddToggleRow(SystemTogglePanel, loc["Controls.Airplane"], airplane ?? false,
-                v => AppServices.Hardware.SetAirplaneMode(v),
+                v => AppServices.Features.AirplaneMode.SetState(v).Success,
                 enabled: cap.HasWirelessAdapter, disabledText: loc["Controls.Airplane.NoWireless"]);
         if (cap.HasKeyboardSettings)
         {

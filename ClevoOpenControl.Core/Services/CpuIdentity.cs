@@ -9,8 +9,11 @@ namespace ClevoOpenControl.Services;
 /// Detects CPU vendor and family/model, used to gate Intel-only sensors and to select the
 /// matching PawnIO module (IntelMSR on Intel, AMDFamily17 on AMD family 17h-1Ah).
 /// </summary>
-public static class CpuIdentity
+public static partial class CpuIdentity
 {
+    [GeneratedRegex(@"Family\s+(\d+)\s+Model\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FamilyModelRegex();
+
     private static readonly Lazy<CpuVendor> VendorLazy = new(DetectVendor, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<string> NameLazy = new(DetectName, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<(int Family, int Model)> FamilyModelLazy = new(DetectFamilyModel, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -36,8 +39,7 @@ public static class CpuIdentity
             foreach (ManagementObject obj in WmiQuery.Objects(searcher))
             {
                 string description = obj["Description"]?.ToString() ?? string.Empty;
-                var match = Regex.Match(description, @"Family\s+(\d+)\s+Model\s+(\d+)",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var match = FamilyModelRegex().Match(description);
                 if (match.Success &&
                     int.TryParse(match.Groups[1].Value, out int family) &&
                     int.TryParse(match.Groups[2].Value, out int model))

@@ -33,7 +33,6 @@ public partial class App : Application
     private bool _suspended;
     private PowerMode? _acceptedBeforeSuspend;
     private bool _keepFanOnExit;
-    private bool _fnSupported;
     private bool _forceShow;
     private DateTime _lastModeCycleUtc = DateTime.MinValue;
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
@@ -254,7 +253,6 @@ public partial class App : Application
             bool supportedHardware = caps.IsClevoPlatform &&
                 (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc) &&
                 hardwareReport.AcpiComplete;
-            _fnSupported = supportedHardware;
             if (supportedHardware && !settings.CcConfigImported && !hardwareReport.HadPreviousSnapshot)
             {
                 try
@@ -400,15 +398,10 @@ public partial class App : Application
             AppServices.UpdateScheduler.Start();
 
         // FnHotkeyService observes Clevo Fn hotkeys through the ACPI event device, with an
-        // OutLog Arg001 fallback. Handle the software-driven actions (mode cycle, airplane,
-        // touchpad, Fn lock, keyboard backlight) and keep the dashboard in sync; brightness and
-        // volume keys are handled by Windows itself.
+        // OutLog Arg001 fallback, and starts/stops with its first/last subscriber. Handle the
+        // software-driven actions (mode cycle, airplane, touchpad, Fn lock, keyboard backlight)
+        // and keep the dashboard in sync; brightness and volume keys are handled by Windows.
         AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
-        if (_fnSupported)
-        {
-            try { AppServices.FnHotkeys.Start(); }
-            catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener start failed", ex); }
-        }
 
         // First launch after installation, or the first manual launch after an update, always
         // shows the main window even if the saved startup preference is "minimize to tray".
@@ -977,11 +970,8 @@ public partial class App : Application
                 lock (_suspendStateGate)
                 {
                     if (_exitRequested || generation != _powerGeneration) return;
-                    if (_fnSupported)
-                    {
-                        try { AppServices.FnHotkeys.Restart(); }
-                        catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
-                    }
+                    try { AppServices.FnHotkeys.Restart(); }
+                    catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
                     try { RestoreStateAfterResume(savedPower, accepted, savedFan, controllerWasActive); }
                     catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
                     UiThread.Post(() =>

@@ -1,0 +1,13 @@
+namespace ClevoOpenControl.Services.Hardware;
+
+/// <summary>
+/// Uniform contract for one capability-gated hardware feature: whether it is supported,
+/// which states the firmware exposes and how to read or change the current state.
+/// </summary>
+public interface IFeature<TState> where TState : struct
+{
+    bool IsSupported { get; }
+    IReadOnlyList<TState> GetAllStates();
+    bool TryGetState(out TState state);
+    PowerWriteResult SetState(TState state);
+}
