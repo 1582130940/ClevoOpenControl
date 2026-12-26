@@ -39,6 +39,17 @@ internal static class DialogPlacementTests
         Check(capped == (2008, 760), "Respect the dialog's own maximum after a monitor change");
         Check(DialogGeometry.Center(other, null, new Rectangle(0, 0, 750, 500)) == (2825, 494),
             "Do not scale the virtual desktop origin or the measured window twice");
+
+        // Exact pixel fit: frame pixels are added after the client height is ceiled to the
+        // next physical pixel, with no fixed slack; min/max bounds apply to the outer window.
+        Check(DialogGeometry.FitHeightPixels(291.4, 3, 240, 541, 1.5) == 441,
+            "Ceil only the client height to a physical pixel and add the measured frame pixels");
+        Check(DialogGeometry.FitHeightPixels(292.33, 0, 240, 541, 1.5) == 439,
+            "A fractional client height must round up to the pixel that contains it");
+        Check(DialogGeometry.FitHeightPixels(800, 3, 240, 541, 1.5) == 811,
+            "Long dialogs clamp to the maximum outer height in pixels");
+        Check(DialogGeometry.FitHeightPixels(100, 3, 240, 541, 1.25) == 300,
+            "Short dialogs respect the minimum outer height in pixels");
     }
 
     private static void Check(bool condition, string message)
