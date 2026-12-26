@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using ClevoOpenControl.Services.Hardware;
+
 namespace ClevoOpenControl.Services;
 
 /// <summary>Recheck verified user processes every two seconds and launch hooks less often.</summary>
@@ -35,7 +37,7 @@ public sealed class CcShieldGuard : IDisposable
             if (_disposed || AppEnvironment.IsSafeMode || !_settings.Current.CcShieldEnabled || _wanted) return;
             _generation++;
             _ticks = 0;
-            _wanted = _timer.Change(TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(2));
+            _wanted = _timer.Change(TimeSpan.FromMilliseconds(TelemetryCadence.CcShieldInitialDelayMs), TimeSpan.FromMilliseconds(TelemetryCadence.CcShieldIntervalMs));
         }
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
 
@@ -179,8 +180,8 @@ public sealed class PerKeyHidService : IDisposable
     public bool ApplyStatic(IReadOnlyList<int>? colors, int brightness, int speedIndex, bool enabled)
     {
         if (colors is null || colors.Count < 120) return false;
-        brightness = Math.Clamp(brightness, 0, 4);
-        speedIndex = Math.Clamp(speedIndex, 0, 2);
+        brightness = SettingRanges.KeyboardBrightnessIndex.Clamp(brightness);
+        speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(speedIndex);
         if (enabled)
         {
             if (!TrySend(0, 12, 0, 0, 0)) return false;
@@ -205,8 +206,8 @@ public sealed class PerKeyHidService : IDisposable
     /// </summary>
     public bool ApplyFnHighlight(int rgb, int brightness, int speedIndex, bool enabled)
     {
-        brightness = Math.Clamp(brightness, 0, 4);
-        speedIndex = Math.Clamp(speedIndex, 0, 2);
+        brightness = SettingRanges.KeyboardBrightnessIndex.Clamp(brightness);
+        speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(speedIndex);
         if (enabled)
         {
             if (!TrySend(0, 12, 0, 0, 0)) return false;

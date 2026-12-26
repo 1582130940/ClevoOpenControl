@@ -22,10 +22,43 @@ public static class ChangelogService
             foreach (string file in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string path = Path.Combine(dir, file);
-                if (File.Exists(path)) return File.ReadAllText(path);
+                if (AppFile.TryReadText(path, out string text, AppFile.MaxConfigBytes, checkReparse: false) == FileReadStatus.Ok)
+                    return text;
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Load built-in changelog failed", ex); }
         return string.Empty;
+    }
+
+    /// <summary>
+    /// Loads only the section for the running application version so the changelog window
+    /// stays small no matter how many releases have accumulated in the changelog file.
+    /// </summary>
+    public static string LoadCurrentRelease(string? language = null) =>
+        ExtractVersion(LoadBuiltIn(language), AppEnvironment.VersionOnly);
+
+    internal static string ExtractVersion(string markdown, string version)
+    {
+        if (string.IsNullOrWhiteSpace(markdown) || string.IsNullOrWhiteSpace(version)) return string.Empty;
+        string[] lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        string heading = "## " + version.Trim();
+        int start = -1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (!string.Equals(lines[i].Trim(), heading, StringComparison.OrdinalIgnoreCase)) continue;
+            start = i;
+            break;
+        }
+        if (start < 0) return string.Empty;
+        int end = lines.Length;
+        for (int i = start + 1; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal))
+            {
+                end = i;
+                break;
+            }
+        }
+        return string.Join('\n', lines, start, end - start).TrimEnd() + "\n";
     }
 }

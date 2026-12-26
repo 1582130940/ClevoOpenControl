@@ -45,7 +45,7 @@ public sealed partial class HardwareService
                    (backend == KeyboardBackend.PerKey && caps.HasPerKeyCustomColors);
         if (backend == KeyboardBackend.WhiteOnly)
         {
-            int max = Math.Clamp(caps.KeyboardBrightnessMax, 1, 5);
+            int max = SettingRanges.KeyboardBrightnessMax.Clamp(caps.KeyboardBrightnessMax);
             bool live = whiteLevel is >= 0 && whiteLevel <= max;
             state.Effect = KeyboardEffect.Custom;
             state.Speed = 1;
@@ -64,7 +64,7 @@ public sealed partial class HardwareService
             var effect = legacy ? MapLegacyEffectFromByte(mode) : (KeyboardEffect)mode;
             if (Enum.IsDefined(effect)) state.Effect = effect;
             int speed = page[AppKeySpeed - LightingPageBase];
-            state.Speed = Math.Clamp(backend == KeyboardBackend.PerKey ? speed + 1 : speed, 1, 3);
+            state.Speed = SettingRanges.KeyboardSpeed.Clamp(backend == KeyboardBackend.PerKey ? speed + 1 : speed);
             byte brightness = page[AppKeyBrightness - LightingPageBase];
             if (brightness <= 4) state.Brightness = brightness;
             state.Enabled = page[AppKeyEnabled - LightingPageBase] != 0;
@@ -73,7 +73,7 @@ public sealed partial class HardwareService
                 state.SleepTimerEnabled = page[AppKeySleepEnabled - LightingPageBase] != 0;
                 int timer = AppKeySleepTime - LightingPageBase;
                 int seconds = (page[timer] * 60 + page[timer + 1]) * 60 + page[timer + 2];
-                state.SleepTimerSeconds = seconds is >= 5 and <= 43200 ? seconds : 30;
+                state.SleepTimerSeconds = SettingRanges.KeyboardSleepSeconds.Contains(seconds) ? seconds : SettingRanges.KeyboardSleepSeconds.Default;
             }
 
             // Zero in an uninitialized color slot retains the application-side fallback.
