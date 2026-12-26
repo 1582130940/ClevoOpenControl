@@ -180,8 +180,8 @@ public sealed class CcCompatibilityService
         {
             string lang = s.Language.ToLowerInvariant() switch
             {
-                var l when l.Contains("zh-cn") || l.Contains("zh_cn") => "zh-CN",
-                var l when l.Contains("zh-tw") || l.Contains("zh_tw") => "zh-TW",
+                var l when l.Contains("zh-cn") || l.Contains("zh_cn") || l.Contains("zh-hans") => "zh-Hans",
+                var l when l.Contains("zh-tw") || l.Contains("zh_tw") || l.Contains("zh-hant") => "zh-Hant",
                 var l when l.StartsWith("en") => "en",
                 _ => "auto",
             };

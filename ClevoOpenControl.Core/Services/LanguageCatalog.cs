@@ -27,9 +27,21 @@ public sealed class LanguageCatalog
     private static readonly LanguageInfo[] BuiltInLanguages =
     [
         new("en", "English", "en.json", "en.md"),
-        new("zh-CN", "简体中文", "zh-CN.json", "zh-CN.md"),
-        new("zh-TW", "繁體中文", "zh-TW.json", "zh-TW.md"),
+        new("zh-Hans", "简体中文", "zh-Hans.json", "zh-Hans.md"),
+        new("zh-Hant", "繁體中文", "zh-Hant.json", "zh-Hant.md"),
     ];
+
+    /// <summary>Maps legacy region-tagged Chinese language preferences to script-tagged codes.</summary>
+    internal static string NormalizePreference(string? preference)
+    {
+        if (string.IsNullOrWhiteSpace(preference)) return "auto";
+        string value = preference.Trim();
+        if (value.Equals("zh-CN", StringComparison.OrdinalIgnoreCase) || value.Equals("zh_CN", StringComparison.OrdinalIgnoreCase))
+            return "zh-Hans";
+        if (value.Equals("zh-TW", StringComparison.OrdinalIgnoreCase) || value.Equals("zh_TW", StringComparison.OrdinalIgnoreCase))
+            return "zh-Hant";
+        return value;
+    }
 
     private LanguageCatalog(string defaultCode, IReadOnlyList<LanguageInfo> languages)
     {
@@ -101,7 +113,7 @@ public sealed class LanguageCatalog
                                normalized.Contains("HK", StringComparison.OrdinalIgnoreCase) ||
                                normalized.Contains("MO", StringComparison.OrdinalIgnoreCase) ||
                                normalized.Contains("Hant", StringComparison.OrdinalIgnoreCase);
-            string target = traditional ? "zh-TW" : "zh-CN";
+            string target = traditional ? "zh-Hant" : "zh-Hans";
             return Languages.FirstOrDefault(l => l.Code.Equals(target, StringComparison.OrdinalIgnoreCase));
         }
 
@@ -123,7 +135,7 @@ public sealed class LanguageCatalog
         {
             ushort langId = GetUserDefaultUILanguage();
             if ((langId & 0x3FF) == 0x04)
-                return langId is 0x0404 or 0x0C04 or 0x1404 ? "zh-TW" : "zh-CN";
+                return langId is 0x0404 or 0x0C04 or 0x1404 ? "zh-Hant" : "zh-Hans";
             if ((langId & 0x3FF) == 0x09)
                 return DefaultLanguageCode;
         }
@@ -133,7 +145,7 @@ public sealed class LanguageCatalog
         {
             if (string.IsNullOrWhiteSpace(culture.Name)) continue;
             if (culture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
-                return IsTraditional(culture) ? "zh-TW" : "zh-CN";
+                return IsTraditional(culture) ? "zh-Hant" : "zh-Hans";
             return culture.Name;
         }
         return DefaultLanguageCode;

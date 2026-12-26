@@ -29,8 +29,8 @@ The following third-party components are used or bundled:
 - **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)** — LGPL-2.1-or-later. Signed modules
   `IntelPCHThermal.bin`, `IntelOOBMSM.bin`, `IntelMSR.bin`, `SmbusI801.bin`, `AMDFamily17.bin` and `LpcACPIEC.bin` are distributed
   in `ClevoOpenControl/Assets/PawnIO`; the upstream license text is in `ClevoOpenControl/Assets/PawnIO/COPYING.txt`.
-- **[.NET Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Downloaded by FluentSetup
-  when missing on the target machine.
+- **[.NET Runtime](https://dotnet.microsoft.com/download/dotnet/11.0)** — MIT License. Published self-contained
+  with the application; no separate runtime installation is required.
 - **[Colorful Control Center](https://github.com/y4Nkk/colorful-control-center)** by y4Nkk — GPL-3.0-or-later. The keycap
   geometry and 120-LED layout facts in `ClevoOpenControl.UI/Controls/PerKeyLayout.cs` and related protocol notes were derived from this
   project.

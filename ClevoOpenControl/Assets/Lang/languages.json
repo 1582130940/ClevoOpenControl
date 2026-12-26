@@ -8,16 +8,16 @@
       "changelog": "en.md"
     },
     {
-      "code": "zh-CN",
+      "code": "zh-Hans",
       "displayName": "简体中文",
-      "file": "zh-CN.json",
-      "changelog": "zh-CN.md"
+      "file": "zh-Hans.json",
+      "changelog": "zh-Hans.md"
     },
     {
-      "code": "zh-TW",
+      "code": "zh-Hant",
       "displayName": "繁體中文",
-      "file": "zh-TW.json",
-      "changelog": "zh-TW.md"
+      "file": "zh-Hant.json",
+      "changelog": "zh-Hant.md"
     }
   ]
 }

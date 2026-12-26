@@ -45,7 +45,7 @@ function Get-ShortHash {
 
 $version = ([xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
 if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Expected a four-part application version' }
-foreach ($lang in 'en','zh-CN','zh-TW') {
+foreach ($lang in 'en','zh-Hans','zh-Hant') {
     $heading = Get-Content -LiteralPath (Join-Path $root "ClevoOpenControl\Assets\Changelog\$lang.md") -Encoding UTF8 -TotalCount 1
     if ($heading -ne "## $version") { throw "Changelog version mismatch ($lang): $heading" }
 }
@@ -80,14 +80,14 @@ $appPublish = Join-Path $stage 'app'
 New-Item -ItemType Directory -Path $stage | Out-Null
 try {
     & $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
-        -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
+        -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
         -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
         -p:DebugType=None -p:DebugSymbols=false
     if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
     if (-not $SkipHelper) {
         & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
-            -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
+            -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
             -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
             -p:DebugType=None -p:DebugSymbols=false
         if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }

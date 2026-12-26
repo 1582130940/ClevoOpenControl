@@ -187,6 +187,13 @@ public sealed class SettingsService
         {
             loaded.SettingsSchema = 14;
         }
+        // Schema 15 (0.0.7.3): Chinese language codes moved from zh-CN/zh-TW to zh-Hans/zh-Hant.
+        // Legacy values are normalized on every load so older profiles migrate without a reset.
+        if (loaded.SettingsSchema < 15)
+        {
+            loaded.SettingsSchema = 15;
+        }
+        loaded.Language = LanguageCatalog.NormalizePreference(loaded.Language);
         if (loaded.LastHardwareModel is null) loaded.LastHardwareModel = string.Empty;
         if (loaded.LastHardwareBoard is null) loaded.LastHardwareBoard = string.Empty;
         if (loaded.LastHardwareAcpi is null) loaded.LastHardwareAcpi = string.Empty;

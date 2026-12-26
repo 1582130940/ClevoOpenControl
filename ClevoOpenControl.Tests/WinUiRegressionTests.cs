@@ -673,7 +673,7 @@ internal static class WinUiRegressionTests
               dashboardCode.Contains("Controls.Airplane.NoWireless", StringComparison.Ordinal) &&
               dashboardCode.Contains("IsEnabled = enabled", StringComparison.Ordinal),
             "Airplane hotkey handling and the disabled UI toggle must cover platforms without WMI 122 bit 6.");
-        foreach (string lang in new[] { "en.json", "zh-CN.json", "zh-TW.json" })
+        foreach (string lang in new[] { "en.json", "zh-Hans.json", "zh-Hant.json" })
         {
             string json = Read("ClevoOpenControl", "Assets", "Lang", lang);
             Check(json.Contains("\"Power.GpuMaxLimit\"", StringComparison.Ordinal) &&

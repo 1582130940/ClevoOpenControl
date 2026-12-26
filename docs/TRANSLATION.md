@@ -9,7 +9,7 @@ Clevo Open Control keeps user-facing strings in resource files so languages can 
 | `ClevoOpenControl/Assets/Lang/languages.json` | Declares the available languages and their resource files |
 | `ClevoOpenControl/Assets/Lang/<code>.json` | Interface strings shared by the app and setup helper |
 | `ClevoOpenControl/Assets/Changelog/<code>.md` | Built-in changelog opened from the About page |
-| `README.md`, `README.zh-CN.md`, `README.zh-TW.md` | Translated project READMEs |
+| `README.md`, `README.zh-Hans.md`, `README.zh-Hant.md` | Translated project READMEs |
 | `installer/fluentsetup.json` | Installer option and action labels |
 
 `languages.json` has one default language and a list of entries:
@@ -28,7 +28,7 @@ Clevo Open Control keeps user-facing strings in resource files so languages can 
 }
 ```
 
-- `code` is the language tag used by settings, the setup helper `--lang` argument and changelog lookup.
+- `code` is the language tag used by settings, the setup helper `--lang` argument and changelog lookup. Chinese translations use script tags: `zh-Hans` (Simplified) and `zh-Hant` (Traditional); legacy `zh-CN` / `zh-TW` settings are migrated on load and accepted as `--lang` aliases.
 - `displayName` is shown in the language selector in its own language.
 - `file` is relative to `Assets/Lang`.
 - `changelog` is relative to `Assets/Changelog`; it is optional and defaults to `<code>.md`.

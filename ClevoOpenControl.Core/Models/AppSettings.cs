@@ -13,7 +13,7 @@ public sealed class AppSettings : IJsonOnDeserializing
     public const int DefaultOsdDurationMs = 2000;
     public int OsdDurationMs { get; set; } = DefaultOsdDurationMs; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 14;
+    public int SettingsSchema { get; set; } = 15;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;

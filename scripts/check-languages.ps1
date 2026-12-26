@@ -181,7 +181,7 @@ foreach ($lower in $files.Keys) {
     }
 }
 
-foreach ($readme in @('README.md', 'README.zh-CN.md', 'README.zh-TW.md')) {
+foreach ($readme in @('README.md', 'README.zh-Hans.md', 'README.zh-Hant.md')) {
     if (-not (Test-Path -LiteralPath (Join-Path $Root $readme))) {
         Add-Error "Missing README translation: $readme"
     }

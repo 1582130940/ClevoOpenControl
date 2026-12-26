@@ -1,3 +1,8 @@
+## 0.0.7.3
+- Bundled the .NET 11 runtime as self-contained application files, removing the separate runtime download and prerequisite check.
+- Setup supports `/quiet` and `/silent` for unattended installation; bundled PawnIO and driver steps and the setup helper already run without UI.
+- Changed Chinese language codes to script tags (`zh-Hans` / `zh-Hant`); existing `zh-CN` / `zh-TW` settings are migrated automatically and old `--lang` values are still accepted.
+
 ## 0.0.7.2
 - Added one-shot fan dust cleaning on DCHU platforms with WMI 96 bit 7: Cooling runs it for about 60 seconds (or stops it early) and restores the previous fan mode.
 - Added PCIe ASPM power-plan control on supported platforms: Performance/Entertainment 1, Quiet/Power saving 2 (default 1), with Off (0) selectable.

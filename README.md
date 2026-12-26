@@ -12,7 +12,7 @@
   [![Target](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
   [![Architecture](https://img.shields.io/badge/Arch-x64-informational?logo=intel&logoColor=white)](https://github.com/1582130940/ClevoOpenControl)
   <br>
-  English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
+  English | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 </div>
 
 > [!IMPORTANT]
@@ -73,9 +73,9 @@ interface details in the screenshots may predate the current release; the curren
    and run it. Setup requires `ACPI\CLV0001` or `ACPI\CLV0002`; pre-DCHU AMI/Insyde models may instead expose
    the legacy `CLEVO_GET` WMI interface (`ACPI\PNP0C14\0_0`), and older Clevo models without those interfaces are
    recognized by the Clevo PCI subsystem vendor ID (`0x1558`) when no bridge device exists. If none is detected or
-   device enumeration fails, setup stops and rolls back the copied files. When the .NET 11 Runtime is
-   missing, setup downloads and installs it from Microsoft; if that fails,
-   it shows the official download link so the runtime can be installed manually and setup rerun.
+   device enumeration fails, setup stops and rolls back the copied files. The installer includes the
+   self-contained .NET 11 runtime, so no separate .NET installation is required. For unattended
+   installation, run the installer with `/quiet` or `/silent` from an elevated prompt.
 3. Setup installs a missing driver or updates an older one for each detected bridge. It skips healthy bindings
    at the same or a higher version. Only AcpiBridge1 (`ACPI\CLV0002`) requires `CCDCHUService`.
    The service uses the original driver package; COC and Probe use their own
@@ -303,9 +303,9 @@ change the interval or check manually in **Settings → Updates**. The About pag
 release page.
 
 Download the latest installer from GitHub Releases. Uninstall the original Control Center and Fn hotkeys and OSD
-first, then run the installer. Setup verifies the Clevo Insyde ACPI bridge hardware before installing drivers. When the
-.NET 11 Runtime is missing, setup downloads and installs it from Microsoft, showing the official download link
-if that fails, then launches the setup helper for component checks and driver repair. Settings, trend history and logs
+first, then run the installer. Setup includes the self-contained .NET 11 runtime, verifies the Clevo Insyde ACPI
+bridge hardware before installing drivers, then launches the setup helper for component checks and driver repair.
+Settings, trend history and logs
 are kept under `%LOCALAPPDATA%\ClevoOpenControl` for installed builds, while local build runs keep them beside the
 executable; in-place updates preserve installed data and remove obsolete program files, while uninstall
 removes installed files, installation markers and the LocalAppData data.
@@ -366,7 +366,7 @@ Use Windows 10 1809+ (LTSC/Enterprise) or Windows 11 23H2+ (x64) with Windows Po
 
 The interface and setup helper share the language files in `ClevoOpenControl/Assets/Lang/`, declared by `languages.json`.
 See [docs/TRANSLATION.md](docs/TRANSLATION.md) for the resource format, localization interface and steps to add a
-language. README translations: [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md).
+language. README translations: [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md).
 
 ## Credits
 

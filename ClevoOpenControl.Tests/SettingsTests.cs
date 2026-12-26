@@ -36,5 +36,25 @@ internal static class SettingsTests
             throw new Exception("A failed observer must not invalidate a successful transaction");
         if (!settings.Update(s => s.AutoStart = true) || !settings.Current.AutoStart || events != 2)
             throw new Exception("Safe-mode edits must remain in memory");
+
+        var simplified = SettingsService.ParseProfile("{\"Language\":\"zh-CN\",\"SettingsSchema\":14}");
+        var traditional = SettingsService.ParseProfile("{\"Language\":\"zh-TW\",\"SettingsSchema\":14}");
+        var current = SettingsService.ParseProfile("{\"Language\":\"zh-Hans\",\"SettingsSchema\":15}");
+        if (simplified is not { Language: "zh-Hans", SettingsSchema: 15 } ||
+            traditional is not { Language: "zh-Hant", SettingsSchema: 15 } ||
+            current is not { Language: "zh-Hans", SettingsSchema: 15 } ||
+            LanguageCatalog.NormalizePreference("zh_CN") != "zh-Hans" ||
+            LanguageCatalog.NormalizePreference("zh_TW") != "zh-Hant" ||
+            LanguageCatalog.NormalizePreference("auto") != "auto" ||
+            LanguageCatalog.NormalizePreference("xx-YY") != "xx-YY")
+            throw new Exception("Legacy Chinese language codes must migrate to zh-Hans/zh-Hant without touching other preferences");
+
+        var catalog = LanguageCatalog.Load();
+        if (catalog.Resolve("zh-CN").Code != "zh-Hans" || catalog.Resolve("zh-TW").Code != "zh-Hant" ||
+            catalog.Resolve("zh-Hans").ChangelogFile != "zh-Hans.md" ||
+            catalog.Resolve("zh-Hant").ChangelogFile != "zh-Hant.md" ||
+            catalog.Resolve("auto", "zh-CN").Code != "zh-Hans" ||
+            catalog.Resolve("auto", "zh-TW").Code != "zh-Hant")
+            throw new Exception("Legacy --lang values and system language detection must resolve to the renamed Chinese resources");
     }
 }

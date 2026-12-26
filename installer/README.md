@@ -33,12 +33,14 @@ local-run mirror and is not swept, so keep stale files out of it when testing pr
 
 To refresh the driver payload from local OEM packages, run `scripts\fetch-deps.ps1`.
 
-When the .NET 11 Runtime is missing, FluentSetup downloads Microsoft's official installer
-(`requirements.dotNet[0].download`, signature checked) and installs it silently. If the download or installation
-fails, setup stops and shows the official .NET download page (`helpUrl`) so the runtime can be installed manually
-and setup rerun. The setup helper (`afterInstall`) runs on both first install and updates to verify the private DCHU
-file and repair the AcpiBridge/CCDCHUService driver components; the private DCHU file is installed with the app and is
-never replaced from the older copy inside the AcpiBridge1 driver package.
+The app and setup helper are published self-contained with the .NET 11 runtime, so setup does not require or download
+a separate .NET runtime. The setup helper (`afterInstall`) runs on both first install and updates to verify the
+private DCHU file and repair the AcpiBridge/CCDCHUService driver components; the private DCHU file is installed with
+the app and is never replaced from the older copy inside the AcpiBridge1 driver package.
+
+For unattended installation, run `Setup.exe /quiet` or `/silent` from an elevated prompt. The bundled steps already
+run without UI: `PawnIO_setup.exe -install -silent`, `pnputil.exe /add-driver ... /install`, `sc.exe start`, and
+`ClevoOpenControl.SetupHelper.exe --silent`.
 
 Before driver setup, `ClevoOpenControl.SetupHelper.exe --check-acpi` requires at least one present
 `ACPI\CLV0001` or `ACPI\CLV0002` device. An unbound device qualifies; a stale registry entry does not.
@@ -69,7 +71,7 @@ no logs or user data. Both original driver packages ship unchanged, regardless o
 - Uninstall removes the task, installation markers and `%LocalAppData%\ClevoOpenControl`; in-place updates keep
   settings and trend history.
 
-The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-CN` or from
+The setup helper also provides a localized Fluent interface, launched with `--interactive --lang zh-Hans` or from
 Settings, with component and driver status, progress, log copy and re-check. It reads the same `Assets\Lang\*.json`
 resources and language manifest as the main app. It writes `setup-helper.log` only when a step fails or is incomplete;
 successful runs keep the log in the UI only.

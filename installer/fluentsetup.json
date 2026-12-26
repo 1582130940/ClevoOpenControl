@@ -65,27 +65,6 @@
       ]
     }
   },
-  "requirements": {
-    "dotNet": [
-      {
-        "runtime": "core",
-        "version": "11.0.0",
-        "rollForward": "minor",
-        "download": {
-          "url": "https://aka.ms/dotnet/11.0/dotnet-runtime-win-x64.exe",
-          "size": 0,
-          "signer": ".NET"
-        },
-        "arguments": [
-          "/install",
-          "/quiet",
-          "/norestart"
-        ],
-        "helpUrl": "https://dotnet.microsoft.com/download/dotnet/11.0",
-        "onFailure": "fail"
-      }
-    ]
-  },
   "options": [
     {
       "id": "autostart",
