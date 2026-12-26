@@ -11,13 +11,16 @@ The following third-party components are used or bundled:
   Rust bindings for Win32 used by `native/crates/coc-win32` for process priority, EcoQoS, memory priority,
   working-set trimming, idle time and AC power status.
 - **[Lucide](https://github.com/lucide-icons/lucide)** — ISC License; Feather-derived icons are also covered by the
-  MIT License. Line icons rendered by the shared `VectorIcon` control.
+  MIT License. Retained line icons for GPU, fan and wind symbols in `VectorIcon`.
+- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — MIT License. Monochrome Regular
+  outline and fill glyphs rendered by the single `VectorIcon` table for the sidebar, tray, title bar, cards, OSD and
+  Setup Helper; only the OSD lock-key letter glyphs are original paths in the same table.
 - **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
 - **[LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** 0.9.6 — Mozilla Public
-  License 2.0. Used unmodified as a NuGet dependency for optional GPU sensor enhancement. Source is available at the upstream
-  repository. It loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`,
+  License 2.0. Used unmodified as a NuGet dependency for fallback CPU, GPU, memory, motherboard and storage sensors.
+  Source is available at the upstream repository. It loads vendor libraries supplied by the installed GPU driver (`nvapi64.dll`/`nvml.dll`,
   `atiadlxx.dll`, `ControlLib.dll`); those libraries are not bundled.
 - **[FluentSetup](https://github.com/TIANLI0/FluentSetup)** 1.6.1 — MIT License. Used to build the installer.
 - **[Rust](https://www.rust-lang.org/)** — MIT / Apache-2.0 licenses. Portable compiler toolchain used to build
@@ -100,6 +103,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## MIT License
 
 - [Feather-derived Lucide icons](https://github.com/lucide-icons/lucide/blob/1.94.0/LICENSE): Copyright (c) 2013-present Cole Bemis
+- [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE): Copyright (c) 2020 Microsoft Corporation
 - [NAudio](https://github.com/naudio/NAudio/blob/v3.4.0/LICENSE): Copyright 2008-2026 Mark Heath
 - [System.Numerics.Tensors](https://github.com/dotnet/runtime): Copyright (c) .NET Foundation and Contributors. All rights reserved.
 

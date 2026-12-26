@@ -12,7 +12,7 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | AcpiBridge1 + `DCHUService.exe` (`ACPI\CLV0002`) | OEM Insyde/Clevo, unmodified | `CCDCHUService` driver package; its bundled `InsydeDCHU.dll` is installed for the service only and never loaded by the app |
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry, read-only AMD Zen CPU telemetry and legacy Clevo EC access |
-| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
+| LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Fallback CPU/GPU/memory/motherboard/storage sensors (unmodified NuGet dependency) |
 | .NET 11 Runtime | MIT | Self-contained runtime bundled in the application payload |
 | Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
 | windows-sys 0.101.0 (compiled into `coc_native.dll`) | MIT / Apache-2.0 | Win32 process power/priority, working-set trim, idle time and AC power status bindings |
@@ -269,9 +269,9 @@ frequency; NPU sampling is independent of GPU sleep.
 - **NVIDIA (GTX 10-series through RTX 50-series)** — telemetry reads `nvml.dll` directly from the driver
   locations and falls back to `nvidia-smi` (modern CSV, legacy CSV then `-q -d POWER`); power-limit queries use
   `nvidia-smi` because its CSV fields distinguish requested and enforced limits, while writes try the NVML setters first
-  and fall back to `nvidia-smi -pl`. `N/A` fields stay hidden. When the GPU
-  sensor enhancement option is enabled in Settings, LibreHardwareMonitor is queried only for fields the
-  primary interface leaves empty (such as memory junction temperature). The GPU power-limit card is shown only when the driver reports a
+  and fall back to `nvidia-smi -pl`. `N/A` fields stay hidden. LibreHardwareMonitor is queried in the
+  background only for missing CPU/GPU/memory/motherboard/storage fields and never wakes a sleeping GPU.
+  The GPU power-limit card is shown only when the driver reports a
   software-writable power-limit interface (NVML power management mode/limit query) and a writable range (`min < max`);
   it is hidden when the interface is unsupported, the range is unavailable or the GPU is asleep. App lists merge `nvidia-smi` with Windows GPU Engine counters;
   display attachment uses QueryDisplayConfig. `nvidia-smi.exe` is resolved from System32/NVSMI
@@ -286,8 +286,7 @@ frequency; NPU sampling is independent of GPU sleep.
   LUID; LibreHardwareMonitor/ADL adds temperature, clocks and power when exposed. AMD board power
   limits have no documented public API and stay hidden.
 - **Intel (integrated and Arc discrete)** — Arc A/B adapters use the generic discrete management
-  path; integrated graphics use Windows counters. The Intel LHM GPU group is not opened because the
-  CPU group stays disabled.
+  path; integrated graphics use Windows counters. LibreHardwareMonitor only fills missing fields.
 - **NPU** — Intel AI Boost and AMD NPU drivers register under `ComputeAccelerator` (for example
   `PCI\VEN_1022&DEV_1502`/`17F0`); older Intel GNA devices use class `System` and are not NPUs. COC
   matches neural GPU Engine counters by adapter LUID/physical address and caches instances between

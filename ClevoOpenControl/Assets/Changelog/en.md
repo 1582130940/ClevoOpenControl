@@ -1,3 +1,8 @@
+## 0.0.8.0
+- Unified vector icons and refined layout alignment, slider visuals, and card proportions.
+- Eliminated dialog open flash, fitted windows to their content, and kept rounded borders sharp at fractional DPI scaling.
+- Upgraded OSD to anti-aliased per-pixel transparency with accurate high-DPI sizing, unified runtime efficiency policies, and fixed an About page theme crash.
+
 ## 0.0.7.7
 - Clicking the display model pill now shows EDID details (panel ID, size, resolution, pixel density, gamma, and input).
 - Expanded temperature and power telemetry with per-core CPU temps, GPU hotspot/VRAM, dual NVMe sensors, Intel ME firmware info, and multi-domain live power tiles.
