@@ -174,8 +174,8 @@ interface details in the screenshots may predate the current release; the curren
 - **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
   hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
   combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
-  shortcut list; Fn keys cannot be remapped. Power mode, touchpad, Fn lock and keyboard backlight use the app
-  OSD, while brightness, volume, mute and airplane mode use the native Windows OSD.
+  shortcut list; Fn keys cannot be remapped. Power mode, fan mode, touchpad, camera, Fn lock and keyboard
+  backlight use the app OSD, while brightness, volume, mute and airplane mode use the native Windows OSD.
 - **Display and audio** — blue-light filter off by default, brightness, volume and mute controls. OSD opacity ranges
   from 0% to 100% with a 50% default; duration ranges from 1 to 5 seconds with a 2-second default. The OSD follows the
   active display work area and repositions after resolution or DPI changes. Every prompt has a centered icon badge.

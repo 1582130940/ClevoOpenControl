@@ -113,7 +113,7 @@ generations.
 | Keyboard types | KB type `0` = none, `1` = brightness-only white, `2` = legacy 3-zone RGB, `6/22/38` = legacy single-zone RGB, `7/23` = 4–6 zones with package support, `3/19/35/51/243` = per-key with matching HID. Read type by priming `GetDCHU_Data_Integer(70)` then reading `GetDCHU_Data_Buffer(13)` byte 15. |
 | Legacy RGB types | KB type 6/22 use full blue range; other legacy RGB types scale blue by `200/255`; some ECs take 7-bit colour values; KB type 6 is a single physical channel on several models; type 2 is 3-zone |
 | White-only keyboard | Command `0x27` writes brightness as a 32-bit value with no sub-command; `GetDCHU_Data_Integer(0x3D)` reads brightness. Maximum step is `2` (off / half / full), or `5` plus off when BIOS feature `0x7A` bit `0x4000` is set |
-| Fn events | After registering the ACPI event interface or its `OutLog` fallback, the listener enables BIOS Fn events through `SetDCHU_Data(0x46)` with four zero bytes. Resume starts a fresh subscription. |
+| Fn events | After registering the ACPI event interface or its `OutLog` fallback, the listener enables BIOS Fn events through `SetDCHU_Data(0x46)` with four zero bytes. While the ACPI listener stays attached the enable is renewed every 60 s because other EC commands can clear it; resume starts a fresh subscription. |
 | DCHU output | A shared 4096-byte output block accommodates vendor DLL writes. COC resets the sentinel before each call, checks the mirrored byte for packets and copies only the requested range for AppSettings. |
 | DCHU return values | COC treats positive `SetDCHU_Data` returns (often the command ID) as command acceptance, not proof of enforcement. `SetDCHU_DataEx` package calls require a return of 4 and a valid output packet. |
 | Capability fallback | COC prefers package 8, then a valid cached AppSettings page 7. When live flag data is missing, it queries integers 16, 96 and 122 separately. A missing reply is not proof that a previously saved feature is unsupported. |
@@ -130,11 +130,11 @@ platforms. These packages are proprietary references and are not redistributed.
 | WMI transport | `root\WMI` class `CLEVO_GET`, instance `ACPI\PNP0C14\0_0`; methods take `Data` (uint) or `Bytes` (byte[]) |
 | Live telemetry | `GetECLiveInfo` (12), 255-byte buffer: tach counters `[2..3]` CPU, `[4..5]` GPU1, `[6..7]` GPU2; duty `[16]` CPU, `[19]` GPU1, `[22]` GPU2; temperature `[18]` CPU, `[21]` GPU1, `[24]` GPU2, `[40]` SYS; RPM = `2156250 / counter` |
 | Static info | `PackageReadEC` (13), 255-byte buffer: fan count `[12]`; MAXQ available when `[14] == 5`; keyboard type at `[15]` uses the low nibble, or the full byte when the low nibble is 6 (types 6/22/38); three 4-point curves at `[16..39]` as fan-major `(temperature, duty)` pairs |
-| Feature flags | `BiosSpecialFeature` (122) uint: bit 0 fan speed, bit 4 custom fan, bit 15 fanless, bit 16 fan absent; `BIOS_special_feature_list` (82); `GetFANCount` (56) |
+| Feature flags | `BiosSpecialFeature` (122) uint: bit 0 fan speed, bit 4 custom fan, bit 14 white-only keyboard has five brightness steps, bit 15 fanless, bit 16 fan absent; `BIOS_special_feature_list` (82): bit 22 three-zone RGB keyboard, bit 30 white-only keyboard (type fallback when package 13 has no type); `GetFANCount` (56) |
 | Fan modes | `SystemControlFunction` (121), `Data = (sub << 24) \| value`; sub 1: 0 Auto, 1 Max, 2 OC, 3 Silent, 5 MaxQ, 6 Custom |
 | Fan curves | `PackageWriteEC` (14), 255-byte payload: middle points T2/D2/T3/D3 at `[2..13]` (4 bytes per fan); big-endian slopes R12/R23/R34 at `[14..31]` (6 bytes per fan); T1/T4 stay EC-owned |
 | Power modes | `SystemControlFunction` (121) sub 25: 0 Quiet, 1 Power Saving, 2 Performance, 3 Entertainment |
-| Keyboard | `SetKBLED` (103) uses the same packed packets as DCHU 103; white-only `GetWhiteLedKB` (61) / `SetWhiteLedKB` (39) use brightness 0..5 |
+| Keyboard | `SetKBLED` (103) uses the same packed packets as DCHU 103; white-only `GetWhiteLedKB` (61) / `SetWhiteLedKB` (39) use brightness 0..5 with feature 122 bit 14, otherwise 0..2 |
 | COC scope | Basic support when DCHU is unavailable: power modes, fan telemetry/modes/4-point curves, legacy white/RGB lighting. This transport has no C1 software scheduler or live fan-mode readback; DCHU-only features remain hidden |
 
 ## Feature parity summary

@@ -39,6 +39,8 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [machenike-clevo-keyboard-rgb](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb) | MIT | Legacy DCHU 103 1-/3-zone keyboard routing, KB type gating and 7-bit EC colour range |
 | [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
 | [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU command 70 read priming and return-value behavior |
+| [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) | GPL-2.0-or-later | Clevo ITE 829x per-key Fn highlight LED set and effect command ordering; Clevo keyboard/lightbar HID protocol cross-check |
+| [Unic-Center](https://github.com/F3LIP3X/Unic-Center) | No license file | G5 KF Fn event codes (camera, fan maximum/automatic, panel key, older airplane alias), touchpad state-following and periodic `0x46` Fn-event renewal |
 | [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 | Legacy Clevo EC register map (0x07/0xCD/0xCE/0xCF/0xD0..0xD3), third-fan counters and the 0x99 fan duty/auto packet reference; no code included |
 
 Local proprietary references (reviewed for protocol compatibility; not redistributed):
@@ -65,6 +67,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.7.0 | Basic legacy `CLEVO_GET` WMI support for Control Center 2.0-era platforms |
 | 0.0.7.1 | Legacy Clevo EC support through PawnIO `LpcACPIEC` for platforms without DCHU or `CLEVO_GET` |
 | 0.0.7.2 | One-shot fan dust cleaning, PCIe ASPM control and airplane hotkey handling |
+| 0.0.7.5 | Per-key Fn highlight LED set, Fn camera/fan/airplane/touchpad events, periodic Fn-event renewal and legacy BIOS keyboard feature flags |
 
 ## Repository groups
 
@@ -89,10 +92,15 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 ## Clevo interface references
 
 [`tuxedo-drivers`](https://github.com/tuxedocomputers/tuxedo-drivers) (GPL-2.0-or-later)
-provides cross-checks for the Clevo WMI GUIDs, ACPI methods and `_DSM` identifiers.
+provides cross-checks for the Clevo WMI GUIDs, ACPI `_DSM` identifiers, legacy Clevo BIOS
+feature keyboard flags, Fn event codes and ITE keyboard/lightbar protocol references.
 [`tuxedo-control-center`](https://github.com/tuxedocomputers/tuxedo-control-center) (GPL-3.0)
-is a reference for fan profiles and hysteresis. Model-specific IDs and commands do not
-establish support for other laptops. No driver code is included.
+is a reference for fan profiles and hysteresis. The other TUXEDO repositories reviewed
+(systeminfos, keyboard-layouts, corefix-clevo-nh5xax, tomte, touchpad-switch, dgpu-run,
+keyboard, keyboard-ite, fan-control, cc-wmi, pulseeffects-presets) contain Linux-only
+services, firmware patches, layouts or presets with no portable protocol rules.
+Model-specific TUXEDO/Uniwill IDs and commands do not establish support for other laptops.
+No driver code is included.
 
 ## Control Center 3.0 v7.102
 

@@ -1,3 +1,8 @@
+## 0.0.7.5
+- Fixed changelog window wrapping and moved VRAM usage below VRAM clock on the Dashboard.
+- Kept GPU fans at full duty when software curves are active and discrete GPU temperature is unreadable.
+- Completed per-key Fn highlight and added Fn touchpad, backlight, camera, fan, airplane, and display key events with legacy BIOS keyboard fallback.
+
 ## 0.0.7.4
 - Unified capability-gated controls behind an `IFeature<T>` contract with constructor-injected services, and switched parsing regular expressions to source-generated implementations.
 - Added caller member and line information to diagnostic log entries; Fn hotkey listening now starts with its first subscriber and stops with the last one.
