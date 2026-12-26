@@ -162,15 +162,17 @@ interface details in the screenshots may predate the current release; the curren
   use DCHU command 103 with a `CLEVO_GET` WMI fallback. Modern four- to six-zone keyboards use package 44.
   Per-key RGB and the light bar each require a matching HID device and can be reset separately. The RGB idle timer
   appears only with a valid cached switch and duration. This indicates compatibility, not a live timer reading.
-  Per-key effects include Blink, Key ripple and FadeInOut. Previews show a static snapshot of
-  the selected settings without running UI-thread animation loops. The inline color picker provides a color field, hue strip, 16-color palette
+  Per-key effects include Blink, Key ripple and FadeInOut. Previews use a flat keycap and segment style and animate
+  dynamic effects while the lighting page is visible in an active window; static effects, lighting sleep and Windows
+  reduced-motion settings show a still frame. Previews never send HID commands. The inline color picker provides a color field, hue strip, 16-color palette
   and R/G/B/HEX inputs. It stays visible but disabled when the effect does not support color editing.
   Switching back to Custom restores the previous color. Per-key row
   fill/clear, fill-all-zone color, four light-bar presets, per-effect light-bar color memory and immediate Turn off /
   Restore last are included. A summary below each preview shows the current effect, brightness, speed and color or
   zone count.
-  The light bar palette stays visible. Only Static accepts manual color changes. The Breathe preview shows
-  a static snapshot at the phase selected by the speed setting; it does not animate or send periodic HID commands.
+  The light bar palette stays visible. Only Static accepts manual color changes. The Breathe preview animates the
+  seven-color pulse while visible and pauses when the window is inactive or lighting is asleep; it never sends
+  periodic HID commands.
 - **Misc** — the Misc page gathers secondary device information in one place and replaces the original Fn
   hotkeys and OSD app. Supports Fn lock, Win lock, Fn/Win swap and Caps/Num/Scroll status. Its single panel
   combines the firmware readout (EC version and Fn-lock state) with the current device's firmware-defined Fn
@@ -274,17 +276,14 @@ Capability probing gates each feature by CPU vendor, GPU vendor, firmware flags 
 policies, so Intel-only sensors, NVIDIA-only power controls and unavailable processor settings are hidden instead
 of failing. Flexikey macros and overclocking are not implemented.
 
-Legacy `CLEVO_GET` WMI platforms are supported at a basic level: power modes, fan telemetry,
-modes and four-point curves, and legacy RGB or white keyboard lighting. Older Clevo models with
-neither DCHU nor `CLEVO_GET` use the signed PawnIO `LpcACPIEC` module instead of NTPort for
-CPU/GPU temperatures, fan telemetry (one CPU fan plus one fan per discrete GPU, up to three) and
-Auto/Max fan control. Features that require DCHU (charging thresholds, GPU switching, Fn events,
-light bar and per-key RGB) stay hidden on both legacy transports.
+Legacy `CLEVO_GET` WMI platforms support power modes, fan telemetry, modes and four-point curves
+plus legacy keyboard lighting. Older models without DCHU or `CLEVO_GET` use signed PawnIO
+`LpcACPIEC` for CPU/GPU temperatures, fan telemetry (up to three fans) and Auto/Max control.
+DCHU-only features stay hidden on both legacy transports.
 
 > [!NOTE]
-> The 0.0.7.x legacy device support (`CLEVO_GET` WMI and legacy EC) was implemented from protocol
-> references and offline tests only; it has not been verified on physical older Clevo hardware.
-> Please report any issue with your model, firmware behavior and logs.
+> 0.0.7.x legacy support is based on protocol references and offline tests only and has not been
+> verified on physical older Clevo hardware. Report model, firmware behavior and logs if issues occur.
 
 Some features depend on installed drivers and the Windows build: Intel telemetry and AMD family 17h–1Ah CPU telemetry
 need the bundled PawnIO driver; NVIDIA telemetry uses the driver's `nvml.dll` with `nvidia-smi` fallback, and power limits are probed and set through `nvml.dll` with `nvidia-smi` queries and fallback; AMD GPU

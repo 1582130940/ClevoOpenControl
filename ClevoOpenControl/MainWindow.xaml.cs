@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
@@ -138,6 +139,8 @@ public partial class MainWindow : Window, IShellWindow
     {
         if (!args.DidVisibilityChange && !args.DidPresenterChange) return;
         if (!WindowHelper.IsMinimized(this)) _lastMaximized = WindowHelper.IsMaximized(this);
+        if (args.DidPresenterChange && !WindowHelper.IsMinimized(this))
+            DispatcherQueue.TryEnqueue(() => WindowHelper.ClearCaptionHover(this));
         UpdateCcWatchTimer();
     }
 
@@ -189,6 +192,7 @@ public partial class MainWindow : Window, IShellWindow
         var snapshot = AppServices.Telemetry.Current;
         Dashboard.UpdateTelemetry(snapshot);
         NavList.SelectedItem = NavDashboard;
+        UpdateNavItemForegrounds();
         if (PageHost.Content is null) Navigate("dashboard");
     }
 
@@ -218,7 +222,8 @@ public partial class MainWindow : Window, IShellWindow
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
         UpdateModelDisplay(caps.Model);
-        AppTitleBar.Title = loc["App.Name"];
+        TitleAppName.Text = loc["App.Name"];
+        AutomationProperties.SetName(AppTitleBar, loc["App.Name"]);
         TitleAltName.Text = loc["Title.AltName"];
         TitleVersion.Text = AppEnvironment.VersionDisplay;
         Title = AppEnvironment.AppName;
@@ -401,6 +406,24 @@ public partial class MainWindow : Window, IShellWindow
         string tip = string.Format(loc["Theme.SwitchTooltip"], label);
         ToolTipService.SetToolTip(ThemeButton, tip);
         AutomationProperties.SetName(ThemeButton, tip);
+        UpdateNavItemForegrounds();
+    }
+
+    private void UpdateNavItemForegrounds()
+    {
+        if (NavList is null) return;
+        Brush selected = ThemeResources.Brush(NavList, "AccentTextFillColorPrimaryBrush", ThemeResources.AccentColor(NavList));
+        Brush normal = ThemeResources.SecondaryText(NavList);
+        foreach (var entry in NavList.Items)
+        {
+            if (entry is not ListBoxItem item || item.Content is not Panel content) continue;
+            Brush brush = ReferenceEquals(item, NavList.SelectedItem) ? selected : normal;
+            foreach (var child in content.Children)
+            {
+                if (child is FluentIcon icon) icon.Foreground = brush;
+                else if (child is TextBlock text) text.Foreground = brush;
+            }
+        }
     }
 
     private bool _ccWatchRunning;
@@ -462,10 +485,14 @@ public partial class MainWindow : Window, IShellWindow
     private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (NavList.SelectedItem is ListBoxItem { Tag: string tag }) Navigate(tag);
+        UpdateNavItemForegrounds();
     }
 
     private void Navigate(string tag)
     {
+        bool hadPage = PageHost.Content is not null;
+        int previousIndex = NavIndex(_currentTag);
+        int nextIndex = NavIndex(tag);
         _currentTag = tag;
         UserControl page = tag switch
         {
@@ -480,6 +507,8 @@ public partial class MainWindow : Window, IShellWindow
             _ => Dashboard,
         };
         PageHost.Content = page;
+        if (hadPage) PlayPageTransition(page, nextIndex < previousIndex ? -1 : 1);
+        else ResetPageTransition(page);
         if (page.FindName("PageScroll") is ScrollViewer pageScroll)
             pageScroll.ChangeView(null, 0d, null, true);
         if (_pendingLanguagePages.Remove(page)) ApplyPageLanguage(page);
@@ -497,6 +526,71 @@ public partial class MainWindow : Window, IShellWindow
         }
         var item = FindNavItem(tag);
         if (item is not null && !ReferenceEquals(NavList.SelectedItem, item)) NavList.SelectedItem = item;
+    }
+
+    private int NavIndex(string? tag)
+    {
+        if (tag is null) return 0;
+        for (int i = 0; i < NavList.Items.Count; i++)
+            if (NavList.Items[i] is ListBoxItem item && (string?)item.Tag == tag) return i;
+        return 0;
+    }
+
+    private Storyboard? _pageTransition;
+    private FrameworkElement? _pageTransitionTarget;
+
+    /// <summary>
+    /// Subtle WinUI-style page entrance: a short fade with a small horizontal slide in the
+    /// navigation direction. Honours Windows reduced-motion settings and resets cleanly when a
+    /// user navigates again before the previous transition finishes.
+    /// </summary>
+    private void PlayPageTransition(FrameworkElement page, int direction)
+    {
+        if (_pageTransitionTarget is not null && !ReferenceEquals(_pageTransitionTarget, page))
+            ResetPageTransition(_pageTransitionTarget);
+        _pageTransition?.Stop();
+        _pageTransition = null;
+        _pageTransitionTarget = page;
+        if (!ThemeResources.AnimationsEnabled)
+        {
+            ResetPageTransition(page);
+            return;
+        }
+        var translate = page.RenderTransform as TranslateTransform;
+        if (translate is null)
+        {
+            translate = new TranslateTransform();
+            page.RenderTransform = translate;
+        }
+        double offset = direction * 16;
+        translate.X = offset;
+        page.Opacity = 0;
+        var duration = new Duration(TimeSpan.FromMilliseconds(180));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var storyboard = new Storyboard();
+        var fade = new DoubleAnimation { From = 0, To = 1, Duration = duration, EasingFunction = ease };
+        Storyboard.SetTarget(fade, page);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        var slide = new DoubleAnimation { From = offset, To = 0, Duration = duration, EasingFunction = ease };
+        Storyboard.SetTarget(slide, translate);
+        Storyboard.SetTargetProperty(slide, "X");
+        storyboard.Children.Add(fade);
+        storyboard.Children.Add(slide);
+        storyboard.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_pageTransition, storyboard)) return;
+            _pageTransition = null;
+            _pageTransitionTarget = null;
+            ResetPageTransition(page);
+        };
+        _pageTransition = storyboard;
+        storyboard.Begin();
+    }
+
+    private static void ResetPageTransition(FrameworkElement page)
+    {
+        page.Opacity = 1;
+        if (page.RenderTransform is TranslateTransform translate) translate.X = 0;
     }
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)

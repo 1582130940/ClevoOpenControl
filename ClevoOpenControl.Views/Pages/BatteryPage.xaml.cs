@@ -275,7 +275,7 @@ public partial class BatteryPage : UserControl
             ? Color.FromArgb(255, 0x0F, 0x7B, 0x0F)
             : info.Percent <= 15
                 ? Color.FromArgb(255, 0xC4, 0x2B, 0x1C)
-                : ThemeResources.IsDark(LevelBar) ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0x1A, 0x1A, 0x1A);
+                : ThemeResources.IsDark(LevelBar) ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
         LevelBar.Foreground = ThemeResources.Brush(LevelBar, brushKey, fallback);
         StatusText.Text = info.StatusText switch
         {

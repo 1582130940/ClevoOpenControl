@@ -80,6 +80,22 @@ public sealed class PerKeyEffectEngine : IDisposable
         }
     }
 
+    /// <summary>Copies the current blink frame into a caller-owned buffer without allocating.</summary>
+    public bool TryCopyBlinkFrame(int[] destination, out bool on)
+    {
+        lock (_frameLock)
+        {
+            if (!_running || !_blinkFrameValid || destination.Length < _blinkFrame.Length)
+            {
+                on = false;
+                return false;
+            }
+            on = _blinkOn;
+            Array.Copy(_blinkFrame, destination, _blinkFrame.Length);
+            return true;
+        }
+    }
+
     private bool IsAsleep()
     {
         try { return _isAsleep?.Invoke() ?? false; }

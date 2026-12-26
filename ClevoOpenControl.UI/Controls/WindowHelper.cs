@@ -36,7 +36,13 @@ public static class WindowHelper
     private const int WsExLayered = 0x00080000;
     private const uint LwaAlpha = 0x00000002;
     private const int WmGetMinMaxInfo = 0x0024;
+    private const uint WmActivate = 0x0006;
+    private const uint WmSize = 0x0005;
+    private const int WaInactive = 0;
     private const uint WmNcMouseMove = 0x00A0;
+    private const int SizeRestored = 0;
+    private const int SizeMinimized = 1;
+    private const int SizeMaximized = 2;
     private const int HtNowhere = 0;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0001;
@@ -70,6 +76,7 @@ public static class WindowHelper
     private static readonly Dictionary<IntPtr, IntPtr> OwnerHwnds = new();
     private static readonly HashSet<IntPtr> BorderlessHwnds = new();
     private static readonly HashSet<IntPtr> LayeredHwnds = new();
+    private static readonly HashSet<IntPtr> MinimizedHwnds = new();
     private static readonly Dictionary<XamlRoot, WeakReference<Window>> RootMap = new();
 
     public static IntPtr GetHwnd(Window window)
@@ -185,6 +192,9 @@ public static class WindowHelper
             catch { }
             ApplyTitleBarTheme(window, ThemeService.Resolve(AppServices.Settings.Current.Theme));
             AttachTitleBarInsetFix(window, titleBar!);
+            window.Activated -= OnCustomTitleBarActivated;
+            window.Activated += OnCustomTitleBarActivated;
+            if (hwnd != IntPtr.Zero) EnsureSubclass(hwnd);
         }
 
         double scale = GetScale(window);
@@ -414,7 +424,9 @@ public static class WindowHelper
             OwnerHwnds.Remove(hwnd);
             BorderlessHwnds.Remove(hwnd);
             LayeredHwnds.Remove(hwnd);
+            MinimizedHwnds.Remove(hwnd);
         }
+        window.Activated -= OnCustomTitleBarActivated;
         if (window.Content is FrameworkElement root && root.XamlRoot is { } xamlRoot) RootMap.Remove(xamlRoot);
         for (int i = AllWindows.Count - 1; i >= 0; i--)
         {
@@ -720,7 +732,7 @@ public static class WindowHelper
             else if (hwnd != IntPtr.Zero)
             {
                 ApplyDwmChrome(hwnd, true);
-                if (!IsWindowVisible(hwnd)) ClearStaleCaptionHover(hwnd);
+                if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) ClearStaleCaptionHover(hwnd);
             }
             window.AppWindow.Show();
             if (hwnd != IntPtr.Zero) ApplyDwmChrome(hwnd, !borderless);
@@ -729,6 +741,7 @@ public static class WindowHelper
             {
                 if (IsIconic(hwnd)) ShowWindow(hwnd, SwRestore);
                 SetForegroundWindow(hwnd);
+                ClearStaleCaptionHover(hwnd);
             }
             return true;
         }
@@ -736,12 +749,18 @@ public static class WindowHelper
     }
 
     /// <summary>
-    /// Clears WinUI's cached caption hover before a hidden window is shown. Clicking the
-    /// close button ends InputNonClientPointerSource tracking while the pointer is still
-    /// on the button, so the leave event is dropped and the close button stays red after
-    /// reopening from the tray. A non-client move with HTNOWHERE raises pointer-exited for
-    /// the previous caption region before the first visible frame.
+    /// Clears WinUI's cached caption hover on the main window. Clicking minimize or close
+    /// ends InputNonClientPointerSource tracking while the pointer is still on the button,
+    /// so the leave event is dropped and the button keeps its hover look after the window
+    /// is restored from the taskbar or reopened from the tray. A non-client move with
+    /// HTNOWHERE raises pointer-exited for the previous caption region.
     /// </summary>
+    public static void ClearCaptionHover(Window window)
+    {
+        if (!IsWindowAlive(window)) return;
+        ClearStaleCaptionHover(GetHwnd(window));
+    }
+
     private static void ClearStaleCaptionHover(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return;
@@ -752,6 +771,12 @@ public static class WindowHelper
             SendMessageW(hwnd, WmNcMouseMove, new IntPtr(HtNowhere), new IntPtr(lParam));
         }
         catch { }
+    }
+
+    private static void OnCustomTitleBarActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated) return;
+        if (sender is Window window) ClearStaleCaptionHover(GetHwnd(window));
     }
 
     public static void Hide(Window window)
@@ -838,6 +863,7 @@ public static class WindowHelper
             ApplyDwmChrome(hwnd, !BorderlessHwnds.Contains(hwnd));
         }
         ApplyTitleBarTheme(window, theme);
+        if (hwnd != IntPtr.Zero && !BorderlessHwnds.Contains(hwnd)) ClearStaleCaptionHover(hwnd);
     }
 
     /// <summary>
@@ -870,6 +896,29 @@ public static class WindowHelper
             if (min.Height > 0)
                 info.ptMinTrackSize.Y = Math.Max(info.ptMinTrackSize.Y, (int)Math.Ceiling(min.Height * scale));
             Marshal.StructureToPtr(info, lParam, false);
+        }
+        else if (uMsg == WmActivate && !BorderlessHwnds.Contains(hWnd) &&
+                 ((int)wParam & 0xFFFF) == WaInactive)
+        {
+            ClearStaleCaptionHover(hWnd);
+            return DefSubclassProc(hWnd, uMsg, wParam, lParam);
+        }
+        else if (uMsg == WmSize)
+        {
+            int size = (int)wParam & 0xFFFF;
+            if (size == SizeMinimized)
+            {
+                MinimizedHwnds.Add(hWnd);
+                IntPtr minimized = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+                if (!BorderlessHwnds.Contains(hWnd)) ClearStaleCaptionHover(hWnd);
+                return minimized;
+            }
+            bool restored = size is SizeRestored or SizeMaximized && MinimizedHwnds.Remove(hWnd);
+            IntPtr result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            // Restoring from minimize leaves the caption button that was clicked in its
+            // hover state while the pointer is now on the taskbar or another window.
+            if (restored) ClearStaleCaptionHover(hWnd);
+            return result;
         }
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }

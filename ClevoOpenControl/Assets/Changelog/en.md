@@ -1,30 +1,33 @@
+## 0.0.7.6
+- Flat keyboard and light-bar previews with compact light-bar sizing and smooth effect animation.
+- Subtle WinUI page, navigation, switch and button motion that respects Windows reduced-motion settings.
+- Fluent/Microsoft Store light-theme colors, consistent disabled color pickers and shorter Chinese on/off labels.
+- Adapter-neutral GPU app management for integrated, discrete and hybrid graphics; implausible GPU power samples are ignored.
+- Title-bar spacing and caption-hover cleanup; the selected navigation item uses only its background and accent indicator.
+
 ## 0.0.7.5
-- Changelog window uses a fixed width with equal left and right margins and automatic text wrapping.
-- Moved the GPU memory usage row below the memory clock row on the dashboard.
-- When software fan control is active and a discrete GPU has no readable temperature, its fan channels stay at 100% until the reading returns.
-- Completed the per-key Fn highlight effect using the 829x Fn key set, and synced the keyboard preview to highlight the same keys.
-- Added Fn touchpad toggle (0x5D) and keyboard backlight toggle/brightness-cycle event handling.
-- Added Fn camera, fan maximum/automatic, older airplane, panel-key and touchpad on/off events; touchpad on/off events set the requested state, and Fn event delivery is renewed every 60 s while the ACPI listener is active.
-- Legacy CLEVO_GET keyboard detection now falls back to BIOS feature flags 0x52/0x7A and honors the white-only five-step brightness flag.
+- Fixed changelog width and wrapping; moved GPU memory usage below memory clock on the dashboard.
+- Kept GPU fan channels at full duty when software fan control is active without a readable discrete GPU temperature.
+- Completed per-key Fn highlight and added Fn touchpad, keyboard-light, camera, fan, airplane and panel events with periodic renewal.
+- Legacy CLEVO_GET keyboard detection falls back to BIOS feature flags and honors the white-only five-step brightness flag.
 
 ## 0.0.7.4
-- Unified capability-gated controls behind an `IFeature<T>` contract with constructor-injected services, and switched parsing regular expressions to source-generated implementations.
-- Added caller member and line information to diagnostic log entries; Fn hotkey listening now starts with its first subscriber and stops with the last one.
+- Unified hardware-gated controls behind `IFeature<T>` with constructor-injected services and source-generated regular expressions.
+- Added caller member/line logging; Fn hotkey listening now starts and stops with its subscribers.
 
 ## 0.0.7.3
-- Bundled the .NET 11 runtime as self-contained application files, removing the separate runtime download and prerequisite check.
-- Setup supports `/quiet` and `/silent` for unattended installation; bundled PawnIO and driver steps and the setup helper already run without UI.
-- Changed Chinese language codes to script tags (`zh-Hans` / `zh-Hant`); existing `zh-CN` / `zh-TW` settings are migrated automatically and old `--lang` values are still accepted.
+- Bundled the .NET 11 runtime as self-contained files; setup supports `/quiet` and `/silent` without a separate .NET install.
+- Changed Chinese language codes to `zh-Hans` / `zh-Hant` with settings migration and legacy `--lang` compatibility.
 
 ## 0.0.7.2
-- Added one-shot fan dust cleaning on DCHU platforms with WMI 96 bit 7: Cooling runs it for about 60 seconds (or stops it early) and restores the previous fan mode.
-- Added PCIe ASPM power-plan control on supported platforms: Performance/Entertainment 1, Quiet/Power saving 2 (default 1), with Off (0) selectable.
-- Disabled the airplane hotkey and toggle when no wireless adapter is present; platforms with WMI 122 bit 6 also clear the firmware hotkey flag.
+- Added one-shot fan dust cleaning (about 60 seconds, stoppable) that restores the previous fan mode.
+- Added PCIe ASPM power-plan control: Performance/Entertainment 1, Quiet/Power saving 2, with Off selectable.
+- Disabled the airplane hotkey when no wireless adapter is present and cleared the firmware hotkey flag where supported.
 
 ## 0.0.7.1
-- Added basic support for older Clevo platforms without DCHU or `CLEVO_GET` WMI through the signed PawnIO `LpcACPIEC` module instead of NTPort: CPU/GPU temperatures, fan telemetry, and Auto/Max fan control.
-- Legacy EC platforms expose only detected fan channels (CPU fan plus one per discrete GPU, up to three), force Auto/Max, hide curves, power modes and GPU switching, and pass the installer hardware check while skipping AcpiBridge/DCHU steps and verifying PawnIO.
-- Note: the 0.0.7.x legacy-device support (`CLEVO_GET` WMI and legacy EC) is based on protocol references and offline tests only and has not been verified on physical older Clevo hardware. Please report any issue with model, firmware behavior and logs.
+- Added basic legacy Clevo EC support via signed PawnIO `LpcACPIEC` for CPU/GPU temperatures, fan telemetry and Auto/Max fan control.
+- Legacy EC platforms expose only detected fan channels and hide curves, power modes and GPU switching.
+- Note: 0.0.7.x legacy support is based on protocol references and offline tests only and has not been verified on physical older Clevo hardware.
 
 ## 0.0.7.0
 - Added basic support for pre-DCHU Control Center 2.0-era AMI/Insyde platforms through legacy `CLEVO_GET` WMI: power modes, fan telemetry and modes, four-point fan curves, and legacy white/RGB keyboard lighting.

@@ -40,8 +40,21 @@ public partial class InlineColorPicker : UserControl
         Spectrum.ColorChanged += (_, _) => SyncFromSpectrum();
         HueBar.ValueChanged += (_, _) => SyncFromHue();
         ApplyColor(SelectedRgb, raiseEvent: false);
+        IsEnabledChanged += (_, _) => UpdateDisabledVisual();
+        UpdateDisabledVisual();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void UpdateDisabledVisual()
+    {
+        double opacity = IsEnabled ? 1 : 0.4;
+        Spectrum.Opacity = opacity;
+        HueBar.Opacity = opacity;
+        PreviewSwatch.Opacity = opacity;
+        RLabel.Opacity = GLabel.Opacity = BLabel.Opacity = HexLabel.Opacity = opacity;
+        Spectrum.IsHitTestVisible = IsEnabled;
+        HueBar.IsHitTestVisible = IsEnabled;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

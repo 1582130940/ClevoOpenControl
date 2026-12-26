@@ -324,7 +324,7 @@ public sealed class TelemetryService : IDisposable
                     reading.MemoryTotalMb = nv.MemTotalMb;
                 }
                 if (ReferenceEquals(reading, primaryReading))
-                    _hardware.ConfirmGpuCapabilitiesAfterWake(true, nv.TempC, nv.PowerW);
+                    _hardware.ConfirmGpuCapabilitiesAfterWake(true, nv.TempC, NormalizeGpuPowerW(nv.PowerW, gpu.Name));
             }
             // Windows GPU counters are LUID-scoped and work for Intel, AMD and NVIDIA adapters.
             // Neither usage nor dedicated memory may come from an unfiltered wildcard.
@@ -383,6 +383,11 @@ public sealed class TelemetryService : IDisposable
             }
         }
 
+        // Reject physically implausible power samples (for example the 593 W NVML wake
+        // artefact on laptop GPUs) while keeping real 250-260 W sustained readings.
+        for (int i = 0; i < gpus.Count; i++)
+            readings[i].PowerW = NormalizeGpuPowerW(readings[i].PowerW, gpus[i].Name);
+
         if (primaryReading is null || primaryReading.IsSleeping) return;
         snap.GpuName = primaryReading.Name;
         snap.GpuUsagePercent = primaryReading.UsagePercent;
@@ -394,6 +399,15 @@ public sealed class TelemetryService : IDisposable
         snap.GpuPowerW = primaryReading.PowerW;
         snap.GpuMemoryUsedMb = primaryReading.MemoryUsedMb;
         snap.GpuMemoryTotalMb = primaryReading.MemoryTotalMb;
+    }
+
+    /// <summary>Drops out-of-range GPU power samples; laptop GPUs use a 500 W ceiling, desktop 2000 W.</summary>
+    internal static double? NormalizeGpuPowerW(double? watts, string? gpuModel)
+    {
+        if (watts is not double value || !double.IsFinite(value) || value <= 0) return null;
+        bool laptop = gpuModel?.Contains("Laptop", StringComparison.OrdinalIgnoreCase) == true;
+        double limit = laptop ? 500 : 2000;
+        return value <= limit ? Math.Round(value, 1) : null;
     }
 
     private static bool NeedsLhm(GpuTelemetryReading reading) =>

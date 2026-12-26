@@ -277,11 +277,14 @@ public partial class DashboardPage : UserControl
         {
             UpdatePowerRowLayout(cap);
             UpdateGpuSelector();
-            GpuSwitchCard.Visibility = cap.HasGpuSwitch ? Visibility.Visible : Visibility.Collapsed;
+            bool hasGpuActivity = cap.HasIntegratedGpu || cap.HasDiscreteGpu;
+            GpuSwitchCard.Visibility = cap.HasGpuSwitch || hasGpuActivity ? Visibility.Visible : Visibility.Collapsed;
+            GpuModeRow.Visibility = cap.HasGpuSwitch ? Visibility.Visible : Visibility.Collapsed;
+            GpuSwitchTitle.Text = AppServices.Loc[cap.HasGpuSwitch ? "Controls.GpuSwitch" : "Gpu.Manage.Title"];
             if (cap.HasGpuSwitch)
             {
                 var loc = AppServices.Loc;
-                GpuStatusGrid.Visibility = cap.HasIntegratedGpu || cap.HasDiscreteGpu ? Visibility.Visible : Visibility.Collapsed;
+                GpuStatusGrid.Visibility = hasGpuActivity ? Visibility.Visible : Visibility.Collapsed;
                 GpuCurrentModeLabel.Text = loc["Controls.Gpu.CurrentMode"];
                 GpuIntegratedLabel.Text = loc["Controls.Gpu.IntegratedGpu"];
                 GpuDiscreteLabel.Text = loc["Controls.Gpu.DiscreteGpu"];
@@ -1017,16 +1020,24 @@ public partial class DashboardPage : UserControl
         ApplyGpuSwitch(cap.HasGpuSwitch ? AppServices.Hardware.GetGpuSwitchInfo() : null);
     }
 
+    private static bool SupportsGpuSwitch(GpuSwitchInfo? info) =>
+        info is not null && (info.SupportsIntegrated || info.SupportsHybrid || info.SupportsDynamic || info.SupportsDiscrete);
+
     private void ApplyGpuSwitch(GpuSwitchInfo? info)
     {
         _gpuInfo = info;
-        bool show = _gpuInfo is not null &&
-                    (_gpuInfo.SupportsIntegrated || _gpuInfo.SupportsHybrid || _gpuInfo.SupportsDynamic || _gpuInfo.SupportsDiscrete);
+        bool hasSwitch = SupportsGpuSwitch(_gpuInfo);
+        var cap = AppServices.Hardware.Capabilities;
+        bool hasActivity = cap.HasIntegratedGpu || cap.HasDiscreteGpu || AppServices.Hardware.DiscreteGpu.HasGpuActivity;
+        bool show = hasSwitch || hasActivity;
         GpuSwitchCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        GpuModeRow.Visibility = hasSwitch ? Visibility.Visible : Visibility.Collapsed;
+        GpuSwitchTitle.Text = AppServices.Loc[hasSwitch ? "Controls.GpuSwitch" : "Gpu.Manage.Title"];
         if (!show) GpuActivityPanel.Visibility = Visibility.Collapsed;
         UpdateGpuActivityChrome();
         UpdateDashboardLayout(ActualWidth, force: true);
-        if (show) BuildGpuOptions();
+        if (hasSwitch) BuildGpuOptions();
+        else GpuModeCombo.ItemsSource = null;
         RefreshGpuStatus();
         _ = RefreshGpuActivityAsync();
     }
@@ -1101,13 +1112,14 @@ public partial class DashboardPage : UserControl
                 ? "SystemFillColorSuccessBrush"
                 : "TextFillColorTertiaryBrush";
         }
-        GpuActivityTitle.Text = string.IsNullOrWhiteSpace(activity.Name)
-            ? loc["Gpu.Manage.Title"]
-            : activity.IsDiscrete
-                ? loc["Gpu.Activity.Title"]
-                : loc["Gpu.Activity.TitleIntegrated"];
+        // App management covers every adapter; the status line still says which GPU the
+        // dashboard summary is currently describing (discrete in Hybrid/Dynamic, integrated in iGPU mode).
+        string adapterLabel = string.IsNullOrWhiteSpace(activity.Name)
+            ? string.Empty
+            : loc[activity.IsDiscrete ? "Gpu.Activity.Title" : "Gpu.Activity.TitleIntegrated"];
+        GpuActivityTitle.Text = loc["Gpu.Activity.ManageTitle"];
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
-        GpuActivityStatus.Text = status;
+        GpuActivityStatus.Text = string.IsNullOrEmpty(adapterLabel) ? status : $"{adapterLabel} · {status}";
         _gpuActivityDotBrush = dotBrush;
         GpuActivityDot.Background = ThemeResources.Brush(GpuActivityDot, dotBrush,
             ActivityFallbackColor(dotBrush, ThemeResources.IsDark(GpuActivityDot)));
@@ -1129,7 +1141,9 @@ public partial class DashboardPage : UserControl
         bool statusVisible = GpuStatusGrid.Visibility == Visibility.Visible;
         bool activityVisible = GpuActivityPanel.Visibility == Visibility.Visible;
         GpuActivityDivider.Visibility = statusVisible && activityVisible ? Visibility.Visible : Visibility.Collapsed;
-        GpuActivityPanel.Margin = statusVisible ? new Thickness(0) : new Thickness(0, 8, 0, 0);
+        bool modeVisible = GpuModeRow.Visibility == Visibility.Visible;
+        GpuActivityPanel.Margin = statusVisible ? new Thickness(0)
+            : new Thickness(0, modeVisible ? 8 : 0, 0, 0);
     }
 
     private async void GpuActivityManageButton_Click(object sender, RoutedEventArgs e)
@@ -1158,7 +1172,7 @@ public partial class DashboardPage : UserControl
     private void RefreshGpuStatus()
     {
         if (GpuStatusGrid is null) return;
-        if (_gpuInfo is null || GpuSwitchCard.Visibility != Visibility.Visible)
+        if (_gpuInfo is null || GpuSwitchCard.Visibility != Visibility.Visible || GpuModeRow.Visibility != Visibility.Visible)
         {
             GpuStatusGrid.Visibility = Visibility.Collapsed;
             UpdateGpuActivityChrome();
@@ -2015,9 +2029,10 @@ public partial class DashboardPage : UserControl
         DiskCapacityLabel.Text = loc["Overview.ShortCapacity"];
 
         UpdateGpuSelector();
-        GpuSwitchTitle.Text = loc["Controls.GpuSwitch"];
+        bool hasSwitch = _gpuInfo is null ? AppServices.Hardware.Capabilities.HasGpuSwitch : SupportsGpuSwitch(_gpuInfo);
+        GpuSwitchTitle.Text = loc[hasSwitch ? "Controls.GpuSwitch" : "Gpu.Manage.Title"];
         GpuApplyButton.Content = loc["Controls.Gpu.Apply"];
-        GpuActivityTitle.Text = loc["Gpu.Activity.Title"];
+        GpuActivityTitle.Text = loc["Gpu.Activity.ManageTitle"];
         GpuActivityManageButton.Content = loc["Gpu.Activity.Manage"];
         BuildGpuOptions();
         RefreshGpuStatus();

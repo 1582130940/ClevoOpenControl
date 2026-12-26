@@ -35,6 +35,9 @@ internal static class WinUiRegressionTests
         LightingSlidersRestoreTicks();
         ChargeModeCardsHaveSpacing();
         LightingPreviewsCoalesceRendering();
+        LightingPreviewGeometryAndLightThemeFollowFluent();
+        NavigationAndGpuManagementFollowFluent();
+        MotionFollowsWinUiGuidelines();
         AdditionalControlContracts();
     }
 
@@ -217,8 +220,17 @@ internal static class WinUiRegressionTests
         int showWindow = helper.IndexOf("window.AppWindow.Show();", StringComparison.Ordinal);
         Check(helper.Contains("WmNcMouseMove = 0x00A0", StringComparison.Ordinal) &&
               helper.Contains("new IntPtr(HtNowhere)", StringComparison.Ordinal) &&
-              clearHover >= 0 && showWindow > clearHover,
-            "Hidden custom-titlebar windows must clear WinUI's stale caption hover before AppWindow.Show.");
+              clearHover >= 0 && showWindow > clearHover &&
+              helper.Contains("public static void ClearCaptionHover(Window window)", StringComparison.Ordinal) &&
+              helper.Contains("OnCustomTitleBarActivated", StringComparison.Ordinal) &&
+              helper.Contains("SizeRestored or SizeMaximized", StringComparison.Ordinal) &&
+              helper.Contains("MinimizedHwnds.Remove(hWnd)", StringComparison.Ordinal) &&
+              helper.Contains("if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) ClearStaleCaptionHover(hwnd);", StringComparison.Ordinal) &&
+              helper.Contains("WmActivate = 0x0006", StringComparison.Ordinal) &&
+              helper.Contains("WaInactive = 0", StringComparison.Ordinal) &&
+              helper.Contains("((int)wParam & 0xFFFF) == WaInactive", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("WindowHelper.ClearCaptionHover(this)", StringComparison.Ordinal),
+            "Custom-titlebar windows must clear WinUI's stale caption hover before Show, after restore, on activation and on deactivation/minimize.");
     }
 
     private static void SettingsDropdownsPersistOffUiThread()
@@ -288,21 +300,198 @@ internal static class WinUiRegressionTests
     {
         string keyboard = Read("ClevoOpenControl.UI", "Controls", "KeyboardLightingPreview.cs");
         string lightBar = Read("ClevoOpenControl.UI", "Controls", "LightBarPreview.cs");
+        string driver = Read("ClevoOpenControl.UI", "Controls", "PreviewAnimation.cs");
         foreach (string text in new[] { keyboard, lightBar })
         {
-            Check(!text.Contains("_frameTimer", StringComparison.Ordinal) &&
-                  !text.Contains("_sleepTimer", StringComparison.Ordinal) &&
-                  !text.Contains("_renderTimer", StringComparison.Ordinal) &&
-                  !text.Contains("UpdateAnimationState", StringComparison.Ordinal) &&
-                  !text.Contains("ScheduleVisuals", StringComparison.Ordinal) &&
-                  !text.Contains("DispatcherTimer", StringComparison.Ordinal),
-                "Lighting previews must render a static snapshot on changes without UI-thread frame timers.");
+            Check(text.Contains("new PreviewAnimation(", StringComparison.Ordinal) &&
+                  text.Contains("AppServices.Hardware.IsLightingAsleep", StringComparison.Ordinal) &&
+                  text.Contains("new SolidColorBrush()", StringComparison.Ordinal) &&
+                  !text.Contains("UiRenderCache", StringComparison.Ordinal),
+                "Lighting previews must use the shared animation clock and preallocated brushes.");
         }
-        Check(keyboard.Contains("double time = (_speed - 1) * 0.4;", StringComparison.Ordinal) &&
-              lightBar.Contains("double time = (_speed - 1) * 0.35;", StringComparison.Ordinal) &&
-              keyboard.Contains("PerKeyColorsEqual", StringComparison.Ordinal) &&
-              lightBar.Contains("layoutChanged", StringComparison.Ordinal),
-            "Static lighting previews must keep speed-dependent snapshots, skip duplicate renders and cache light-bar geometry.");
+        Check(driver.Contains("ThemeResources.AnimationsEnabled", StringComparison.Ordinal) &&
+              driver.Contains("IsEffectivelyVisible", StringComparison.Ordinal) &&
+              driver.Contains("IsWindowActive", StringComparison.Ordinal) &&
+              driver.Contains("WindowHelper.IsMinimized", StringComparison.Ordinal) &&
+              driver.Contains("private void OnFrameTick", StringComparison.Ordinal) &&
+              driver.Contains("_phase += dt * _rate()", StringComparison.Ordinal) &&
+              driver.Contains("owner.Unloaded += OnUnloaded", StringComparison.Ordinal) &&
+              driver.Contains("private const int FrameIntervalMs = 33;", StringComparison.Ordinal),
+            "Preview animation must respect reduced motion, visibility, window activation and unload.");
+        Check(keyboard.Contains("private bool IsAnimated =>", StringComparison.Ordinal) &&
+              keyboard.Contains("_previewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn)", StringComparison.Ordinal) &&
+              lightBar.Contains("private bool IsAnimated =>", StringComparison.Ordinal) &&
+              lightBar.Contains("_previewEffect != LightBarEffect.Static", StringComparison.Ordinal) &&
+              keyboard.Contains("(_speed - 1) * 0.4", StringComparison.Ordinal) &&
+              lightBar.Contains("(_speed - 1) * 0.35", StringComparison.Ordinal),
+            "Dynamic effects must animate while static effects and reduced motion show a deterministic snapshot.");
+        Check(keyboard.Contains("private sealed class KeyVisual", StringComparison.Ordinal) &&
+              !keyboard.Contains("Bevel", StringComparison.Ordinal) &&
+              !keyboard.Contains("Gloss", StringComparison.Ordinal) &&
+              !keyboard.Contains("Glow", StringComparison.Ordinal) &&
+              keyboard.Contains("_keyCanvas.Children.Add(face)", StringComparison.Ordinal) &&
+              lightBar.Contains("_canvas.Children.Add(_track)", StringComparison.Ordinal) &&
+              !lightBar.Contains("Housing", StringComparison.Ordinal) &&
+              !lightBar.Contains("Glow", StringComparison.Ordinal) &&
+              !lightBar.Contains("Highlight", StringComparison.Ordinal) &&
+              !lightBar.Contains("LinearGradientBrush", StringComparison.Ordinal),
+            "Keyboard and light-bar previews must stay flat: one rounded shape per lamp, no bevel, gloss, glow, highlight or housing.");
+        Check(keyboard.Contains("PerKeyColorsEqual", StringComparison.Ordinal) &&
+              keyboard.Contains("_visuals.Length != keys.Length", StringComparison.Ordinal) &&
+              lightBar.Contains("Math.Abs(w - _layoutWidth)", StringComparison.Ordinal) &&
+              keyboard.Contains("visual.LastFill", StringComparison.Ordinal) &&
+              lightBar.Contains("_lastFill", StringComparison.Ordinal) &&
+              keyboard.Contains("TryCopyPerKeyBlinkFrame(_blinkBuffer", StringComparison.Ordinal) &&
+              !keyboard.Contains("TryGetPerKeyBlinkFrame", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "PerKeyEffectEngine.cs")
+                  .Contains("TryCopyBlinkFrame", StringComparison.Ordinal),
+            "Lighting previews must reuse key and segment shapes, avoid per-frame blink allocations and skip unchanged brush assignments.");
+    }
+
+    private static void LightingPreviewGeometryAndLightThemeFollowFluent()
+    {
+        string keyboard = Read("ClevoOpenControl.UI", "Controls", "KeyboardLightingPreview.cs");
+        string lightBar = Read("ClevoOpenControl.UI", "Controls", "LightBarPreview.cs");
+        Check(keyboard.Contains("private readonly Border _deck", StringComparison.Ordinal) &&
+              keyboard.Contains("_deck.CornerRadius = new CornerRadius(corner);", StringComparison.Ordinal) &&
+              keyboard.Contains("Math.Clamp(h * 0.04, 4, 8)", StringComparison.Ordinal) &&
+              !keyboard.Contains("_deck.RadiusX", StringComparison.Ordinal) &&
+              lightBar.Contains("double segmentRadius = 6 * scale;", StringComparison.Ordinal) &&
+              lightBar.Contains("double trackRadius = segmentRadius + 4 * scale;", StringComparison.Ordinal) &&
+              lightBar.Contains("Place(_track, R(0.5, 1, 399, 26), trackRadius, trackRadius);", StringComparison.Ordinal) &&
+              !lightBar.Contains("13 * scale", StringComparison.Ordinal),
+            "Keyboard deck must render a clean rounded border, and the light-bar track must wrap segments with a concentric radius.");
+        string lightingXaml = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml");
+        string lightingCode = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
+        Check(lightBar.Contains("public static double NaturalHeight(double width)", StringComparison.Ordinal) &&
+              !lightBar.Contains("Height = 58;", StringComparison.Ordinal) &&
+              lightingCode.Contains("SetPreviewHeight(LightBarPreviewHost, double.NaN);", StringComparison.Ordinal) &&
+              !lightingCode.Contains("SetPreviewHeight(LightBarPreviewHost, height);", StringComparison.Ordinal) &&
+              !lightingXaml.Contains("MinHeight=\"62\"", StringComparison.Ordinal),
+            "The light-bar preview must use a compact natural height instead of inheriting the keyboard preview frame.");
+
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        string light = Block(shared, "<ResourceDictionary x:Key=\"Light\">", "</ResourceDictionary>");
+        Check(light.Contains("<SolidColorBrush x:Key=\"ApplicationBackgroundBrush\" Color=\"#FFF6F6F6\" />", StringComparison.Ordinal) &&
+              light.Contains("<SolidColorBrush x:Key=\"TextFillColorPrimaryBrush\" Color=\"#FF2C2C2C\" />", StringComparison.Ordinal) &&
+              light.Contains("<SolidColorBrush x:Key=\"TextFillColorSecondaryBrush\" Color=\"#FF727272\" />", StringComparison.Ordinal) &&
+              light.Contains("<SolidColorBrush x:Key=\"ControlStrokeColorDefaultBrush\" Color=\"#FFEAEAEA\" />", StringComparison.Ordinal) &&
+              light.Contains("<SolidColorBrush x:Key=\"TextControlBorderBrush\" Color=\"#FFE3E3E3\" />", StringComparison.Ordinal) &&
+              !light.Contains("Color=\"#FFD5D5D5\"", StringComparison.Ordinal),
+            "Light theme text and borders must use the softer Fluent/Microsoft Store palette.");
+        string themes = Read("ClevoOpenControl.UI", "Controls", "ThemeResources.cs");
+        Check(themes.Contains("Color.FromArgb(255, 0x2C, 0x2C, 0x2C)", StringComparison.Ordinal) &&
+              themes.Contains("Color.FromArgb(255, 0x72, 0x72, 0x72)", StringComparison.Ordinal) &&
+              themes.Contains("Color.FromArgb(255, 0xEA, 0xEA, 0xEA)", StringComparison.Ordinal) &&
+              themes.Contains("Color.FromArgb(255, 0xFB, 0xFB, 0xFB)", StringComparison.Ordinal) &&
+              themes.Contains("Color.FromArgb(255, 0xF6, 0xF6, 0xF6)", StringComparison.Ordinal),
+            "Code-resolved light colors must match the XAML light palette.");
+        Check(Read("ClevoOpenControl.UI", "Controls", "AppButton.cs")
+                  .Contains("Color.FromArgb(255, 0x2C, 0x2C, 0x2C)", StringComparison.Ordinal),
+            "AppButton must use the lighter Fluent light-theme text color.");
+
+        string app = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
+        string swatch = Block(app, "<Style x:Key=\"SwatchButtonStyle\"");
+        Check(swatch.Contains("<VisualState x:Name=\"Disabled\">", StringComparison.Ordinal) &&
+              swatch.Contains("<Setter Target=\"Swatch.Opacity\" Value=\"0.4\" />", StringComparison.Ordinal),
+            "Disabled palette swatches must dim like other disabled controls.");
+        string picker = Read("ClevoOpenControl.UI", "Controls", "InlineColorPicker.xaml.cs");
+        string lighting = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
+        Check(picker.Contains("IsEnabledChanged += (_, _) => UpdateDisabledVisual();", StringComparison.Ordinal) &&
+              picker.Contains("Spectrum.Opacity = opacity;", StringComparison.Ordinal) &&
+              picker.Contains("HueBar.Opacity = opacity;", StringComparison.Ordinal) &&
+              picker.Contains("PreviewSwatch.Opacity = opacity;", StringComparison.Ordinal) &&
+              picker.Contains("Spectrum.IsHitTestVisible = IsEnabled;", StringComparison.Ordinal) &&
+              lighting.Contains("SetPaletteEnabled(LightBarPalettePanel, colors.BarColor, dim: false);", StringComparison.Ordinal) &&
+              lighting.Contains("LightBarColorPreview.Opacity = colors.BarColor ? 1 : 0.4;", StringComparison.Ordinal),
+            "Disabled color pickers and light-bar palettes must dim their custom-drawn controls consistently.");
+
+        foreach (string language in new[] { "zh-Hans", "zh-Hant" })
+        {
+            string json = Read("ClevoOpenControl", "Assets", "Lang", language + ".json");
+            string on = language == "zh-Hans" ? "开启" : "開啟";
+            string off = language == "zh-Hans" ? "关闭" : "關閉";
+            Check(json.Contains($"\"Controls.StateOn\": \"{on}\"") &&
+                  json.Contains($"\"Controls.StateOff\": \"{off}\"") &&
+                  json.Contains($"\"Controls.Gpu.StatusDisabled\": \"{off}\"") &&
+                  json.Contains($"\"Osd.TouchpadOn\": \"{on}\"") &&
+                  json.Contains($"\"Osd.TouchpadOff\": \"{off}\"") &&
+                  json.Contains($"\"Osd.CameraOn\": \"{on}\"") &&
+                  json.Contains($"\"Osd.CameraOff\": \"{off}\""),
+                $"{language} on/off status labels must use the shortened wording.");
+        }
+    }
+
+    private static void NavigationAndGpuManagementFollowFluent()
+    {
+        string app = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
+        string navLabel = Block(app, "<Style x:Key=\"NavLabelStyle\"", "</Style>");
+        string mainXaml = Read("ClevoOpenControl", "MainWindow.xaml");
+        string mainCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
+        Check(navLabel.Contains("Value=\"{ThemeResource TextFillColorSecondaryBrush}\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("Kind=\"NavPower\" Foreground=\"{ThemeResource TextFillColorSecondaryBrush}\"", StringComparison.Ordinal) &&
+              mainCode.Contains("UpdateNavItemForegrounds()", StringComparison.Ordinal) &&
+              mainCode.Contains("AccentTextFillColorPrimaryBrush", StringComparison.Ordinal) &&
+              mainCode.Contains("ThemeResources.SecondaryText(NavList)", StringComparison.Ordinal),
+            "Navigation icons and labels must use the secondary light-theme color when unselected and the accent color when selected.");
+
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        string buttonIcon = Block(shared, "<Style x:Key=\"ButtonIconStyle\"", "</Style>");
+        string appButton = Read("ClevoOpenControl.UI", "Controls", "AppButton.cs");
+        Check(buttonIcon.Contains("TextFillColorSecondaryBrush", StringComparison.Ordinal) &&
+              appButton.Contains("Color.FromArgb(255, 0xFD, 0xFD, 0xFD)", StringComparison.Ordinal) &&
+              appButton.Contains("Color.FromArgb(255, 0xE5, 0xE5, 0xE5)", StringComparison.Ordinal) &&
+              shared.Contains("<SolidColorBrush x:Key=\"ButtonBorderBrush\" Color=\"#FFE5E5E5\" />", StringComparison.Ordinal),
+            "Icon buttons must use the softer Fluent light fill/border and a secondary icon color.");
+
+        string dashboardXaml = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        Check(dashboardXaml.Contains("x:Name=\"GpuModeRow\"", StringComparison.Ordinal) &&
+              dashboard.Contains("private static bool SupportsGpuSwitch(GpuSwitchInfo? info)", StringComparison.Ordinal) &&
+              dashboard.Contains("bool hasActivity = cap.HasIntegratedGpu || cap.HasDiscreteGpu || AppServices.Hardware.DiscreteGpu.HasGpuActivity;", StringComparison.Ordinal) &&
+              dashboard.Contains("GpuModeRow.Visibility = hasSwitch ? Visibility.Visible : Visibility.Collapsed;", StringComparison.Ordinal) &&
+              dashboard.Contains("GpuSwitchTitle.Text = AppServices.Loc[hasSwitch ? \"Controls.GpuSwitch\" : \"Gpu.Manage.Title\"];", StringComparison.Ordinal) &&
+              dashboard.Contains("GpuActivityTitle.Text = loc[\"Gpu.Activity.ManageTitle\"];", StringComparison.Ordinal) &&
+              dashboard.Contains("string adapterLabel = string.IsNullOrWhiteSpace(activity.Name)", StringComparison.Ordinal) &&
+              dashboard.Contains("GpuActivityStatus.Text = string.IsNullOrEmpty(adapterLabel) ? status : $\"{adapterLabel} · {status}\";", StringComparison.Ordinal),
+            "GPU activity must be adapter-neutral app management, keep the adapter in its status line and stay available for integrated, discrete and hybrid graphics.");
+        foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
+        {
+            string json = Read("ClevoOpenControl", "Assets", "Lang", language + ".json");
+            Check(json.Contains("\"Gpu.Activity.ManageTitle\"", StringComparison.Ordinal),
+                $"{language} must provide the adapter-neutral GPU app-management label.");
+        }
+    }
+
+    private static void MotionFollowsWinUiGuidelines()
+    {
+        string mainCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
+        Check(mainCode.Contains("using Microsoft.UI.Xaml.Media.Animation;", StringComparison.Ordinal) &&
+              mainCode.Contains("PlayPageTransition(page, nextIndex < previousIndex ? -1 : 1)", StringComparison.Ordinal) &&
+              mainCode.Contains("if (!ThemeResources.AnimationsEnabled)", StringComparison.Ordinal) &&
+              mainCode.Contains("new Duration(TimeSpan.FromMilliseconds(180))", StringComparison.Ordinal) &&
+              mainCode.Contains("new CubicEase { EasingMode = EasingMode.EaseOut }", StringComparison.Ordinal) &&
+              mainCode.Contains("double offset = direction * 16;", StringComparison.Ordinal) &&
+              mainCode.Contains("Storyboard.SetTargetProperty(fade, \"Opacity\")", StringComparison.Ordinal) &&
+              mainCode.Contains("Storyboard.SetTargetProperty(slide, \"X\")", StringComparison.Ordinal) &&
+              mainCode.Contains("ResetPageTransition(page);", StringComparison.Ordinal),
+            "Page navigation must use a short WinUI-style fade/slide that respects reduced-motion settings and resets cleanly.");
+
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        string toggle = Block(shared, "<Style TargetType=\"ToggleSwitch\">");
+        string button = Block(shared, "<Style x:Key=\"AppButtonStyle\"");
+        Check(toggle.Contains("<VisualStateGroup.Transitions>", StringComparison.Ordinal) &&
+              toggle.Contains("<VisualTransition GeneratedDuration=\"0:0:0.15\" />", StringComparison.Ordinal) &&
+              toggle.Contains("<TranslateTransform x:Name=\"KnobTransform\" X=\"0\" />", StringComparison.Ordinal) &&
+              toggle.Contains("<Setter Target=\"KnobTransform.X\" Value=\"20\" />", StringComparison.Ordinal) &&
+              button.Contains("<PointerDownThemeAnimation TargetName=\"Root\" />", StringComparison.Ordinal) &&
+              button.Contains("<PointerUpThemeAnimation Storyboard.TargetName=\"Root\" />", StringComparison.Ordinal) &&
+              button.Contains("RenderTransformOrigin=\"0.5,0.5\"", StringComparison.Ordinal),
+            "Toggle switches must slide their thumb and buttons must use the WinUI press/release motion.");
+        string app = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
+        string nav = Block(app, "<Style x:Key=\"NavItemStyle\"");
+        Check(nav.Contains("<VisualTransition GeneratedDuration=\"0:0:0.12\" />", StringComparison.Ordinal),
+            "Navigation item selection must ease its indicator instead of snapping.");
     }
 
     private static void AdditionalControlContracts()
@@ -343,9 +532,9 @@ internal static class WinUiRegressionTests
         Check(hue.Contains("(p.X - pad) / span", StringComparison.Ordinal),
             "Horizontal hue dragging must use the same inset as the drawn bar.");
         string keyboard = Read("ClevoOpenControl.UI", "Controls", "KeyboardLightingPreview.cs");
-        Check(keyboard.Contains("double time = (_speed - 1) * 0.4;", StringComparison.Ordinal) &&
+        Check(keyboard.Contains("private double CurrentTime => _animation.IsRunning ? _animation.Phase : (_speed - 1) * 0.4;", StringComparison.Ordinal) &&
               !keyboard.Contains("_phase +=", StringComparison.Ordinal),
-            "Lighting previews must render a deterministic static snapshot instead of an animation clock.");
+            "Keyboard preview must use the shared animation clock with a deterministic reduced-motion snapshot.");
 
         string windowHelper = Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs");
         Check(windowHelper.Contains("private static void ApplyDwmChrome(IntPtr hwnd, bool border)") &&
@@ -398,9 +587,8 @@ internal static class WinUiRegressionTests
               !sharedThemes.Contains("FadeOutThemeAnimation", StringComparison.Ordinal) &&
               !sharedThemes.Contains("DropDownGlyph.(winui:AnimatedIcon.State)", StringComparison.Ordinal) &&
               sharedThemes.Contains("x:Name=\"DialogShowingStates\"", StringComparison.Ordinal) &&
-              !sharedThemes.Contains("<VisualStateGroup.Transitions>", StringComparison.Ordinal) &&
               Read("ClevoOpenControl", "MainWindow.xaml").Contains("<TransitionCollection />", StringComparison.Ordinal),
-            "Dialogs, dropdowns, tooltips and page hosts must not play built-in entrance or transition animations.");
+            "Dialogs, dropdowns and tooltips must avoid heavy built-in theme animations; page motion is handled by the reduced-motion-aware page transition.");
 
         string tray = Read("ClevoOpenControl.Views", "Windows", "TrayMenuWindow.xaml.cs");
         Check(tray.IndexOf("PlaceAtAnchor();", StringComparison.Ordinal) is int trayPlace && trayPlace >= 0 &&
@@ -447,8 +635,13 @@ internal static class WinUiRegressionTests
         string mainTitleXaml = Read("ClevoOpenControl", "MainWindow.xaml");
         string mainTitleCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
         Check(mainTitleXaml.Contains("<TitleBar x:Name=\"AppTitleBar\"", StringComparison.Ordinal) &&
+              mainTitleXaml.Contains("<TitleBar.LeftHeader>", StringComparison.Ordinal) &&
+              mainTitleXaml.Contains("x:Name=\"TitleAppName\"", StringComparison.Ordinal) &&
+              mainTitleXaml.Contains("x:Name=\"TitleAltName\"", StringComparison.Ordinal) &&
+              mainTitleXaml.Contains("x:Name=\"TitleVersion\"", StringComparison.Ordinal) &&
               mainTitleXaml.Contains("<TitleBar.RightHeader>", StringComparison.Ordinal) &&
-              mainTitleXaml.Contains("<ImageIconSource ImageSource=\"ms-appx:///Assets/logo.png\"", StringComparison.Ordinal) &&
+              mainTitleXaml.Contains("Source=\"ms-appx:///Assets/logo.png\" Width=\"18\" Height=\"18\"", StringComparison.Ordinal) &&
+              !mainTitleXaml.Contains("TitleBar.IconSource", StringComparison.Ordinal) &&
               !mainTitleXaml.Contains("CaptionButtonStyle", StringComparison.Ordinal) &&
               mainTitleCode.Contains("titleBar: AppTitleBar", StringComparison.Ordinal) &&
               !mainTitleCode.Contains("IsOverTitleBarButton", StringComparison.Ordinal) &&
@@ -458,7 +651,10 @@ internal static class WinUiRegressionTests
               windowHelper.Contains("TitleBarTheme.Dark", StringComparison.Ordinal) &&
               windowHelper.Contains("appWindow.SetIcon(iconPath)", StringComparison.Ordinal),
             "Windows must use the WinUI TitleBar control with system caption buttons, Tall height, theme sync and an explicit app icon.");
-        Check(mainTitleXaml.Contains("TitleBarContentHorizontalAlignment\">Stretch</HorizontalAlignment>", StringComparison.Ordinal) &&
+        Check(CountIn(mainTitleXaml, "LineHeight=\"20\" LineStackingStrategy=\"BlockLineHeight\"") == 3 &&
+              mainTitleXaml.Contains("VerticalAlignment=\"Center\" Margin=\"14,0,0,0\" Spacing=\"6\"", StringComparison.Ordinal) &&
+              !mainTitleXaml.Contains("Margin=\"8,0,0,0\"") &&
+              !mainTitleXaml.Contains("Margin=\"10,0,0,0\"", StringComparison.Ordinal) &&
               mainTitleXaml.Contains("ButtonBackgroundPointerOver\" Color=\"{ThemeResource GlyphButtonBackgroundPointerOverColor}\"", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml").Contains("GlyphButtonBackgroundPointerOverColor", StringComparison.Ordinal) &&
               windowHelper.Contains("windowStyle &= ~WsMinimizeBox", StringComparison.Ordinal) &&
@@ -482,9 +678,10 @@ internal static class WinUiRegressionTests
         string mainWindowCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
         Check(mainWindowCode.Contains("WindowHelper.SetMaximized(this, _lastMaximized);", StringComparison.Ordinal) &&
               mainWindowCode.Contains("pageScroll.ChangeView(null, 0d, null, true);", StringComparison.Ordinal) &&
-              mainWindowCode.Contains("AppTitleBar.Title = loc[\"App.Name\"];", StringComparison.Ordinal) &&
+              mainWindowCode.Contains("TitleAppName.Text = loc[\"App.Name\"];", StringComparison.Ordinal) &&
+              mainWindowCode.Contains("AutomationProperties.SetName(AppTitleBar, loc[\"App.Name\"]);", StringComparison.Ordinal) &&
               !mainWindowCode.Contains("ToolTipService.SetToolTip(NavDashboard", StringComparison.Ordinal),
-            "Tray restore must reapply the maximized state, the TitleBar title must follow the language and visible nav labels must not duplicate tooltips.");
+            "Tray restore must reapply the maximized state, the TitleBar identity must follow the language and visible nav labels must not duplicate tooltips.");
 
         string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
         Check(dashboard.Contains("await Task.Run(ReadDashboard)", StringComparison.Ordinal) &&
@@ -711,11 +908,15 @@ internal static class WinUiRegressionTests
               traySource.Contains("FluentIconKind.ModeEntertainment", StringComparison.Ordinal) &&
               !traySource.Contains("\\uE9D2") && !traySource.Contains("\\uE7E8"),
             "Sidebar and tray menus must use the original Fluent icon shapes instead of mismatched line glyphs.");
-        string navTemplate = Block(Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml"), "<Style x:Key=\"NavItemStyle\"");
+        string appThemes = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
+        string navTemplate = Block(appThemes, "<Style x:Key=\"NavItemStyle\"");
         Check(!navTemplate.Contains("<ColumnDefinition Width=\"4\" />", StringComparison.Ordinal) &&
               navTemplate.Contains("HorizontalContentAlignment=\"{TemplateBinding HorizontalContentAlignment}\"", StringComparison.Ordinal) &&
-              navTemplate.Contains("IsHitTestVisible=\"False\"", StringComparison.Ordinal),
-            "Nav item content must be centered across the full item without a reserved indicator column.");
+              navTemplate.Contains("IsHitTestVisible=\"False\"", StringComparison.Ordinal) &&
+              navTemplate.Contains("BorderThickness=\"0\"", StringComparison.Ordinal) &&
+              !navTemplate.Contains("Bd.BorderBrush", StringComparison.Ordinal) &&
+              !appThemes.Contains("NavItemSelectedBorderBrush", StringComparison.Ordinal),
+            "Nav item content must be centered across the full item without a reserved indicator column or selected border.");
         Check(powerXaml.Contains("controls:ToggleSwitchMixed.IsMixed=\"{x:Bind IsMixed}\"", StringComparison.Ordinal) &&
               !powerXaml.Contains("OffMark", StringComparison.Ordinal),
             "Core parking switches must use the mixed visual state instead of a dead OffContent binding.");

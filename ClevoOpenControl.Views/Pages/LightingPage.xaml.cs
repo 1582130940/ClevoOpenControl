@@ -105,28 +105,17 @@ public partial class LightingPage : UserControl
 
     private void SyncPreviewHeights()
     {
+        // The light bar is a thin strip: let it size naturally instead of inheriting the
+        // keyboard preview's taller aspect ratio (which left large empty gaps above/below).
+        SetPreviewHeight(LightBarPreviewHost, double.NaN);
         bool keyboardVisible = KeyboardCard.Visibility == Visibility.Visible && KeyboardCard.ActualWidth > 1;
-        bool barVisible = LightBarCard.Visibility == Visibility.Visible && LightBarCard.ActualWidth > 1;
-        if (!keyboardVisible && !barVisible) return;
-        if (keyboardVisible && barVisible)
-        {
-            double cardWidth = Math.Min(KeyboardCard.ActualWidth, LightBarCard.ActualWidth);
-            double height = KeyboardLightingPreview.NaturalHeight(Math.Max(120, cardWidth - 30));
-            SetPreviewHeight(KeyboardPreviewHost, height);
-            SetPreviewHeight(LightBarPreviewHost, height);
-            return;
-        }
-        if (keyboardVisible)
-        {
-            SetPreviewHeight(KeyboardPreviewHost,
-                KeyboardLightingPreview.NaturalHeight(Math.Max(120, KeyboardCard.ActualWidth - 30)));
-            SetPreviewHeight(LightBarPreviewHost, double.NaN);
-        }
-        else
+        if (!keyboardVisible)
         {
             SetPreviewHeight(KeyboardPreviewHost, double.NaN);
-            SetPreviewHeight(LightBarPreviewHost, double.NaN);
+            return;
         }
+        SetPreviewHeight(KeyboardPreviewHost,
+            KeyboardLightingPreview.NaturalHeight(Math.Max(120, KeyboardCard.ActualWidth - 30)));
     }
 
     private static void SetPreviewHeight(FrameworkElement host, double height)
@@ -255,7 +244,8 @@ public partial class LightingPage : UserControl
         SetPaletteEnabled(ColorEditorPanel, colors.KeyboardColor, dim: false);
         LightBarColorHeader.Visibility = LightBarPalettePanel.Visibility = VisibleIf(_ready && Caps.HasLightBar);
         SetPaletteEnabled(LightBarColorHeader, colors.BarColor, dim: false);
-        SetPaletteEnabled(LightBarPalettePanel, colors.BarColor);
+        SetPaletteEnabled(LightBarPalettePanel, colors.BarColor, dim: false);
+        LightBarColorPreview.Opacity = colors.BarColor ? 1 : 0.4;
     }
 
     private static void SetSectionEnabled(Border card, bool enabled)
@@ -266,7 +256,7 @@ public partial class LightingPage : UserControl
 
     private static void SetPaletteEnabled(Panel panel, bool enabled, bool dim = true)
     {
-        // Keep headings and hints fully readable; controls dim through disabled brushes.
+        // Keep headings and hints fully readable; controls dim through their disabled templates and brushes.
         double opacity = dim && !enabled ? 0.4 : 1;
         if (panel.Opacity != opacity) panel.Opacity = opacity;
         if (panel.IsHitTestVisible != enabled) panel.IsHitTestVisible = enabled;
@@ -674,7 +664,7 @@ public partial class LightingPage : UserControl
             swatch.BorderBrush = selected
                 ? ThemeResources.Brush(this, "AccentFillColorDefaultBrush", ThemeResources.AccentColor(this))
                 : ThemeResources.Brush(this, "ControlStrokeColorDefaultBrush",
-                    ThemeResources.IsDark(this) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
+                    ThemeResources.IsDark(this) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xEA, 0xEA, 0xEA));
         }
     }
 

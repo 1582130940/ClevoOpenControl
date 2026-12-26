@@ -11,7 +11,6 @@
             <Color x:Key="GlyphButtonBackgroundPointerOverColor">#24FFFFFF</Color>
             <Color x:Key="GlyphButtonBackgroundPressedColor">#38FFFFFF</Color>
             <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FF2D2D2D" />
-            <SolidColorBrush x:Key="NavItemSelectedBorderBrush" Color="#FF4A4A4A" />
             <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FF383838" />
             <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FF252525" />
         </ResourceDictionary>
@@ -19,7 +18,6 @@
             <Color x:Key="GlyphButtonBackgroundPointerOverColor">#24FFFFFF</Color>
             <Color x:Key="GlyphButtonBackgroundPressedColor">#38FFFFFF</Color>
             <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FF2D2D2D" />
-            <SolidColorBrush x:Key="NavItemSelectedBorderBrush" Color="#FF4A4A4A" />
             <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FF383838" />
             <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FF252525" />
         </ResourceDictionary>
@@ -27,15 +25,13 @@
             <Color x:Key="GlyphButtonBackgroundPointerOverColor">#1A000000</Color>
             <Color x:Key="GlyphButtonBackgroundPressedColor">#2E000000</Color>
             <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="#FFFFFFFF" />
-            <SolidColorBrush x:Key="NavItemSelectedBorderBrush" Color="#FFD0D0D0" />
-            <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FFE9E9E9" />
-            <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FFDFDFDF" />
+            <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="#FFEDEDED" />
+            <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="#FFE3E3E3" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <StaticResource x:Key="GlyphButtonBackgroundPointerOverColor" ResourceKey="SystemColorHighlightTextColor" />
             <StaticResource x:Key="GlyphButtonBackgroundPressedColor" ResourceKey="SystemColorHighlightTextColor" />
             <SolidColorBrush x:Key="NavItemSelectedBackgroundBrush" Color="{ThemeResource SystemColorHighlightColor}" />
-            <SolidColorBrush x:Key="NavItemSelectedBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="NavItemPointerOverBackgroundBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
             <SolidColorBrush x:Key="NavItemPressedBackgroundBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
         </ResourceDictionary>
@@ -97,7 +93,11 @@
                                         <Setter Target="Swatch.Opacity" Value="0.7" />
                                     </VisualState.Setters>
                                 </VisualState>
-                                <VisualState x:Name="Disabled" />
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Swatch.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <Border x:Name="Swatch"
@@ -196,7 +196,7 @@
         <Setter Property="FontSize" Value="11" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,3,0,0" />
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
@@ -214,6 +214,9 @@
                     <Grid Background="Transparent">
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CommonStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                                </VisualStateGroup.Transitions>
                                 <VisualState x:Name="Normal" />
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
@@ -228,28 +231,24 @@
                                 <VisualState x:Name="Selected">
                                     <VisualState.Setters>
                                         <Setter Target="Bd.Background" Value="{ThemeResource NavItemSelectedBackgroundBrush}" />
-                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource NavItemSelectedBorderBrush}" />
                                         <Setter Target="Indicator.Opacity" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="SelectedUnfocused">
                                     <VisualState.Setters>
                                         <Setter Target="Bd.Background" Value="{ThemeResource NavItemSelectedBackgroundBrush}" />
-                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource NavItemSelectedBorderBrush}" />
                                         <Setter Target="Indicator.Opacity" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="SelectedPointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="Bd.Background" Value="{ThemeResource NavItemSelectedBackgroundBrush}" />
-                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource NavItemSelectedBorderBrush}" />
                                         <Setter Target="Indicator.Opacity" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="SelectedPressed">
                                     <VisualState.Setters>
                                         <Setter Target="Bd.Background" Value="{ThemeResource NavItemPressedBackgroundBrush}" />
-                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource NavItemSelectedBorderBrush}" />
                                         <Setter Target="Indicator.Opacity" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
@@ -260,7 +259,7 @@
                                 </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
-                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                        <Border x:Name="Bd" Background="Transparent" BorderThickness="0"
                                 Control.IsTemplateFocusTarget="True"
                                 CornerRadius="{ThemeResource ControlCornerRadius}"
                                 Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">

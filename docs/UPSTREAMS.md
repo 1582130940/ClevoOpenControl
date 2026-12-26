@@ -16,13 +16,13 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [Colorful Control Center](https://github.com/y4Nkk/colorful-control-center) | GPL-3.0-or-later | Per-key keycap geometry and 120-LED layout facts, keyboard protocol notes |
 | [CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour) | No license file | Legacy DCHU command 103 keyboard protocol and keyboard type identification facts |
 | [Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit) | GPL-3.0 | Card rows, navigation rail, service structure, status-dot styling |
-| [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend hover readout, drag range, zoom reset, append-only history persistence |
+| [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend hover readout, drag range, zoom reset, append-only history persistence, GPU power plausibility guard |
 | [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX maximum-frequency cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapply after display changes |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for optional GPU sensor enhancement |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
-| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | No license file | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
+| [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | MIT OR Apache-2.0 | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
 | [clevo-control-center-linux](https://github.com/sawongam/clevo-control-center-linux) | GPL-2.0 | FnKey capability flags, PCIe ASPM mapping and airplane hotkey reference |
 | [custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app) | No license file | Page 7 capability bit map used to cross-check turbo fan and fan offset gating |
 | [ClevoThermal](https://github.com/ren85688/ClevoThermal) | GPL-3.0 | WMI fan backend reference and PCIe ASPM cooling idea; not enabled |
@@ -30,18 +30,18 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [OpenControlCenter](https://github.com/AlberttFrgk/OpenControlCenter) | MIT | DCHU fan anti-dust (`121/41`, WMI 96 bit 7) cross-check |
 | [CHelper](https://github.com/th4rv4/CHelper) | GPL-3.0 | DCHU `0x46` Fn-event enable at startup and after resume, `0x67`/`0x68`/`0x69`/`0x79` and package 21/22/34 protocol cross-checks |
 | [fcuk-control-center](https://github.com/kuheylanstudio/fcuk-control-center) | MIT | Fn-event enable renewal after wake and DCHU buffer-overrun safety reference |
-| [HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter) | MIT (driver headers GPL-2.0+) | White-only keyboard `0x27`/`0x3D` protocol, keyboard type map and fan telemetry cross-check |
+| [HaseeTX9-ControlCenter](https://github.com/Duchkoff/HaseeTX9-ControlCenter) | MIT (driver headers GPL-2.0+) | White-only keyboard `0x27`/`0x3D` protocol, keyboard type map, fan telemetry and NVIDIA clock-cap reference |
 | [klavye-isik-studyosu](https://github.com/yysalih/klavye-isik-studyosu) | MIT | Keyboard type classification (0/1/2/6/0xF3) and direct ACPI/WMI reference |
 | [colorful-control-center](https://github.com/yuwensikuong-netizen/colorful-control-center) | GPL-2.0 | Legacy FlexiCharger command `0x76` (118) protocol reference |
 | [Dudes-Control-Center](https://github.com/dudewayne/Dudes-Control-Center) | GPL-2.0 | Clevo X58xWNx EC/WMI fan registers, Clevo WMI fan/power methods, fan watchdog/fail-safe and resume state replay reference, ITE 829x keyboard notes |
-| [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects |
+| [Laptop-Control-Center](https://github.com/Yassine-JEDID/Laptop-Control-Center) | No license file | DCHU 103 keyboard packets, 3-point fan curve command 14, battery threshold payload, host-driven RGB effects, `121/26` airplane sequence and camera/package 25 cross-checks |
 | [N-Glow7](https://github.com/NOVA2528/N-Glow7) | MIT | Single-zone DCHU 103 keyboard colour/brightness/mode packets and GRB colour order |
 | [machenike-clevo-keyboard-rgb](https://github.com/Leoabenezer/machenike-clevo-keyboard-rgb) | MIT | Legacy DCHU 103 1-/3-zone keyboard routing, KB type gating and 7-bit EC colour range |
-| [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo bit gating |
+| [Monster Control](https://github.com/Alperen12211/monster-abra-a5-17.2-control-center-upgrade) | No license file | Clevo Abra A5 fan telemetry/curve packet layout and power-mode DTT/Turbo setting cross-check |
 | [prisma-clevo-rgb](https://github.com/LukystarWar/prisma-clevo-rgb) | No license file | CC `RGBKB`/`KBModule` IL reference for 103 zone/colour encoding, blue scaling and DCHU command 70 read priming and return-value behavior |
 | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) | GPL-2.0-or-later | Clevo ITE 829x per-key Fn highlight LED set and effect command ordering; Clevo keyboard/lightbar HID protocol cross-check |
-| [Unic-Center](https://github.com/F3LIP3X/Unic-Center) | No license file | G5 KF Fn event codes (camera, fan maximum/automatic, panel key, older airplane alias), touchpad state-following and periodic `0x46` Fn-event renewal |
-| [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 | Legacy Clevo EC register map (0x07/0xCD/0xCE/0xCF/0xD0..0xD3), third-fan counters and the 0x99 fan duty/auto packet reference; no code included |
+| [Unic-Center](https://github.com/F3LIP3X/Unic-Center) | No license file | G5 KF Fn event codes (camera, fan maximum/automatic, panel key, older airplane alias), touchpad state-following, periodic `0x46` Fn-event renewal and `121/26` airplane sequence reference |
+| [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 (clevo-xsm-wmi) / Unlicense (clevo-indicator) | Legacy Clevo EC register map (0x07/0xCD/0xCE/0xCF/0xD0..0xD3), third-fan counters and the 0x99 fan duty/auto packet reference; no code included |
 
 Local proprietary references (reviewed for protocol compatibility; not redistributed):
 
@@ -68,6 +68,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.7.1 | Legacy Clevo EC support through PawnIO `LpcACPIEC` for platforms without DCHU or `CLEVO_GET` |
 | 0.0.7.2 | One-shot fan dust cleaning, PCIe ASPM control and airplane hotkey handling |
 | 0.0.7.5 | Per-key Fn highlight LED set, Fn camera/fan/airplane/touchpad events, periodic Fn-event renewal and legacy BIOS keyboard feature flags |
+| 0.0.7.6 | Flat animated lighting previews, WinUI motion, Fluent light-theme polish and GPU power plausibility guard |
 
 ## Repository groups
 

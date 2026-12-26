@@ -157,7 +157,7 @@
                                 <TextBlock x:Name="LightBarTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
                             <Border x:Name="LightBarPreviewHost" x:FieldModifier="internal" Grid.Row="1" CornerRadius="{ThemeResource OverlayCornerRadius}" Background="Transparent" Margin="0,0,0,8">
-                                <controls:LightBarPreview x:Name="LightBarPreviewControl" x:FieldModifier="internal" MinHeight="62" VerticalAlignment="Center" />
+                                <controls:LightBarPreview x:Name="LightBarPreviewControl" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </Border>
                             <TextBlock x:Name="LightBarSummary" x:FieldModifier="internal" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <Border Grid.Row="3" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />

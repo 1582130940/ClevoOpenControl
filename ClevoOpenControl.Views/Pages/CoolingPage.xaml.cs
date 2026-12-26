@@ -743,7 +743,7 @@ public partial class CoolingPage : UserControl
             var surfaceBrush = ThemeResources.Brush(FanCurveCanvas, "CardBackgroundFillColorDefaultBrush",
                 ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x2B, 0x2B, 0x2B) : Color.FromArgb(255, 255, 255, 255));
             var gridBrush = ThemeResources.Brush(FanCurveCanvas, "ControlStrokeColorDefaultBrush",
-                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
+                ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xEA, 0xEA, 0xEA));
             var verticalGridBrush = gridBrush;
             var axisBrush = ThemeResources.Brush(FanCurveCanvas, "ControlStrongFillColorDefaultBrush",
                 ThemeResources.IsDark(FanCurveCanvas) ? Color.FromArgb(255, 0x9A, 0x9A, 0x9A) : Color.FromArgb(255, 0x8A, 0x8A, 0x8A));

@@ -268,7 +268,7 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="GpuSwitch" />
                                 <TextBlock x:Name="GpuSwitchTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <Grid>
+                            <Grid x:Name="GpuModeRow">
                             <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />

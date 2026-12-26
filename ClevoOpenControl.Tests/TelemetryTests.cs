@@ -20,6 +20,21 @@ internal static class TelemetryTests
         SleepingGpuAndFans();
         BatteryReadings();
         LhmExpiryAndBackoff();
+        GpuPowerPlausibility();
+    }
+
+    private static void GpuPowerPlausibility()
+    {
+        if (TelemetryService.NormalizeGpuPowerW(593, "NVIDIA GeForce RTX 3070 Laptop GPU") is not null ||
+            TelemetryService.NormalizeGpuPowerW(255.4, "NVIDIA GeForce RTX 3070 Laptop GPU") != 255.4 ||
+            TelemetryService.NormalizeGpuPowerW(500, "NVIDIA GeForce RTX 4090 Laptop GPU") != 500 ||
+            TelemetryService.NormalizeGpuPowerW(500.1, "NVIDIA GeForce RTX 4090 Laptop GPU") is not null ||
+            TelemetryService.NormalizeGpuPowerW(900, "NVIDIA GeForce RTX 4090") != 900 ||
+            TelemetryService.NormalizeGpuPowerW(2000.1, "NVIDIA GeForce RTX 4090") is not null ||
+            TelemetryService.NormalizeGpuPowerW(0, "NVIDIA GeForce RTX 4090 Laptop GPU") is not null ||
+            TelemetryService.NormalizeGpuPowerW(double.NaN, "NVIDIA GeForce RTX 4090") is not null ||
+            TelemetryService.NormalizeGpuPowerW(null, "NVIDIA GeForce RTX 4090") is not null)
+            throw new Exception("GPU power readings must reject wake artefacts and out-of-range values");
     }
 
     private static void PdhFormattingAndWarmup()

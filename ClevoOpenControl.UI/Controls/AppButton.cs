@@ -71,11 +71,11 @@ public sealed class AppButton : Button
         bool dark = ThemeResources.IsDark(this);
         Color accent = ThemeResources.AccentFillColor(this);
         Color onAccent = ThemeResources.OnAccentColor(this);
-        Color primaryText = dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 26, 26, 26);
-        Color fill = dark ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xF9, 0xF9, 0xF9);
-        Color hover = dark ? Color.FromArgb(255, 0x38, 0x38, 0x38) : Color.FromArgb(255, 0xF0, 0xF0, 0xF0);
-        Color pressed = dark ? Color.FromArgb(255, 0x22, 0x22, 0x22) : Color.FromArgb(255, 0xE5, 0xE5, 0xE5);
-        Color stroke = dark ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xD5, 0xD5, 0xD5);
+        Color primaryText = dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
+        Color fill = dark ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xFD, 0xFD, 0xFD);
+        Color hover = dark ? Color.FromArgb(255, 0x38, 0x38, 0x38) : Color.FromArgb(255, 0xF4, 0xF4, 0xF4);
+        Color pressed = dark ? Color.FromArgb(255, 0x22, 0x22, 0x22) : Color.FromArgb(255, 0xEC, 0xEC, 0xEC);
+        Color stroke = dark ? Color.FromArgb(255, 0x45, 0x45, 0x45) : Color.FromArgb(255, 0xE5, 0xE5, 0xE5);
 
         Color background = fill;
         Color foreground = primaryText;

@@ -504,6 +504,19 @@ public sealed partial class HardwareService
         return engine.TryGetBlinkFrame(out on, out colors);
     }
 
+    /// <summary>Copies the hardware blink frame into the preview buffer without allocating.</summary>
+    public bool TryCopyPerKeyBlinkFrame(int[] destination, out bool on)
+    {
+        PerKeyEffectEngine? engine;
+        lock (_perKeyEngineGate) engine = _perKeyEngine;
+        if (engine is null)
+        {
+            on = false;
+            return false;
+        }
+        return engine.TryCopyBlinkFrame(destination, out on);
+    }
+
     private static bool WritePerKeyColorMatrix(LightingWrite write, int[] colors)
     {
         if (colors.Length != 120 || write.Page(3) is null) return false;

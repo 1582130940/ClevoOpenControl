@@ -72,7 +72,8 @@ There is no live timer getter for `121/24`. Lighting edits check affected cache 
 attempt to restore their original bytes and replay prior commands on failure. Neither cache
 read-back nor command acceptance verifies physical light output. Only Static permits manual light-bar
 palette edits. Scan retains its separate protocol slot. Breathe is a firmware effect without a
-color argument; its seven-color preview is a static snapshot and does not send periodic HID commands.
+color argument; its seven-color preview animates while the lighting page is visible and falls back
+to a still frame when Windows animations are disabled. Previews never send periodic HID commands.
 
 The Fn listener enables events with `0x46` after registration, including after resume. It keeps
 the `OutLog` fallback until direct events are ready and limits retries on reconnection.

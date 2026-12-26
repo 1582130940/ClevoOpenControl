@@ -99,7 +99,7 @@ public partial class ColorPickerWindow : Window, IDialogResult
                 button.Padding = new Thickness(0);
                 button.CornerRadius = new CornerRadius(4);
                 button.BorderThickness = new Thickness(1);
-                button.BorderBrush = ThemeResources.Brush(button, "ControlStrokeColorDefaultBrush", Color.FromArgb(255, 0xD5, 0xD5, 0xD5));
+                button.BorderBrush = ThemeResources.Brush(button, "ControlStrokeColorDefaultBrush", Color.FromArgb(255, 0xEA, 0xEA, 0xEA));
             }
             ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);
