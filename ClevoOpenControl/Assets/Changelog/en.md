@@ -1,3 +1,7 @@
+## 0.0.7.4
+- Unified capability-gated controls behind an `IFeature<T>` contract with constructor-injected services, and switched parsing regular expressions to source-generated implementations.
+- Added caller member and line information to diagnostic log entries; Fn hotkey listening now starts with its first subscriber and stops with the last one.
+
 ## 0.0.7.3
 - Bundled the .NET 11 runtime as self-contained application files, removing the separate runtime download and prerequisite check.
 - Setup supports `/quiet` and `/silent` for unattended installation; bundled PawnIO and driver steps and the setup helper already run without UI.
