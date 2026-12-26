@@ -46,9 +46,6 @@ internal static class PowerRulesNative
     [DllImport(Library, EntryPoint = "coc_power_decode_package_reported", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int DecodePackageReportedNative(byte* package, int length, out PlState state);
 
-    [DllImport(Library, EntryPoint = "coc_power_validate_pl_set", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern int ValidatePlSetNative(int pl1, int pl2, int hasTime, float time);
-
     [DllImport(Library, EntryPoint = "coc_power_verify_pl_readback", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern unsafe int VerifyPlReadbackNative(byte* block, int length, int pl1, int pl2, int hasTime, float time);
 
@@ -102,9 +99,6 @@ internal static class PowerRulesNative
                 return DecodePackageReportedNative(p, package.Length, out state) != 0;
         }
     }
-
-    internal static bool ValidatePlSet(int pl1, int pl2, float? plTime) =>
-        ValidatePlSetNative(pl1, pl2, plTime.HasValue ? 1 : 0, plTime ?? 0f) != 0;
 
     internal static bool VerifyPlReadback(byte[] block, int pl1, int pl2, float? plTime)
     {

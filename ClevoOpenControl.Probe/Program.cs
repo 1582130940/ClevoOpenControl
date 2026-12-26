@@ -12,12 +12,6 @@ namespace ClevoOpenControl.Probe;
 /// </summary>
 internal static class Program
 {
-    private static readonly JsonSerializerOptions ReportJsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
-    };
-
     private static async Task<int> Main(string[] args)
     {
         // Hardware probing needs the signed PawnIO modules and DCHU/WMI access. Without an
@@ -52,7 +46,7 @@ internal static class Program
 
         if (json)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { capabilities = caps, telemetry }, ReportJsonOptions));
+            Console.WriteLine(JsonSerializer.Serialize(new { capabilities = caps, telemetry }, AppJson.Options));
             return 0;
         }
 

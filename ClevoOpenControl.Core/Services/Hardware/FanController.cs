@@ -5,7 +5,6 @@ namespace ClevoOpenControl.Services.Hardware;
 /// <summary>Serializes Custom-mode sampling, scheduled C1 writes and firmware handoff.</summary>
 public sealed class FanController : IDisposable
 {
-    private const int SampleIntervalMs = 1000;
     // HardwareService already makes up to three transport attempts per release call.
     private const int MaxReleaseCalls = 3;
     private readonly HardwareService _hardware;
@@ -97,7 +96,7 @@ public sealed class FanController : IDisposable
 
             _lastWritten = null; // even a reactivation must confirm the first complete write
             if (!SampleAndApplyLocked(initial: true, enabling: enabling)) return false;
-            if (!CanRun(enabling) || !ScheduleMatchesHardware() || !_timer.Change(SampleIntervalMs, SampleIntervalMs))
+            if (!CanRun(enabling) || !ScheduleMatchesHardware() || !_timer.Change(TelemetryCadence.FanSchedulerIntervalMs, TelemetryCadence.FanSchedulerIntervalMs))
                 return StopWithError("activation superseded or timer unavailable");
             _active = true;
             return true;
@@ -271,7 +270,7 @@ public sealed class FanController : IDisposable
         {
             // Retry only the release, never the failed duty packet. HardwareService also exposes
             // the pending state to callers while firmware control cannot be confirmed.
-            int delay = _releaseNeeded && _releaseCalls < MaxReleaseCalls ? SampleIntervalMs : Timeout.Infinite;
+            int delay = _releaseNeeded && _releaseCalls < MaxReleaseCalls ? TelemetryCadence.FanSchedulerIntervalMs : Timeout.Infinite;
             try { _timer.Change(delay, delay); }
             catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0) { }
         }

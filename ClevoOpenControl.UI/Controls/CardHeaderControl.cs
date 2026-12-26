@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Text;
 using ClevoOpenControl.Services;
 
@@ -21,7 +22,7 @@ public sealed class CardHeaderControl : Grid
     {
         Width = 16,
         Height = 16,
-        Margin = new Thickness(0, 1.5, 8, 0),
+        Margin = IconLayout.TitleIconMargin,
         VerticalAlignment = VerticalAlignment.Center,
         Visibility = Visibility.Collapsed,
     };
@@ -32,6 +33,7 @@ public sealed class CardHeaderControl : Grid
         FontWeight = FontWeights.SemiBold,
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
+        RenderTransform = new TranslateTransform { Y = -1 },
     };
 
     private readonly TextBlock _subtitle = new()

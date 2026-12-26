@@ -25,8 +25,8 @@ public partial class LightingPage : UserControl
     private enum KeyboardEdit { Speed, General, EffectColor, Matrix }
 
     private readonly SemaphoreSlim _operations = new(1, 1);
-    private readonly DispatcherTimer _keyboardApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
-    private readonly DispatcherTimer _lightBarApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly UiDebounce _keyboardApplyTimer;
+    private readonly UiDebounce _lightBarApplyTimer;
     private KeyboardEdit _pendingEdit;
     private bool _reading, _ready, _binding;
     private int _visit, _keyboardRevision, _barRevision;
@@ -69,8 +69,10 @@ public partial class LightingPage : UserControl
     public LightingPage()
     {
         InitializeComponent();
-        _keyboardApplyTimer.Tick += (_, _) => FlushKeyboardEdit();
-        _lightBarApplyTimer.Tick += (_, _) => FlushBarEdit();
+        _keyboardApplyTimer = new UiDebounce(TimeSpan.FromMilliseconds(TelemetryCadence.KeyboardApplyDebounceMs),
+            () => { _ = ApplyKeyboardAsync(speedOnly: _pendingEdit == KeyboardEdit.Speed); });
+        _lightBarApplyTimer = new UiDebounce(TimeSpan.FromMilliseconds(TelemetryCadence.LightBarApplyDebounceMs),
+            () => { _ = ApplyBarAsync(); });
         KeyboardPreview.PerKeyChanged += (_, _) => ScheduleKeyboardApply(KeyboardEdit.Matrix);
         LightingPanel.SizeChanged += (_, _) => SyncPreviewHeights();
         KeyboardCard.SizeChanged += (_, _) => SyncPreviewHeights();
@@ -203,8 +205,8 @@ public partial class LightingPage : UserControl
             _bar = new LightBarSnapshot
             {
                 Effect = Enum.IsDefined(state.LightBarEffect) ? state.LightBarEffect : LightBarEffect.Static,
-                Brightness = Math.Clamp(state.LightBarBrightness, 0, 4),
-                Speed = Math.Clamp(state.LightBarSpeed, 1, 3),
+                Brightness = SettingRanges.LightBarBrightness.Clamp(state.LightBarBrightness),
+                Speed = SettingRanges.LightBarSpeed.Clamp(state.LightBarSpeed),
                 Color = state.LightBarColor & 0xFFFFFF,
             };
             _appliedBar = CloneBar(_bar);
@@ -323,9 +325,12 @@ public partial class LightingPage : UserControl
     private static KeyboardState NormalizeKeyboard(KeyboardState state)
     {
         if (!HasEffects || !KeyboardEffects().Contains(state.Effect)) state.Effect = KeyboardEffect.Custom;
-        state.Brightness = state.Enabled ? Math.Clamp(state.Brightness, 0, Math.Clamp(Caps.KeyboardBrightnessMax, 1, 5)) : 0;
+        state.Brightness = state.Enabled
+            ? Math.Clamp(state.Brightness, SettingRanges.KeyboardBrightness.Min,
+                SettingRanges.KeyboardBrightnessMax.Clamp(Caps.KeyboardBrightnessMax))
+            : SettingRanges.KeyboardBrightness.Min;
         state.Enabled = state.Brightness > 0;
-        state.Speed = WhiteOnly ? 1 : Math.Clamp(state.Speed, 1, 3);
+        state.Speed = WhiteOnly ? 1 : SettingRanges.KeyboardSpeed.Clamp(state.Speed);
         if (WhiteOnly) state.DefaultColor = 0xFFFFFF;
         if (state.PerKeyColors.Length != 120) state.PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
         while (state.ZoneColors.Count < 6) state.ZoneColors.Add(0);
@@ -417,7 +422,7 @@ public partial class LightingPage : UserControl
             Width = 15,
             Height = 15,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 2, 6, 0),
+            Margin = IconLayout.InlineIconMargin(),
         };
         icon.Foreground = ThemeResources.PrimaryText(this);
         panel.Children.Add(icon);
@@ -473,7 +478,7 @@ public partial class LightingPage : UserControl
 
     private void ShowKeyboard()
     {
-        BrightnessSlider.Maximum = Math.Clamp(Caps.KeyboardBrightnessMax, 1, 5);
+        BrightnessSlider.Maximum = SettingRanges.KeyboardBrightnessMax.Clamp(Caps.KeyboardBrightnessMax);
         BrightnessSlider.Value = _keyboard.Brightness;
         BrightnessValue.Text = _keyboard.Brightness.ToString();
         SpeedSlider.Value = _keyboard.Speed;
@@ -716,19 +721,20 @@ public partial class LightingPage : UserControl
     {
         if (!CanEdit || !IsLoaded) return;
         ++_keyboardRevision;
-        if (!_keyboardApplyTimer.IsEnabled || edit > _pendingEdit) _pendingEdit = edit;
-        _keyboardApplyTimer.Stop();
-        _keyboardApplyTimer.Start();
+        if (!_keyboardApplyTimer.IsPending || edit > _pendingEdit) _pendingEdit = edit;
+        _keyboardApplyTimer.Trigger();
     }
 
     private void FlushKeyboardEdit()
     {
-        if (_keyboardApplyTimer.IsEnabled) _ = ApplyKeyboardAsync(speedOnly: _pendingEdit == KeyboardEdit.Speed);
+        if (!_keyboardApplyTimer.IsPending) return;
+        _keyboardApplyTimer.Cancel();
+        _ = ApplyKeyboardAsync(speedOnly: _pendingEdit == KeyboardEdit.Speed);
     }
 
     private async Task ApplyKeyboardAsync(bool showOsd = false, bool speedOnly = false, KeyboardState? lastLit = null)
     {
-        _keyboardApplyTimer.Stop();
+        _keyboardApplyTimer.Cancel();
         int visit = _visit, revision = ++_keyboardRevision;
         var request = _keyboard.Clone();
         var hardware = AppServices.Hardware;
@@ -782,7 +788,7 @@ public partial class LightingPage : UserControl
     private async void KeyboardResetButton_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEdit) return;
-        _keyboardApplyTimer.Stop();
+        _keyboardApplyTimer.Cancel();
         int visit = _visit;
         ++_keyboardRevision;
         SetSectionEnabled(KeyboardCard, false);
@@ -807,7 +813,7 @@ public partial class LightingPage : UserControl
 
     private void ShowTimer(bool enabled, int seconds)
     {
-        seconds = Math.Clamp(seconds, 5, 43200);
+        seconds = SettingRanges.KeyboardSleepSeconds.Clamp(seconds);
         SleepToggle.IsOn = enabled;
         SleepHoursBox.Text = (seconds / 3600).ToString();
         SleepMinutesBox.Text = (seconds / 60 % 60).ToString();
@@ -820,7 +826,7 @@ public partial class LightingPage : UserControl
         if (!int.TryParse(SleepHoursBox.Text, out int hours) || hours is < 0 or > 12 ||
             !int.TryParse(SleepMinutesBox.Text, out int minutes) || minutes is < 0 or > 59 ||
             !int.TryParse(SleepSecondsBox.Text, out int seconds) || seconds is < 0 or > 59 ||
-            (hours * 3600 + minutes * 60 + seconds) is < 5 or > 43200)
+            !SettingRanges.KeyboardSleepSeconds.Contains(hours * 3600 + minutes * 60 + seconds))
         {
             FluentDialog.Warn(AppServices.Loc["Lighting.SleepTimer.Invalid"]);
             return;
@@ -865,8 +871,8 @@ public partial class LightingPage : UserControl
     private static LightBarSnapshot CloneBar(LightBarSnapshot bar) => new()
     {
         Effect = Enum.IsDefined(bar.Effect) ? bar.Effect : LightBarEffect.Static,
-        Brightness = Math.Clamp(bar.Brightness, 0, 4),
-        Speed = Math.Clamp(bar.Speed, 1, 3),
+        Brightness = SettingRanges.LightBarBrightness.Clamp(bar.Brightness),
+        Speed = SettingRanges.LightBarSpeed.Clamp(bar.Speed),
         Color = bar.Color & 0xFFFFFF,
     };
 
@@ -937,18 +943,19 @@ public partial class LightingPage : UserControl
         UpdateBarPreview(updateCapabilities: false);
         if (!IsLoaded) return;
         ++_barRevision;
-        _lightBarApplyTimer.Stop();
-        _lightBarApplyTimer.Start();
+        _lightBarApplyTimer.Trigger();
     }
 
     private void FlushBarEdit()
     {
-        if (_lightBarApplyTimer.IsEnabled) _ = ApplyBarAsync();
+        if (!_lightBarApplyTimer.IsPending) return;
+        _lightBarApplyTimer.Cancel();
+        _ = ApplyBarAsync();
     }
 
     private async Task ApplyBarAsync(bool showOsd = false, LightBarSnapshot? lastLit = null)
     {
-        _lightBarApplyTimer.Stop();
+        _lightBarApplyTimer.Cancel();
         int visit = _visit, revision = ++_barRevision;
         var request = CloneBar(_bar);
         // A quick round trip must pick up the latest draft, not a previous successful write.
@@ -1002,7 +1009,7 @@ public partial class LightingPage : UserControl
     private async void LightBarResetButton_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEdit) return;
-        _lightBarApplyTimer.Stop();
+        _lightBarApplyTimer.Cancel();
         int visit = _visit;
         ++_barRevision;
         SetSectionEnabled(LightBarCard, false);

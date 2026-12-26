@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Shapes;
 using ClevoOpenControl.Services;
 using Windows.Foundation;
 using Windows.UI;
+using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Controls;
 
@@ -28,7 +29,7 @@ public sealed class BatteryGauge : Grid
     public double Level
     {
         get => (double)GetValue(LevelProperty);
-        set => SetValue(LevelProperty, Math.Clamp(value, 0, 100));
+        set => SetValue(LevelProperty, SettingRanges.Percent.Clamp(value));
     }
 
     public bool Charging

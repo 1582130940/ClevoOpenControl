@@ -58,9 +58,9 @@
     </UserControl.Resources>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="0,0,0,12" />
-            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="0,0,0,12">
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="{StaticResource CardGap}" />
+            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Informational" Margin="{StaticResource CardGap}" />
+            <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="{StaticResource CardGap}">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
             </Border>
             <StackPanel x:Name="PowerPanel">
@@ -70,7 +70,7 @@
                     <controls:AdaptiveCardPanel x:Name="PowerGroup" Visibility="Collapsed" MaxColumns="1" Spacing="{StaticResource CardSpacing}">
                         <Border x:Name="LivePowerCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                             <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
                                     <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
@@ -80,7 +80,7 @@
                         </Border>
                         <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                             <StackPanel>
-                                <Grid Margin="0,0,0,8">
+                                <Grid Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -139,7 +139,7 @@
                         </Border>
                         <Border x:Name="PlCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                             <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}" VerticalAlignment="Center">
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Zap" />
                                     <TextBlock x:Name="PlTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
@@ -190,7 +190,7 @@
                     </controls:AdaptiveCardPanel>
                     <Border x:Name="CpuFeatureCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
-                            <Grid Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -243,7 +243,7 @@
                     </Border>
                     <Border x:Name="WindowsFeaturesCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}" VerticalAlignment="Center">
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Window" />
                                 <TextBlock x:Name="WindowsFeaturesTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
@@ -301,7 +301,7 @@
                     </Border>
                     <Border x:Name="GpuLimitCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                         <StackPanel>
-                            <Grid Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -390,7 +390,7 @@
                                 </controls:WrapPanel>
                                 <TextBlock x:Name="PowerTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
-                            <controls:TrendChart x:Name="PowerTrendChart" Height="200" />
+                            <controls:TrendChart x:Name="PowerTrendChart" Height="{StaticResource TrendChartHeight}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

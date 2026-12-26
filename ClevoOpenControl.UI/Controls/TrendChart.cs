@@ -134,7 +134,7 @@ public sealed class TrendChart : Grid
 
     public void SetData(IReadOnlyList<TrendPoint> points, IReadOnlyList<TrendSeries> series, int rangeMinutes)
     {
-        int clamped = Math.Clamp(rangeMinutes, 1, 180);
+        int clamped = Math.Clamp(rangeMinutes, 1, SettingRanges.TrendRangeMinutes.Max);
         bool wasZoomed = IsZoomed;
         if (clamped != _rangeMinutes)
         {

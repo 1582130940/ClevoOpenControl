@@ -172,7 +172,7 @@ public sealed partial class OsHardwareProvider
         {
             string target = NormalizeGpuName(name);
             if (target.Length == 0) return null;
-            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            using var key = Registry.LocalMachine.OpenSubKey(WindowsGuids.DisplayClassRegistryPath);
             if (key is null) return null;
             foreach (var subName in key.GetSubKeyNames())
             {
@@ -491,7 +491,7 @@ public sealed partial class OsHardwareProvider
     public bool TrySetBrightness(int value)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        value = Math.Clamp(value, 0, 100);
+        value = SettingRanges.Brightness.Clamp(value);
         try
         {
             var scope = new ManagementScope(@"\\.\root\wmi");
@@ -535,7 +535,7 @@ public sealed partial class OsHardwareProvider
     public bool TrySetVolume(int volume, bool? mute = null)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        volume = Math.Clamp(volume, 0, 100);
+        volume = SettingRanges.Volume.Clamp(volume);
         try
         {
             using var enumerator = new MMDeviceEnumerator();
@@ -567,7 +567,7 @@ public sealed partial class OsHardwareProvider
                 // Clevo CC uses gamma 1.0..2.0; estimate the continuous percent from the blue midpoint.
                 double b = ramp.Blue[127] / 65535.0;
                 double gamma = b > 0 ? Math.Log(b) / Math.Log(0.5) : 1.0;
-                double value = Math.Round(Math.Clamp((gamma - 1.0) * 100.0, 0, 100));
+                double value = Math.Round(SettingRanges.BlueLight.Clamp((gamma - 1.0) * 100.0));
                 // A neutral ramp reads back as ~1% because 256*127 is not an exact half-scale value.
                 percent = value <= 2.0 ? 0 : value;
                 return true;
@@ -582,7 +582,7 @@ public sealed partial class OsHardwareProvider
     {
         if (AppEnvironment.IsSafeMode) return true;
         if (!double.IsFinite(percent)) return false;
-        percent = Math.Clamp(percent, 0, 100);
+        percent = SettingRanges.BlueLight.Clamp(percent);
         var dcs = GetDisplayDcs();
         try
         {

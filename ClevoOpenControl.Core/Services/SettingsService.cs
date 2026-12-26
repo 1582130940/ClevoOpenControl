@@ -8,13 +8,7 @@ namespace ClevoOpenControl.Services;
 /// <summary>Loads/saves AppSettings with safe defaults if the file is missing or damaged.</summary>
 public sealed class SettingsService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
+    private static readonly JsonSerializerOptions JsonOptions = AppJson.Options;
 
     // Only disk input needs per-curve error isolation. An invalid value in one
     // slot must not discard unrelated fan profiles, lighting or charge settings.
@@ -36,7 +30,23 @@ public sealed class SettingsService
             JsonSerializer.Serialize(writer, value, JsonOptions);
     }
 
-    private const long MaxSettingsBytes = 4 * 1024 * 1024;
+    private const long MaxSettingsBytes = AppFile.MaxConfigBytes;
+
+    // Removed or derived profile properties that older builds wrote. Their presence is
+    // enough to re-save the normalized profile even when the schema marker is current.
+    private static readonly string[] RetiredProfileKeys =
+    [
+        "SupplementalGpuSensors",
+        "GpuSensorEnhancement",
+        "LastLegacyChargeMode",
+        "FnHotkeysEnabled",
+        "FanDefaults",
+        "SidebarCollapsed",
+        "ShowMainWindowOnStartup",
+        "UpdateChannelName",
+        "CustomFanCurves",
+    ];
+
     private readonly object _gate = new();
     private volatile AppSettings _current;
 
@@ -53,23 +63,22 @@ public sealed class SettingsService
     {
         try
         {
-            if (File.Exists(AppEnvironment.SettingsFile))
+            var status = AppFile.TryReadText(AppEnvironment.SettingsFile, out string json, MaxSettingsBytes, checkReparse: true);
+            switch (status)
             {
-                if (AppEnvironment.IsReparsePointOrParent(AppEnvironment.SettingsFile))
-                {
+                case FileReadStatus.Ok:
+                    return ParseAndPersist(json, WriteSettings);
+                case FileReadStatus.Missing:
+                    return new AppSettings();
+                case FileReadStatus.Unsafe:
                     AppEnvironment.Log("Settings file ignored: reparse point");
                     return UnavailableProfile();
-                }
-                var info = new FileInfo(AppEnvironment.SettingsFile);
-                if (!info.Exists) return UnavailableProfile();
-                if (info.Length > MaxSettingsBytes)
-                {
-                    AppEnvironment.Log($"Settings file ignored: {info.Length} bytes exceeds {MaxSettingsBytes}");
+                case FileReadStatus.TooLarge:
+                    AppEnvironment.Log($"Settings file ignored: exceeds {MaxSettingsBytes} bytes");
                     return UnavailableProfile();
-                }
-                return ParseProfile(File.ReadAllText(AppEnvironment.SettingsFile));
+                default:
+                    throw new IOException("settings read failed");
             }
-            return new AppSettings();
         }
         catch (Exception ex)
         {
@@ -79,6 +88,17 @@ public sealed class SettingsService
         }
     }
 
+    /// <summary>Parses a profile and persists it once when a migration or cleanup changed it.</summary>
+    internal static AppSettings ParseAndPersist(string json, Action<string> write, out bool changed)
+    {
+        var loaded = ParseProfile(json, out changed);
+        if (changed) TryPersist(loaded, write);
+        return loaded;
+    }
+
+    internal static AppSettings ParseAndPersist(string json, Action<string> write) =>
+        ParseAndPersist(json, write, out _);
+
     private static AppSettings UnavailableProfile() => new()
     {
         ActiveFanControl = false,
@@ -86,12 +106,43 @@ public sealed class SettingsService
         LegacyFanCurves = [],
     };
 
-    internal static AppSettings ParseProfile(string json)
+    internal static AppSettings ParseProfile(string json) => ParseProfile(json, out _);
+
+    internal static AppSettings ParseProfile(string json, out bool changed)
     {
-        var loaded = JsonSerializer.Deserialize<AppSettings>(json, LoadOptions);
+        changed = false;
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        });
+        var loaded = document.RootElement.Deserialize<AppSettings>(LoadOptions);
         if (loaded is null) return UnavailableProfile();
         loaded.CustomFanCurvesByMode ??= [];
         loaded.LegacyFanCurves ??= [];
+
+        bool schemaPresent = false;
+        bool retiredPresent = false;
+        bool efficiencyPresent = false;
+        if (document.RootElement.ValueKind == JsonValueKind.Object)
+        {
+            schemaPresent = document.RootElement.TryGetProperty(nameof(AppSettings.SettingsSchema), out _);
+            efficiencyPresent = document.RootElement.TryGetProperty(nameof(AppSettings.EfficiencyMode), out _);
+            foreach (string key in RetiredProfileKeys)
+            {
+                if (!document.RootElement.TryGetProperty(key, out _)) continue;
+                retiredPresent = true;
+                break;
+            }
+        }
+        // Efficiency mode is on by default for profiles saved before the field existed.
+        if (!efficiencyPresent) loaded.EfficiencyMode = true;
+        // Profiles from before schema 2 omitted SettingsSchema and inherited the current
+        // default from the property initializer. Treat a missing marker as schema 1 so
+        // the one-time migrations below still run instead of being skipped.
+        if (!schemaPresent) loaded.SettingsSchema = 1;
+        int originalSchema = loaded.SettingsSchema;
+
         // Schema 2 marker (0.0.0.9).
         if (loaded.SettingsSchema < 2)
             loaded.SettingsSchema = 2;
@@ -101,15 +152,16 @@ public sealed class SettingsService
             int seconds = loaded.OsdDurationMs == 1200
                 ? 2
                 : (int)Math.Round(loaded.OsdDurationMs / 1000.0);
-            loaded.OsdDurationMs = Math.Clamp(seconds, 1, 5) * 1000;
+            loaded.OsdDurationMs = SettingRanges.OsdDurationMs.Clamp(seconds * 1000);
             loaded.SettingsSchema = 3;
         }
         // Schema 4 (0.0.0.11): repair OSD values written with the wrong slider unit.
         if (loaded.SettingsSchema < 4)
         {
-            if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100) loaded.OsdOpacity = 50;
-            if (loaded.OsdDurationMs < 1000 || loaded.OsdDurationMs > 5000 || loaded.OsdDurationMs % 1000 != 0)
-                loaded.OsdDurationMs = 2000;
+            if (!SettingRanges.OsdOpacityPercent.Contains(loaded.OsdOpacity))
+                loaded.OsdOpacity = SettingRanges.OsdOpacityPercent.Default;
+            if (!SettingRanges.IsValidOsdDurationMs(loaded.OsdDurationMs))
+                loaded.OsdDurationMs = SettingRanges.OsdDurationMs.Default;
             loaded.SettingsSchema = 4;
         }
         // Schema 5 (0.0.0.12): existing installs keep their minimized startup; only a fresh
@@ -170,12 +222,6 @@ public sealed class SettingsService
             loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
             loaded.SettingsSchema = 11;
         }
-        // Schema 12 (0.0.3.5): GPU sensor enhancement is opt-out.
-        if (loaded.SettingsSchema < 12)
-        {
-            loaded.GpuSensorEnhancement = true;
-            loaded.SettingsSchema = 12;
-        }
         // Schema 13 (0.0.3.19): tray status tooltip is enabled by default.
         if (loaded.SettingsSchema < 13)
         {
@@ -193,32 +239,256 @@ public sealed class SettingsService
         {
             loaded.SettingsSchema = 15;
         }
-        loaded.Language = LanguageCatalog.NormalizePreference(loaded.Language);
-        if (loaded.LastHardwareModel is null) loaded.LastHardwareModel = string.Empty;
-        if (loaded.LastHardwareBoard is null) loaded.LastHardwareBoard = string.Empty;
-        if (loaded.LastHardwareAcpi is null) loaded.LastHardwareAcpi = string.Empty;
-        if (loaded.LastHardwareCapabilitySignature is null) loaded.LastHardwareCapabilitySignature = string.Empty;
-        if (loaded.LogRetentionDays is not (3 or 7 or 15 or 30))
-            loaded.LogRetentionDays = 3;
-        if (loaded.UpdateCheckIntervalHours is not (12 or 24 or 72 or 168))
+        // Schema 16 (0.0.8.0): migrate retired fields and out-of-range values, then persist
+        // the normalized profile once so obsolete properties disappear from settings.json.
+        if (loaded.SettingsSchema < AppSettings.CurrentSettingsSchema)
+            loaded.SettingsSchema = AppSettings.CurrentSettingsSchema;
+
+        bool dirty = retiredPresent || !efficiencyPresent || originalSchema != loaded.SettingsSchema;
+
+        string language = LanguageCatalog.NormalizePreference(loaded.Language);
+        if (!string.Equals(language, loaded.Language, StringComparison.Ordinal))
+        {
+            loaded.Language = language;
+            dirty = true;
+        }
+        if (loaded.LastHardwareModel is null) { loaded.LastHardwareModel = string.Empty; dirty = true; }
+        if (loaded.LastHardwareBoard is null) { loaded.LastHardwareBoard = string.Empty; dirty = true; }
+        if (loaded.LastHardwareAcpi is null) { loaded.LastHardwareAcpi = string.Empty; dirty = true; }
+        if (loaded.LastHardwareCapabilitySignature is null)
+        {
+            loaded.LastHardwareCapabilitySignature = string.Empty;
+            dirty = true;
+        }
+        if (loaded.LastNotifiedVersion is null) { loaded.LastNotifiedVersion = string.Empty; dirty = true; }
+        if (loaded.LastNotifiedUpdateVersion is null) { loaded.LastNotifiedUpdateVersion = string.Empty; dirty = true; }
+        if (loaded.LastKnownUpdateVersion is null) { loaded.LastKnownUpdateVersion = string.Empty; dirty = true; }
+        if (loaded.LastKnownUpdateTitle is null) { loaded.LastKnownUpdateTitle = string.Empty; dirty = true; }
+        if (loaded.LastKnownUpdateUrl is null) { loaded.LastKnownUpdateUrl = string.Empty; dirty = true; }
+        if (!Enum.IsDefined(loaded.Theme)) { loaded.Theme = ThemePreference.System; dirty = true; }
+        if (!Enum.IsDefined(loaded.VramClockDisplay)) { loaded.VramClockDisplay = VramClockDisplayMode.Frequency; dirty = true; }
+        if (!Enum.IsDefined(loaded.UpdateChannel)) { loaded.UpdateChannel = UpdateChannel.GitHubRelease; dirty = true; }
+        if (!Enum.IsDefined(loaded.LastPowerMode)) { loaded.LastPowerMode = PowerMode.Entertainment; dirty = true; }
+        if (!Enum.IsDefined(loaded.BatteryChargeMode)) { loaded.BatteryChargeMode = BatteryChargeMode.Maximum; dirty = true; }
+        if (!Enum.IsDefined(loaded.PcieAspm)) { loaded.PcieAspm = PcieAspmPreference.Auto; dirty = true; }
+        if (!SettingChoices.Contains(SettingChoices.LogRetentionDays, loaded.LogRetentionDays))
+        {
+            loaded.LogRetentionDays = SettingChoices.LogRetentionDays[0];
+            dirty = true;
+        }
+        if (!SettingChoices.Contains(SettingChoices.UpdateCheckIntervalHours, loaded.UpdateCheckIntervalHours))
+        {
             loaded.UpdateCheckIntervalHours = AppSettings.DefaultUpdateCheckIntervalHours;
-        if (loaded.OsdOpacity < 0 || loaded.OsdOpacity > 100)
-            loaded.OsdOpacity = 50;
-        if (!Enum.IsDefined(loaded.VramClockDisplay))
-            loaded.VramClockDisplay = VramClockDisplayMode.Frequency;
+            dirty = true;
+        }
+        if (!SettingRanges.OsdOpacityPercent.Contains(loaded.OsdOpacity))
+        {
+            loaded.OsdOpacity = SettingRanges.OsdOpacityPercent.Default;
+            dirty = true;
+        }
+        if (!SettingRanges.IsValidOsdDurationMs(loaded.OsdDurationMs))
+        {
+            loaded.OsdDurationMs = SettingRanges.OsdDurationMs.Default;
+            dirty = true;
+        }
+        if (!SettingRanges.TelemetryIntervalMs.Contains(loaded.TelemetryIntervalMs))
+        {
+            loaded.TelemetryIntervalMs = SettingRanges.TelemetryIntervalMs.Default;
+            dirty = true;
+        }
+        if (!SettingChoices.Contains(SettingChoices.TrendRangeMinutes, loaded.TrendRangeMinutes))
+        {
+            loaded.TrendRangeMinutes = SettingChoices.TrendRangeMinutes[1];
+            dirty = true;
+        }
+        if (!SettingRanges.FanOffsetPercent.Contains(loaded.FanOffsetPercent))
+        {
+            loaded.FanOffsetPercent = SettingRanges.FanOffsetPercent.Clamp(loaded.FanOffsetPercent);
+            dirty = true;
+        }
+        if (loaded.Pl1Watts < 0) { loaded.Pl1Watts = 0; dirty = true; }
+        if (loaded.Pl2Watts < 0) { loaded.Pl2Watts = 0; dirty = true; }
+        if (!SettingRanges.BatteryCustomStart.Contains(loaded.BatteryCustomStart) ||
+            !SettingRanges.BatteryCustomStop.Contains(loaded.BatteryCustomStop) ||
+            loaded.BatteryCustomStart >= loaded.BatteryCustomStop)
+        {
+            loaded.BatteryCustomStart = SettingRanges.BatteryCustomStart.Default;
+            loaded.BatteryCustomStop = SettingRanges.BatteryCustomStop.Default;
+            dirty = true;
+        }
+        if (!double.IsFinite(loaded.BlueLightLevel) || !SettingRanges.BlueLight.Contains(loaded.BlueLightLevel))
+        {
+            loaded.BlueLightLevel = double.IsFinite(loaded.BlueLightLevel)
+                ? SettingRanges.BlueLight.Clamp(loaded.BlueLightLevel) : SettingRanges.BlueLight.Default;
+            dirty = true;
+        }
+        if (!SettingRanges.Brightness.Contains(loaded.Brightness))
+        {
+            loaded.Brightness = SettingRanges.Brightness.Clamp(loaded.Brightness);
+            dirty = true;
+        }
+        if (!SettingRanges.Volume.Contains(loaded.Volume))
+        {
+            loaded.Volume = SettingRanges.Volume.Clamp(loaded.Volume);
+            dirty = true;
+        }
         loaded.LegacyCustomFanCurves = null;
         // Explicit JSON nulls can bypass non-nullable defaults; repair the object graph
         // so later hardware and UI code can rely on these instances.
-        if (loaded.FanModeByPowerMode is null) loaded.FanModeByPowerMode = new FanSelectionByMode();
-        if (loaded.Keyboard is null) loaded.Keyboard = new KeyboardState();
-        if (loaded.Keyboard.PerKeyColors is null || loaded.Keyboard.PerKeyColors.Length != 120)
-            loaded.Keyboard.PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
-        if (loaded.Keyboard.ZoneColors is null || loaded.Keyboard.ZoneColors.Count < 6)
+        if (loaded.FanModeByPowerMode is null)
         {
-            loaded.Keyboard.ZoneColors ??= [];
-            while (loaded.Keyboard.ZoneColors.Count < 6) loaded.Keyboard.ZoneColors.Add(0);
+            loaded.FanModeByPowerMode = new FanSelectionByMode();
+            dirty = true;
         }
+        else if (loaded.FanModeByPowerMode.Normalize()) dirty = true;
+        if (loaded.Keyboard is null)
+        {
+            loaded.Keyboard = new KeyboardState();
+            dirty = true;
+        }
+        else if (NormalizeKeyboardState(loaded.Keyboard)) dirty = true;
+        if (loaded.LastLitKeyboard is { } lastKeyboard && NormalizeKeyboardState(lastKeyboard)) dirty = true;
+        if (loaded.LastLitLightBar is { } lastBar && NormalizeLightBarSnapshot(lastBar)) dirty = true;
+        if (loaded.CoreParking is { } parking)
+        {
+            if (parking.Topology is null)
+            {
+                loaded.CoreParking = parking with { Topology = string.Empty };
+                dirty = true;
+            }
+            if (loaded.CoreParking is { Class0: null, Class1: null })
+            {
+                loaded.CoreParking = null;
+                dirty = true;
+            }
+        }
+        if (loaded.FanCurveArchive is { } archive)
+        {
+            bool archiveChanged = false;
+            if (archive.CurvesByMode is null) { archive.CurvesByMode = []; archiveChanged = true; }
+            if (archive.LegacyProjection is null) { archive.LegacyProjection = []; archiveChanged = true; }
+            if (!Enum.IsDefined(archive.SourceMode))
+            {
+                archive.SourceMode = PowerMode.Entertainment;
+                archiveChanged = true;
+            }
+            if (archive.CurvesByMode.Count == 0 && archive.LegacyProjection.Count == 0)
+            {
+                loaded.FanCurveArchive = null;
+                dirty = true;
+            }
+            else if (archiveChanged) dirty = true;
+        }
+        changed = dirty;
         return loaded;
+    }
+
+    private static bool NormalizeKeyboardState(KeyboardState state)
+    {
+        bool changed = false;
+        static int Mask(int color) => color & 0xFFFFFF;
+        if (!Enum.IsDefined(state.Effect))
+        {
+            state.Effect = KeyboardEffect.Wave;
+            changed = true;
+        }
+        if (!Enum.IsDefined(state.LightBarEffect))
+        {
+            state.LightBarEffect = LightBarEffect.Static;
+            changed = true;
+        }
+        int speed = SettingRanges.KeyboardSpeed.Normalize(state.Speed, out bool speedChanged);
+        if (speedChanged) { state.Speed = speed; changed = true; }
+        int brightness = SettingRanges.KeyboardBrightness.Normalize(state.Brightness, out bool brightnessChanged);
+        if (brightnessChanged) { state.Brightness = brightness; changed = true; }
+        int timer = SettingRanges.KeyboardSleepSeconds.Normalize(state.SleepTimerSeconds, out bool timerChanged);
+        if (timerChanged) { state.SleepTimerSeconds = timer; changed = true; }
+
+        if (state.PerKeyColors is not { Length: 120 })
+        {
+            state.PerKeyColors = Enumerable.Repeat(0x0000FF, 120).ToArray();
+            changed = true;
+        }
+        else
+        {
+            for (int i = 0; i < state.PerKeyColors.Length; i++)
+            {
+                int masked = Mask(state.PerKeyColors[i]);
+                if (masked == state.PerKeyColors[i]) continue;
+                state.PerKeyColors[i] = masked;
+                changed = true;
+            }
+        }
+        state.ZoneColors ??= [];
+        if (state.ZoneColors.Count < 6)
+        {
+            while (state.ZoneColors.Count < 6) state.ZoneColors.Add(0);
+            changed = true;
+        }
+        else if (state.ZoneColors.Count > 6)
+        {
+            state.ZoneColors.RemoveRange(6, state.ZoneColors.Count - 6);
+            changed = true;
+        }
+        for (int i = 0; i < state.ZoneColors.Count; i++)
+        {
+            int masked = Mask(state.ZoneColors[i]);
+            if (masked == state.ZoneColors[i]) continue;
+            state.ZoneColors[i] = masked;
+            changed = true;
+        }
+
+        if (state.BreatheColor != Mask(state.BreatheColor)) { state.BreatheColor = Mask(state.BreatheColor); changed = true; }
+        if (state.BlinkColor != Mask(state.BlinkColor)) { state.BlinkColor = Mask(state.BlinkColor); changed = true; }
+        if (state.RippleColor != Mask(state.RippleColor)) { state.RippleColor = Mask(state.RippleColor); changed = true; }
+        if (state.FadeColor != Mask(state.FadeColor)) { state.FadeColor = Mask(state.FadeColor); changed = true; }
+        if (state.FnColor != Mask(state.FnColor)) { state.FnColor = Mask(state.FnColor); changed = true; }
+        if (state.DefaultColor != Mask(state.DefaultColor)) { state.DefaultColor = Mask(state.DefaultColor); changed = true; }
+
+        int barBrightness = SettingRanges.LightBarBrightness.Normalize(state.LightBarBrightness, out bool barBrightnessChanged);
+        if (barBrightnessChanged) { state.LightBarBrightness = barBrightness; changed = true; }
+        int barSpeed = SettingRanges.LightBarSpeed.Normalize(state.LightBarSpeed, out bool barSpeedChanged);
+        if (barSpeedChanged) { state.LightBarSpeed = barSpeed; changed = true; }
+        if (state.LightBarColor != Mask(state.LightBarColor))
+        {
+            state.LightBarColor = Mask(state.LightBarColor);
+            changed = true;
+        }
+
+        var defaults = KeyboardState.CreateDefaultLightBarColors();
+        var colors = new Dictionary<LightBarEffect, int>();
+        foreach (var (effect, fallback) in defaults)
+        {
+            int saved = state.LightBarColorsByEffect is not null &&
+                        state.LightBarColorsByEffect.TryGetValue(effect, out int value) ? value : fallback;
+            colors[effect] = Mask(saved);
+        }
+        bool colorsMatch = state.LightBarColorsByEffect is not null &&
+            state.LightBarColorsByEffect.Count == colors.Count &&
+            colors.All(pair => state.LightBarColorsByEffect.TryGetValue(pair.Key, out int existing) && existing == pair.Value);
+        if (!colorsMatch)
+        {
+            state.LightBarColorsByEffect = colors;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static bool NormalizeLightBarSnapshot(LightBarSnapshot bar)
+    {
+        bool changed = false;
+        if (!Enum.IsDefined(bar.Effect))
+        {
+            bar.Effect = LightBarEffect.Static;
+            changed = true;
+        }
+        int brightness = SettingRanges.LightBarSnapshotBrightness.Normalize(bar.Brightness, out bool brightnessChanged);
+        if (brightnessChanged) { bar.Brightness = brightness; changed = true; }
+        int speed = SettingRanges.LightBarSpeed.Normalize(bar.Speed, out bool speedChanged);
+        if (speedChanged) { bar.Speed = speed; changed = true; }
+        int color = bar.Color & 0xFFFFFF;
+        if (color != bar.Color) { bar.Color = color; changed = true; }
+        return changed;
     }
 
     public bool Save()

@@ -12,11 +12,7 @@ namespace ClevoOpenControl.Services;
 /// <summary>Builds localized diagnostics reports and exports a support package with logs.</summary>
 public static class DiagnosticsService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
+    private static readonly JsonSerializerOptions JsonOptions = AppJson.Options;
 
     public static List<string> GetSensorUnavailableReasons(HardwareCapabilities caps, TelemetrySnapshot? telemetry)
     {
@@ -24,7 +20,10 @@ public static class DiagnosticsService
         var reasons = new List<string>();
         bool intel = caps.CpuVendor == CpuVendor.Intel;
         bool amd = caps.CpuVendor == CpuVendor.Amd;
-        if (!caps.HasCpuTemperature || telemetry is { CpuTemperatureC: null })
+        bool hasCpuTemp = telemetry is not null &&
+            (telemetry.CpuTemperatureC.HasValue ||
+             telemetry.CpuCoreTemperaturesC.Any(t => t.HasValue && double.IsFinite(t.Value)));
+        if (!caps.HasCpuTemperature || (telemetry is not null && !hasCpuTemp))
             reasons.Add(intel ? loc["Sensor.Reason.CpuTemp.Intel"]
                 : amd ? loc["Sensor.Reason.CpuTemp.Amd"]
                 : loc["Sensor.Reason.CpuTemp.Other"]);
@@ -103,7 +102,7 @@ public static class DiagnosticsService
             sb.AppendLine($"GPU: {telemetry.GpuTemperatureC:0.#} °C | {telemetry.GpuUsagePercent:0.#}% | {telemetry.GpuPowerW:0.#} W | VRAM {telemetry.GpuMemoryUsedMb:0}/{telemetry.GpuMemoryTotalMb:0} MB | VRAM clock {telemetry.GpuMemoryClockMhz:0}/{telemetry.GpuMemoryClockEffectiveMhz:0} MHz | state {telemetry.GpuPowerState}");
             sb.AppendLine($"PCH: {telemetry.PchTemperatureC:0.#} °C ({telemetry.PchTemperatureSource ?? "n/a"}) | NPU: {telemetry.NpuUsagePercent:0.#}%");
             sb.AppendLine($"Battery: {telemetry.BatteryPercent}% {telemetry.BatteryStatus} | Memory: {telemetry.MemoryUsedGb:0.0}/{telemetry.MemoryTotalGb:0.0} GB");
-            sb.AppendLine($"Memory modules: {string.Join("; ", telemetry.MemoryModules.Select(m => $"{m.Locator} {(m.TemperatureC.HasValue ? $"{m.TemperatureC:0.#} C" : "N/A")}"))}");
+            sb.AppendLine($"Memory modules: {string.Join("; ", telemetry.MemoryModules.Select((m, i) => $"{(string.IsNullOrWhiteSpace(m.Locator) ? $"DIMM {i + 1}" : m.Locator)} {(m.TemperatureC.HasValue ? $"{m.TemperatureC:0.#} C" : "N/A")}"))}");
             sb.AppendLine($"Disks: {string.Join("; ", telemetry.Disks.Select(d => $"{d.Model} {(d.TemperatureC.HasValue ? $"{d.TemperatureC:0.#} C" : "N/A")}"))}");
             sb.AppendLine();
         }
@@ -141,32 +140,31 @@ public static class DiagnosticsService
 
     public static string ExportDiagnosticPackage(string zipPath, HardwareService hardware, TelemetrySnapshot? telemetry, SettingsService settings)
     {
-        string? directory = Path.GetDirectoryName(zipPath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        using var archive = new ZipArchive(fs, ZipArchiveMode.Create);
-        AddText(archive, "report.txt", BuildReport(hardware, telemetry, settings));
-        AddText(archive, "capabilities.json", BuildCapabilitiesJson(hardware, telemetry));
-        AddText(archive, "telemetry.json", JsonSerializer.Serialize(telemetry, JsonOptions));
-        if (!AppEnvironment.IsSafeMode)
-            AddText(archive, "settings.json", settings.Read(s => JsonSerializer.Serialize(s, JsonOptions)));
-        if (!AppEnvironment.IsSafeMode && Directory.Exists(AppEnvironment.LogDir))
+        AppFile.WriteZipAtomic(zipPath, archive =>
         {
-            foreach (string file in Directory.EnumerateFiles(AppEnvironment.LogDir, "*.log*").OrderBy(f => f))
+            AddText(archive, "report.txt", BuildReport(hardware, telemetry, settings));
+            AddText(archive, "capabilities.json", BuildCapabilitiesJson(hardware, telemetry));
+            AddText(archive, "telemetry.json", JsonSerializer.Serialize(telemetry, JsonOptions));
+            if (!AppEnvironment.IsSafeMode)
+                AddText(archive, "settings.json", settings.Read(s => JsonSerializer.Serialize(s, JsonOptions)));
+            if (!AppEnvironment.IsSafeMode && Directory.Exists(AppEnvironment.LogDir))
             {
-                try
+                foreach (string file in Directory.EnumerateFiles(AppEnvironment.LogDir, "*.log*").OrderBy(f => f))
                 {
-                    if (AppEnvironment.IsReparsePoint(file)) continue;
-                    var sourceInfo = new FileInfo(file);
-                    if (!sourceInfo.Exists || sourceInfo.Length > 4 * 1024 * 1024) continue;
-                    string entryName = "logs/" + Path.GetFileName(file);
-                    using var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal).Open();
-                    using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    source.CopyTo(entry);
+                    try
+                    {
+                        if (AppEnvironment.IsReparsePoint(file)) continue;
+                        var sourceInfo = new FileInfo(file);
+                        if (!sourceInfo.Exists || sourceInfo.Length > AppFile.MaxConfigBytes) continue;
+                        string entryName = "logs/" + Path.GetFileName(file);
+                        using var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal).Open();
+                        using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        source.CopyTo(entry);
+                    }
+                    catch { }
                 }
-                catch { }
             }
-        }
+        });
         return zipPath;
     }
 

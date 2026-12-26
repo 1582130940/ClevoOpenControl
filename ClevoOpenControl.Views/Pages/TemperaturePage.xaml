@@ -6,8 +6,8 @@
     <ScrollViewer x:Name="PageScroll" x:FieldModifier="internal" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
-            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar Visibility="{x:Bind SensorHintBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SensorHintBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Warning" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Informational" Margin="{StaticResource CardGap}" />
+            <InfoBar Visibility="{x:Bind SensorHintBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SensorHintBar" x:FieldModifier="internal" IsOpen="False" IsClosable="False" Severity="Warning" Margin="{StaticResource CardGap}" />
 
             <!-- Responsive masonry: cards are packed into the shortest column. -->
             <controls:AdaptiveCardPanel x:Name="CardsGrid" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="360" MaxColumns="4">
@@ -24,16 +24,15 @@
                             <Grid x:Name="CpuPackageGrid" x:FieldModifier="internal" Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
                                 </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
                                 <TextBlock x:Name="CpuPackageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="CpuPackageValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
-                                <TextBlock x:Name="CpuMaxCoreTempLabel" x:FieldModifier="internal" Grid.Row="1" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
-                                <TextBlock x:Name="CpuMaxCoreTempValue" x:FieldModifier="internal" Grid.Row="1" Grid.Column="1" Style="{StaticResource MetricValueStyle}" Visibility="Collapsed" />
+                                <TextBlock x:Name="CpuMaxCoreTempLabel" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                <TextBlock x:Name="CpuMaxCoreTempValue" x:FieldModifier="internal" Grid.Column="4" Style="{StaticResource MetricValueStyle}" Visibility="Collapsed" />
                             </Grid>
                             <Grid x:Name="CpuCorePanel" x:FieldModifier="internal" />
                         </StackPanel>
@@ -160,7 +159,7 @@
                             </controls:WrapPanel>
                             <TextBlock x:Name="TemperatureTrendHint" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextAlignment="Right" TextWrapping="Wrap" />
                         </Grid>
-                        <controls:TrendChart x:Name="TemperatureTrendChart" x:FieldModifier="internal" Height="200" />
+                        <controls:TrendChart x:Name="TemperatureTrendChart" x:FieldModifier="internal" Height="{StaticResource TrendChartHeight}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

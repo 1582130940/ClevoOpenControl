@@ -36,7 +36,8 @@ internal sealed class GpuPerfCounterSampler : IDisposable
         bool ok = _query.Read((name, value) => _sample.Add((name, value)), out warmingUp);
         if (!ok) _sample.Clear();
         // PDH already guards the baseline interval. Don't turn a prime into a cached failure.
-        _nextSampleMs = warmingUp ? 0 : Environment.TickCount64 + (ok ? 1500 : 500);
+        _nextSampleMs = warmingUp ? 0 : Environment.TickCount64 +
+            (ok ? TelemetryCadence.GpuCounterMs : TelemetryCadence.GpuCounterFailureMs);
     }
 
     /// <summary>

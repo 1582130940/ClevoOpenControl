@@ -1,0 +1,140 @@
+using System;
+using System.Threading;
+using ClevoOpenControl.Controls;
+using ClevoOpenControl.Services.Hardware;
+
+namespace ClevoOpenControl.Services;
+
+/// <summary>
+/// Owns the application runtime state machine: foreground/background telemetry activity,
+/// Efficiency Mode throttling and working-set trimming. All timer creation and policy
+/// evaluation goes through <see cref="UiPeriodicTimer"/>, <see cref="UiOneShot"/> and
+/// <see cref="RuntimePolicy"/> so App.xaml.cs only wires window events.
+/// </summary>
+public sealed class AppRuntimeController : IDisposable
+{
+    private readonly Func<bool> _isWindowVisible;
+    private readonly Func<bool> _isFanWorkActive;
+    private readonly Func<bool> _isStartupComplete;
+    private readonly Func<bool> _isExiting;
+    private readonly UiPeriodicTimer _efficiencyTimer;
+    private readonly UiOneShot _startupTrimTimer;
+    private readonly UiOneShot _backgroundTrimTimer;
+    private bool? _lastVisible;
+    private bool? _lastBackgroundMode;
+    private DateTime _lastIdleTrimUtc = DateTime.MinValue;
+    private int _trimBusy;
+    private bool _disposed;
+
+    public bool IsBackground { get; private set; }
+
+    public AppRuntimeController(Func<bool> isWindowVisible, Func<bool> isFanWorkActive,
+        Func<bool> isStartupComplete, Func<bool> isExiting)
+    {
+        _isWindowVisible = isWindowVisible;
+        _isFanWorkActive = isFanWorkActive;
+        _isStartupComplete = isStartupComplete;
+        _isExiting = isExiting;
+        _efficiencyTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.EfficiencyTickMs), Tick);
+        _startupTrimTimer = new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.StartupTrimDelayMs),
+            ScheduleWorkingSetTrim);
+        _backgroundTrimTimer = new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.WorkingSetTrimDelayMs),
+            TrimAfterBackground);
+    }
+
+    public void Start()
+    {
+        if (_disposed) return;
+        _efficiencyTimer.Start();
+        _startupTrimTimer.Start();
+    }
+
+    /// <summary>Immediately restores normal scheduling before a window is painted or shown.</summary>
+    public void RestoreForeground()
+    {
+        if (_disposed) return;
+        _lastBackgroundMode = false;
+        IsBackground = false;
+        ProcessPowerService.SetBackgroundMode(false);
+    }
+
+    /// <summary>Called when fan control or a pending fan handoff needs normal scheduling; may run off the UI thread.</summary>
+    public void NotifyFanWorkChanged()
+    {
+        if (_disposed) return;
+        if (_isFanWorkActive()) RestoreForeground();
+        UiThread.Post(UpdateActivity);
+    }
+
+    public void UpdateActivity() => Evaluate();
+
+    /// <summary>Releases unused memory once COC has settled in the background.</summary>
+    public void ScheduleWorkingSetTrim()
+    {
+        if (_disposed) return;
+        if (_backgroundTrimTimer is not null) _backgroundTrimTimer.Start();
+    }
+
+    private void Tick()
+    {
+        if (Evaluate().TrimIdle) TrimWorkingSetAsync();
+    }
+
+    private RuntimePolicyPlan Evaluate()
+    {
+        if (_disposed || _isExiting() || AppServices.Telemetry is null) return default;
+        bool visible = _isWindowVisible();
+        var settings = AppServices.Settings.Current;
+        var plan = RuntimePolicy.Evaluate(new RuntimePolicyInput(
+            WindowVisible: visible,
+            EfficiencyEnabled: settings.EfficiencyMode,
+            FanWorkActive: _isFanWorkActive(),
+            TelemetryIdle: AppServices.Telemetry.IsIdle,
+            AppForeground: WindowHelper.IsAppForeground(),
+            SafeMode: AppEnvironment.IsSafeMode,
+            StartupComplete: _isStartupComplete(),
+            IdleTime: LightingIdleState.GetIdleTime(),
+            SinceLastTrim: DateTime.UtcNow - _lastIdleTrimUtc));
+
+        if (!AppEnvironment.IsSafeMode && _lastBackgroundMode != plan.BackgroundThrottle)
+        {
+            _lastBackgroundMode = plan.BackgroundThrottle;
+            IsBackground = plan.BackgroundThrottle;
+            ProcessPowerService.SetBackgroundMode(plan.BackgroundThrottle);
+            if (plan.BackgroundThrottle) ScheduleWorkingSetTrim();
+        }
+        if (_lastVisible == visible) return plan;
+        _lastVisible = visible;
+        AppServices.Telemetry.Paused = plan.PauseTelemetry;
+        AppServices.TrayStatus?.SetForeground(visible);
+        if (visible) _ = System.Threading.Tasks.Task.Run(() => AppServices.Telemetry.PollOnceAsync());
+        return plan;
+    }
+
+    private void TrimAfterBackground()
+    {
+        if (_disposed || _isExiting()) return;
+        if (Evaluate().TrimAfterBackground) TrimWorkingSetAsync();
+    }
+
+    private void TrimWorkingSetAsync()
+    {
+        if (Interlocked.Exchange(ref _trimBusy, 1) != 0) return;
+        _lastIdleTrimUtc = DateTime.UtcNow;
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { ProcessPowerService.TrimWorkingSet(); }
+            finally { Interlocked.Exchange(ref _trimBusy, 0); }
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _efficiencyTimer.Stop();
+        _startupTrimTimer.Stop();
+        _backgroundTrimTimer.Stop();
+        if (!AppEnvironment.IsSafeMode) ProcessPowerService.SetBackgroundMode(false);
+    }
+}

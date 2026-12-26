@@ -6,7 +6,7 @@
         Title="Clevo Open Control">
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" PreviewKeyDown="RootGrid_PreviewKeyDown" UseLayoutRounding="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -15,10 +15,10 @@
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="False">
-            <StackPanel Margin="20,2,20,12">
-                <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12" />
+            <StackPanel Margin="{StaticResource DialogContentMargin}">
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="{StaticResource CardGap}" />
 
-                <InfoBar Visibility="{x:Bind InfoBarVisibility(ResultBar.IsOpen), Mode=OneWay}" x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+                <InfoBar Visibility="{x:Bind InfoBarVisibility(ResultBar.IsOpen), Mode=OneWay}" x:Name="ResultBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="{StaticResource CardGap}" />
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>

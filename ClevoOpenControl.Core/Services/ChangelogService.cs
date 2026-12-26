@@ -19,7 +19,8 @@ public static class ChangelogService
             foreach (string file in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string path = Path.Combine(dir, file);
-                if (File.Exists(path)) return File.ReadAllText(path);
+                if (AppFile.TryReadText(path, out string text, AppFile.MaxConfigBytes, checkReparse: false) == FileReadStatus.Ok)
+                    return text;
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Load built-in changelog failed", ex); }

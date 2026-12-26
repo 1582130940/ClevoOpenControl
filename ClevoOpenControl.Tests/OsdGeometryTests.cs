@@ -30,6 +30,8 @@ internal static class OsdGeometryTests
 
         Check(OsdGeometry.ClampCardSize(100, 40) == (108, 60), "Minimum card size");
         Check(OsdGeometry.ClampCardSize(500, 300) == (420, 160), "Maximum card size");
+        Check(OsdLayout.DisabledSlashSizeDip == OsdLayout.IconSizeDip && OsdLayout.IconSizeDip == 20,
+            "The prohibited overlay must use the same size as the OSD icon");
     }
 
     private static void Check(bool condition, string message)

@@ -26,20 +26,20 @@ public sealed class FanPointRow : ObservableObject
         get => _duty;
         set
         {
-            if (!SetProperty(ref _duty, Math.Clamp(value, 0, 100))) return;
+            if (!SetProperty(ref _duty, SettingRanges.FanCurveDuty.Clamp(value))) return;
             OnPropertyChanged(nameof(EffectiveDuty));
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
     /// <summary>Curve duty after the EC fan offset is applied, capped at 100%.</summary>
-    public int EffectiveDuty => Math.Clamp(_duty + _offsetPercent, 0, 100);
+    public int EffectiveDuty => SettingRanges.FanCurveDuty.Clamp(_duty + _offsetPercent);
     public bool OffsetActive => _offsetPercent > 0;
     public int OffsetPercent
     {
         get => _offsetPercent;
         set
         {
-            int clamped = Math.Clamp(value, 0, 100);
+            int clamped = SettingRanges.FanCurveDuty.Clamp(value);
             if (!SetProperty(ref _offsetPercent, clamped)) return;
             OnPropertyChanged(nameof(EffectiveDuty));
             OnPropertyChanged(nameof(OffsetActive));

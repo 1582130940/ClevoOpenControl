@@ -101,28 +101,13 @@ public partial class SettingsPage : UserControl
             new StartupOption { MinimizeToTray = true },
             new StartupOption { MinimizeToTray = false },
         });
-        _intervalOptions.AddRange(new[]
-        {
-            new IntervalOption { Milliseconds = 1000 },
-            new IntervalOption { Milliseconds = 2000 },
-            new IntervalOption { Milliseconds = 3000 },
-            new IntervalOption { Milliseconds = 5000 },
-        });
-        _logRetentionOptions.AddRange(new[]
-        {
-            new LogRetentionOption { Days = 3 },
-            new LogRetentionOption { Days = 7 },
-            new LogRetentionOption { Days = 15 },
-            new LogRetentionOption { Days = 30 },
-        });
-        _updateIntervalOptions.AddRange(new[]
-        {
-            new UpdateIntervalOption { Hours = 12 },
-            new UpdateIntervalOption { Hours = 24 },
-            new UpdateIntervalOption { Hours = 72 },
-            new UpdateIntervalOption { Hours = 168 },
-        });
-        for (int seconds = 1; seconds <= 5; seconds++)
+        foreach (int milliseconds in SettingChoices.TelemetryIntervalMs)
+            _intervalOptions.Add(new IntervalOption { Milliseconds = milliseconds });
+        foreach (int days in SettingChoices.LogRetentionDays)
+            _logRetentionOptions.Add(new LogRetentionOption { Days = days });
+        foreach (int hours in SettingChoices.UpdateCheckIntervalHours)
+            _updateIntervalOptions.Add(new UpdateIntervalOption { Hours = hours });
+        foreach (int seconds in SettingChoices.OsdDurationSeconds)
             _osdDurationOptions.Add(new OsdDurationOption { Seconds = seconds });
         LanguageCombo.ItemsSource = _languages;
         ThemeCombo.ItemsSource = _themes;
@@ -184,14 +169,15 @@ public partial class SettingsPage : UserControl
             LanguageCombo.SelectedItem = languageOption;
             ThemeCombo.SelectedItem = _themes.FirstOrDefault(t => t.Theme == s.Theme) ?? _themes[0];
             StartupBehaviorCombo.SelectedItem = _startupOptions.FirstOrDefault(o => o.MinimizeToTray == s.StartMinimized) ?? _startupOptions[0];
-            int interval = Math.Clamp(s.TelemetryIntervalMs, 1000, 5000);
+            int interval = SettingRanges.TelemetryIntervalMs.Clamp(s.TelemetryIntervalMs);
             var intervalOption = _intervalOptions.FirstOrDefault(o => o.Milliseconds == interval);
             intervalOption ??= _intervalOptions.OrderBy(o => Math.Abs(o.Milliseconds - interval)).First();
             IntervalCombo.SelectedItem = intervalOption;
-            int retention = s.LogRetentionDays is 3 or 7 or 15 or 30 ? s.LogRetentionDays : 3;
+            int retention = SettingChoices.Contains(SettingChoices.LogRetentionDays, s.LogRetentionDays)
+                ? s.LogRetentionDays : SettingChoices.LogRetentionDays[0];
             LogRetentionCombo.SelectedItem = _logRetentionOptions.First(o => o.Days == retention);
             AppEnvironment.LogRetentionDays = retention;
-            int updateHours = s.UpdateCheckIntervalHours is 12 or 24 or 72 or 168
+            int updateHours = SettingChoices.Contains(SettingChoices.UpdateCheckIntervalHours, s.UpdateCheckIntervalHours)
                 ? s.UpdateCheckIntervalHours
                 : AppSettings.DefaultUpdateCheckIntervalHours;
             AutoUpdateToggle.IsOn = s.AutoUpdateCheck;
@@ -203,15 +189,16 @@ public partial class SettingsPage : UserControl
             CloseToTrayToggle.IsOn = s.CloseToTray;
             TrayStatusToggle.IsOn = s.TrayStatusEnabled;
             OsdToggle.IsOn = s.OsdEnabled;
-            OsdOpacitySlider.Value = Math.Clamp(s.OsdOpacity, 0, 100);
+            OsdOpacitySlider.Value = SettingRanges.OsdOpacityPercent.Clamp(s.OsdOpacity);
             OsdOpacityValue.Text = $"{OsdOpacitySlider.Value:0}%";
-            int durationSeconds = Math.Clamp((int)Math.Round(s.OsdDurationMs / 1000.0), 1, 5);
+            int durationSeconds = Math.Clamp((int)Math.Round(s.OsdDurationMs / 1000.0),
+                SettingRanges.OsdDurationMs.Min / 1000, SettingRanges.OsdDurationMs.Max / 1000);
             OsdDurationCombo.SelectedItem = _osdDurationOptions.First(o => o.Seconds == durationSeconds);
             AutoStartToggle.IsOn = s.AutoStart;
             CcShieldToggle.IsOn = CanManageCc && s.CcShieldEnabled;
             UpdateCcActions();
-            GpuSensorEnhancementToggle.IsOn = s.GpuSensorEnhancement;
             VramClockEffectiveToggle.IsOn = s.VramClockDisplay == VramClockDisplayMode.Effective;
+            EfficiencyModeToggle.IsOn = s.EfficiencyMode;
             RefreshAcpiStatus();
             OpenDriversButton.IsEnabled = HasDriverFolder;
         }
@@ -234,7 +221,6 @@ public partial class SettingsPage : UserControl
             ? loc["Components.StatusOk"]
             : string.Format(loc["Components.StatusMissing"], ComponentHealth.FormatMissing(missing, loc));
         VramClockRow.Visibility = caps.HasDiscreteGpu && caps.HasNvidiaGpu ? Visibility.Visible : Visibility.Collapsed;
-        GpuSensorEnhancementRow.Visibility = caps.HasDiscreteGpu || caps.HasIntegratedGpu ? Visibility.Visible : Visibility.Collapsed;
         AcpiDevicePanel.Children.Clear();
         AcpiSection.Visibility = Visibility.Collapsed;
         if (caps.AcpiQueryFailed) return;
@@ -283,7 +269,7 @@ public partial class SettingsPage : UserControl
             Width = 16,
             Height = 16,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 2, 6, 0),
+            Margin = IconLayout.InlineIconMargin(),
         };
         glyph.Foreground = ok
             ? ThemeResources.Brush(this, "SystemFillColorSuccessBrush", SuccessBrushFallback)
@@ -506,7 +492,7 @@ public partial class SettingsPage : UserControl
     private async void CommitOsdOpacity()
     {
         if (_loading) return;
-        int value = Math.Clamp((int)Math.Round(OsdOpacitySlider.Value), 0, 100);
+        int value = SettingRanges.OsdOpacityPercent.Clamp((int)Math.Round(OsdOpacitySlider.Value));
         if (value == AppServices.Settings.Current.OsdOpacity) return;
         if (!await SavePreferenceAsync(s => s.OsdOpacity = value)) return;
         AppServices.Osd.OpacityPercent = value;
@@ -619,20 +605,19 @@ public partial class SettingsPage : UserControl
         if (!await SavePreferenceAsync(s => s.TrayStatusEnabled = TrayStatusToggle.IsOn)) return;
     }
 
-    private async void GpuSensorEnhancementToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        bool value = GpuSensorEnhancementToggle.IsOn;
-        if (!await SavePreferenceAsync(s => s.GpuSensorEnhancement = value)) return;
-        if (AppServices.Telemetry is not null) AppServices.Telemetry.GpuSensorEnhancementEnabled = value;
-    }
-
     private async void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         if (!await SavePreferenceAsync(s => s.VramClockDisplay = VramClockEffectiveToggle.IsOn
             ? VramClockDisplayMode.Effective
             : VramClockDisplayMode.Frequency)) return;
+    }
+
+    private async void EfficiencyModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool value = EfficiencyModeToggle.IsOn;
+        await SavePreferenceAsync(s => s.EfficiencyMode = value);
     }
 
     private async void AutoStartToggle_Click(object sender, RoutedEventArgs e)
@@ -904,9 +889,9 @@ public partial class SettingsPage : UserControl
         VramClockLabel.Text = loc["Settings.VramClock"];
         ToolTipService.SetToolTip(VramClockLabel, loc["Settings.VramClock.Desc"]);
         ToolTipService.SetToolTip(VramClockEffectiveToggle, loc["Settings.VramClock.Desc"]);
-        GpuSensorEnhancementLabel.Text = loc["Settings.GpuSensorEnhancement"];
-        ToolTipService.SetToolTip(GpuSensorEnhancementLabel, loc["Settings.GpuSensorEnhancement.Desc"]);
-        ToolTipService.SetToolTip(GpuSensorEnhancementToggle, loc["Settings.GpuSensorEnhancement.Desc"]);
+        EfficiencyModeLabel.Text = loc["Settings.EfficiencyMode"];
+        ToolTipService.SetToolTip(EfficiencyModeLabel, loc["Settings.EfficiencyMode.Desc"]);
+        ToolTipService.SetToolTip(EfficiencyModeToggle, loc["Settings.EfficiencyMode.Desc"]);
         UpdateTitle.Text = loc["Settings.Updates"];
         ToolTipService.SetToolTip(UpdateTitle, loc["Settings.Updates.Desc"]);
         AutoUpdateLabel.Text = loc["Settings.AutoUpdate"];

@@ -7,9 +7,6 @@ public static partial class DchuProtocol
     private static bool ValidateAppRange(int page, int offset, int length) =>
         DchuProtocolRulesNative.ValidateAppRange(page, offset, length);
 
-    private static bool ValidateLinearRange(int address, int length) =>
-        DchuProtocolRulesNative.ValidateLinearRange(address, length);
-
     private static bool ValidateSetData(int cmd, byte[] payload, int length) =>
         DchuProtocolRulesNative.ValidateSetData(cmd, payload, length);
 

@@ -5,15 +5,15 @@
         Title="Clevo Open Control">
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TitleBar x:Name="DialogTitleBar" Grid.Row="0" FontFamily="{StaticResource AppFontFamily}" />
-        <Border Grid.Row="1" Margin="20,2,20,12" Style="{StaticResource DialogCardStyle}">
+        <Border Grid.Row="1" Margin="{StaticResource DialogContentMargin}" Style="{StaticResource DialogCardStyle}">
             <StackPanel x:Name="RowsPanel" VerticalAlignment="Center" />
         </Border>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="{StaticResource DialogFooterMargin}">
             <controls:AppButton x:Name="CopyButton" Style="{StaticResource AppButtonStyle}" Click="CopyButton_Click" Margin="0,0,8,0" IsEnabled="False" />
             <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>

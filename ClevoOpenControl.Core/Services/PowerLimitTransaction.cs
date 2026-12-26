@@ -27,19 +27,28 @@ public sealed class DchuPowerProfile
     public bool Matches(DchuPowerProfile? other) => other is not null && Block.AsSpan().SequenceEqual(other.Block);
 }
 
+/// <summary>Named hardware limits shared by power pages, validation and vendor I/O.</summary>
+public static class PowerLimits
+{
+    public const int DchuMaxWatts = 330;
+    public const int PlTimeMaxSeconds = 128;
+    public const int GpuMaxWatts = 1000;
+    public const double GpuToleranceWatts = 0.5;
+}
+
 /// <summary>Only page 6 bytes 32..44. The caller holds the hardware write gate.</summary>
 internal static class PowerLimitTransaction
 {
     internal const int Start = 32;
     internal const int Length = 13;
     internal const int MinWatts = 1;
-    internal const int MaxWatts = 330;
+    internal const int MaxWatts = PowerLimits.DchuMaxWatts;
     internal static ReadOnlySpan<int> TimeOptions =>
-        [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128];
+        [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, PowerLimits.PlTimeMaxSeconds];
 
     internal static bool ValidRequest(int pl1, int pl2, float? time) =>
         pl1 >= MinWatts && pl1 <= pl2 && pl2 <= MaxWatts &&
-        (time is not float t || (t is >= 1 and <= 128 && t == (int)t && TimeOptions.Contains((int)t)));
+        (time is not float t || (t is >= 1 and <= PowerLimits.PlTimeMaxSeconds && t == (int)t && TimeOptions.Contains((int)t)));
 
     internal static bool ValidSnapshot(byte[]? block) => block is { Length: Length } && block[0] <= 1;
 

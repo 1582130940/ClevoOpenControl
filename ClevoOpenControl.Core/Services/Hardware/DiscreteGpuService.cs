@@ -374,7 +374,7 @@ public sealed class DiscreteGpuService : IDisposable
             var state = GpuPowerState.Unknown;
             for (int attempt = 0; attempt < 6; attempt++)
             {
-                await Task.Delay(500).ConfigureAwait(false);
+                await Task.Delay(TelemetryCadence.DiscreteGpuSettleMs).ConfigureAwait(false);
                 state = _power.GetState();
                 if (state is GpuPowerState.Active or GpuPowerState.D3Sleep) break;
                 if (state == GpuPowerState.Disabled) break;
@@ -427,32 +427,19 @@ public sealed class DiscreteGpuService : IDisposable
         try
         {
             string pnputil = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
-            var psi = new ProcessStartInfo(pnputil)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
+            var psi = new ProcessStartInfo(pnputil);
             psi.ArgumentList.Add("/restart-device");
             psi.ArgumentList.Add(deviceId);
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-            if (!proc.WaitForExit(20000))
+            var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 20000, drainTimeoutMs: 2000, killDrainMs: 500);
+            if (!capture.Started) return false;
+            if (capture.TimedOut)
             {
-                try { proc.Kill(true); } catch { }
-                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
                 AppEnvironment.Log($"pnputil restart-device timed out: {deviceId}");
                 return false;
             }
-            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
-            string stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-            string stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
-            if (proc.ExitCode == 0) return true;
-            string detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
-            AppEnvironment.Log($"pnputil restart-device failed (exit {proc.ExitCode}): {detail.Trim()}");
+            if (capture.ExitCode == 0) return true;
+            string detail = string.IsNullOrWhiteSpace(capture.Error) ? capture.Output : capture.Error;
+            AppEnvironment.Log($"pnputil restart-device failed (exit {capture.ExitCode}): {detail.Trim()}");
             return false;
         }
         catch (Exception ex)
@@ -629,27 +616,11 @@ public sealed class DiscreteGpuService : IDisposable
         output = string.Empty;
         try
         {
-            var psi = new ProcessStartInfo(executable)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
+            var psi = new ProcessStartInfo(executable);
             foreach (string arg in arguments) psi.ArgumentList.Add(arg);
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-            if (!proc.WaitForExit(2500))
-            {
-                try { proc.Kill(true); } catch { }
-                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
-                return false;
-            }
-            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
-            output = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-            return proc.ExitCode == 0;
+            var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 2500, drainTimeoutMs: 2000, killDrainMs: 500);
+            output = capture.Output;
+            return capture.Success;
         }
         catch
         {

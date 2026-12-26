@@ -22,8 +22,8 @@ public sealed class GitHubProfileInfo
 public static class GitHubProfileService
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan FailureRetryInterval = TimeSpan.FromMinutes(5);
-    private static readonly JsonSerializerOptions CacheJsonOptions = new() { WriteIndented = true };
     private static readonly object Gate = new();
     private static readonly HttpClient ApiHttp = CreateApiClient();
     private static readonly HttpClient AvatarHttp = CreateAvatarClient();
@@ -36,7 +36,7 @@ public static class GitHubProfileService
     {
         var client = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(8),
+            Timeout = RequestTimeout,
             MaxResponseContentBufferSize = 4 * 1024 * 1024,
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
@@ -48,7 +48,7 @@ public static class GitHubProfileService
     {
         var client = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(8),
+            Timeout = RequestTimeout,
             MaxResponseContentBufferSize = 2 * 1024 * 1024 + 64 * 1024,
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
@@ -177,11 +177,9 @@ public static class GitHubProfileService
         if (AppEnvironment.IsSafeMode) return fallback;
         try
         {
-            if (!File.Exists(CachePath) || AppEnvironment.IsReparsePointOrParent(CachePath)) return fallback;
-            var cacheInfo = new FileInfo(CachePath);
-            if (!cacheInfo.Exists || cacheInfo.Length > 256 * 1024) return fallback;
-            var info = JsonSerializer.Deserialize<GitHubProfileInfo>(File.ReadAllText(CachePath));
-            if (info is null || string.IsNullOrWhiteSpace(info.Login)) return fallback;
+            if (AppFile.TryReadJson<GitHubProfileInfo>(CachePath, out var info, AppJson.Options,
+                    256 * 1024, checkReparse: true) != FileReadStatus.Ok ||
+                info is null || string.IsNullOrWhiteSpace(info.Login)) return fallback;
             // Never trust an arbitrary path from the cache file: only the managed avatar path is valid.
             if (!string.IsNullOrWhiteSpace(info.AvatarPath))
             {
@@ -201,7 +199,7 @@ public static class GitHubProfileService
     {
         try
         {
-            string json = JsonSerializer.Serialize(info, CacheJsonOptions);
+            string json = JsonSerializer.Serialize(info, AppJson.Options);
             AppEnvironment.WriteAllTextAtomic(CachePath, json);
         }
         catch { }

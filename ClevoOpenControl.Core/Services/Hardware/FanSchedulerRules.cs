@@ -136,7 +136,7 @@ internal sealed class FanSchedulerRules
             bool unverifiedGpu = guardMissingGpu && channel.Slot is 1 or 2 && !sensors[channel.Slot].HasValue;
             int target = unverifiedGpu ? channel.ForceFull()
                 : channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
-            duties[i] = Math.Min(100, target + Math.Clamp(softwareOffset, 0, 100));
+            duties[i] = SettingRanges.FanCurveDuty.Clamp(target + SettingRanges.FanOffsetPercent.Clamp(softwareOffset));
         }
         _lastSampleMs = sampleMs;
         return duties;

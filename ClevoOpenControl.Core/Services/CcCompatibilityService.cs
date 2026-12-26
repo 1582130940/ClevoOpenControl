@@ -135,8 +135,8 @@ public sealed class CcCompatibilityService
             {
                 if (!int.TryParse(child.Attribute("FanModule")?.Value, out var slot) || slot is < 0 or > 3 ||
                     !int.TryParse(child.Attribute("index")?.Value, out var index) || index is < 0 or >= FanCurve.PointCount ||
-                    !int.TryParse(child.Attribute("duty")?.Value, out var duty) || duty is < 0 or > 100 ||
-                    !int.TryParse(child.Attribute("temp")?.Value, out var temp) || temp is < 0 or > FanCurve.MaxTemperatureC)
+                    !int.TryParse(child.Attribute("duty")?.Value, out var duty) || !SettingRanges.FanCurveDuty.Contains(duty) ||
+                    !int.TryParse(child.Attribute("temp")?.Value, out var temp) || !SettingRanges.FanCurveTemperature.Contains(temp))
                     throw new InvalidDataException("Invalid fan curve point");
                 if (!profile.Curves.TryGetValue(slot, out var curve))
                     profile.Curves[slot] = curve = new FanCurve(new FanCurvePoint[FanCurve.PointCount].ToList());

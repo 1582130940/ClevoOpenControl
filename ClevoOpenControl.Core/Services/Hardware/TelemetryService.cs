@@ -8,21 +8,22 @@ public sealed class TelemetryService : IDisposable
     private readonly HardwareService _hardware;
     private readonly System.Threading.Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly bool _periodic;
+    private readonly object _timerGate = new();
     private LhmSensorService? _lhm;
-    private int _intervalMs = 2000;
+    private int _intervalMs = AppSettings.DefaultTelemetryIntervalMs;
     private long _nextBatteryPollMs;
     private BatteryDetailedInfo? _cachedBattery;
-    private long _nextFanPollMs;
     private FanStatus? _cachedFans;
     private bool _gpuWasSleeping;
-    private readonly long _lhmPollNotBeforeMs = Environment.TickCount64 + 5000;
+    private readonly long _lhmPollNotBeforeMs = Environment.TickCount64 + TelemetryCadence.LhmInitialDelayMs;
     // The first GPU Engine counter query loads the Windows provider (~0.3-1 s CPU); the app
     // defers it briefly so opening the app or starting at logon stays quiet.
     private long _nextNpuPollMs;
     private double? _cachedNpuUsage;
-    private volatile bool _gpuSensorEnhancementEnabled = true;
     private volatile bool _disposed;
     private volatile bool _paused;
+    private volatile bool _backgroundPolling;
     private int _timerPollActive;
 
     private TelemetrySnapshot _current = new();
@@ -30,31 +31,66 @@ public sealed class TelemetryService : IDisposable
     /// <summary>True when no poll is currently using hardware providers (safe to dispose them).</summary>
     public bool IsIdle => _gate.CurrentCount != 0;
     public event EventHandler<TelemetrySnapshot>? Updated;
-    /// <summary>When the main window is hidden/minimized, expensive polling is skipped.</summary>
-    public bool Paused { get => _paused; set => _paused = value; }
-    /// <summary>Use LibreHardwareMonitor as a fallback for GPU fields missing from vendor/OS interfaces.</summary>
-    public bool GpuSensorEnhancementEnabled
+    /// <summary>When the main window is hidden/minimized, full polling is skipped.</summary>
+    public bool Paused
     {
-        get => _gpuSensorEnhancementEnabled;
-        set => _gpuSensorEnhancementEnabled = value;
+        get => _paused;
+        set
+        {
+            if (_paused == value) return;
+            _paused = value;
+            ScheduleTimer();
+        }
+    }
+    /// <summary>
+    /// When true while <see cref="Paused"/>, the same timer emits lightweight tray snapshots
+    /// at <see cref="TelemetryCadence.TrayIntervalMs"/> on the shared <see cref="Updated"/> stream.
+    /// </summary>
+    public bool BackgroundPolling
+    {
+        get => _backgroundPolling;
+        set
+        {
+            if (_backgroundPolling == value) return;
+            _backgroundPolling = value;
+            ScheduleTimer();
+        }
     }
 
-    public TelemetryService(HardwareService hardware, int intervalMs = 2000, bool deferNpuSampling = false, bool periodic = true)
+    public TelemetryService(HardwareService hardware, int intervalMs = AppSettings.DefaultTelemetryIntervalMs, bool deferNpuSampling = false, bool periodic = true)
     {
         _hardware = hardware;
-        _intervalMs = Math.Clamp(intervalMs, 500, 10000);
-        if (deferNpuSampling) _nextNpuPollMs = Environment.TickCount64 + 8000;
+        _periodic = periodic;
+        _intervalMs = SettingRanges.TelemetryRuntimeIntervalMs.Clamp(intervalMs);
+        if (deferNpuSampling) _nextNpuPollMs = Environment.TickCount64 + TelemetryCadence.NpuInitialDelayMs;
         SeedNames();
-        _timer = new System.Threading.Timer(_ => _ = TimerPollAsync(), null, periodic ? 300 : Timeout.Infinite, _intervalMs);
+        _timer = new System.Threading.Timer(_ => _ = TimerPollAsync(), null, periodic ? TelemetryCadence.TelemetryInitialDelayMs : Timeout.Infinite, _intervalMs);
     }
 
-    /// <summary>Changes the telemetry polling interval at runtime (500..10000 ms).</summary>
+    /// <summary>Changes the foreground telemetry polling interval at runtime (500..10000 ms).</summary>
     public void SetInterval(int intervalMs)
     {
-        int value = Math.Clamp(intervalMs, 500, 10000);
+        int value = SettingRanges.TelemetryRuntimeIntervalMs.Clamp(intervalMs);
         if (value == _intervalMs || _disposed) return;
         _intervalMs = value;
-        try { _timer.Change(300, value); } catch { }
+        if (!_paused) ScheduleTimer();
+    }
+
+    private void ScheduleTimer()
+    {
+        if (!_periodic || _disposed) return;
+        lock (_timerGate)
+        {
+            try
+            {
+                if (_disposed) return;
+                if (!_paused) _timer.Change(_intervalMs, _intervalMs);
+                else if (_backgroundPolling)
+                    _timer.Change(TelemetryCadence.TrayInitialDelayMs, TelemetryCadence.TrayIntervalMs);
+                else _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     private void SeedNames()
@@ -95,13 +131,14 @@ public sealed class TelemetryService : IDisposable
         if (sleeping)
         {
             _hardware.Os.InvalidateNvidiaTelemetry();
-            _lhm?.Invalidate();
         }
         else if (_gpuWasSleeping)
         {
             _hardware.Os.RefreshGpuOnWake();
-            // Never use EC temperatures/RPM cached before or during sleep on the first wake poll.
-            _nextFanPollMs = 0;
+            // Drop any LibreHardwareMonitor snapshot taken while the GPU was inactive so the
+            // first wake poll reads fresh adapter sensors. Sleeping polls skip the GPU group
+            // anyway and reuse the non-GPU cache.
+            _lhm?.Invalidate();
         }
         _gpuWasSleeping = sleeping;
         return NewSnapshot(Current, state);
@@ -122,9 +159,9 @@ public sealed class TelemetryService : IDisposable
                 // to the simulated physical slots without changing published capabilities.
                 caps = caps.CloneForUpdate();
                 caps.HasFanControl &= caps.HasDchu;
-                caps.HasCpuFan &= (caps.FanChannelMask & 1) != 0;
-                caps.HasGpuFan &= (caps.FanChannelMask & 6) != 0;
-                caps.HasSystemFan &= (caps.FanChannelMask & 8) != 0;
+                caps.HasCpuFan &= (caps.FanChannelMask & CapabilityMasks.FanChannelCpu) != 0;
+                caps.HasGpuFan &= (caps.FanChannelMask & CapabilityMasks.FanChannelGpu) != 0;
+                caps.HasSystemFan &= (caps.FanChannelMask & CapabilityMasks.FanChannelSystem) != 0;
                 caps.HasGpuTemperature &= caps.HasDiscreteGpu || caps.HasIntegratedGpu;
                 PollFanStatus(caps);
                 ApplyMockTelemetry(snap, caps);
@@ -162,6 +199,12 @@ public sealed class TelemetryService : IDisposable
                 snap.MemoryTemperatureC = memReadings.Count > 0 ? memReadings.Max(r => r.TemperatureC) : null;
             }
             ApplyFanStatus(snap, caps, _hardware.IsCurrentFanSample(_cachedFans) ? _cachedFans : null);
+            if (!caps.IsSafeMode)
+            {
+                bool anyDiscreteSleeping = snap.GpuReadings.Any(r => r.IsDiscrete && r.IsSleeping) ||
+                    (snap.GpuReadings.Count == 0 && caps.HasDiscreteGpu && IsSleeping(snap.GpuPowerState));
+                ApplyLhmEnrichment(snap, caps, skipGpu: anyDiscreteSleeping);
+            }
             if (_disposed || Paused) return;
             Volatile.Write(ref _current, snap);
             Updated?.Invoke(this, snap);
@@ -172,80 +215,109 @@ public sealed class TelemetryService : IDisposable
         }
     }
 
-    /// <summary>Lightweight background-only read for the tray. Never starts PDH, LHM or full telemetry.</summary>
-    public TelemetrySnapshot? ReadTraySnapshot()
+    /// <summary>
+    /// Lightweight hidden-window poll for the tray. It shares the fast sensor caches with the
+    /// foreground poll, publishes on the same <see cref="Updated"/> event stream with
+    /// <see cref="TelemetrySnapshot.IsBackground"/> set, and never starts PDH, LHM or full telemetry.
+    /// </summary>
+    internal async Task PollBackgroundOnceAsync()
     {
-        if (_disposed || !Paused || !_gate.Wait(0)) return null;
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed || !Paused) return null;
+            if (_disposed || !_paused || !_backgroundPolling) return;
             var caps = _hardware.Capabilities;
-            if (caps.IsSafeMode) return null;
+            if (caps.IsSafeMode) return;
+            var os = _hardware.Os;
             var snap = BeginSnapshot(caps);
+            snap.IsBackground = true;
             PollFastSensors(snap, caps);
             if (!IsSleeping(snap.GpuPowerState) && caps.HasNvidiaGpu)
             {
-                var gpu = _hardware.Os.GetNvidiaTelemetrySample();
+                var gpu = os.GetNvidiaTelemetrySample();
                 snap.GpuTemperatureC = gpu.TempC;
                 snap.GpuPowerW = gpu.PowerW;
             }
             ApplyFanStatus(snap, caps, _hardware.IsCurrentFanSample(_cachedFans) ? _cachedFans : null);
-            if (_disposed) return null;
-            // This partial sample is for the tray alone. Do not replace a full foreground
-            // snapshot or publish an update to history and page subscribers.
-            if (!Paused) return null;
-            return snap;
+            if (_disposed || !_paused || !_backgroundPolling) return;
+            // A lightweight sample is for the tray and other background subscribers; it never
+            // replaces the last full foreground snapshot in Current.
+            Updated?.Invoke(this, snap);
         }
         finally { _gate.Release(); }
     }
 
-    private int _fanGeneration = -1;
-    private int _fanMask;
-
     private void PollFanStatus(HardwareCapabilities caps)
     {
-        int generation = _hardware.FanControlGeneration;
+        // EC buffer 12 is a single cheap DCHU read. Sample it on every telemetry tick so fan
+        // speed stays in step with temperatures instead of lagging behind a separate 5 s cache.
         int mask = caps.HasFanControl ? caps.FanChannelMask : 0;
         if (mask == 0)
         {
             _cachedFans = null;
-            _fanMask = 0;
             return;
         }
-        if (mask == _fanMask && generation == _fanGeneration && Environment.TickCount64 < _nextFanPollMs) return;
-        _fanMask = mask;
-        _fanGeneration = generation;
         _cachedFans = _hardware.TryGetFanStatus(out var fans) && _hardware.IsCurrentFanSample(fans) ? fans : null;
         _hardware.ObserveFullDuty(_cachedFans);
-        _nextFanPollMs = Environment.TickCount64 + (_hardware.HasManualFanOverride ? 1000 : 5000);
     }
 
     internal static void ApplyFanStatus(TelemetrySnapshot snap, HardwareCapabilities caps, FanStatus? fans)
     {
         if (!caps.HasFanControl) fans = null;
         snap.FanReadings = fans;
-        int? Rpm(int slot) => fans is { HasRpm: true } && (fans.ReportedMask & (1 << slot)) != 0 ? fans.GetRpm(slot) : null;
-        snap.CpuFanRpm = caps.HasCpuFan ? Rpm(0) : null;
-        snap.SystemFanRpm = caps.HasSystemFan ? Rpm(3) : null;
-        if (IsSleeping(snap.GpuPowerState)) return;
+        snap.FanChannels.Clear();
+        if (fans is null)
+        {
+            snap.CpuFanRpm = null;
+            snap.GpuFanRpm = null;
+            snap.GpuFan2Rpm = null;
+            snap.SystemFanRpm = null;
+            return;
+        }
+        bool sleeping = IsSleeping(snap.GpuPowerState);
+        int mask = caps.FanChannelMask & fans.ReportedMask & CapabilityMasks.FanChannelAll;
+        foreach (int slot in FanLayout.Slots(mask))
+        {
+            // GPU fan channels follow the discrete GPU sleep state on every page.
+            if (sleeping && slot is 1 or 2) continue;
+            int duty = fans.GetDuty(slot);
+            if (!SettingRanges.FanCurveDuty.Contains(duty)) continue;
+            snap.FanChannels.Add(new FanChannelTelemetry
+            {
+                Slot = slot,
+                Role = slot switch
+                {
+                    0 => FanChannelRole.Cpu,
+                    1 => FanChannelRole.Gpu,
+                    2 => FanChannelRole.Gpu2,
+                    _ => FanChannelRole.System,
+                },
+                Rpm = fans.HasRpm ? fans.GetRpm(slot) : null,
+                Duty = duty,
+            });
+        }
+        int? ChannelRpm(int slot) => snap.FanChannels.FirstOrDefault(c => c.Slot == slot)?.Rpm;
+        snap.CpuFanRpm = caps.HasCpuFan ? ChannelRpm(0) : null;
+        snap.SystemFanRpm = caps.HasSystemFan ? ChannelRpm(3) : null;
+        if (sleeping) return;
         // Physical fan slots: bit 1 = Fan 2 (GPU1), bit 2 = Fan 3 (GPU2/GPU 2). A sparse
         // mask may expose only slot 2; three-fan models expose both and must report both.
-        bool hasFan2 = (caps.FanChannelMask & 0x02) != 0;
-        bool hasFan3 = (caps.FanChannelMask & 0x04) != 0;
+        bool hasFan2 = (caps.FanChannelMask & CapabilityMasks.FanChannel2) != 0;
+        bool hasFan3 = (caps.FanChannelMask & CapabilityMasks.FanChannel3) != 0;
         bool useGpu2 = !hasFan2 && hasFan3;
         if (caps.HasGpuFan)
         {
             if (hasFan2)
             {
-                snap.GpuFanRpm = Rpm(1);
-                if (hasFan3) snap.GpuFan2Rpm = Rpm(2);
+                snap.GpuFanRpm = ChannelRpm(1);
+                if (hasFan3) snap.GpuFan2Rpm = ChannelRpm(2);
             }
             else if (hasFan3)
             {
-                snap.GpuFanRpm = Rpm(2);
+                snap.GpuFanRpm = ChannelRpm(2);
             }
         }
-        if (caps.HasGpuTemperature) snap.GpuTemperatureC ??= useGpu2 ? fans?.Gpu2TemperatureC : fans?.GpuTemperatureC;
+        if (caps.HasGpuTemperature) snap.GpuTemperatureC ??= useGpu2 ? fans.Gpu2TemperatureC : fans.GpuTemperatureC;
     }
 
     private void PollFastSensors(TelemetrySnapshot snap, HardwareCapabilities caps)
@@ -276,11 +348,9 @@ public sealed class TelemetryService : IDisposable
                 });
         }
         var readings = new List<GpuTelemetryReading>(gpus.Count);
-        bool anyDiscreteSleeping = false;
         foreach (var gpu in gpus)
         {
             var state = _hardware.DiscreteGpu.GetAdapterPowerState(gpu);
-            if (gpu.IsDiscrete && IsSleeping(state)) anyDiscreteSleeping = true;
             readings.Add(new GpuTelemetryReading
             {
                 Id = gpu.Id,
@@ -338,53 +408,6 @@ public sealed class TelemetryService : IDisposable
             }
         }
 
-        if (!GpuSensorEnhancementEnabled)
-        {
-            _lhm?.Invalidate();
-        }
-        else if (!anyDiscreteSleeping && Environment.TickCount64 >= _lhmPollNotBeforeMs &&
-                 readings.Any(r => !r.IsSleeping && NeedsLhm(r)))
-        {
-            _lhm ??= new LhmSensorService();
-            if (_lhm.SampleAll() is { Count: > 0 } entries)
-            {
-                var used = new HashSet<int>();
-                for (int i = 0; i < gpus.Count; i++)
-                {
-                    var gpu = gpus[i];
-                    var reading = readings[i];
-                    if (reading.IsSleeping) continue;
-                    int index = GpuSelectionRules.MatchLhmEntry(entries, used, gpu.Name);
-                    if (index < 0) continue;
-                    used.Add(index);
-                    var lhm = entries[index].Sample;
-                    reading.TemperatureC ??= lhm.CoreTempC;
-                    reading.HotspotTemperatureC ??= lhm.HotspotTempC;
-                    reading.ClockMhz ??= lhm.CoreClockMhz;
-                    reading.UsagePercent ??= lhm.UsagePercent;
-                    if (gpu.IsDiscrete)
-                    {
-                        reading.MemoryTemperatureC ??= lhm.MemoryTempC;
-                        reading.AuxPowerW ??= lhm.AuxPowerW;
-                        if (!reading.MemoryClockMhz.HasValue && lhm.MemoryClockMhz.HasValue)
-                        {
-                            if (gpu.Vendor == GpuVendor.Nvidia)
-                            {
-                                var nv = os.GetNvidiaTelemetrySample(gpu.NvidiaIndex >= 0 ? gpu.NvidiaIndex : 0);
-                                (reading.MemoryClockMhz, reading.MemoryClockEffectiveMhz) =
-                                    OsHardwareProvider.NormalizeNvidiaMemoryClock(lhm.MemoryClockMhz,
-                                        nv.MaxMemClockMhz, nv.MemBusWidthBits);
-                            }
-                            else reading.MemoryClockMhz = lhm.MemoryClockMhz;
-                        }
-                    }
-                    reading.PowerW ??= lhm.PowerW;
-                    reading.MemoryUsedMb ??= lhm.MemoryUsedMb;
-                    reading.MemoryTotalMb ??= lhm.MemoryTotalMb;
-                }
-            }
-        }
-
         // Reject physically implausible power samples (for example the 593 W NVML wake
         // artefact on laptop GPUs) while keeping real 250-260 W sustained readings.
         for (int i = 0; i < gpus.Count; i++)
@@ -413,15 +436,355 @@ public sealed class TelemetryService : IDisposable
     {
         if (watts is not double value || !double.IsFinite(value) || value <= 0) return null;
         bool laptop = gpuModel?.Contains("Laptop", StringComparison.OrdinalIgnoreCase) == true;
-        double limit = laptop ? 500 : 2000;
+        double limit = laptop ? SensorPlausibility.MaxGpuPowerLaptopW : SensorPlausibility.MaxGpuPowerDesktopW;
         return value <= limit ? Math.Round(value, 1) : null;
     }
 
-    private static bool NeedsLhm(GpuTelemetryReading reading) =>
-        !reading.TemperatureC.HasValue || !reading.ClockMhz.HasValue || !reading.UsagePercent.HasValue ||
-        (reading.IsDiscrete && (!reading.HotspotTemperatureC.HasValue || !reading.MemoryTemperatureC.HasValue ||
-            !reading.MemoryClockMhz.HasValue || !reading.PowerW.HasValue || !reading.AuxPowerW.HasValue ||
-            !reading.MemoryUsedMb.HasValue || !reading.MemoryTotalMb.HasValue));
+    /// <summary>
+    /// Merges LibreHardwareMonitor fallback readings for every hardware group it can read.
+    /// Native PawnIO/NVML/Windows values always win; only missing fields are filled.
+    /// </summary>
+    private void ApplyLhmEnrichment(TelemetrySnapshot snap, HardwareCapabilities caps, bool skipGpu)
+    {
+        if (_disposed || Paused || Environment.TickCount64 < _lhmPollNotBeforeMs) return;
+        var groups = LhmSensorGroups.None;
+        if (!snap.CpuTemperatureC.HasValue || snap.CpuCoreTemperaturesC.Count == 0 || !snap.CpuPowerW.HasValue)
+            groups |= LhmSensorGroups.Cpu;
+        if (!skipGpu && NeedsLhmGpu(snap))
+            groups |= LhmSensorGroups.Gpu;
+        if (!snap.MemoryTemperatureC.HasValue || snap.MemoryModules.Any(m => !m.TemperatureC.HasValue))
+            groups |= LhmSensorGroups.Memory;
+        if (!snap.PchTemperatureC.HasValue)
+            groups |= LhmSensorGroups.Motherboard;
+        if (snap.Disks.Count == 0 || snap.Disks.Any(d => !d.TemperatureC.HasValue))
+            groups |= LhmSensorGroups.Storage;
+        if (groups == LhmSensorGroups.None) return;
+        _lhm ??= new LhmSensorService();
+        var lhm = _lhm.GetLatestSnapshot(groups);
+        if (lhm is null) return;
+
+        bool cpuTemp = false, cpuPower = false, gpuTemp = false, gpuPower = false;
+        bool memoryTemp = false, diskTemp = false, pchTemp = false;
+
+        if (lhm.Cpu is { } cpu)
+        {
+            if (!snap.CpuTemperatureC.HasValue && cpu.PackageTempC is { } packageTemp)
+            {
+                snap.CpuTemperatureC = packageTemp;
+                cpuTemp = true;
+            }
+            if (cpu.CoreTempsC.Count > 0)
+            {
+                while (snap.CpuCoreTemperaturesC.Count < cpu.CoreTempsC.Count)
+                    snap.CpuCoreTemperaturesC.Add(null);
+                for (int i = 0; i < cpu.CoreTempsC.Count; i++)
+                {
+                    if (snap.CpuCoreTemperaturesC[i] is null && cpu.CoreTempsC[i] is { } coreTemp)
+                    {
+                        snap.CpuCoreTemperaturesC[i] = coreTemp;
+                        cpuTemp = true;
+                    }
+                }
+            }
+            if (!snap.CpuPowerW.HasValue && cpu.PackagePowerW is { } packagePower)
+            {
+                snap.CpuPowerW = packagePower;
+                cpuPower = true;
+            }
+            if (!snap.CpuIAPowerW.HasValue && cpu.IaPowerW is { } iaPower)
+            {
+                snap.CpuIAPowerW = iaPower;
+                cpuPower = true;
+            }
+            if (!snap.CpuGtPowerW.HasValue && cpu.GtPowerW is { } gtPower)
+            {
+                snap.CpuGtPowerW = gtPower;
+                cpuPower = true;
+            }
+            if (!snap.CpuDramPowerW.HasValue && cpu.DramPowerW is { } dramPower)
+            {
+                snap.CpuDramPowerW = dramPower;
+                cpuPower = true;
+            }
+            if (!snap.CpuVoltageV.HasValue && cpu.VoltageV is { } voltage)
+                snap.CpuVoltageV = voltage;
+        }
+
+        if (lhm.Memory.Count > 0)
+        {
+            if (snap.MemoryModules.Count == 0)
+            {
+                foreach (var sample in lhm.Memory)
+                {
+                    if (!sample.HasTelemetry) continue;
+                    snap.MemoryModules.Add(new MemoryModuleTelemetry
+                    {
+                        Locator = string.Empty,
+                        TemperatureC = sample.TemperatureC,
+                    });
+                    memoryTemp = true;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < lhm.Memory.Count; i++)
+                {
+                    var sample = lhm.Memory[i];
+                    MemoryModuleTelemetry? target = null;
+                    if (sample.Index is int index && index >= 0 && index < snap.MemoryModules.Count)
+                        target = snap.MemoryModules[index];
+                    else if (snap.MemoryModules.Count == lhm.Memory.Count)
+                        target = snap.MemoryModules[i];
+                    else if (!string.IsNullOrWhiteSpace(sample.Name))
+                        target = snap.MemoryModules.FirstOrDefault(m =>
+                            string.Equals(m.Locator, sample.Name, StringComparison.OrdinalIgnoreCase));
+                    if (target is null) continue;
+                    if (!target.TemperatureC.HasValue && sample.TemperatureC is { } temp)
+                    {
+                        target.TemperatureC = temp;
+                        memoryTemp = true;
+                    }
+                }
+            }
+            var moduleTemps = snap.MemoryModules
+                .Where(m => m.TemperatureC.HasValue)
+                .Select(m => m.TemperatureC!.Value)
+                .ToList();
+            if (moduleTemps.Count > 0)
+            {
+                double highest = moduleTemps.Max();
+                if (!snap.MemoryTemperatureC.HasValue || highest > snap.MemoryTemperatureC.Value)
+                    snap.MemoryTemperatureC = highest;
+                memoryTemp = true;
+            }
+        }
+
+        if (lhm.Storage.Count > 0)
+        {
+            foreach (var sample in lhm.Storage)
+            {
+                if (!sample.HasTelemetry) continue;
+                DiskTelemetry? target = snap.Disks.FirstOrDefault(d => DiskNamesMatch(d.Model, sample.Name));
+                if (target is null && snap.Disks.Count == 1 && lhm.Storage.Count == 1)
+                    target = snap.Disks[0];
+                if (target is null) continue;
+                if (!target.TemperatureC.HasValue && sample.TemperatureC is { } temp)
+                {
+                    target.TemperatureC = temp;
+                    diskTemp = true;
+                }
+                if (!target.Temperature2C.HasValue && sample.Temperature2C is { } second)
+                {
+                    target.Temperature2C = second;
+                    diskTemp = true;
+                }
+            }
+            var diskTemps = snap.Disks
+                .SelectMany(d => new[] { d.TemperatureC, d.Temperature2C })
+                .Where(v => v.HasValue)
+                .Select(v => v!.Value)
+                .ToList();
+            if (diskTemps.Count > 0)
+            {
+                double highest = diskTemps.Max();
+                if (!snap.DiskTemperatureC.HasValue || highest > snap.DiskTemperatureC.Value)
+                    snap.DiskTemperatureC = highest;
+                diskTemp = true;
+            }
+        }
+
+        if (!snap.PchTemperatureC.HasValue && lhm.PchTemperatureC is { } pch)
+        {
+            snap.PchTemperatureC = pch;
+            snap.PchTemperatureSource = "LibreHardwareMonitor";
+            pchTemp = true;
+        }
+
+        if (!skipGpu && lhm.Gpus.Count > 0)
+        {
+            var os = _hardware.Os;
+            var used = new HashSet<int>();
+            foreach (var reading in snap.GpuReadings)
+            {
+                if (reading.IsSleeping) continue;
+                int index = GpuSelectionRules.MatchLhmEntry(lhm.Gpus, used, reading.Name);
+                if (index < 0) continue;
+                used.Add(index);
+                ApplyLhmGpu(reading, lhm.Gpus[index].Sample, caps, os, ref gpuTemp, ref gpuPower);
+            }
+            if (snap.GpuReadings.Count == 0)
+            {
+                var entry = lhm.Gpus.FirstOrDefault(e =>
+                                !string.IsNullOrWhiteSpace(caps.GpuName) &&
+                                OsHardwareProvider.GpuNamesMatch(e.Name, caps.GpuName))
+                            ?? lhm.Gpus.FirstOrDefault(e => OsHardwareProvider.IsDiscreteGpuName(e.Name))
+                            ?? lhm.Gpus[0];
+                if (!IsSleeping(snap.GpuPowerState))
+                {
+                    if (!snap.GpuTemperatureC.HasValue && entry.Sample.CoreTempC is { } core)
+                    {
+                        snap.GpuTemperatureC = core;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuHotspotTemperatureC.HasValue && entry.Sample.HotspotTempC is { } hotspot)
+                    {
+                        snap.GpuHotspotTemperatureC = hotspot;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuMemoryTemperatureC.HasValue && entry.Sample.MemoryTempC is { } memory)
+                    {
+                        snap.GpuMemoryTemperatureC = memory;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuPowerW.HasValue && NormalizeGpuPowerW(entry.Sample.PowerW, entry.Name) is { } power)
+                    {
+                        snap.GpuPowerW = power;
+                        gpuPower = true;
+                    }
+                    if (!snap.GpuAuxPowerW.HasValue && NormalizeGpuPowerW(entry.Sample.AuxPowerW, entry.Name) is { } aux)
+                    {
+                        snap.GpuAuxPowerW = aux;
+                        gpuPower = true;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var reading in snap.GpuReadings)
+                {
+                    reading.PowerW = NormalizeGpuPowerW(reading.PowerW, reading.Name);
+                    reading.AuxPowerW = NormalizeGpuPowerW(reading.AuxPowerW, reading.Name);
+                }
+                var primary = snap.GpuReadings.FirstOrDefault(r =>
+                                  !string.IsNullOrWhiteSpace(caps.GpuName) &&
+                                  OsHardwareProvider.GpuNamesMatch(r.Name, caps.GpuName))
+                              ?? snap.GpuReadings.FirstOrDefault(r => r.IsDiscrete)
+                              ?? snap.GpuReadings[0];
+                if (!primary.IsSleeping)
+                {
+                    if (!snap.GpuTemperatureC.HasValue && primary.TemperatureC is { } core)
+                    {
+                        snap.GpuTemperatureC = core;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuHotspotTemperatureC.HasValue && primary.HotspotTemperatureC is { } hotspot)
+                    {
+                        snap.GpuHotspotTemperatureC = hotspot;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuMemoryTemperatureC.HasValue && primary.MemoryTemperatureC is { } memory)
+                    {
+                        snap.GpuMemoryTemperatureC = memory;
+                        gpuTemp = true;
+                    }
+                    if (!snap.GpuPowerW.HasValue && primary.PowerW is { } power)
+                    {
+                        snap.GpuPowerW = power;
+                        gpuPower = true;
+                    }
+                    if (!snap.GpuAuxPowerW.HasValue && primary.AuxPowerW is { } aux)
+                    {
+                        snap.GpuAuxPowerW = aux;
+                        gpuPower = true;
+                    }
+                }
+            }
+        }
+
+        if (cpuTemp || cpuPower || gpuTemp || gpuPower || memoryTemp || diskTemp || pchTemp)
+        {
+            _hardware.ConfirmTelemetryCapabilities(
+                cpuTemp, cpuPower, gpuTemp, gpuPower, memoryTemp, diskTemp, pchTemp);
+        }
+    }
+
+    private static bool NeedsLhmGpu(TelemetrySnapshot snap)
+    {
+        if (snap.GpuReadings.Count == 0)
+            return !snap.GpuTemperatureC.HasValue || !snap.GpuHotspotTemperatureC.HasValue ||
+                   !snap.GpuPowerW.HasValue || !snap.GpuUsagePercent.HasValue || !snap.GpuClockMhz.HasValue;
+        foreach (var gpu in snap.GpuReadings)
+        {
+            if (gpu.IsSleeping) continue;
+            if (!gpu.TemperatureC.HasValue || !gpu.HotspotTemperatureC.HasValue || !gpu.PowerW.HasValue ||
+                !gpu.ClockMhz.HasValue || !gpu.UsagePercent.HasValue) return true;
+            if (gpu.IsDiscrete && (!gpu.MemoryTemperatureC.HasValue || !gpu.MemoryClockMhz.HasValue ||
+                !gpu.AuxPowerW.HasValue || !gpu.MemoryUsedMb.HasValue || !gpu.MemoryTotalMb.HasValue)) return true;
+        }
+        return false;
+    }
+
+    private static void ApplyLhmGpu(GpuTelemetryReading reading, LhmGpuSample lhm,
+        HardwareCapabilities caps, OsHardwareProvider os, ref bool gpuTemp, ref bool gpuPower)
+    {
+        if (!reading.TemperatureC.HasValue && lhm.CoreTempC is { } core)
+        {
+            reading.TemperatureC = core;
+            gpuTemp = true;
+        }
+        if (!reading.HotspotTemperatureC.HasValue && lhm.HotspotTempC is { } hotspot)
+        {
+            reading.HotspotTemperatureC = hotspot;
+            gpuTemp = true;
+        }
+        if (!reading.ClockMhz.HasValue && lhm.CoreClockMhz is { } clock)
+            reading.ClockMhz = clock;
+        if (!reading.UsagePercent.HasValue && lhm.UsagePercent is { } usage)
+            reading.UsagePercent = usage;
+        if (reading.IsDiscrete)
+        {
+            if (!reading.MemoryTemperatureC.HasValue && lhm.MemoryTempC is { } memory)
+            {
+                reading.MemoryTemperatureC = memory;
+                gpuTemp = true;
+            }
+            if (!reading.MemoryClockMhz.HasValue && lhm.MemoryClockMhz is { } memClock)
+            {
+                if (reading.Vendor == GpuVendor.Nvidia)
+                {
+                    var device = caps.Gpus.FirstOrDefault(g =>
+                        string.Equals(g.Id, reading.Id, StringComparison.OrdinalIgnoreCase));
+                    int nvidiaIndex = device is { NvidiaIndex: >= 0 } ? device.NvidiaIndex : 0;
+                    var nv = os.GetNvidiaTelemetrySample(nvidiaIndex);
+                    (reading.MemoryClockMhz, reading.MemoryClockEffectiveMhz) =
+                        OsHardwareProvider.NormalizeNvidiaMemoryClock(memClock, nv.MaxMemClockMhz, nv.MemBusWidthBits);
+                }
+                else reading.MemoryClockMhz = memClock;
+            }
+            if (!reading.AuxPowerW.HasValue && NormalizeGpuPowerW(lhm.AuxPowerW, reading.Name) is { } aux)
+            {
+                reading.AuxPowerW = aux;
+                gpuPower = true;
+            }
+        }
+        if (!reading.PowerW.HasValue && NormalizeGpuPowerW(lhm.PowerW, reading.Name) is { } power)
+        {
+            reading.PowerW = power;
+            gpuPower = true;
+        }
+        if (!reading.MemoryUsedMb.HasValue && lhm.MemoryUsedMb is { } used)
+            reading.MemoryUsedMb = used;
+        if (!reading.MemoryTotalMb.HasValue && lhm.MemoryTotalMb is { } total)
+            reading.MemoryTotalMb = total;
+    }
+
+    private static bool DiskNamesMatch(string? left, string? right)
+    {
+        string a = NormalizeHardwareName(left), b = NormalizeHardwareName(right);
+        if (a.Length == 0 || b.Length == 0) return false;
+        if (string.Equals(a, b, StringComparison.Ordinal)) return true;
+        return (a.Length >= 4 && b.Contains(a, StringComparison.Ordinal)) ||
+               (b.Length >= 4 && a.Contains(b, StringComparison.Ordinal));
+    }
+
+    private static string NormalizeHardwareName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (char c in value)
+            if (char.IsLetterOrDigit(c)) builder.Append(char.ToLowerInvariant(c));
+        return builder.ToString();
+    }
 
     /// <summary>Polls EC/PawnIO/MSR sensors and returns per-DIMM memory temperature readings.</summary>
     private List<MemoryTemperatureReading> PollHardware(TelemetrySnapshot snap, HardwareCapabilities caps)
@@ -456,7 +819,7 @@ public sealed class TelemetryService : IDisposable
             {
                 _cachedNpuUsage = os.TryGetNpuUsagePercent(out bool warmingUp);
                 // Retry a rate-counter baseline on the very next poll, not ten seconds later.
-                _nextNpuPollMs = warmingUp ? 0 : Environment.TickCount64 + 10_000;
+                _nextNpuPollMs = warmingUp ? 0 : Environment.TickCount64 + TelemetryCadence.NpuUsageMs;
             }
             snap.NpuUsagePercent = _cachedNpuUsage;
         }
@@ -465,7 +828,7 @@ public sealed class TelemetryService : IDisposable
             if (Environment.TickCount64 >= _nextBatteryPollMs)
             {
                 _cachedBattery = os.GetBatteryDetails();
-                _nextBatteryPollMs = Environment.TickCount64 + 10_000;
+                _nextBatteryPollMs = Environment.TickCount64 + TelemetryCadence.BatteryMs;
             }
             ApplyBattery(snap, _cachedBattery);
         }
@@ -622,9 +985,15 @@ public sealed class TelemetryService : IDisposable
     {
         // A slow poll (nvidia-smi/LHM) can take longer than a 1 s interval; never queue
         // overlapping timer callbacks. Explicit PollOnceAsync calls still wait for the gate.
-        if (_disposed || _paused) return;
+        if (_disposed) return;
+        bool background = _paused;
+        if (background && !_backgroundPolling) return;
         if (Interlocked.Exchange(ref _timerPollActive, 1) != 0) return;
-        try { await PollOnceAsync().ConfigureAwait(false); }
+        try
+        {
+            if (background) await PollBackgroundOnceAsync().ConfigureAwait(false);
+            else await PollOnceAsync().ConfigureAwait(false);
+        }
         catch (Exception ex) { AppEnvironment.Log("Telemetry poll failed", ex); }
         finally { Volatile.Write(ref _timerPollActive, 0); }
     }
@@ -635,7 +1004,7 @@ public sealed class TelemetryService : IDisposable
         _disposed = true;
         try { _timer.Dispose(); } catch { }
         bool locked = false;
-        try { locked = _gate.Wait(5000); } catch { }
+        try { locked = _gate.Wait(TelemetryCadence.DisposeGateWaitMs); } catch { }
         if (!locked)
         {
             // A poll is still using these resources; never dispose them concurrently.

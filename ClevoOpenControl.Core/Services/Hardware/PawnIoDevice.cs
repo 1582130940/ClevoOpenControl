@@ -37,7 +37,7 @@ internal sealed class PawnIoDevice : IDisposable
 
         IntPtr handle = InvalidHandle;
         int openError = 0;
-        foreach (var devicePath in new[] { @"\\.\PawnIO", @"\\?\GLOBALROOT\Device\PawnIO" })
+        foreach (var devicePath in ClevoHardware.PawnIoDevicePaths)
         {
             handle = CreateFileW(devicePath, GenericRead | GenericWrite, FileShareRead | FileShareWrite,
                 IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
@@ -46,7 +46,7 @@ internal sealed class PawnIoDevice : IDisposable
         }
         if (handle == IntPtr.Zero || handle == InvalidHandle)
         {
-            error = $"open {@"\\.\PawnIO"} failed (Win32={openError})";
+            error = $"open {ClevoHardware.PawnIoDevicePath} failed (Win32={openError})";
             return null;
         }
 
@@ -87,7 +87,7 @@ internal sealed class PawnIoDevice : IDisposable
     /// <summary>Read-only check that the PawnIO device can be opened (no module is loaded).</summary>
     public static bool IsPresent()
     {
-        foreach (var devicePath in new[] { @"\\.\PawnIO", @"\\?\GLOBALROOT\Device\PawnIO" })
+        foreach (var devicePath in ClevoHardware.PawnIoDevicePaths)
         {
             IntPtr handle = CreateFileW(devicePath, GenericRead | GenericWrite, FileShareRead | FileShareWrite,
                 IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);

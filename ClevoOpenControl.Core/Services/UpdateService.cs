@@ -42,6 +42,7 @@ public sealed partial class UpdateService
     private static partial Regex BlankLinesRegex();
 
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
     private static readonly HttpClient Http = CreateClient(autoRedirect: true);
     private static readonly HttpClient NoRedirectHttp = CreateClient(autoRedirect: false);
     private static readonly HttpClient ApiHttp = CreateApiClient();
@@ -56,7 +57,7 @@ public sealed partial class UpdateService
         var handler = new HttpClientHandler { AllowAutoRedirect = autoRedirect };
         var client = new HttpClient(handler)
         {
-            Timeout = TimeSpan.FromSeconds(15),
+            Timeout = RequestTimeout,
             MaxResponseContentBufferSize = 4 * 1024 * 1024,
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");
@@ -68,7 +69,7 @@ public sealed partial class UpdateService
     {
         var client = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(15),
+            Timeout = RequestTimeout,
             MaxResponseContentBufferSize = 4 * 1024 * 1024,
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppEnvironment.AppId}/{AppEnvironment.VersionOnly}");

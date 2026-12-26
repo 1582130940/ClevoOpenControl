@@ -20,7 +20,8 @@ GPU switching, CPU/GPU power policies, telemetry and trends, UI structure, diagn
 | [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS while hidden in tray, CPU voltage MSR 0x198, PROCFREQMAX maximum-frequency cap, NVML clock/power reset, DCHU-preserving CC GUI cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapply after display changes |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
-| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for optional GPU sensor enhancement |
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | MPL-2.0 | Unmodified NuGet dependency for fallback CPU/GPU/memory/motherboard/storage sensors |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | MIT | Official monochrome Regular outlines and fills in the unified `VectorIcon` table |
 | [clevo-cc-linux](https://github.com/aipno/clevo-cc-linux) | MIT | Page 7 V0/V1 capability layout, read-only GCMD fallback, Rust workspace structure |
 | [Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux) | MIT OR Apache-2.0 | Clevo Control Center 3.0 Linux protocol and capability reference, GCMD capability fallback, 4-point fan curve commands 13/14, FlexiCharger 4/30-31, RGB15 and Mode 4/H2RAM notes |
 | [clevo-control-center-linux](https://github.com/sawongam/clevo-control-center-linux) | GPL-2.0 | FnKey capability flags, PCIe ASPM mapping and airplane hotkey reference |
@@ -70,6 +71,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.7.5 | Per-key Fn highlight LED set, Fn camera/fan/airplane/touchpad events, periodic Fn-event renewal and legacy BIOS keyboard feature flags |
 | 0.0.7.6 | Flat animated lighting previews, WinUI motion, Fluent light-theme polish and GPU power plausibility guard |
 | 0.0.7.7 | Panel EDID details, extended CPU/GPU/disk temperatures, RAPL power domains, ME firmware and light-bar preview alignment |
+| 0.0.8.0 | Unified Fluent icon table and alignment, shared UI timers/cadence/motion/ranges/layout limits, runtime efficiency and trim policy, JSON/log/atomic/ZIP storage, DCHU/Win32 constants, process capture and Rust power-rule parity, contextual hardware feature contracts, telemetry caching/background LHM fallback, profile migration, lock keys, OSD focus and Efficiency mode |
 
 ## Repository groups
 

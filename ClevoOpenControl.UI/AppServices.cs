@@ -36,6 +36,7 @@ public static class AppServices
     public static TrayService? Tray { get; set; }
     public static TrayStatusService? TrayStatus { get; set; }
     public static IShellWindow? Shell { get; set; }
+    public static AppRuntimeController? Runtime { get; set; }
 
     /// <summary>Detached settings snapshot keyed by physical EC slot. No I/O under Settings.Read.</summary>
     public static Dictionary<int, FanCurve> GetFanCurvesForMode(AppSettings settings, PowerMode powerMode) =>

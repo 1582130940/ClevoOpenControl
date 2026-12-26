@@ -1,4 +1,5 @@
 using ClevoOpenControl.Models;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Services;
 
@@ -9,9 +10,9 @@ namespace ClevoOpenControl.Services;
 /// </summary>
 public sealed class UpdateCheckScheduler : IDisposable
 {
-    private static readonly TimeSpan DefaultInitialDelay = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan FailureRetryDelay = TimeSpan.FromHours(1);
+    private static readonly TimeSpan DefaultInitialDelay = TimeSpan.FromMilliseconds(TelemetryCadence.UpdateCheckInitialDelayMs);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(TelemetryCadence.UpdateCheckPollMs);
+    private static readonly TimeSpan FailureRetryDelay = TimeSpan.FromMilliseconds(TelemetryCadence.UpdateCheckFailureMs);
 
     private readonly UpdateService _updates;
     private readonly SettingsService _settings;
@@ -36,7 +37,7 @@ public sealed class UpdateCheckScheduler : IDisposable
     {
         if (!settings.AutoUpdateCheck) return false;
         if (settings.LastUpdateCheckUtc == default) return true;
-        int hours = settings.UpdateCheckIntervalHours is 12 or 24 or 72 or 168
+        int hours = SettingChoices.Contains(SettingChoices.UpdateCheckIntervalHours, settings.UpdateCheckIntervalHours)
             ? settings.UpdateCheckIntervalHours
             : AppSettings.DefaultUpdateCheckIntervalHours;
         return now - settings.LastUpdateCheckUtc >= TimeSpan.FromHours(hours);
@@ -56,7 +57,7 @@ public sealed class UpdateCheckScheduler : IDisposable
     {
         if (_disposed || _timer is null) return;
         _notBeforeUtc = DateTimeOffset.MinValue;
-        try { _timer.Change(TimeSpan.FromSeconds(3), PollInterval); } catch (ObjectDisposedException) { }
+        try { _timer.Change(TimeSpan.FromMilliseconds(TelemetryCadence.UpdateCheckWakeDelayMs), PollInterval); } catch (ObjectDisposedException) { }
     }
 
     private async Task TickAsync()

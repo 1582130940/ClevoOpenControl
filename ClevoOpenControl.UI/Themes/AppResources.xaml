@@ -50,8 +50,6 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="FontFamily" Value="{StaticResource IconFontFamily}" />
-        <Setter Property="FontSize" Value="14" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
@@ -187,11 +185,6 @@
         <Setter Property="Margin" Value="0,0,6,6" />
     </Style>
 
-    <Style x:Key="NavIconPathStyle" TargetType="Path">
-        <Setter Property="Fill" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-        <Setter Property="Stretch" Value="Uniform" />
-    </Style>
-
     <Style x:Key="NavLabelStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -290,8 +283,6 @@
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>
-
-    <Style x:Key="SidebarToggleStyle" TargetType="Button" BasedOn="{StaticResource ThemeGlyphButtonStyle}" />
 
     <Style x:Key="NumericBoxStyle" TargetType="TextBox" BasedOn="{StaticResource AppTextBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />

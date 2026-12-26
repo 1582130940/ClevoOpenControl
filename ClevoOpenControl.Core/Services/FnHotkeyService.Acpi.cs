@@ -21,8 +21,11 @@ public sealed partial class FnHotkeyService
     }
 
     internal static bool IsBridgePath(string path) =>
-        path.StartsWith(@"\\?\ACPI#CLV0001#", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith(@"\\?\ACPI#CLV0002#", StringComparison.OrdinalIgnoreCase);
+        path.StartsWith(AcpiInterfacePrefix(ClevoHardware.AcpiBridgeId), StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(AcpiInterfacePrefix(ClevoHardware.AcpiBridge1Id), StringComparison.OrdinalIgnoreCase);
+
+    private static string AcpiInterfacePrefix(string deviceId) =>
+        @"\\?\" + deviceId.Replace('\\', '#') + "#";
 
     internal static bool ValidNotification(bool ok, uint bytes) => ok && bytes is 4 or 8;
 

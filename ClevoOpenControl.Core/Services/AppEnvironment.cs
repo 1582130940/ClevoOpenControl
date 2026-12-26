@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using ClevoOpenControl.Models;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
@@ -47,24 +48,17 @@ public static class AppEnvironment
     public static string AppDataDir => IsSafeMode ? Path.Combine(DataRoot, "preview") : DataRoot;
     public static string LogDir => IsSafeMode ? Path.Combine(AppDataDir, "logs") : IsInstalledCopy ? Path.Combine(UserDataRoot, "logs") : Path.Combine(InstallDirectory, "logs");
     public static string SettingsFile => Path.Combine(AppDataDir, "settings.json");
-    private const long MaxLogBytes = 512 * 1024;
-    private const int MaxLogBackups = 1;
-    private static readonly TimeSpan LogDedupWindow = TimeSpan.FromMinutes(5);
-    private static readonly object LogGate = new();
-    private static readonly Dictionary<string, DateTime> RecentLogKeys = new(StringComparer.Ordinal);
-    private static readonly object LogOnceGate = new();
-    private static readonly HashSet<string> LoggedOnceKeys = new(StringComparer.Ordinal);
     private static int _logRetentionDays = 3;
 
     /// <summary>Number of days to keep log files; configurable in Settings (3 / 7 / 15 / 30).</summary>
     public static int LogRetentionDays
     {
         get => _logRetentionDays;
-        set => _logRetentionDays = value is 3 or 7 or 15 or 30 ? value : 3;
+        set => _logRetentionDays = SettingChoices.Contains(SettingChoices.LogRetentionDays, value) ? value : SettingChoices.LogRetentionDays[0];
     }
 
     /// <summary>Deletes logs older than the current retention setting.</summary>
-    public static void ApplyLogRetention() => CleanupLogs();
+    public static void ApplyLogRetention() => AppLog.Cleanup();
     public static string ComboKeyDir { get; } = @"C:\ComboKey";
 
     public static void ParseArgs(string[] args)
@@ -90,6 +84,7 @@ public static class AppEnvironment
                     if (hash.Length > 8) hash = hash[..8];
                     return $"{ver} {hash}";
                 }
+                return info.Trim();
             }
 
             var v = asm.GetName().Version;
@@ -99,7 +94,14 @@ public static class AppEnvironment
     }
 
     public static string VersionOnly => VersionDisplay.Split(' ')[0];
-    public static string CommitShort => VersionDisplay.Split(' ').LastOrDefault() ?? "00000000";
+    public static string CommitShort
+    {
+        get
+        {
+            string[] parts = VersionDisplay.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length > 1 ? parts[^1] : "00000000";
+        }
+    }
 
     private const string ReleasesPage = $"https://github.com/{GitHubOwner}/{GitHubRepo}/releases";
     public static string ReleaseUrl => ReleasesPage + "/latest";
@@ -120,41 +122,7 @@ public static class AppEnvironment
         return ReleasePage(savedUrl) ?? ReleasePage(cachedUrl) ?? ReleaseUrl;
     }
 
-    public static void EnsureDirectories()
-    {
-        try
-        {
-            if (IsReparsePoint(AppDataDir) || IsReparsePoint(LogDir)) return;
-            Directory.CreateDirectory(AppDataDir);
-            Directory.CreateDirectory(LogDir);
-            CleanupLogs();
-        }
-        catch { /* logging must never break startup */ }
-    }
-
-    /// <summary>Removes stale rotated logs and logs older than the retention window.</summary>
-    private static void CleanupLogs()
-    {
-        try
-        {
-            if (!Directory.Exists(LogDir) || IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
-            var cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(_logRetentionDays, 1, 30));
-            foreach (var file in Directory.EnumerateFiles(LogDir, "*.log*"))
-            {
-                string name = Path.GetFileName(file);
-                if (!name.StartsWith("app.log", StringComparison.OrdinalIgnoreCase) &&
-                    !name.StartsWith("setup-helper.log", StringComparison.OrdinalIgnoreCase)) continue;
-                var info = new FileInfo(file);
-                bool rotated = name.EndsWith(".1", StringComparison.OrdinalIgnoreCase);
-                bool tooOld = info.LastWriteTimeUtc < cutoff;
-                if (tooOld || (rotated && info.Length > MaxLogBytes))
-                {
-                    try { info.Delete(); } catch { }
-                }
-            }
-        }
-        catch { }
-    }
+    public static void EnsureDirectories() => AppLog.EnsureDirectories();
 
     /// <summary>
     /// Appends one diagnostic line. Use this for failures, incomplete/partial results and
@@ -163,78 +131,13 @@ public static class AppEnvironment
     /// not flood the file.
     /// </summary>
     public static void Log(string message, Exception? ex = null,
-        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0)
-    {
-        try
-        {
-            string key = message;
-            if (ex is not null)
-            {
-                var chain = new StringBuilder();
-                for (var current = ex; current is not null; current = current.InnerException)
-                {
-                    if (chain.Length > 0) chain.Append(" -> ");
-                    chain.Append(current.GetType().Name).Append(": ").Append(current.Message);
-                }
-                key = $"{message} | {chain}";
-            }
-            if (key.Length > 4096) key = key[..4096];
-            key = key.Replace('\r', ' ').Replace('\n', ' ');
-            lock (LogGate)
-            {
-                var now = DateTime.UtcNow;
-                if (RecentLogKeys.TryGetValue(key, out var last) && now - last < LogDedupWindow) return;
-                if (RecentLogKeys.Count > 256)
-                {
-                    foreach (var stale in RecentLogKeys.Where(pair => now - pair.Value >= LogDedupWindow)
-                                 .Select(pair => pair.Key).ToArray())
-                        RecentLogKeys.Remove(stale);
-                    // All entries can be fresh under a burst of distinct messages; cap the cache
-                    // so it stays bounded instead of growing with every unique key.
-                    if (RecentLogKeys.Count >= 512) RecentLogKeys.Clear();
-                }
-                RecentLogKeys[key] = now;
-                var text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{member ?? "?"}:{line}] {key}";
-                if (ex is not null) text += Environment.NewLine + ex;
-                if (IsReparsePoint(LogDir) || IsReparsePoint(AppDataDir)) return;
-                if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir);
-                var path = Path.Combine(LogDir, "app.log");
-                if (IsReparsePoint(path)) return;
-                if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(text) + 2 > MaxLogBytes)
-                {
-                    var backup = path + ".1";
-                    try
-                    {
-                        if (IsReparsePoint(backup)) return;
-                        if (File.Exists(backup)) File.Delete(backup);
-                        File.Move(path, backup);
-                    }
-                    catch { try { if (!IsReparsePoint(path)) File.WriteAllText(path, string.Empty); } catch { } }
-                }
-                File.AppendAllText(path, text + Environment.NewLine, Encoding.UTF8);
-                // Keep at most MaxLogBackups rotated files.
-                for (int i = MaxLogBackups + 1; i <= MaxLogBackups + 4; i++)
-                {
-                    var extra = $"{path}.{i}";
-                    if (File.Exists(extra)) { try { File.Delete(extra); } catch { } }
-                }
-            }
-        }
-        catch { }
-    }
+        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0) =>
+        AppLog.Log(message, ex, member, line);
 
     /// <summary>Logs a diagnostic once per process; used for repeated unhandled hotkey events.</summary>
     public static void LogOnce(string key, string message, Exception? ex = null,
-        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0)
-    {
-        lock (LogOnceGate)
-        {
-            // Cap the key set at 1024 entries so repeated unique keys cannot grow it without limit.
-            if (LoggedOnceKeys.Count >= 1024) return;
-            if (!LoggedOnceKeys.Add(key)) return;
-        }
-        Log(message, ex, member, line);
-    }
+        [CallerMemberName] string? member = null, [CallerLineNumber] int line = 0) =>
+        AppLog.LogOnce(key, message, ex, member, line);
 
     private static bool DetectInstalledCopy()
     {
@@ -314,63 +217,15 @@ public static class AppEnvironment
         catch { return true; }
     }
 
-    /// <summary>
-    /// Writes a file through a fresh same-directory temporary file and an atomic replace, so a
-    /// pre-created link at the temporary path cannot redirect an elevated write.
-    /// </summary>
+    /// <summary>Writes a document through the shared atomic text writer.</summary>
     public static void WriteAllTextAtomic(string path, string text) =>
-        WriteAllBytesAtomic(path, Encoding.UTF8.GetBytes(text));
+        AppFile.WriteAllTextAtomic(path, text);
 
-    public static void WriteAllBytesAtomic(string path, ReadOnlySpan<byte> data)
-    {
-        string temporary = PrepareAtomicWrite(path, out FileStream stream);
-        try
-        {
-            using (stream)
-            {
-                stream.Write(data);
-                stream.Flush(flushToDisk: false);
-            }
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
-    }
+    public static void WriteAllBytesAtomic(string path, ReadOnlySpan<byte> data) =>
+        AppFile.WriteAllBytesAtomic(path, data);
 
-    public static async Task WriteAllBytesAtomicAsync(string path, byte[] data, CancellationToken cancellationToken = default)
-    {
-        string temporary = PrepareAtomicWrite(path, out FileStream stream);
-        try
-        {
-            using (stream)
-            {
-                await stream.WriteAsync(data.AsMemory(), cancellationToken).ConfigureAwait(false);
-                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            }
-            File.Move(temporary, path, true);
-        }
-        finally
-        {
-            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
-        }
-    }
-
-    private static string PrepareAtomicWrite(string path, out FileStream stream)
-    {
-        string? directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            if (IsReparsePoint(directory)) throw new IOException("Refusing to write through a reparse point directory.");
-            Directory.CreateDirectory(directory);
-        }
-        if (IsReparsePoint(path)) throw new IOException("Refusing to replace a reparse point.");
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096,
-            FileOptions.Asynchronous);
-        return temporary;
-    }
+    public static Task WriteAllBytesAtomicAsync(string path, byte[] data, CancellationToken cancellationToken = default) =>
+        AppFile.WriteAllBytesAtomicAsync(path, data, cancellationToken);
 
     /// <summary>Accepts only absolute http/https URLs for shell launching.</summary>
     public static bool TryGetWebUri(string? url, out Uri uri)

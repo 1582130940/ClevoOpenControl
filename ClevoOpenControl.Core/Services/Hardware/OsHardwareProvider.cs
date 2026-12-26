@@ -471,7 +471,7 @@ public sealed partial class OsHardwareProvider : IDisposable
             // of replacing it with a zero-length CPU delta and a too-early PDH collection.
             if (Environment.TickCount64 < _nextCpuTelemetryMs) return _cpuTelemetry;
             _cpuTelemetry = (GetCpuUsagePercentCore(), GetCpuFrequencyMhz());
-            _nextCpuTelemetryMs = Environment.TickCount64 + PdhCounterQuery.MinimumIntervalMs;
+            _nextCpuTelemetryMs = Environment.TickCount64 + TelemetryCadence.CpuOsMs;
             return _cpuTelemetry;
         }
     }
@@ -695,7 +695,7 @@ public sealed partial class OsHardwareProvider : IDisposable
         lock (_diskTempGate)
         {
             if (AppEnvironment.IsSafeMode || Environment.TickCount64 < _nextDiskTempCheckMs) return;
-            _nextDiskTempCheckMs = Environment.TickCount64 + 15_000;
+            _nextDiskTempCheckMs = Environment.TickCount64 + TelemetryCadence.DiskTemperatureMs;
             var temps = new Dictionary<int, (double? Primary, double? Secondary)>();
             var disks = GetDiskListCached(temps);
             // 1. Native NVMe SMART/health log page per PhysicalDrive index, once per refresh.
@@ -715,7 +715,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                         string id = (obj["DeviceId"]?.ToString() ?? string.Empty).Trim()
                             .Replace("PhysicalDrive", string.Empty, StringComparison.OrdinalIgnoreCase);
                         if (!int.TryParse(id, out int index) || temps.ContainsKey(index) || !disks.Any(d => d.Index == index)) continue;
-                        if (obj["Temperature"] is not null && TryToDouble(obj["Temperature"], out var t) && t > 0 && t < 100)
+                        if (obj["Temperature"] is not null && TryToDouble(obj["Temperature"], out var t) && t > 0 && t < SensorPlausibility.MaxDiskTemperatureC)
                             temps[index] = (t, null);
                     }
                 }
@@ -766,7 +766,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                 .DefaultIfEmpty()
                 .Max();
             if (!temps.Values.Any(v => v.Primary.HasValue || v.Secondary.HasValue)) _diskTempCached = null;
-            if (!_diskTempCached.HasValue) _nextDiskTempCheckMs = Environment.TickCount64 + 60_000;
+            if (!_diskTempCached.HasValue) _nextDiskTempCheckMs = Environment.TickCount64 + TelemetryCadence.DiskTemperatureRetryMs;
         }
     }
 
@@ -876,7 +876,8 @@ public sealed partial class OsHardwareProvider : IDisposable
             }
             catch { }
             _thermalZoneCached = result;
-            _nextThermalZoneCheckMs = Environment.TickCount64 + (result.HasValue ? 5000 : 30_000);
+            _nextThermalZoneCheckMs = Environment.TickCount64 +
+                (result.HasValue ? TelemetryCadence.ThermalZoneMs : TelemetryCadence.ThermalZoneRetryMs);
             return result;
         }
     }

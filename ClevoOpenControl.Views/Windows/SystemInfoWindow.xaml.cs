@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace ClevoOpenControl.Views;
@@ -12,7 +13,7 @@ namespace ClevoOpenControl.Views;
 public partial class SystemInfoWindow : Window
 {
     private const double WindowWidth = 499;
-    private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly UiOneShot _copyResetTimer;
     private string _formattedText = string.Empty;
     private bool _loaded;
     private Task? _loadTask;
@@ -27,11 +28,8 @@ public partial class SystemInfoWindow : Window
         Title = DialogTitleBar.Title = loc["SysInfo.Title"];
         CopyButton.Content = loc["SysInfo.Copy"];
         CloseButton.Content = loc["Common.OK"];
-        _copyResetTimer.Tick += (_, _) =>
-        {
-            _copyResetTimer.Stop();
-            CopyButton.Content = AppServices.Loc["SysInfo.Copy"];
-        };
+        _copyResetTimer = new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.CopyResetMs),
+            () => CopyButton.Content = AppServices.Loc["SysInfo.Copy"]);
         Closed += (_, _) => { IsClosed = true; _copyResetTimer.Stop(); };
     }
 

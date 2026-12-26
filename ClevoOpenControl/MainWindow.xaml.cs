@@ -9,11 +9,11 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 using ClevoOpenControl.Views;
 
 namespace ClevoOpenControl;
@@ -67,7 +67,7 @@ public partial class MainWindow : Window, IShellWindow
     private readonly HashSet<FrameworkElement> _pendingLanguagePages = new();
     private bool _initialized;
     private bool _reallyClose;
-    private readonly DispatcherTimer _ccWatchTimer;
+    private readonly UiPeriodicTimer _ccWatchTimer;
     private string _lastCcWarningKey = string.Empty;
     private string _updateVersion = string.Empty;
     private string _updateTitle = string.Empty;
@@ -83,7 +83,7 @@ public partial class MainWindow : Window, IShellWindow
     private double _minHeight = 582;
     private const double DefaultWidth = 1123;
     private const double DefaultHeight = 720;
-    private const double TitleBarHeight = 48;
+    private const double TitleBarHeight = UiLayout.WindowHeaderHeight;
     private const double MinimumContentHeight = 582;
 
     public MainWindow()
@@ -102,8 +102,7 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.Resize(this, Math.Min(DefaultWidth, maxWidth), Math.Min(DefaultHeight, maxHeight));
         WindowHelper.CenterOnScreen(this);
 
-        _ccWatchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        _ccWatchTimer.Tick += (_, _) => RefreshCcWarningState();
+        _ccWatchTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.CcWatchMs), RefreshCcWarningState);
         Closed += (_, _) =>
         {
             IsClosed = true;
@@ -391,11 +390,11 @@ public partial class MainWindow : Window, IShellWindow
         if (ThemeButton is null) return;
         var loc = AppServices.Loc;
         var pref = AppServices.Settings.Current.Theme;
-        ThemeButton.Content = pref switch
+        ThemeIcon.Kind = pref switch
         {
-            ThemePreference.Dark => "\uE708",
-            ThemePreference.Light => "\uE706",
-            _ => "\uE790",
+            ThemePreference.Dark => VectorIconKind.ThemeDark,
+            ThemePreference.Light => VectorIconKind.ThemeLight,
+            _ => VectorIconKind.ThemeSystem,
         };
         string label = pref switch
         {
@@ -420,7 +419,7 @@ public partial class MainWindow : Window, IShellWindow
             Brush brush = ReferenceEquals(item, NavList.SelectedItem) ? selected : normal;
             foreach (var child in content.Children)
             {
-                if (child is FluentIcon icon) icon.Foreground = brush;
+                if (child is VectorIcon icon) icon.Foreground = brush;
                 else if (child is TextBlock text) text.Foreground = brush;
             }
         }
@@ -434,7 +433,7 @@ public partial class MainWindow : Window, IShellWindow
         bool visible = !IsClosed && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this);
         if (visible)
         {
-            if (!_ccWatchTimer.IsEnabled) _ccWatchTimer.Start();
+            if (!_ccWatchTimer.IsRunning) _ccWatchTimer.Start();
             RefreshCcWarningState();
         }
         else _ccWatchTimer.Stop();
@@ -507,8 +506,8 @@ public partial class MainWindow : Window, IShellWindow
             _ => Dashboard,
         };
         PageHost.Content = page;
-        if (hadPage) PlayPageTransition(page, nextIndex < previousIndex ? -1 : 1);
-        else ResetPageTransition(page);
+        if (hadPage) _pageTransition.Play(page, nextIndex < previousIndex ? -1 : 1);
+        else _pageTransition.Reset(page);
         if (page.FindName("PageScroll") is ScrollViewer pageScroll)
             pageScroll.ChangeView(null, 0d, null, true);
         if (_pendingLanguagePages.Remove(page)) ApplyPageLanguage(page);
@@ -536,65 +535,12 @@ public partial class MainWindow : Window, IShellWindow
         return 0;
     }
 
-    private Storyboard? _pageTransition;
-    private FrameworkElement? _pageTransitionTarget;
-
-    /// <summary>
-    /// Subtle WinUI-style page entrance: a short fade with a small horizontal slide in the
-    /// navigation direction. Honours Windows reduced-motion settings and resets cleanly when a
-    /// user navigates again before the previous transition finishes.
-    /// </summary>
-    private void PlayPageTransition(FrameworkElement page, int direction)
-    {
-        if (_pageTransitionTarget is not null && !ReferenceEquals(_pageTransitionTarget, page))
-            ResetPageTransition(_pageTransitionTarget);
-        _pageTransition?.Stop();
-        _pageTransition = null;
-        _pageTransitionTarget = page;
-        if (!ThemeResources.AnimationsEnabled)
-        {
-            ResetPageTransition(page);
-            return;
-        }
-        var translate = page.RenderTransform as TranslateTransform;
-        if (translate is null)
-        {
-            translate = new TranslateTransform();
-            page.RenderTransform = translate;
-        }
-        double offset = direction * 16;
-        translate.X = offset;
-        page.Opacity = 0;
-        var duration = new Duration(TimeSpan.FromMilliseconds(180));
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var storyboard = new Storyboard();
-        var fade = new DoubleAnimation { From = 0, To = 1, Duration = duration, EasingFunction = ease };
-        Storyboard.SetTarget(fade, page);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        var slide = new DoubleAnimation { From = offset, To = 0, Duration = duration, EasingFunction = ease };
-        Storyboard.SetTarget(slide, translate);
-        Storyboard.SetTargetProperty(slide, "X");
-        storyboard.Children.Add(fade);
-        storyboard.Children.Add(slide);
-        storyboard.Completed += (_, _) =>
-        {
-            if (!ReferenceEquals(_pageTransition, storyboard)) return;
-            _pageTransition = null;
-            _pageTransitionTarget = null;
-            ResetPageTransition(page);
-        };
-        _pageTransition = storyboard;
-        storyboard.Begin();
-    }
-
-    private static void ResetPageTransition(FrameworkElement page)
-    {
-        page.Opacity = 1;
-        if (page.RenderTransform is TranslateTransform translate) translate.X = 0;
-    }
+    private readonly PageTransition _pageTransition = new();
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
+        // Hidden-window tray snapshots are lightweight and only update the tray tooltip.
+        if (snapshot.IsBackground) return;
         UiThread.Post(() =>
         {
             if (ReferenceEquals(PageHost.Content, _dashboardPage))
@@ -603,11 +549,15 @@ public partial class MainWindow : Window, IShellWindow
             }
             else if (ReferenceEquals(PageHost.Content, _coolingPage))
             {
-                _coolingPage?.ShowFanReadings(snapshot.FanReadings);
+                _coolingPage?.ShowFanReadings(snapshot);
             }
             else if (ReferenceEquals(PageHost.Content, _temperaturePage))
             {
                 _temperaturePage?.UpdateTelemetry(snapshot);
+            }
+            else if (ReferenceEquals(PageHost.Content, _powerPage))
+            {
+                _powerPage?.UpdateTelemetry(snapshot);
             }
         });
     }
@@ -615,6 +565,8 @@ public partial class MainWindow : Window, IShellWindow
     public void ShowFromTray(bool resetPlacement = false)
     {
         if (IsClosed) return;
+        if (AppServices.Runtime is { } runtime) runtime.RestoreForeground();
+        else ProcessPowerService.SetBackgroundMode(false);
         if (!_initialized) Initialize();
         bool reset = resetPlacement || !_placementRestored;
         if (reset)

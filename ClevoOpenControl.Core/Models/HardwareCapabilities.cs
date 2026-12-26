@@ -199,6 +199,8 @@ public sealed class TelemetrySnapshot
     public double? CpuUsagePercent { get; set; }
     public double? CpuFrequencyMhz { get; set; }
     public FanStatus? FanReadings { get; internal set; }
+    /// <summary>Canonical per-channel fan rows shared by the dashboard and cooling page.</summary>
+    public List<FanChannelTelemetry> FanChannels { get; set; } = [];
     public int? CpuFanRpm { get; set; }
     public int? SystemFanRpm { get; set; }
     public double? CpuTemperatureC { get; set; }
@@ -253,6 +255,8 @@ public sealed class TelemetrySnapshot
     public double? DiskTotalGb { get; set; }
     public double? DiskTemperatureC { get; set; }
     public List<DiskTelemetry> Disks { get; set; } = [];
+    /// <summary>True for a lightweight hidden/tray sample that does not replace the full foreground snapshot.</summary>
+    public bool IsBackground { get; set; }
     public DateTime Timestamp { get; set; } = DateTime.Now;
 }
 
@@ -276,6 +280,25 @@ public sealed class DiskTelemetry
     public double? Temperature2C { get; set; }
 }
 
+public enum FanChannelRole
+{
+    Cpu,
+    Gpu,
+    Gpu2,
+    System,
+}
+
+/// <summary>One physical EC fan channel as presented by every UI surface.</summary>
+public sealed class FanChannelTelemetry
+{
+    public int Slot { get; init; }
+    public FanChannelRole Role { get; init; }
+    /// <summary>Measured tachometer speed in RPM; null when the transport reports no RPM.</summary>
+    public int? Rpm { get; init; }
+    /// <summary>Current EC duty feedback in percent.</summary>
+    public int Duty { get; init; }
+}
+
 public sealed class FanStatus
 {
     internal int Generation { get; init; }
@@ -296,6 +319,8 @@ public sealed class FanStatus
     public double? SysTemperatureC { get; set; }
     public int GetDuty(int index) => index switch { 0 => Fan1Duty, 1 => Fan2Duty, 2 => Fan3Duty, 3 => Fan4Duty, _ => -1 };
     public int GetRpm(int index) => index switch { 0 => Fan1Rpm, 1 => Fan2Rpm, 2 => Fan3Rpm, 3 => Fan4Rpm, _ => 0 };
+    /// <summary>Returns a copy so callers may annotate a sample without mutating the shared cache.</summary>
+    internal FanStatus Clone() => (FanStatus)MemberwiseClone();
 }
 
 public sealed class BatteryDetailedInfo

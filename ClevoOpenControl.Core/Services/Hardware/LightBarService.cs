@@ -12,7 +12,7 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 public sealed class LightBarService : IDisposable
 {
-    public const int AppLightBarStateAddress = 620;
+    public const int AppLightBarStateAddress = DchuConstants.Addresses.LightBarState;
     private const byte ReportId = 0xCD;
     private const byte Command = 0xE2;
     // The OEM light bar DLL always sends a 64-byte feature report. The HID descriptor on

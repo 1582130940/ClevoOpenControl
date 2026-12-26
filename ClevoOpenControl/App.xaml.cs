@@ -40,7 +40,7 @@ public partial class App : Application
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
     private TrayMenuWindow? _trayMenu;
-    private bool? _lastActivityActive;
+    private AppRuntimeController? _runtime;
     private readonly object _suspendStateGate = new();
     private PowerMode? _powerModeBeforeSuspend;
     private FanMode? _fanModeBeforeSuspend;
@@ -199,7 +199,7 @@ public partial class App : Application
             }
         }
         // Drop persisted samples older than the range selected in the UI right at startup.
-        AppServices.Trends.GetPoints(Math.Clamp(settings.TrendRangeMinutes, 15, 180));
+        AppServices.Trends.GetPoints(SettingRanges.TrendRangeMinutes.Clamp(settings.TrendRangeMinutes));
         AppEnvironment.LogRetentionDays = settings.LogRetentionDays;
         AppEnvironment.ApplyLogRetention();
 
@@ -328,8 +328,8 @@ public partial class App : Application
             if (_exitRequested) return;
         }
         AppServices.Telemetry = new TelemetryService(AppServices.Hardware,
-            Math.Clamp(settings.TelemetryIntervalMs, 1000, 5000), deferNpuSampling: true)
-        { Paused = true, GpuSensorEnhancementEnabled = settings.GpuSensorEnhancement };
+            SettingRanges.TelemetryIntervalMs.Clamp(settings.TelemetryIntervalMs), deferNpuSampling: true)
+        { Paused = true };
         AppServices.FanController = new FanController(AppServices.Hardware, AppServices.Settings);
         AppServices.FanController.ActiveChanged += OnFanActivityChanged;
         AppServices.Hardware.FanAutoRestoreStateChanged += OnFanActivityChanged;
@@ -380,9 +380,17 @@ public partial class App : Application
         SystemEventService.EnsureStarted();
         SystemEventService.PowerModeChanged += OnSystemPowerModeChanged;
         SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        AppServices.Settings.SettingsChanged -= OnSettingsChanged;
+        AppServices.Settings.SettingsChanged += OnSettingsChanged;
         ApplySavedBlueLight();
 
-        UpdateTelemetryActivity();
+        _runtime = new AppRuntimeController(
+            isWindowVisible: () => IsWindowVisible(_mainWindow),
+            isFanWorkActive: () => FanWorkActive,
+            isStartupComplete: () => _startupComplete,
+            isExiting: () => _exitRequested);
+        AppServices.Runtime = _runtime;
+        _runtime.UpdateActivity();
         // One trim after startup has settled (fonts/theme/tray initialized).
         AppServices.Tray = new TrayService();
         AppServices.TrayStatus = new TrayStatusService(AppServices.Hardware, AppServices.Telemetry, AppServices.Settings);
@@ -417,20 +425,15 @@ public partial class App : Application
         if (shouldShow)
         {
             EnsureMainWindow().ShowFromTray(resetPlacement: firstRun || versionChanged);
+            _runtime.UpdateActivity();
         }
         else
         {
             AppServices.Tray.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
         }
         _startupComplete = true;
-        // One trim after a tray-only start has settled (fonts/theme/tray initialized).
-        var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        trimTimer.Tick += (_, _) =>
-        {
-            trimTimer.Stop();
-            ScheduleWorkingSetTrim();
-        };
-        trimTimer.Start();
+        // Starts the periodic efficiency tick and the one-shot startup trim timer.
+        _runtime.Start();
         if (_pendingShowRequest)
         {
             _pendingShowRequest = false;
@@ -480,7 +483,7 @@ public partial class App : Application
         };
         window.AppWindow.Changed += (_, e) =>
         {
-            if (e.DidVisibilityChange || e.DidPresenterChange) UpdateTelemetryActivity();
+            if (e.DidVisibilityChange || e.DidPresenterChange) _runtime?.UpdateActivity();
         };
         var settings = AppServices.Settings.Current;
         if (!AppEnvironment.IsSafeMode &&
@@ -495,44 +498,19 @@ public partial class App : Application
 
     private void OnFanActivityChanged(object? sender, EventArgs e)
     {
-        if (!_exitRequested) UiThread.Post(UpdateTelemetryActivity);
+        if (_exitRequested) return;
+        // Restore normal scheduling immediately when fan control starts or needs a handoff;
+        // the runtime controller releases background throttling before posting the UI update.
+        _runtime?.NotifyFanWorkChanged();
     }
 
-    private void UpdateTelemetryActivity()
+    private void OnSettingsChanged(object? sender, EventArgs e)
     {
-        if (AppServices.Telemetry is null || _exitRequested) return;
-        bool active = IsWindowVisible(_mainWindow);
-        // The fan scheduler shares this process. Do not throttle it when hiding the UI.
-        if (!AppEnvironment.IsSafeMode)
-            ProcessPowerService.SetBackgroundMode(ProcessPowerService.ShouldThrottle(active,
-                AppServices.FanController?.IsActive == true, AppServices.Hardware.FanAutoRestorePending));
-        if (_lastActivityActive == active) return;
-        _lastActivityActive = active;
-        AppServices.Telemetry.Paused = !active;
-        AppServices.TrayStatus?.SetForeground(active);
-        if (active) _ = Task.Run(() => AppServices.Telemetry.PollOnceAsync());
-        else ScheduleWorkingSetTrim();
+        if (!_exitRequested) UiThread.Post(() => _runtime?.UpdateActivity());
     }
 
-    /// <summary>
-    /// Trims the working set after the window has been hidden or a tray-only start has
-    /// settled. Skipped while the fan scheduler is active so cooling work stays responsive.
-    /// </summary>
-    private void ScheduleWorkingSetTrim()
-    {
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(600).ConfigureAwait(false);
-            UiThread.Post(() =>
-            {
-                if (_exitRequested || _lastActivityActive != false) return;
-                if (!ProcessPowerService.ShouldThrottle(false,
-                        AppServices.FanController?.IsActive == true, AppServices.Hardware.FanAutoRestorePending))
-                    return;
-                _ = Task.Run(ProcessPowerService.TrimWorkingSet);
-            });
-        });
-    }
+    private bool FanWorkActive => AppServices.FanController?.IsActive == true ||
+        AppServices.Hardware.HasManualFanOverride || AppServices.Hardware.FanAutoRestorePending;
 
     private static string JoinHardwareIds(IEnumerable<string> ids) =>
         string.Join(AppServices.Loc["Common.ListSeparator"], ids);
@@ -662,7 +640,7 @@ public partial class App : Application
                         // state and shows the native system OSD. Wait briefly and only toggle ourselves
                         // when the state did not change; feedback stays on the Windows system OSD.
                         bool before = _lastAirplaneState ?? AppServices.Hardware.ReadAirplaneMode();
-                        await Task.Delay(250);
+                        await Task.Delay(TelemetryCadence.HotkeyAirplaneSettleMs);
                         bool enabled;
                         bool current = AppServices.Hardware.ReadAirplaneMode();
                         if (current != before)
@@ -770,7 +748,7 @@ public partial class App : Application
                         if (ok)
                         {
                             AppServices.Osd.Show(loc["Osd.FnLock"], loc[target ? "Osd.Locked" : "Osd.Unlocked"],
-                                target ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !target);
+                                OsdGlyphs.Lock, disabled: !target);
                             AppServices.Shell?.RefreshSystemState();
                         }
                         break;
@@ -839,7 +817,15 @@ public partial class App : Application
             _pendingShowRequest = true;
             return;
         }
-        try { EnsureMainWindow().ShowFromTray(); }
+        try
+        {
+            // Restore normal scheduling before creating/showing the window so it never
+            // paints or initializes pages under background EcoQoS throttling.
+            if (_runtime is not null) _runtime.RestoreForeground();
+            else ProcessPowerService.SetBackgroundMode(false);
+            EnsureMainWindow().ShowFromTray();
+            _runtime?.UpdateActivity();
+        }
         catch (Exception ex) { AppEnvironment.Log("Show main window failed", ex); }
     }
 
@@ -891,8 +877,11 @@ public partial class App : Application
     {
         if (_exitRequested) return;
         _exitRequested = true;
+        try { _runtime?.Dispose(); } catch { }
+        try { AppServices.Runtime = null; } catch { }
         try { SystemEventService.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try { AppServices.Settings.SettingsChanged -= OnSettingsChanged; } catch { }
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
         try { AppServices.CcGuard.Dispose(); } catch { }

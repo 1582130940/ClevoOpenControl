@@ -51,7 +51,14 @@ internal static class SafeModeTests
         await SparseAndClassicFans(hardware, telemetry);
         await IntegratedAndMissingDevices(hardware, telemetry);
         telemetry.Paused = true;
-        Check(telemetry.ReadTraySnapshot() is null, "Safe mode must not start a separate tray probe");
+        telemetry.BackgroundPolling = true;
+        int backgroundUpdates = 0;
+        void OnBackground(object? _, TelemetrySnapshot __) => backgroundUpdates++;
+        telemetry.Updated += OnBackground;
+        await telemetry.PollBackgroundOnceAsync();
+        telemetry.Updated -= OnBackground;
+        Check(backgroundUpdates == 0 && !telemetry.Current.IsBackground,
+            "Safe mode must not emit background tray snapshots or replace the full snapshot");
         Check(DchuProtocol.LoadedPath is null && !DchuProtocol.HasPackageChannel,
             "A simulated DCHU capability must never open a real channel");
     }

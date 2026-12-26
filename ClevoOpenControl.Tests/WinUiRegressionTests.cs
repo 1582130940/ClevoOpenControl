@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 
@@ -40,6 +40,9 @@ internal static class WinUiRegressionTests
         MotionFollowsWinUiGuidelines();
         TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
+        IconAssetsUseFluentOutlines();
+        IconsAndTimersShareOnePipeline();
+        SharedRangesAndLayoutAreCentralized();
     }
 
     private static string FindRoot()
@@ -97,8 +100,12 @@ internal static class WinUiRegressionTests
             "ComboBox dropdowns must disable the horizontal rail.");
         Check(combo.Contains("ScrollViewer.HorizontalScrollMode\" Value=\"Disabled\"", StringComparison.Ordinal),
             "ComboBox dropdowns must disable horizontal scrolling.");
+        Check(combo.Contains("<Setter Property=\"Padding\" Value=\"12,0,0,0\" />", StringComparison.Ordinal) &&
+              combo.Contains("<Setter Property=\"VerticalAlignment\" Value=\"Center\" />", StringComparison.Ordinal) &&
+              combo.Contains("<Setter Property=\"VerticalContentAlignment\" Value=\"Center\" />", StringComparison.Ordinal),
+            "ComboBox content must be vertically centered with symmetric vertical padding and default center alignment.");
 
-        string slider = Block(shared, "<Style TargetType=\"Slider\">");
+        string slider = Block(shared, "<Style x:Key=\"AppSliderStyle\" TargetType=\"Slider\">");
         foreach (string part in new[]
                  {
                      "HorizontalTemplate", "VerticalTemplate", "HorizontalTrackRect", "HorizontalDecreaseRect",
@@ -108,7 +115,9 @@ internal static class WinUiRegressionTests
                  })
             Check(slider.Contains($"x:Name=\"{part}\"", StringComparison.Ordinal),
                 $"The Slider template is missing the {part} part.");
-        Check(!slider.Contains("Storyboard", StringComparison.Ordinal) &&
+        Check(shared.Contains("<Style TargetType=\"Slider\" BasedOn=\"{StaticResource AppSliderStyle}\" />", StringComparison.Ordinal) &&
+              shared.Contains("x:Key=\"PercentSliderStyle\"", StringComparison.Ordinal) &&
+              !slider.Contains("Storyboard", StringComparison.Ordinal) &&
               !slider.Contains("DoubleAnimation", StringComparison.Ordinal),
             "The Slider template must not animate the thumb.");
         Check(!slider.Contains("Root.Opacity", StringComparison.Ordinal),
@@ -125,6 +134,9 @@ internal static class WinUiRegressionTests
         Check(slider.Contains("Fill=\"{ThemeResource SliderThumbBackground}\"", StringComparison.Ordinal) &&
               !slider.Contains("SolidBackgroundFillColorBaseBrush\" />", StringComparison.Ordinal),
             "The Slider thumb center must use the opaque card-colored SliderThumbBackground brush.");
+        Check(slider.Contains("<RowDefinition Height=\"*\" />", StringComparison.Ordinal) &&
+              slider.Contains("<Grid x:Name=\"HorizontalTemplate\" Grid.Row=\"0\" Height=\"22\" VerticalAlignment=\"Center\">", StringComparison.Ordinal),
+            "The 22 px slider track must be centered vertically inside the 24 px control instead of sitting 1 px high.");
 
         string app = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
         string appCheckBox = Block(app, "<Style x:Key=\"AppCheckBoxStyle\"");
@@ -200,7 +212,9 @@ internal static class WinUiRegressionTests
     private static void BorderlessWindowsSuppressDwmFrame()
     {
         string helper = Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs");
-        Check(helper.Contains("DwmNcRenderingEnabled = 2", StringComparison.Ordinal),
+        string nativeValues = Read("ClevoOpenControl.Core", "Services", "WindowsInteropValues.cs");
+        Check(nativeValues.Contains("DwmNcRenderingEnabled = 2", StringComparison.Ordinal) &&
+              helper.Contains("DwmNcRenderingEnabled = WindowsNative.DwmNcRenderingEnabled", StringComparison.Ordinal),
             "Borderless windows must keep non-client rendering enabled and set the border color to none.");
         Check(helper.Contains("TryDwmSet(hwnd, DwmwaBorderColor, DwmColorNone)", StringComparison.Ordinal),
             "Borderless windows must set DWMWA_BORDER_COLOR to none.");
@@ -304,20 +318,24 @@ internal static class WinUiRegressionTests
         string driver = Read("ClevoOpenControl.UI", "Controls", "PreviewAnimation.cs");
         foreach (string text in new[] { keyboard, lightBar })
         {
-            Check(text.Contains("new PreviewAnimation(", StringComparison.Ordinal) &&
-                  text.Contains("AppServices.Hardware.IsLightingAsleep", StringComparison.Ordinal) &&
+            Check(text.Contains("PreviewAnimation.ForLighting(this, () => IsAnimated, () => _speed, Render)", StringComparison.Ordinal) &&
+                  !text.Contains("AppServices.Hardware.IsLightingAsleep", StringComparison.Ordinal) &&
                   text.Contains("new SolidColorBrush()", StringComparison.Ordinal) &&
                   !text.Contains("UiRenderCache", StringComparison.Ordinal),
-                "Lighting previews must use the shared animation clock and preallocated brushes.");
+                "Lighting previews must use the shared animation clock factory and preallocated brushes.");
         }
-        Check(driver.Contains("ThemeResources.AnimationsEnabled", StringComparison.Ordinal) &&
+        Check(driver.Contains("Motion.Enabled", StringComparison.Ordinal) &&
               driver.Contains("IsEffectivelyVisible", StringComparison.Ordinal) &&
               driver.Contains("IsWindowActive", StringComparison.Ordinal) &&
               driver.Contains("WindowHelper.IsMinimized", StringComparison.Ordinal) &&
               driver.Contains("private void OnFrameTick", StringComparison.Ordinal) &&
               driver.Contains("_phase += dt * _rate()", StringComparison.Ordinal) &&
               driver.Contains("owner.Unloaded += OnUnloaded", StringComparison.Ordinal) &&
-              driver.Contains("private const int FrameIntervalMs = 33;", StringComparison.Ordinal),
+              driver.Contains("TelemetryCadence.PreviewFrameMs", StringComparison.Ordinal) &&
+              driver.Contains("TelemetryCadence.PreviewIdlePollMs", StringComparison.Ordinal) &&
+              driver.Contains("MotionTokens.PreviewStateCheckFrames", StringComparison.Ordinal) &&
+              driver.Contains("static PreviewAnimation ForLighting(", StringComparison.Ordinal) &&
+              driver.Contains("AppServices.Hardware.IsLightingAsleep", StringComparison.Ordinal),
             "Preview animation must respect reduced motion, visibility, window activation and unload.");
         Check(keyboard.Contains("private bool IsAnimated =>", StringComparison.Ordinal) &&
               keyboard.Contains("_previewEffect is not (KeyboardEffect.Custom or KeyboardEffect.Fn)", StringComparison.Ordinal) &&
@@ -473,16 +491,29 @@ internal static class WinUiRegressionTests
     private static void MotionFollowsWinUiGuidelines()
     {
         string mainCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
-        Check(mainCode.Contains("using Microsoft.UI.Xaml.Media.Animation;", StringComparison.Ordinal) &&
-              mainCode.Contains("PlayPageTransition(page, nextIndex < previousIndex ? -1 : 1)", StringComparison.Ordinal) &&
-              mainCode.Contains("if (!ThemeResources.AnimationsEnabled)", StringComparison.Ordinal) &&
-              mainCode.Contains("new Duration(TimeSpan.FromMilliseconds(180))", StringComparison.Ordinal) &&
-              mainCode.Contains("new CubicEase { EasingMode = EasingMode.EaseOut }", StringComparison.Ordinal) &&
-              mainCode.Contains("double offset = direction * 16;", StringComparison.Ordinal) &&
-              mainCode.Contains("Storyboard.SetTargetProperty(fade, \"Opacity\")", StringComparison.Ordinal) &&
-              mainCode.Contains("Storyboard.SetTargetProperty(slide, \"X\")", StringComparison.Ordinal) &&
-              mainCode.Contains("ResetPageTransition(page);", StringComparison.Ordinal),
-            "Page navigation must use a short WinUI-style fade/slide that respects reduced-motion settings and resets cleanly.");
+        string transition = Read("ClevoOpenControl.UI", "Controls", "PageTransition.cs");
+        string motion = Read("ClevoOpenControl.UI", "Controls", "Motion.cs");
+        string tokens = Read("ClevoOpenControl.Core", "Models", "MotionTokens.cs");
+        Check(mainCode.Contains("PageTransition _pageTransition = new()", StringComparison.Ordinal) &&
+              mainCode.Contains("_pageTransition.Play(page, nextIndex < previousIndex ? -1 : 1)", StringComparison.Ordinal) &&
+              mainCode.Contains("_pageTransition.Reset(page)", StringComparison.Ordinal) &&
+              !mainCode.Contains("Storyboard", StringComparison.Ordinal) &&
+              transition.Contains("if (!Motion.Enabled)", StringComparison.Ordinal) &&
+              transition.Contains("double offset = direction * MotionTokens.PageTransitionOffsetDip;", StringComparison.Ordinal) &&
+              transition.Contains("var duration = Motion.PageTransitionDuration;", StringComparison.Ordinal) &&
+              transition.Contains("var ease = Motion.EaseOut();", StringComparison.Ordinal) &&
+              transition.Contains("Storyboard.SetTargetProperty(fade, \"Opacity\")", StringComparison.Ordinal) &&
+              transition.Contains("Storyboard.SetTargetProperty(slide, \"X\")", StringComparison.Ordinal) &&
+              transition.Contains("Motion.Reset(page);", StringComparison.Ordinal) &&
+              motion.Contains("ThemeResources.AnimationsEnabled", StringComparison.Ordinal) &&
+              motion.Contains("MotionTokens.PageTransitionMs", StringComparison.Ordinal) &&
+              motion.Contains("MotionTokens.OsdFadeMs", StringComparison.Ordinal) &&
+              tokens.Contains("PageTransitionMs = 180", StringComparison.Ordinal) &&
+              tokens.Contains("PageTransitionOffsetDip = 16", StringComparison.Ordinal) &&
+              tokens.Contains("OsdFadeMs = 150", StringComparison.Ordinal) &&
+              tokens.Contains("NavTransitionMs = 120", StringComparison.Ordinal) &&
+              tokens.Contains("ToggleTransitionMs = 150", StringComparison.Ordinal),
+            "Page navigation must use the shared PageTransition runner/Motion tokens and respect reduced-motion settings.");
 
         string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
         string toggle = Block(shared, "<Style TargetType=\"ToggleSwitch\">");
@@ -497,8 +528,11 @@ internal static class WinUiRegressionTests
             "Toggle switches must slide their thumb and buttons must use the WinUI press/release motion.");
         string app = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
         string nav = Block(app, "<Style x:Key=\"NavItemStyle\"");
-        Check(nav.Contains("<VisualTransition GeneratedDuration=\"0:0:0.12\" />", StringComparison.Ordinal),
-            "Navigation item selection must ease its indicator instead of snapping.");
+        Check(nav.Contains("<VisualTransition GeneratedDuration=\"0:0:0.12\" />", StringComparison.Ordinal) &&
+              toggle.Contains("GeneratedDuration=\"0:0:0.15\"", StringComparison.Ordinal) &&
+              tokens.Contains("NavTransitionMs = 120", StringComparison.Ordinal) &&
+              tokens.Contains("ToggleTransitionMs = 150", StringComparison.Ordinal),
+            "Navigation and toggle template transitions must stay in sync with MotionTokens.");
     }
 
     private static void TelemetryDetailsAndDisplayInfoAreWired()
@@ -510,6 +544,7 @@ internal static class WinUiRegressionTests
               dashboard.Contains("DisplayInfoService.GetDisplayInfo", StringComparison.Ordinal) &&
               dashboard.Contains("dialog.LoadDetails(loc[\"DisplayInfo.Title\"], entries)", StringComparison.Ordinal) &&
               dashboard.Contains("DisplayDpmsText(info, loc)", StringComparison.Ordinal) &&
+              dashboard.Contains("Add(\"DisplayInfo.Dpms\", DisplayDpmsText(info, loc));", StringComparison.Ordinal) &&
               dashboard.Contains("DisplaySizeText(info)", StringComparison.Ordinal) &&
               dashboard.Contains("DisplayInfo.Tooltip", StringComparison.Ordinal),
             "The internal display model pill must be clickable and open an EDID details dialog.");
@@ -527,7 +562,10 @@ internal static class WinUiRegressionTests
         string tempXaml = Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml");
         string tempCode = Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml.cs");
         Check(tempXaml.Contains("x:Name=\"CpuMaxCoreTempLabel\"", StringComparison.Ordinal) &&
+              tempXaml.Contains("Grid.Column=\"3\" Style=\"{StaticResource MetricLabelStyle}\"", StringComparison.Ordinal) &&
+              tempXaml.Contains("Grid.Column=\"4\" Style=\"{StaticResource MetricValueStyle}\"", StringComparison.Ordinal) &&
               tempXaml.Contains("x:Name=\"GpuHotspotTempRow\"", StringComparison.Ordinal) &&
+              tempCode.Contains("ConfigurePairColumns(CpuPackageGrid, Math.Max(2, _corePairs))", StringComparison.Ordinal) &&
               tempCode.Contains("MemoryModuleLabels.Friendly(module.Locator)", StringComparison.Ordinal) &&
               tempCode.Contains("FormatDiskTemp(disk, loc)", StringComparison.Ordinal) &&
               tempCode.Contains("GpuHotspotTempRow.Visibility = VisibleIf(gpuHotspot)", StringComparison.Ordinal) &&
@@ -559,10 +597,48 @@ internal static class WinUiRegressionTests
                   json.Contains("\"Temperature.DiskDualTempTip\"", StringComparison.Ordinal) &&
                   json.Contains("\"DisplayInfo.Title\"", StringComparison.Ordinal) &&
                   json.Contains("\"DisplayInfo.Dpms\"", StringComparison.Ordinal) &&
+                  json.Contains("\"DisplayInfo.Dpms.Standby\"", StringComparison.Ordinal) &&
                   json.Contains("\"SysInfo.MeFirmware\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Lighting.Effect.FadeInOut\"", StringComparison.Ordinal) &&
                   !json.Contains("\"Power.TotalPower\": \"CPU + GPU\"", StringComparison.Ordinal),
                 $"{language} must include the new display, telemetry and power labels.");
         }
+        Check(Read("ClevoOpenControl", "Assets", "Lang", "zh-Hans.json").Contains("\"SysInfo.MeFirmware\": \"ME 固件\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "Assets", "Lang", "zh-Hant.json").Contains("\"SysInfo.MeFirmware\": \"ME 韌體\"", StringComparison.Ordinal),
+            "The ME firmware label must match the concise EC firmware label.");
+
+        string settingsXaml = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
+        string settingsCode = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs");
+        string settingsModel = Read("ClevoOpenControl.Core", "Models", "AppSettings.cs");
+        string appCode = Read("ClevoOpenControl", "App.xaml.cs");
+        string telemetry = Read("ClevoOpenControl.Core", "Services", "Hardware", "TelemetryService.cs");
+        string lhm = Read("ClevoOpenControl.Core", "Services", "Hardware", "LhmSensorService.cs");
+        Check(!settingsXaml.Contains("GpuSensorEnhancement", StringComparison.Ordinal) &&
+              !settingsCode.Contains("GpuSensorEnhancement", StringComparison.Ordinal) &&
+              !settingsModel.Contains("GpuSensorEnhancement", StringComparison.Ordinal) &&
+              !appCode.Contains("GpuSensorEnhancementEnabled", StringComparison.Ordinal) &&
+              !telemetry.Contains("GpuSensorEnhancementEnabled", StringComparison.Ordinal) &&
+              lhm.Contains("IsCpuEnabled = groups.HasFlag(LhmSensorGroups.Cpu)", StringComparison.Ordinal) &&
+              lhm.Contains("IsMotherboardEnabled = groups.HasFlag(LhmSensorGroups.Motherboard)", StringComparison.Ordinal) &&
+              lhm.Contains("IsMemoryEnabled = groups.HasFlag(LhmSensorGroups.Memory)", StringComparison.Ordinal) &&
+              lhm.Contains("IsStorageEnabled = groups.HasFlag(LhmSensorGroups.Storage)", StringComparison.Ordinal) &&
+              lhm.Contains("public LhmSnapshot? SampleSnapshot(bool includeGpu = true)", StringComparison.Ordinal) &&
+              lhm.Contains("internal const int CacheLifetimeMs = TelemetryCadence.LhmSampleMs;", StringComparison.Ordinal) &&
+              telemetry.Contains("ApplyLhmEnrichment(snap, caps, skipGpu: anyDiscreteSleeping)", StringComparison.Ordinal) &&
+              telemetry.Contains("ConfirmTelemetryCapabilities(", StringComparison.Ordinal),
+            "LibreHardwareMonitor must always enrich CPU/GPU/memory/motherboard/storage sensors without a settings switch.");
+        foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
+        {
+            string json = Read("ClevoOpenControl", "Assets", "Lang", language + ".json");
+            Check(!json.Contains("\"Settings.GpuSensorEnhancement\"", StringComparison.Ordinal),
+                $"{language} must not keep the removed GPU sensor enhancement labels.");
+        }
+
+        string windowHelper = Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs");
+        Check(windowHelper.Contains("bool shown = IsShown(window);", StringComparison.Ordinal) &&
+              windowHelper.Contains("double width = shown && root.ActualWidth > 1 ? root.ActualWidth", StringComparison.Ordinal) &&
+              windowHelper.Contains("double chrome = shown && root.ActualHeight > 1", StringComparison.Ordinal),
+            "Hidden dialogs must fit using their configured client width instead of a stale unloaded ActualWidth.");
     }
 
     private static void AdditionalControlContracts()
@@ -812,9 +888,10 @@ internal static class WinUiRegressionTests
 
         string settings = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
         Check(settings.Contains("<x:Double x:Key=\"SettingsFieldWidth\">196</x:Double>", StringComparison.Ordinal) &&
+              settings.Contains("<x:Double x:Key=\"SettingsActionWidth\">160</x:Double>", StringComparison.Ordinal) &&
               settings.CountOccurrences("Width=\"{StaticResource SettingsFieldWidth}\"") == 7 &&
               settings.CountOccurrences("<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>") == 15 &&
-              settings.CountOccurrences("Style=\"{StaticResource CompactAppButtonStyle}\" Width=\"160\"") == 8 &&
+              settings.CountOccurrences("Style=\"{StaticResource CompactAppButtonStyle}\" Width=\"{StaticResource SettingsActionWidth}\"") == 8 &&
               !settings.Contains("UniformGrid Rows=\"1\" HorizontalAlignment=\"Left\"", StringComparison.Ordinal) &&
               settings.Contains("<controls:WrapPanel>"),
             "Settings ComboBoxes and action buttons must share aligned widths while staying compact.");
@@ -835,7 +912,9 @@ internal static class WinUiRegressionTests
               osd.Contains("SetLayeredWindowAttributes", StringComparison.Ordinal) &&
               osd.Contains("WsExLayered", StringComparison.Ordinal) &&
               osd.Contains("_fadeStartTick", StringComparison.Ordinal) &&
-              osd.Contains("_icon.FontSize = iconFontGlyph ? 17 : 19;", StringComparison.Ordinal) &&
+              osd.Contains("_icon = new VectorIcon", StringComparison.Ordinal) &&
+              osd.Contains("_slash = new VectorIcon", StringComparison.Ordinal) &&
+              !osd.Contains("FontFamily", StringComparison.Ordinal) &&
               !osd.Contains("Width = 26,", StringComparison.Ordinal) &&
               osd.Contains("MeasureCard();", StringComparison.Ordinal) &&
               osd.Contains("HorizontalAlignment = HorizontalAlignment.Center,", StringComparison.Ordinal),
@@ -848,24 +927,44 @@ internal static class WinUiRegressionTests
               osd.Contains("OsdGeometry.BottomCenter", StringComparison.Ordinal) &&
               osd.Contains("RasterizationScale", StringComparison.Ordinal),
             "OSD placement must ignore a minimized owner, follow the cursor monitor, use target-monitor DPI and pure placement math.");
+        Check(osd.Contains("AppWindow.Show(false);", StringComparison.Ordinal) &&
+              !osd.Contains("AppWindow.Show();", StringComparison.Ordinal) &&
+              osd.Contains("WsExNoActivate", StringComparison.Ordinal) &&
+              osd.Contains("SwShowNoActivate", StringComparison.Ordinal),
+            "The OSD must show without activating so it never pushes the main window into the background.");
+        Check(osd.Contains("LockKeysChanged?.Invoke(this, state)", StringComparison.Ordinal) &&
+              osd.Contains("_lockKeys.Toggle(vk)", StringComparison.Ordinal) &&
+              osd.Contains("public bool TryGetLockKeys(out LockKeyStates state)", StringComparison.Ordinal) &&
+              osd.Contains("UiThread.Enqueue(() =>", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "UiThread.cs").Contains("public static bool Enqueue(Action action)", StringComparison.Ordinal) &&
+              !osd.Contains("GetKeyState(0x14)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs")
+                  .Contains("osd.LockKeysChanged += OnLockKeysChanged;", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs")
+                  .Contains("osd.TryGetLockKeys(out var tracked)", StringComparison.Ordinal),
+            "Lock key OSD and dashboard indicators must update from the key event without reading the stale queue state, and hook callbacks must defer UI work.");
         int placeBeforeShow = osd.IndexOf("_shown = true;\n            ShowWindowNoActivate();\n            _root.UpdateLayout();\n            MeasureCard();\n            PlaceCurrent();", StringComparison.Ordinal);
-        Check(placeBeforeShow >= 0 && osd.Contains("FadeTo(0, OsdGeometry.WindowAlpha(_opacityPercent), 150, fadeIn: true);", StringComparison.Ordinal),
+        Check(placeBeforeShow >= 0 && osd.Contains("FadeTo(0, OsdGeometry.WindowAlpha(_opacityPercent), OsdLayout.FadeInMs, fadeIn: true);", StringComparison.Ordinal),
             "The OSD must measure and position at its final bottom-center rect before fading in.");
         Check(osd.Contains("BorderThickness = new Thickness(0),", StringComparison.Ordinal) &&
               !osd.Contains("BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF))", StringComparison.Ordinal) &&
               osd.Contains("_root = new Grid { Background = cardBackground }", StringComparison.Ordinal) &&
-              osd.Contains("CornerRadius = new CornerRadius(8),", StringComparison.Ordinal) &&
-              osd.Contains("private const double CardHeightDip = 60;", StringComparison.Ordinal) &&
-              osd.Contains("MinWidth = 108,", StringComparison.Ordinal) &&
-              osd.Contains("Height = CardHeightDip,", StringComparison.Ordinal) &&
+              osd.Contains("CornerRadius = new CornerRadius(OsdLayout.CardCornerRadius),", StringComparison.Ordinal) &&
+              osd.Contains("MinWidth = OsdLayout.MinWidthDip,", StringComparison.Ordinal) &&
+              osd.Contains("Height = OsdLayout.CardHeightDip,", StringComparison.Ordinal) &&
               !osd.Contains("Width = CardWidthDip,", StringComparison.Ordinal) &&
-              osd.Contains("WindowHelper.Configure(this, 160, (int)CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,", StringComparison.Ordinal) &&
+              osd.Contains("WindowHelper.Configure(this, (int)OsdLayout.InitialWidthDip, (int)OsdLayout.CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,", StringComparison.Ordinal) &&
               osd.Contains("center: false, backdrop: false, border: false, layered: true);", StringComparison.Ordinal) &&
-              osd.Contains("TryCreateCharacterGeometry(glyph)", StringComparison.Ordinal) &&
-              osd.Contains("\"A\" => \"M 13.53 14", StringComparison.Ordinal) &&
-              osd.Contains("\"1\" => \"M 9.55 0", StringComparison.Ordinal) &&
-              osd.Contains("\"S\" => \"M 2.67 13.23", StringComparison.Ordinal),
-            "The OSD must keep a fixed height, hug content width, center vector lock glyphs, and use layered opacity with a region fallback.");
+              osd.Contains("OsdGlyphs.CapsLock", StringComparison.Ordinal) &&
+              osd.Contains("OsdGlyphs.NumLock", StringComparison.Ordinal) &&
+              osd.Contains("OsdGlyphs.ScrollLock", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
+                  .Contains("VectorIconKind.OsdCaps => IconGlyph.Fill(\"M 13.53 14", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
+                  .Contains("VectorIconKind.OsdNum => IconGlyph.Fill(\"M 9.55 0", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
+                  .Contains("VectorIconKind.OsdScroll => IconGlyph.Fill(\"M 2.67 13.23", StringComparison.Ordinal),
+            "The OSD must keep a fixed height, hug content width, render lock glyphs from the unified vector table, and use layered opacity with a region fallback.");
         string helper = Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs");
         string osdSource = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
         Check(osdSource.Contains("[DllImport(\"gdi32.dll\")] private static extern IntPtr CreateRoundRectRgn", StringComparison.Ordinal) &&
@@ -969,16 +1068,20 @@ internal static class WinUiRegressionTests
             "The ToggleSwitch template must keep its input thumb and provide the mixed-state dash.");
         string mainXaml = Read("ClevoOpenControl", "MainWindow.xaml");
         string traySource = Read("ClevoOpenControl.UI", "Controls", "TrayMenuContent.xaml.cs");
-        Check(mainXaml.Contains("<controls:FluentIcon Kind=\"NavPower\"", StringComparison.Ordinal) &&
-              mainXaml.Contains("<controls:FluentIcon Kind=\"NavHome\"", StringComparison.Ordinal) &&
+        Check(mainXaml.Contains("<controls:VectorIcon Kind=\"NavPower\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("<controls:VectorIcon Kind=\"NavHome\"", StringComparison.Ordinal) &&
               !mainXaml.Contains("<controls:VectorIcon Kind=\"Power\"", StringComparison.Ordinal) &&
-              mainXaml.Contains("<controls:FluentIcon Kind=\"NavCooling\"", StringComparison.Ordinal) &&
-              traySource.Contains("FluentIconKind.ModePerformance", StringComparison.Ordinal) &&
-              traySource.Contains("FluentIconKind.ModeQuiet", StringComparison.Ordinal) &&
-              traySource.Contains("FluentIconKind.TrayExit", StringComparison.Ordinal) &&
-              traySource.Contains("FluentIconKind.ModeEntertainment", StringComparison.Ordinal) &&
-              !traySource.Contains("\\uE9D2") && !traySource.Contains("\\uE7E8"),
-            "Sidebar and tray menus must use the original Fluent icon shapes instead of mismatched line glyphs.");
+              mainXaml.Contains("<controls:VectorIcon Kind=\"NavCooling\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("<controls:VectorIcon x:Name=\"ThemeIcon\" Kind=\"ThemeSystem\"", StringComparison.Ordinal) &&
+              mainXaml.Contains("<controls:VectorIcon Kind=\"Warning\"", StringComparison.Ordinal) &&
+              traySource.Contains("VectorIconKind.ModePerformance", StringComparison.Ordinal) &&
+              traySource.Contains("VectorIconKind.ModeQuiet", StringComparison.Ordinal) &&
+              traySource.Contains("VectorIconKind.TrayExit", StringComparison.Ordinal) &&
+              traySource.Contains("VectorIconKind.ModeEntertainment", StringComparison.Ordinal) &&
+              traySource.Contains("VectorIconKind.Check", StringComparison.Ordinal) &&
+              !traySource.Contains("\\uE9D2") && !traySource.Contains("\\uE7E8") &&
+              !traySource.Contains("FontIcon") && !mainXaml.Contains("FluentIcon"),
+            "Sidebar, tray and title-bar icons must use the unified VectorIcon table instead of font glyphs or a second icon control.");
         string appThemes = Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml");
         string navTemplate = Block(appThemes, "<Style x:Key=\"NavItemStyle\"");
         Check(!navTemplate.Contains("<ColumnDefinition Width=\"4\" />", StringComparison.Ordinal) &&
@@ -1025,10 +1128,91 @@ internal static class WinUiRegressionTests
               win32Source.Contains("MEMORY_PRIORITY_VERY_LOW", StringComparison.Ordinal) &&
               win32Source.Contains("GetLastInputInfo", StringComparison.Ordinal) &&
               win32Source.Contains("GetSystemPowerStatus", StringComparison.Ordinal) &&
-              Read("ClevoOpenControl", "App.xaml.cs").Contains("ScheduleWorkingSetTrim()", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs").Contains("ScheduleWorkingSetTrim", StringComparison.Ordinal) &&
               Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("MaxWindowHeight(workArea)", StringComparison.Ordinal) &&
               !Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("Math.Max(480, workArea.Height - 24)", StringComparison.Ordinal),
             "Hidden tray windows must trim the working set and lower memory priority through the windows-sys native helpers, and all height clamps must share the small-screen floor.");
+        string efficiencyApp = Read("ClevoOpenControl", "App.xaml.cs");
+        string runtimeController = Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs");
+        string runtimePolicy = Read("ClevoOpenControl.Core", "Services", "RuntimePolicy.cs");
+        string efficiencySettings = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
+        string efficiencySettingsCode = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs");
+        Check(efficiencyApp.Contains("new AppRuntimeController(", StringComparison.Ordinal) &&
+              efficiencyApp.Contains("AppServices.Runtime = _runtime;", StringComparison.Ordinal) &&
+              efficiencyApp.Contains("AppServices.Settings.SettingsChanged += OnSettingsChanged;", StringComparison.Ordinal) &&
+              efficiencyApp.Contains("_runtime?.NotifyFanWorkChanged();", StringComparison.Ordinal) &&
+              !efficiencyApp.Contains("UpdateTelemetryActivity") &&
+              !efficiencyApp.Contains("_efficiencyTimer") &&
+              helper.Contains("public static bool IsAppForeground()", StringComparison.Ordinal) &&
+              helper.Contains("GetForegroundWindow", StringComparison.Ordinal) &&
+              runtimeController.Contains("RuntimePolicy.Evaluate(new RuntimePolicyInput(", StringComparison.Ordinal) &&
+              runtimeController.Contains("EfficiencyEnabled: settings.EfficiencyMode", StringComparison.Ordinal) &&
+              runtimeController.Contains("ProcessPowerService.SetBackgroundMode(plan.BackgroundThrottle);", StringComparison.Ordinal) &&
+              runtimeController.Contains("new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.EfficiencyTickMs), Tick)", StringComparison.Ordinal) &&
+              runtimeController.Contains("new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.StartupTrimDelayMs),", StringComparison.Ordinal) &&
+              runtimeController.Contains("new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.WorkingSetTrimDelayMs),", StringComparison.Ordinal) &&
+              runtimeController.Contains("TrimWorkingSetAsync()", StringComparison.Ordinal) &&
+              runtimePolicy.Contains("public static bool ShouldThrottle(", StringComparison.Ordinal) &&
+              runtimePolicy.Contains("public static bool ShouldTrimIdle(", StringComparison.Ordinal) &&
+              runtimePolicy.Contains("public static RuntimePolicyPlan Evaluate(", StringComparison.Ordinal) &&
+              !processPower.Contains("ShouldTrimIdle(") &&
+              Read("ClevoOpenControl.Core", "Models", "AppSettings.cs").Contains("public bool EfficiencyMode", StringComparison.Ordinal) &&
+              efficiencySettings.Contains("x:Name=\"EfficiencyModeToggle\"", StringComparison.Ordinal) &&
+              efficiencySettingsCode.Contains("EfficiencyModeToggle_Click", StringComparison.Ordinal) &&
+              efficiencySettingsCode.Contains("EfficiencyModeToggle.IsOn = s.EfficiencyMode;", StringComparison.Ordinal) &&
+              processPower.Contains("blocking: false, compacting: false", StringComparison.Ordinal) &&
+              !processPower.Contains("blocking: true", StringComparison.Ordinal) &&
+              !efficiencyApp.Contains("window.Activated += (_, _) => UpdateTelemetryActivity();", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("AppServices.Runtime is { } runtime") &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("runtime.RestoreForeground()"),
+            "Efficiency mode must be configurable by default, throttle only when COC is hidden/minimized, keep fan work unthrottled and trim memory without a blocking compacting GC.");
+        string lhmSource = Read("ClevoOpenControl.Core", "Services", "Hardware", "LhmSensorService.cs");
+        string telemetrySource = Read("ClevoOpenControl.Core", "Services", "Hardware", "TelemetryService.cs");
+        Check(lhmSource.Contains("public LhmSnapshot? GetLatestSnapshot(LhmSensorGroups groups)", StringComparison.Ordinal) &&
+              lhmSource.Contains("StartBackgroundSampleLocked(groups, now)", StringComparison.Ordinal) &&
+              lhmSource.Contains("SampleWatchdogMs", StringComparison.Ordinal) &&
+              telemetrySource.Contains("var lhm = _lhm.GetLatestSnapshot(groups);", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "SettingsService.cs")
+                  .Contains("if (!efficiencyPresent) loaded.EfficiencyMode = true;", StringComparison.Ordinal),
+            "LibreHardwareMonitor sampling must run in the background with only missing sensor groups and a watchdog so it cannot freeze telemetry.");
+
+        string fanTelemetry = Read("ClevoOpenControl.Core", "Services", "Hardware", "TelemetryService.cs");
+        string dashboardFan = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        string coolingFan = Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml.cs");
+        string nvidiaSource = Read("ClevoOpenControl.Core", "Services", "Hardware", "OsHardwareProvider.Gpu.cs");
+        string cadence = Read("ClevoOpenControl.Core", "Services", "Hardware", "TelemetryCadence.cs");
+        string coolingSource = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs");
+        string trayStatusSource = Read("ClevoOpenControl.UI", "Services", "TrayStatusService.cs");
+        Check(!fanTelemetry.Contains("_nextFanPollMs", StringComparison.Ordinal) &&
+              fanTelemetry.Contains("snap.FanChannels.Add(new FanChannelTelemetry", StringComparison.Ordinal) &&
+              fanTelemetry.Contains("if (sleeping && slot is 1 or 2) continue;", StringComparison.Ordinal) &&
+              dashboardFan.Contains("s.FanChannels.FirstOrDefault(c => c.Slot == slot)", StringComparison.Ordinal) &&
+              coolingFan.Contains("snapshot?.FanChannels", StringComparison.Ordinal) &&
+              !coolingFan.Contains("_layout.ManualMask & sample.ReportedMask", StringComparison.Ordinal) &&
+              nvidiaSource.Contains("usedNvml ? TelemetryCadence.NvmlMs : TelemetryCadence.NvidiaSmiMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "GpuPerfCounterSampler.cs")
+                  .Contains("TelemetryCadence.GpuCounterMs", StringComparison.Ordinal) &&
+              coolingSource.Contains("TelemetryCadence.FanSampleMs", StringComparison.Ordinal) &&
+              coolingSource.Contains("fresh: true", StringComparison.Ordinal) &&
+              trayStatusSource.Contains("if (_foreground == snapshot.IsBackground) return;", StringComparison.Ordinal) &&
+              trayStatusSource.Contains("_telemetry.BackgroundPolling = enabled;", StringComparison.Ordinal) &&
+              !trayStatusSource.Contains("new System.Threading.Timer", StringComparison.Ordinal) &&
+              fanTelemetry.Contains("public bool BackgroundPolling", StringComparison.Ordinal) &&
+              fanTelemetry.Contains("PollBackgroundOnceAsync", StringComparison.Ordinal) &&
+              !fanTelemetry.Contains("ReadTraySnapshot", StringComparison.Ordinal) &&
+              cadence.Contains("TrayIntervalMs = 5_000", StringComparison.Ordinal) &&
+              cadence.Contains("NvmlMs = 900", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("if (snapshot.IsBackground) return;", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("_powerPage?.UpdateTelemetry(snapshot);", StringComparison.Ordinal) &&
+              !Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml.cs").Contains("_livePowerTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs")
+                  .Contains("TelemetryCadence.SystemStatePollMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "TrendHistoryService.cs")
+                  .Contains("if (!snapshot.IsBackground) AddSample(snapshot);", StringComparison.Ordinal),
+            "Fan/telemetry channels must share cached fast samples, publish tray snapshots through one stream, and keep slow page reads off realtime timers.");
+        foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
+            Check(Read("ClevoOpenControl", "Assets", "Lang", language + ".json").Contains("\"Overview.ShortFan4\"", StringComparison.Ordinal),
+                $"{language} must label the fourth fan consistently on the dashboard.");
 
         string installConfig = Read("installer", "fluentsetup.json");
         Check(installConfig.Contains("\"removeFiles\"", StringComparison.Ordinal) &&
@@ -1036,6 +1220,360 @@ internal static class WinUiRegressionTests
               installConfig.Contains("{InstallDir}\\\\.coc-install-id", StringComparison.Ordinal) &&
               installConfig.Contains("{InstallDir}\\\\.coc-logon-choice", StringComparison.Ordinal),
             "Installer must clean the temporary logon marker and remove installation markers on uninstall.");
+    }
+
+    private static void IconAssetsUseFluentOutlines()
+    {
+        string vector = Read("ClevoOpenControl.UI", "Controls", "VectorIcon.cs");
+        string vectorData = Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs");
+        string parser = Read("ClevoOpenControl.UI", "Controls", "IconPathParser.cs");
+        string layout = Read("ClevoOpenControl.UI", "Controls", "IconLayout.cs");
+        string cardHeader = Read("ClevoOpenControl.UI", "Controls", "CardHeaderControl.cs");
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        string mainXaml = Read("ClevoOpenControl", "MainWindow.xaml");
+        string mainCode = Read("ClevoOpenControl", "MainWindow.xaml.cs");
+        string tray = Read("ClevoOpenControl.UI", "Controls", "TrayMenuContent.xaml.cs");
+        string setupXaml = Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml");
+        string setupCode = Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml.cs");
+        string settingsXaml = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
+        string osd = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
+        string themes = Read("ClevoOpenControl.UI", "Controls", "ThemeResources.cs");
+        Check(parser.Contains("FillRule.Nonzero", StringComparison.Ordinal) &&
+              parser.Contains("PathGeometry", StringComparison.Ordinal) &&
+              parser.Contains("GeometryGroup", StringComparison.Ordinal) &&
+              vector.Contains("IconPathParser.Parse(glyph.Data, nonzero: glyph.Filled)", StringComparison.Ordinal) &&
+              vector.Contains("Viewbox", StringComparison.Ordinal) &&
+              vector.Contains("_path.Width = _canvas.Width = size;", StringComparison.Ordinal) &&
+              !FileExists("ClevoOpenControl.UI", "Controls", "FluentIcon.cs") &&
+              !FileExists("ClevoOpenControl.UI", "Controls", "FluentIconData.cs"),
+            "Every icon must render through the single VectorIcon artboard with the SVG nonzero fill rule; no second icon control may exist.");
+        Check(CountIn(vectorData, "IconGlyph.Fill(\"") == 89 && CountIn(vectorData, "IconGlyph.Stroke(\"") == 3,
+            "The unified icon table must hold 89 fill glyphs and 3 retained stroke glyphs.");
+        foreach (string kind in new[] { "Gpu", "Fan", "Wind" })
+            Check(vectorData.Contains($"VectorIconKind.{kind} => IconGlyph.Stroke(", StringComparison.Ordinal),
+                $"VectorIcon.{kind} must keep its stroke glyph because Fluent has no matching shape.");
+        Check(vectorData.Contains("VectorIconKind.Cpu => IconGlyph.Fill(\"M 10 7 A 3 3 0 1 0 10 13", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Board => IconGlyph.Fill(\"M 3 6 A 3 3 0 0 1 6 3", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Waves => IconGlyph.Fill(\"M 15 4 A 0.5 0.5 0 0 1 15.468 4.324", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Blend => IconGlyph.Fill(\"M 7.5 3 A 4.5 4.5 0 0 0 7 11.973", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Palette => IconGlyph.Fill(\"M 10 2 A 8 8 0 0 1 13.388 17.249", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Route => IconGlyph.Fill(\"M 7.25 2 C 7.88 2 8.353 2.373", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.BookCheck => IconGlyph.Fill(\"M 10 16 C 9.544 16.607 8.818 17 8 17", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Touchpad => IconGlyph.Fill(\"M 8.5 12 A 0.5 0.5 0 0 0 8.5 13", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Slash => IconGlyph.Fill(\"M 18 10 A 8 8 0 1 1 2 10", StringComparison.Ordinal),
+            "Requested icon replacements must use the official Fluent UI System Icons paths.");
+        Check(vectorData.Contains("VectorIconKind.Memory => IconGlyph.Fill(\"M 14.414 4.586 A 2 2 0 0 0 13 4", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Display => IconGlyph.Fill(\"M 4 2 A 2 2 0 0 0 2 4", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Osd => IconGlyph.Fill(\"M 17 5.5 A 2.5 2.5 0 0 0 14.5 3", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.License => IconGlyph.Fill(\"M 1 4 A 2 2 0 0 1 3 2", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.MonitorCog => IconGlyph.Fill(\"M 6 3 A 3 3 0 0 0 3 6", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Scan => IconGlyph.Fill(\"M 3.5 2 A 1.5 1.5 0 0 0 2 3.5", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.NavHome => IconGlyph.Fill(\"M 8.998 2.388 A 1.5 1.5 0 0 1 11.003 2.388", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.NavPower => IconGlyph.Fill(\"M 6.19 2.77", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.ModeQuiet => IconGlyph.Fill(\"M 15.493 13.497", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.TrayShow => IconGlyph.Fill(\"M 6 3 A 3 3 0 0 0 3 6", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.PulseSquare => IconGlyph.Fill(\"M 14 3 A 3 3 0 0 1 17 6", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Color => IconGlyph.Fill(\"M 10 2 A 8 8 0 0 1 13.388 17.249", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Airplane => IconGlyph.Fill(\"M 8.782 8.29 L 8.097 2.806", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Camera => IconGlyph.Fill(\"M 10 6 A 4 4 0 1 0 10 14", StringComparison.Ordinal) &&
+              vectorData.Contains("VectorIconKind.Unlock => IconGlyph.Fill(\"M 15 1 A 4 4 0 0 1 19 5", StringComparison.Ordinal),
+            "Sidebar, tray, card and OSD glyphs must use the official Fluent UI System Icons Regular paths.");
+        // WinUI's Path markup parser misplaces subpaths that start with a relative "m" after "z".
+        // Every glyph path is therefore stored pre-normalized as absolute, space-separated commands.
+        var glyphPaths = System.Text.RegularExpressions.Regex.Matches(vectorData, @"IconGlyph\.(?:Fill|Stroke)\(""([^""]*)""")
+            .Select(match => match.Groups[1].Value).ToArray();
+        Check(glyphPaths.Length == 92 &&
+              glyphPaths.All(path => !System.Text.RegularExpressions.Regex.IsMatch(path, "[a-z]")) &&
+              glyphPaths.All(path => System.Text.RegularExpressions.Regex.IsMatch(path, "^M [0-9A-Za-z .,-]+$")) &&
+              glyphPaths.All(path => System.Text.RegularExpressions.Regex.IsMatch(path, "^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$")),
+            "Icon paths must contain only absolute uppercase commands with explicit separators so WinUI renders every subpath at the correct position.");
+        static string[] EnumNames(string source, string declaration)
+        {
+            int start = source.IndexOf(declaration, StringComparison.Ordinal);
+            Check(start >= 0, $"Missing enum {declaration}.");
+            int open = source.IndexOf('{', start), close = source.IndexOf('}', open);
+            return source[(open + 1)..close]
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(entry => entry.Split('=')[0].Trim()).Where(name => name != "None").ToArray();
+        }
+        string[] vectorKinds = EnumNames(vector, "public enum VectorIconKind");
+        Check(vectorKinds.Length == 92 && vectorKinds.All(k => vectorData.Contains($"VectorIconKind.{k} => IconGlyph.", StringComparison.Ordinal)),
+            "Every VectorIconKind needs a glyph entry.");
+        Check(!mainXaml.Contains("FluentIcon", StringComparison.Ordinal) &&
+              !mainCode.Contains("FluentIcon", StringComparison.Ordinal) &&
+              mainCode.Contains("ThemeIcon.Kind = pref switch", StringComparison.Ordinal) &&
+              mainCode.Contains("child is VectorIcon icon", StringComparison.Ordinal) &&
+              tray.Contains("VectorIconKind.ModePerformance", StringComparison.Ordinal) &&
+              tray.Contains("VectorIconKind.Check", StringComparison.Ordinal) &&
+              !tray.Contains("FontIcon", StringComparison.Ordinal) &&
+              setupXaml.Contains("<controls:VectorIcon x:Name=\"ComponentGlyph\"", StringComparison.Ordinal) &&
+              !setupXaml.Contains("IconFontFamily", StringComparison.Ordinal) &&
+              setupCode.Contains("glyph.Kind = ok switch", StringComparison.Ordinal) &&
+              osd.Contains("public static class OsdGlyphs", StringComparison.Ordinal) &&
+              osd.Contains("public const VectorIconKind PowerMode = VectorIconKind.Power;", StringComparison.Ordinal) &&
+              osd.Contains("public const VectorIconKind FanMode = VectorIconKind.PulseSquare;", StringComparison.Ordinal) &&
+              osd.Contains("Kind = VectorIconKind.Slash", StringComparison.Ordinal) &&
+              !shared.Contains("IconFontFamily", StringComparison.Ordinal) &&
+              !themes.Contains("IconFont", StringComparison.Ordinal),
+            "All app icons must render through VectorIcon; title bar, tray, setup helper and OSD must not depend on icon fonts.");
+        string cardTitleStyle = Block(shared, "<Style x:Key=\"CardTitleIconStyle\"");
+        string buttonIconStyle = Block(shared, "<Style x:Key=\"ButtonIconStyle\"");
+        Check(cardTitleStyle.Contains("Value=\"0,1,8,0\"", StringComparison.Ordinal) &&
+              buttonIconStyle.Contains("Value=\"0,1.5,6,0\"", StringComparison.Ordinal) &&
+              layout.Contains("TitleTopMargin = 1;", StringComparison.Ordinal) &&
+              layout.Contains("InlineTopMargin = 1.5;", StringComparison.Ordinal) &&
+              cardHeader.Contains("Margin = IconLayout.TitleIconMargin", StringComparison.Ordinal) &&
+              cardHeader.Contains("RenderTransform = new TranslateTransform { Y = -1 }", StringComparison.Ordinal) &&
+              settingsXaml.Contains("VerticalAlignment=\"Top\" Margin=\"0,1.5,8,0\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs")
+                  .Contains("Margin = IconLayout.InlineIconMargin()", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs")
+                  .Contains("Margin = IconLayout.InlineIconMargin()", StringComparison.Ordinal),
+            "Icon + text rows must share the optical offsets that centre icon ink on text ink instead of the line box.");
+        OpticalAlignmentContracts();
+        Check(!Read("ClevoOpenControl.Views", "Pages", "AboutPage.xaml").Contains("Margin=\"0,0,6,0\"", StringComparison.Ordinal),
+            "Button icons must inherit their inline margin from ButtonIconStyle instead of repeating it on every call site.");
+    }
+
+    /// <summary>
+    /// Locks the calibrated optical alignment: YaHei CJK ink sits slightly below the line-box
+    /// centre, so headings are lifted with a paint-only transform, icons use small top margins
+    /// and card headers share equal row heights so titles align across side-by-side cards.
+    /// </summary>
+    private static void OpticalAlignmentContracts()
+    {
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        string section = Block(shared, "<Style x:Key=\"SectionTitleStyle\"");
+        string subsection = Block(shared, "<Style x:Key=\"SubSectionTitleStyle\"");
+        string cardTitle = Block(shared, "<Style x:Key=\"CardTitleIconStyle\"");
+        string buttonIcon = Block(shared, "<Style x:Key=\"ButtonIconStyle\"");
+        string legendDot = Block(shared, "<Style x:Key=\"LegendDotStyle\"");
+        string legendLine = Block(shared, "<Style x:Key=\"LegendLineStyle\"");
+        Check(section.Contains("<TranslateTransform Y=\"-1\" />", StringComparison.Ordinal) &&
+              subsection.Contains("<TranslateTransform Y=\"-0.5\" />", StringComparison.Ordinal) &&
+              cardTitle.Contains("Value=\"0,1,8,0\"", StringComparison.Ordinal) &&
+              buttonIcon.Contains("Value=\"0,1.5,6,0\"", StringComparison.Ordinal) &&
+              legendDot.Contains("Value=\"0,0,8,0\"", StringComparison.Ordinal) &&
+              legendLine.Contains("Value=\"0,0,6,0\"", StringComparison.Ordinal) &&
+              !shared.Contains("0,2.5,8,0", StringComparison.Ordinal) &&
+              !shared.Contains("0,2,6,0", StringComparison.Ordinal),
+            "Shared heading and icon styles must keep the calibrated optical offsets.");
+
+        string layout = Read("ClevoOpenControl.UI", "Controls", "IconLayout.cs");
+        Check(layout.Contains("TitleTopMargin = 1;", StringComparison.Ordinal) &&
+              layout.Contains("InlineTopMargin = 1.5;", StringComparison.Ordinal) &&
+              layout.Contains("TopAlignedTopMargin = 1.5;", StringComparison.Ordinal),
+            "IconLayout constants must match the shared XAML styles.");
+
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
+        Check(dashboard.Contains("MinHeight=\"22\" VerticalAlignment=\"Center\">\n                            <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Cpu\"", StringComparison.Ordinal) &&
+              dashboard.Contains("<Grid Margin=\"0,0,0,8\" MinHeight=\"22\">", StringComparison.Ordinal) &&
+              dashboard.Contains("MinHeight=\"24\" VerticalAlignment=\"Center\">\n                                <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"GpuSwitch\"", StringComparison.Ordinal) &&
+              dashboard.Contains("MinHeight=\"24\" VerticalAlignment=\"Center\">\n                                        <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Switches\"", StringComparison.Ordinal),
+            "Dashboard card header rows must share equal heights so titles line up across columns.");
+
+        string power = Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml");
+        Check(power.Contains("MinHeight=\"{StaticResource ControlHeight}\" VerticalAlignment=\"Center\">\n                                    <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"ChartLine\"", StringComparison.Ordinal) &&
+              power.Contains("<Grid Margin=\"0,0,0,8\" MinHeight=\"{StaticResource ControlHeight}\">", StringComparison.Ordinal) &&
+              power.Contains("MinHeight=\"{StaticResource ControlHeight}\" VerticalAlignment=\"Center\">\n                                <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Window\"", StringComparison.Ordinal),
+            "Power card header rows must use the control height so stacked and side-by-side titles align.");
+
+        string lighting = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml");
+        Check(lighting.Contains("<Grid Margin=\"0,0,0,8\" MinHeight=\"24\">", StringComparison.Ordinal) &&
+              lighting.Contains("VerticalAlignment=\"Center\">\n                                    <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Keyboard\"", StringComparison.Ordinal) &&
+              CountIn(lighting, "MinHeight=\"24\"") == 3,
+            "Lighting card header rows must share the 24 px title row height.");
+
+        string setup = Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml");
+        Check(setup.Contains("<TranslateTransform Y=\"-1\" />", StringComparison.Ordinal) &&
+              CountIn(setup, "Margin=\"0,1.5,0,0\" VerticalAlignment=\"Center\"") == 3,
+            "Setup Helper titles must share the same optical lift and icon offset.");
+    }
+
+    private static void IconsAndTimersShareOnePipeline()
+    {
+        string scheduler = Read("ClevoOpenControl.UI", "Services", "UiScheduler.cs");
+        Check(scheduler.Contains("public sealed class UiPeriodicTimer", StringComparison.Ordinal) &&
+              scheduler.Contains("public sealed class UiOneShot", StringComparison.Ordinal) &&
+              scheduler.Contains("public sealed class UiDebounce", StringComparison.Ordinal) &&
+              scheduler.Contains("new DispatcherTimer", StringComparison.Ordinal),
+            "All UI timers must route through the shared UiPeriodicTimer, UiOneShot and UiDebounce wrappers.");
+        foreach (var (dir, file) in new[]
+                 {
+                     ("ClevoOpenControl", "App.xaml.cs"),
+                     ("ClevoOpenControl.UI", "Services/AppRuntimeController.cs"),
+                     ("ClevoOpenControl", "MainWindow.xaml.cs"),
+                     ("ClevoOpenControl.Views", "Pages/DashboardPage.xaml.cs"),
+                     ("ClevoOpenControl.Views", "Pages/LightingPage.xaml.cs"),
+                     ("ClevoOpenControl.Views", "Windows/SystemInfoWindow.xaml.cs"),
+                     ("ClevoOpenControl.Views", "Windows/DiscreteGpuWindow.xaml.cs"),
+                     ("ClevoOpenControl.SetupHelper", "SetupWindow.xaml.cs"),
+                     ("ClevoOpenControl.UI", "Controls/PreviewAnimation.cs"),
+                     ("ClevoOpenControl.UI", "Services/OsdService.cs"),
+                 })
+        {
+            string source = Read(dir, file);
+            Check(!source.Contains("DispatcherTimer", StringComparison.Ordinal),
+                $"{file} must not create or hold a raw DispatcherTimer.");
+        }
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        Check(dashboard.Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              dashboard.Contains("new UiDebounce", StringComparison.Ordinal) &&
+              dashboard.Contains("TelemetryCadence.LockKeyPollMs", StringComparison.Ordinal) &&
+              dashboard.Contains("TelemetryCadence.DeviceDebounceMs", StringComparison.Ordinal) &&
+              dashboard.Contains("TelemetryCadence.GpuActivityPollMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs").Contains("new UiDebounce", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Windows", "SystemInfoWindow.xaml.cs").Contains("new UiOneShot", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml.cs").Contains("new UiOneShot", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs").Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs").Contains("new UiOneShot", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Windows", "DiscreteGpuWindow.xaml.cs").Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "PreviewAnimation.cs").Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "OsdService.cs").Contains("new UiPeriodicTimer", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "OsdService.cs").Contains("new UiOneShot", StringComparison.Ordinal),
+            "Pages, windows, OSD and previews must share the UI timer wrappers instead of reimplementing debounce/one-shot loops.");
+        string cadence = Read("ClevoOpenControl.Core", "Services", "Hardware", "TelemetryCadence.cs");
+        foreach (string name in new[]
+                 {
+                     "FanSchedulerIntervalMs", "CcShieldInitialDelayMs", "CcShieldIntervalMs", "UpdateCheckPollMs",
+                     "CcWatchMs", "EfficiencyTickMs", "StartupTrimDelayMs", "LockKeyPollMs", "DeviceDebounceMs",
+                     "GpuActivityPollMs", "KeyboardApplyDebounceMs", "LightBarApplyDebounceMs", "CopyResetMs",
+                     "DiscreteGpuRefreshMs", "OsdFadeFrameMs", "PreviewFrameMs", "PreviewIdlePollMs",
+                     "AntiDustDurationMs", "DiscreteGpuSettleMs", "WorkingSetTrimDelayMs", "HotkeyAirplaneSettleMs",
+                 })
+        {
+            Check(cadence.Contains($"public const int {name} = ", StringComparison.Ordinal),
+                $"Shared cadence constant {name} is missing.");
+        }
+        Check(!Read("ClevoOpenControl.Core", "Services", "Hardware", "FanController.cs").Contains("const int SampleIntervalMs", StringComparison.Ordinal) &&
+              !Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("const int AntiDustDurationMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "CcShieldGuard.cs").Contains("TelemetryCadence.CcShieldInitialDelayMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "UpdateCheckScheduler.cs").Contains("TelemetryCadence.UpdateCheckPollMs", StringComparison.Ordinal),
+            "Core timers must read their intervals from TelemetryCadence instead of keeping local magic numbers.");
+    }
+
+    private static void OsdAndAboutContracts()
+    {
+        string geometry = Read("ClevoOpenControl.Core", "Services", "OsdGeometry.cs");
+        string osd = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
+        string app = Read("ClevoOpenControl", "App.xaml.cs");
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        string about = Read("ClevoOpenControl.Views", "Pages", "AboutPage.xaml");
+        string vector = Read("ClevoOpenControl.UI", "Controls", "VectorIcon.cs");
+        Check(geometry.Contains("public const double DisabledSlashSizeDip = IconSizeDip;", StringComparison.Ordinal) &&
+              geometry.Contains("public const double IconSizeDip = 20;", StringComparison.Ordinal) &&
+              osd.Contains("OsdLayout.DisabledSlashSizeDip", StringComparison.Ordinal) &&
+              CountIn(osd, "FitInk = true,") == 2 &&
+              vector.Contains("FitInkProperty", StringComparison.Ordinal) &&
+              vector.Contains("var bounds = geometry.Bounds;", StringComparison.Ordinal) &&
+              vector.Contains("new TransformGroup()", StringComparison.Ordinal) &&
+              vector.Contains("Math.Abs(scale - 1) > 0.0001", StringComparison.Ordinal) &&
+              !osd.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal) &&
+              !osd.Contains("public const VectorIconKind Unlock", StringComparison.Ordinal) &&
+              app.Contains("OsdGlyphs.Lock, disabled: !target", StringComparison.Ordinal) &&
+              dashboard.Contains("OsdGlyphs.Lock, disabled: !v", StringComparison.Ordinal) &&
+              !app.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal) &&
+              !dashboard.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal),
+            "OSD lock/unlock feedback must use one lock glyph with a same-size prohibited overlay, optically fitted to the shared 20 DIP ink size.");
+
+        Check(!about.Contains("StretchRows=\"True\"", StringComparison.Ordinal) &&
+              about.Contains("x:Name=\"AboutPanel\"", StringComparison.Ordinal),
+            "About cards must keep their natural heights so the developer card never stretches with the open-source card.");
+        string en = Read("ClevoOpenControl", "Assets", "Lang", "en.json");
+        Check(en.Contains("\"Lighting.Effect.FadeInOut\": \"Fade\"", StringComparison.Ordinal) &&
+              en.Contains("\"About.ThirdPartyButton\": \"Third-party\"", StringComparison.Ordinal) &&
+              en.Contains("\"About.UpstreamButton\": \"Upstream\"", StringComparison.Ordinal) &&
+              en.Contains("\"About.CcReferenceButton\": \"CC reference\"", StringComparison.Ordinal),
+            "Long English labels must stay short enough not to wrap effect and About buttons.");
+
+        // The DPMS row must stay visible; its label is deliberately short so the value
+        // never wraps inside the fixed-width label column of the details dialog.
+        string zhHansJson = Read("ClevoOpenControl", "Assets", "Lang", "zh-Hans.json");
+        string zhHantJson = Read("ClevoOpenControl", "Assets", "Lang", "zh-Hant.json");
+        Check(zhHansJson.Contains("\"DisplayInfo.Dpms\": \"电源管理模式\"", StringComparison.Ordinal) &&
+              zhHantJson.Contains("\"DisplayInfo.Dpms\": \"電源管理模式\"", StringComparison.Ordinal) &&
+              en.Contains("\"DisplayInfo.Dpms\": \"DPMS\"", StringComparison.Ordinal) &&
+              !zhHansJson.Contains("支持电源管理模式", StringComparison.Ordinal) &&
+              !zhHantJson.Contains("支援電源管理模式", StringComparison.Ordinal) &&
+              !en.Contains("Power management (DPMS)", StringComparison.Ordinal) &&
+              dashboard.Contains("DisplayDpmsText(info, loc)", StringComparison.Ordinal) &&
+              dashboard.Contains("return modes.Count == 0 ? loc[\"DisplayInfo.None\"]", StringComparison.Ordinal),
+            "DPMS must remain in display details with a concise label that does not wrap.");
+    }
+
+    private static void SharedRangesAndLayoutAreCentralized()
+    {
+        string ranges = Read("ClevoOpenControl.Core", "Models", "SettingRanges.cs");
+        string geometry = Read("ClevoOpenControl.Core", "Services", "OsdGeometry.cs");
+        string osd = Read("ClevoOpenControl.UI", "Services", "OsdService.cs");
+        string settings = Read("ClevoOpenControl.Core", "Services", "SettingsService.cs");
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        string cooling = Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml.cs");
+        string lighting = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
+        string settingsPage = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs");
+        string appEnvironment = Read("ClevoOpenControl.Core", "Services", "AppEnvironment.cs");
+        string updater = Read("ClevoOpenControl.Core", "Services", "UpdateCheckScheduler.cs");
+        OsdAndAboutContracts();
+        Check(ranges.Contains("public readonly record struct ValueRange", StringComparison.Ordinal) &&
+              ranges.Contains("public int Normalize(int value, out bool changed)", StringComparison.Ordinal) &&
+              ranges.Contains("public static class SettingChoices", StringComparison.Ordinal) &&
+              ranges.Contains("TelemetryIntervalMs { get; } = [1000, 2000, 3000, 5000]", StringComparison.Ordinal) &&
+              ranges.Contains("OsdDurationMs = new(1000, 5000", StringComparison.Ordinal) &&
+              ranges.Contains("KeyboardSleepSeconds = new(5, 43200", StringComparison.Ordinal),
+            "Shared value ranges and discrete setting choices must live in SettingRanges/SettingChoices.");
+        Check(geometry.Contains("public static class OsdLayout", StringComparison.Ordinal) &&
+              geometry.Contains("CardHeightDip = 60", StringComparison.Ordinal) &&
+              geometry.Contains("MinWidthDip = 108", StringComparison.Ordinal) &&
+              geometry.Contains("IconBadgeSizeDip = 34", StringComparison.Ordinal) &&
+              geometry.Contains("OsdLayout.MinWidthDip, OsdLayout.MaxWidthDip", StringComparison.Ordinal) &&
+              osd.Contains("OsdLayout.CardHeightDip", StringComparison.Ordinal) &&
+              osd.Contains("OsdLayout.IconSizeDip", StringComparison.Ordinal) &&
+              osd.Contains("SettingRanges.OsdDurationMs.Clamp(value)", StringComparison.Ordinal) &&
+              osd.Contains("SettingRanges.OsdOpacityPercent.Clamp(value)", StringComparison.Ordinal),
+            "OSD layout metrics and limits must come from OsdLayout and SettingRanges instead of per-window literals.");
+        Check(settings.Contains("SettingRanges.OsdOpacityPercent.Contains", StringComparison.Ordinal) &&
+              settings.Contains("SettingRanges.KeyboardSleepSeconds.Normalize", StringComparison.Ordinal) &&
+              settings.Contains("SettingChoices.LogRetentionDays", StringComparison.Ordinal) &&
+              settings.Contains("SettingRanges.TelemetryIntervalMs.Contains", StringComparison.Ordinal) &&
+              appEnvironment.Contains("SettingChoices.LogRetentionDays", StringComparison.Ordinal) &&
+              updater.Contains("SettingChoices.UpdateCheckIntervalHours", StringComparison.Ordinal) &&
+              dashboard.Contains("SettingRanges.Brightness.Clamp", StringComparison.Ordinal) &&
+              cooling.Contains("SettingRanges.FanCurveDuty.Clamp", StringComparison.Ordinal) &&
+              lighting.Contains("SettingRanges.KeyboardBrightnessMax.Clamp", StringComparison.Ordinal) &&
+              settingsPage.Contains("SettingChoices.TelemetryIntervalMs", StringComparison.Ordinal) &&
+              settingsPage.Contains("SettingRanges.OsdOpacityPercent.Clamp", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "PowerLimitTransaction.cs")
+                  .Contains("public static class PowerLimits", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "SensorPlausibility.cs")
+                  .Contains("MaxGpuTemperatureC = 150", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "ClevoHardware.cs")
+                  .Contains("PawnIoDevicePaths", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareFeatures.cs")
+                  .Contains("public IFeature<bool> Camera", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareFeatures.cs")
+                  .Contains("public IFeature<bool> Touchpad", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.System.cs")
+                  .Contains("ReadCamera()", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "AppStorage.cs")
+                  .Contains("public static class AppFile", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "AppStorage.cs")
+                  .Contains("public static class AppJson", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "AppStorage.cs")
+                  .Contains("public static class AppLog", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "AppStorage.cs")
+                  .Contains("WriteZipAtomic", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "SettingsService.cs")
+                  .Contains("AppFile.TryReadText", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "DiagnosticsService.cs")
+                  .Contains("AppFile.WriteZipAtomic", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "AppEnvironment.cs")
+                  .Contains("AppLog.Log(message, ex, member, line)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml.cs")
+                  .Contains("AppFile.WriteAllTextAtomic", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.SetupHelper", "SetupEngine.cs")
+                  .Contains("AppFile.AppendTextRotating", StringComparison.Ordinal),
+            "Settings validation, pages, hardware limits, feature wrappers and document storage must use the shared ranges, limits, storage and IFeature contracts.");
     }
 
 }

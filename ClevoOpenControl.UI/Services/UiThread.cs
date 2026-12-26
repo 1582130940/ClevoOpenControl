@@ -40,4 +40,11 @@ public static class UiThread
         if (dispatcher.HasThreadAccess) { action(); return true; }
         return dispatcher.TryEnqueue(() => action());
     }
+
+    /// <summary>Always queues work for a later UI turn, even when called on the UI thread.</summary>
+    public static bool Enqueue(Action action)
+    {
+        var dispatcher = Dispatcher;
+        return dispatcher is not null && dispatcher.TryEnqueue(() => action());
+    }
 }

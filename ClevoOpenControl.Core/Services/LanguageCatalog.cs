@@ -17,11 +17,9 @@ public sealed class LanguageCatalog
 {
     public const string DefaultLanguageCode = "en";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions JsonOptions = new(AppJson.CreateOptions())
     {
         PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
     };
 
     private static readonly LanguageInfo[] BuiltInLanguages =
@@ -58,9 +56,9 @@ public sealed class LanguageCatalog
         {
             string directory = Path.Combine(baseDirectory ?? AppEnvironment.BaseDirectory, "Assets", "Lang");
             string manifestPath = Path.Combine(directory, "languages.json");
-            if (File.Exists(manifestPath))
+            if (AppFile.TryReadText(manifestPath, out string manifestJson, AppFile.MaxImportBytes, checkReparse: false) == FileReadStatus.Ok)
             {
-                var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), JsonOptions);
+                var manifest = JsonSerializer.Deserialize<Manifest>(manifestJson, JsonOptions);
                 var languages = new List<LanguageInfo>();
                 foreach (var entry in manifest?.Languages ?? [])
                 {

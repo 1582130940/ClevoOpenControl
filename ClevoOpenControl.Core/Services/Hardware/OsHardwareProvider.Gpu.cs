@@ -50,7 +50,10 @@ public sealed partial class OsHardwareProvider
             long now = Environment.TickCount64;
             if (!_nvidiaTelemetryCache.TryGetValue(index, out var cached) || now >= cached.NextMs)
             {
-                cached = (ReadNvidiaTelemetry(index), now + 3000);
+                // NVML reads are local and cheap; keep them fresh for every telemetry tick.
+                // Only the nvidia-smi fallback keeps the 3 s cache, since it spawns a process.
+                var sample = ReadNvidiaTelemetry(index, out bool usedNvml);
+                cached = (sample, now + (usedNvml ? TelemetryCadence.NvmlMs : TelemetryCadence.NvidiaSmiMs));
                 _nvidiaTelemetryCache[index] = cached;
             }
             return cached.Sample;
@@ -62,14 +65,19 @@ public sealed partial class OsHardwareProvider
         lock (_nvidiaTelemetryGate) _nvidiaTelemetryCache.Clear();
     }
 
-    private NvmlClient.NvmlSample ReadNvidiaTelemetry(int index)
+    private NvmlClient.NvmlSample ReadNvidiaTelemetry(int index, out bool usedNvml)
     {
+        usedNvml = false;
         var sample = new NvmlClient.NvmlSample();
         try
         {
             // Direct NVML queries avoid spawning nvidia-smi (~80 ms, 15-90 ms CPU) on every
             // telemetry/fan poll. The CLI remains the fallback when NVML is unavailable.
-            if (_nvml.TrySample(index, out var nvml)) return nvml;
+            if (_nvml.TrySample(index, out var nvml))
+            {
+                usedNvml = true;
+                return nvml;
+            }
             var nvidiaSmi = ResolveNvidiaSmi();
             if (nvidiaSmi is null) return sample;
             string device = index > 0 ? $"-i {index} " : string.Empty;
@@ -164,32 +172,10 @@ public sealed partial class OsHardwareProvider
     private static bool TryRunNvidiaTelemetry(string nvidiaSmi, string arguments, out string line)
     {
         line = string.Empty;
-        var psi = new ProcessStartInfo(nvidiaSmi, arguments)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var proc = Process.Start(psi);
-        if (proc is null) return false;
-        var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-        var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-        if (!proc.WaitForExit(1500))
-        {
-            try { proc.Kill(true); } catch { }
-            try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
-            return false;
-        }
-        if (proc.ExitCode != 0) { try { Task.WaitAll([stdoutTask, stderrTask], 1000); } catch { } return false; }
-        string text;
-        try
-        {
-            Task.WaitAll([stdoutTask, stderrTask], 2000);
-            text = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-        }
-        catch { return false; }
-        var firstLine = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        var psi = new ProcessStartInfo(nvidiaSmi, arguments);
+        var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 1500, drainTimeoutMs: 2000, killDrainMs: 500);
+        if (!capture.Started || capture.TimedOut || capture.ExitCode != 0) return false;
+        var firstLine = capture.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         if (string.IsNullOrWhiteSpace(firstLine)) return false;
         line = firstLine;
         return true;
@@ -242,12 +228,12 @@ public sealed partial class OsHardwareProvider
     /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
     public bool SetNvidiaPowerLimit(double watts)
     {
-        if (!double.IsFinite(watts) || watts <= 0 || watts > 1000) return false;
+        if (!double.IsFinite(watts) || watts <= 0 || watts > PowerLimits.GpuMaxWatts) return false;
         try
         {
             if (!TryGetNvidiaPowerLimits(out var before)) return false;
             if (!before.IsConfigurable) return false;
-            if (watts < before.MinW - 0.5 || watts > before.MaxW + 0.5) return false;
+            if (watts < before.MinW - PowerLimits.GpuToleranceWatts || watts > before.MaxW + PowerLimits.GpuToleranceWatts) return false;
             // nvidia-smi -pl aborts on some laptop drivers when power.limit is reported as N/A.
             // Try the direct NVML setter first, then keep the CLI as a fallback.
             int nvmlResult = _nvml.TrySetPowerLimit(watts, out int nvmlError);
@@ -298,34 +284,15 @@ public sealed partial class OsHardwareProvider
         exitCode = -1;
         try
         {
-            var psi = new ProcessStartInfo(executable)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
+            var psi = new ProcessStartInfo(executable);
             foreach (var arg in arguments) psi.ArgumentList.Add(arg);
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-            if (!proc.WaitForExit(2500))
-            {
-                try { proc.Kill(true); } catch { }
-                try { Task.WaitAll(new Task[] { stdoutTask, stderrTask }, 500); } catch { }
-                return false;
-            }
-            try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
-            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-            var error = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
-            output = string.IsNullOrWhiteSpace(error) ? stdout
-                : string.IsNullOrWhiteSpace(stdout) ? error
-                : stdout.TrimEnd() + "\n" + error.Trim();
-            exitCode = proc.ExitCode;
+            var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 2500, drainTimeoutMs: 2000, killDrainMs: 500);
+            if (!capture.Started || capture.TimedOut) return false;
+            output = capture.Combined;
+            exitCode = capture.ExitCode;
             if (exitCode != 0)
             {
-                var detail = !string.IsNullOrWhiteSpace(error) ? error.Trim() : output.Trim();
+                var detail = !string.IsNullOrWhiteSpace(capture.Error) ? capture.Error.Trim() : output.Trim();
                 if (!string.IsNullOrWhiteSpace(detail))
                     AppEnvironment.Log($"nvidia-smi failed (exit {exitCode}): {detail}");
             }
@@ -333,7 +300,7 @@ public sealed partial class OsHardwareProvider
         }
         catch (Exception ex)
         {
-            AppEnvironment.Log("nvidia-smi invocation failed: " + ex.Message);
+            AppEnvironment.Log("nvidia-smi execution failed", ex);
             return false;
         }
     }
@@ -399,7 +366,7 @@ public sealed partial class OsHardwareProvider
             if (_gpuAdaptersCached is not null && Environment.TickCount64 < _nextGpuAdapterCheckMs)
                 return _gpuAdaptersCached;
             _gpuAdaptersCached = GpuAdapterEnumerator.EnumerateDisplayAdapters();
-            _nextGpuAdapterCheckMs = Environment.TickCount64 + 10_000;
+            _nextGpuAdapterCheckMs = Environment.TickCount64 + TelemetryCadence.GpuAdapterListMs;
             return _gpuAdaptersCached;
         }
     }

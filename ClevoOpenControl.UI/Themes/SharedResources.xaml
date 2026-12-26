@@ -6,6 +6,14 @@
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#FF202020" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="#FF2B2B2B" />
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#C5FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#87FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#5DFFFFFF" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#19000000" />
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#12FFFFFF" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#18FFFFFF" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FF3A3A3A" />
@@ -51,6 +59,14 @@
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#FF202020" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="#FF2B2B2B" />
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#C5FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#87FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#5DFFFFFF" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#19000000" />
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#12FFFFFF" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#18FFFFFF" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="#FF3A3A3A" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemAccentColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#FF3A3A3A" />
@@ -149,6 +165,14 @@
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="ContextMenuBackground" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="{ThemeResource SystemColorButtonTextColor}" />
             <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="AccentControlElevationBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
@@ -198,6 +222,12 @@
     <Thickness x:Key="CardGap">0,0,0,12</Thickness>
     <x:Double x:Key="CardSpacing">12</x:Double>
     <x:Double x:Key="ControlHeight">32</x:Double>
+    <GridLength x:Key="WindowHeaderHeight">48</GridLength>
+    <x:Double x:Key="TrendChartHeight">200</x:Double>
+    <Thickness x:Key="DialogContentMargin">20,2,20,12</Thickness>
+    <Thickness x:Key="DialogFooterMargin">20,0,20,16</Thickness>
+    <x:Double x:Key="NoticeBadgeSize">44</x:Double>
+    <x:Double x:Key="NoticeIconSize">24</x:Double>
     <x:Double x:Key="ActionMinWidth">72</x:Double>
     <x:Double x:Key="NumericFieldWidth">72</x:Double>
     <x:Double x:Key="SliderInnerThumbWidth">6</x:Double>
@@ -207,7 +237,6 @@
     <Thickness x:Key="SliderBorderThemeThickness">0</Thickness>
 
     <FontFamily x:Key="AppFontFamily">Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text</FontFamily>
-    <FontFamily x:Key="IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="AppMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
 
     <Style TargetType="TextBlock">
@@ -558,6 +587,12 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
         <Setter Property="BorderThickness" Value="1" />
+        <!-- WinUI's default ComboBox padding is 12,5,0,7, which lifts the content
+             about 1 DIP above the box centre. Keep the horizontal inset and centre
+             the text vertically so it shares the row's visual centre line. -->
+        <Setter Property="Padding" Value="12,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="UseSystemFocusVisuals" Value="True" />
         <!-- A dropdown list only scrolls vertically; disabling the horizontal rail also
@@ -907,7 +942,7 @@
         </Setter>
     </Style>
 
-    <Style TargetType="Slider">
+    <Style x:Key="AppSliderStyle" TargetType="Slider">
         <Setter Property="Background" Value="{ThemeResource ControlStrongFillColorDefaultBrush}" />
         <Setter Property="Foreground" Value="{ThemeResource AccentFillColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -953,10 +988,10 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="22" />
+                            <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid x:Name="HorizontalTemplate" Grid.Row="0" Height="22">
+                        <Grid x:Name="HorizontalTemplate" Grid.Row="0" Height="22" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
@@ -1037,6 +1072,15 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style TargetType="Slider" BasedOn="{StaticResource AppSliderStyle}" />
+    <Style x:Key="PercentSliderStyle" TargetType="Slider" BasedOn="{StaticResource AppSliderStyle}">
+        <Setter Property="Minimum" Value="0" />
+        <Setter Property="Maximum" Value="100" />
+        <Setter Property="SmallChange" Value="1" />
+        <Setter Property="LargeChange" Value="10" />
+        <Setter Property="StepFrequency" Value="1" />
+        <Setter Property="SnapsTo" Value="StepValues" />
+    </Style>
 
     <!-- Typography scale: Card 14 / Body 13 / Label-Value 13 / Caption 12 -->
     <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
@@ -1045,6 +1089,13 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,8" />
+        <!-- YaHei CJK ink sits ~1 DIP below the line-box centre at 14 px; lift the
+             painted text so headings share the visual centre line of row controls. -->
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform Y="-1" />
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="SubSectionTitleStyle" TargetType="TextBlock">
@@ -1053,6 +1104,11 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,6" />
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform Y="-0.5" />
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="SubtleTextStyle" TargetType="TextBlock">
@@ -1073,7 +1129,7 @@
         <Setter Property="Height" Value="8" />
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Margin" Value="0,2,8,0" />
+        <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
 
     <Style x:Key="LegendLineStyle" TargetType="Line">
@@ -1082,7 +1138,7 @@
         <Setter Property="Y2" Value="1.25" />
         <Setter Property="StrokeThickness" Value="2.5" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Margin" Value="0,2,6,0" />
+        <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
 
     <Style x:Key="MetricLabelStyle" TargetType="TextBlock">
@@ -1130,6 +1186,22 @@
         <Setter Property="Padding" Value="18,14" />
     </Style>
 
+    <Style x:Key="NoticeBadgeStyle" TargetType="Border">
+        <Setter Property="Width" Value="{StaticResource NoticeBadgeSize}" />
+        <Setter Property="Height" Value="{StaticResource NoticeBadgeSize}" />
+        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+        <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="NoticeIconStyle" TargetType="controls:VectorIcon">
+        <Setter Property="Width" Value="{StaticResource NoticeIconSize}" />
+        <Setter Property="Height" Value="{StaticResource NoticeIconSize}" />
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
     <Style x:Key="SectionDividerStyle" TargetType="Border">
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="0,10" />
@@ -1144,7 +1216,7 @@
     <Style x:Key="CardTitleIconStyle" TargetType="controls:VectorIcon">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
-        <Setter Property="Margin" Value="0,1.5,8,0" />
+        <Setter Property="Margin" Value="0,1,8,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
@@ -1154,6 +1226,7 @@
     <Style x:Key="ButtonIconStyle" TargetType="controls:VectorIcon">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
+        <Setter Property="Margin" Value="0,1.5,6,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>

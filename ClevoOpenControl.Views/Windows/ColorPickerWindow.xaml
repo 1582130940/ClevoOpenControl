@@ -1,18 +1,18 @@
-﻿<Window x:Class="ClevoOpenControl.Views.ColorPickerWindow"
+<Window x:Class="ClevoOpenControl.Views.ColorPickerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" PreviewKeyDown="RootGrid_PreviewKeyDown" UseLayoutRounding="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TitleBar x:Name="DialogTitleBar" Grid.Row="0" FontFamily="{StaticResource AppFontFamily}" />
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="False">
-            <Border Style="{StaticResource DialogCardStyle}" Margin="20,2,20,12">
+            <Border Style="{StaticResource DialogCardStyle}" Margin="{StaticResource DialogContentMargin}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.4*" />
@@ -45,7 +45,7 @@
                 </Grid>
             </Border>
         </ScrollViewer>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="{StaticResource DialogFooterMargin}">
             <controls:AppButton x:Name="CancelButton" Style="{StaticResource AppButtonStyle}" Click="CancelButton_Click" />
             <controls:AppButton x:Name="OkButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Margin="8,0,0,0" Click="OkButton_Click" />
         </StackPanel>

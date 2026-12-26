@@ -13,18 +13,17 @@ public sealed class AppSettings : IJsonOnDeserializing
     public const int DefaultOsdDurationMs = 2000;
     public int OsdDurationMs { get; set; } = DefaultOsdDurationMs; // integer seconds, 1000..5000 ms (default 2 s)
     public int LogRetentionDays { get; set; } = 3; // 3 / 7 / 15 / 30 days
-    public int SettingsSchema { get; set; } = 15;
+    public const int CurrentSettingsSchema = 16;
+    public int SettingsSchema { get; set; } = CurrentSettingsSchema;
     public bool FirstRunCompleted { get; set; }
     public bool StartMinimized { get; set; } = true;
     public bool AutoStart { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
     public bool TrayStatusEnabled { get; set; } = true;
+    /// <summary>Use Windows Efficiency Mode when inactive and trim unused memory while idle.</summary>
+    public bool EfficiencyMode { get; set; } = true;
     public const int DefaultTelemetryIntervalMs = 2000;
     public int TelemetryIntervalMs { get; set; } = DefaultTelemetryIntervalMs;
-    /// <summary>Use LibreHardwareMonitor as a fallback for GPU sensor fields the vendor/OS interfaces omit.</summary>
-    // Legacy JSON key retained so existing settings keep the chosen value.
-    [JsonPropertyName("SupplementalGpuSensors")]
-    public bool GpuSensorEnhancement { get; set; } = true;
     /// <summary>Show the memory chip clock or the effective data rate on the dashboard.</summary>
     public VramClockDisplayMode VramClockDisplay { get; set; } = VramClockDisplayMode.Frequency;
     public bool CcShieldEnabled { get; set; } = true;
@@ -98,7 +97,6 @@ public sealed class AppSettings : IJsonOnDeserializing
     public string LastNotifiedVersion { get; set; } = string.Empty;
     public bool CcConfigImported { get; set; }
     public bool UnsupportedConfigsCleaned { get; set; }
-    public string UpdateChannelName => UpdateChannel.ToString();
 
     // Only a new installation gets a full set of templates. A missing JSON property
     // in an existing profile (including a failed migration) is not a factory reset.
@@ -167,7 +165,8 @@ public sealed class AppSettings : IJsonOnDeserializing
     {
         if (!HasPoints(curve, legacy ? FanCurve.LegacyPointCount : FanCurve.PointCount)) return false;
         var points = curve!.Points;
-        if (points.Any(p => p.Duty is < 0 or > 100 || p.Temperature is < 0 or > FanCurve.MaxTemperatureC)) return false;
+        if (points.Any(p => !SettingRanges.FanCurveDuty.Contains(p.Duty) ||
+                            !SettingRanges.FanCurveTemperature.Contains(p.Temperature))) return false;
         if (legacy) return curve.NormalizeLegacy() is not null;
         for (int i = 1; i < points.Count; ++i)
             if (points[i].Temperature <= points[i - 1].Temperature) return false;

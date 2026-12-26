@@ -65,10 +65,10 @@ public partial class DashboardPage : UserControl
     private GpuSwitchInfo? _gpuInfo;
     private string? _selectedGpuId;
     private SystemInfoWindow? _displayInfoWindow;
-    private readonly DispatcherTimer _lockTimer;
-    private readonly DispatcherTimer _blueTimer;
-    private readonly DispatcherTimer _brightnessTimer;
-    private readonly DispatcherTimer _volumeTimer;
+    private readonly UiPeriodicTimer _lockTimer;
+    private readonly UiDebounce _blueTimer;
+    private readonly UiDebounce _brightnessTimer;
+    private readonly UiDebounce _volumeTimer;
     private bool _suppressSliderWrites = true;
     private bool _suppressToggleEvents;
     private TelemetrySnapshot _snapshot = new();
@@ -76,8 +76,8 @@ public partial class DashboardPage : UserControl
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _numIndicator;
     private (Ellipse Dot, TextBlock Label, TextBlock State)? _scrollIndicator;
     private readonly Dictionary<ToggleSwitch, TextBlock> _toggleStatus = new();
-    private readonly DispatcherTimer _statePollTimer;
-    private readonly DispatcherTimer _gpuActivityTimer;
+    private readonly UiPeriodicTimer _statePollTimer;
+    private readonly UiPeriodicTimer _gpuActivityTimer;
     private Window? _window;
     private bool _windowActive;
     private bool? _lastCapsLockState;
@@ -113,15 +113,14 @@ public partial class DashboardPage : UserControl
     public DashboardPage()
     {
         InitializeComponent();
-        _lockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _lockTimer.Tick += (_, _) => RefreshLockKeys();
-        _blueTimer = Debounce(() => ApplyBlueLight());
-        _brightnessTimer = Debounce(() => ApplyBrightness());
-        _volumeTimer = Debounce(() => ApplyVolume());
-        _statePollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _statePollTimer.Tick += async (_, _) => await PollSystemStateAsync();
-        _gpuActivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        _gpuActivityTimer.Tick += async (_, _) => await RefreshGpuActivityAsync();
+        _lockTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.LockKeyPollMs), () => RefreshLockKeys());
+        _blueTimer = new UiDebounce(TimeSpan.FromMilliseconds(TelemetryCadence.DeviceDebounceMs), ApplyBlueLight);
+        _brightnessTimer = new UiDebounce(TimeSpan.FromMilliseconds(TelemetryCadence.DeviceDebounceMs), ApplyBrightness);
+        _volumeTimer = new UiDebounce(TimeSpan.FromMilliseconds(TelemetryCadence.DeviceDebounceMs), ApplyVolume);
+        _statePollTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.SystemStatePollMs),
+            () => { _ = PollSystemStateAsync(); });
+        _gpuActivityTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.GpuActivityPollMs),
+            () => { _ = RefreshGpuActivityAsync(); });
         foreach (var slider in new[] { BlueLightSlider, BrightnessSlider, VolumeSlider })
         {
             slider.AddHandler(UIElement.PointerPressedEvent,
@@ -149,6 +148,11 @@ public partial class DashboardPage : UserControl
             try { SystemEventService.EnsureStarted(); } catch { }
             SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            if (AppServices.Osd is { } osd)
+            {
+                osd.LockKeysChanged -= OnLockKeysChanged;
+                osd.LockKeysChanged += OnLockKeysChanged;
+            }
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
             if (!_initialized) _initialized = true;
@@ -170,6 +174,7 @@ public partial class DashboardPage : UserControl
             _windowActive = false;
             StopPollingTimers();
             SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            if (AppServices.Osd is { } osd) osd.LockKeysChanged -= OnLockKeysChanged;
             ThemeService.ThemeApplied -= OnThemeApplied;
         };
     }
@@ -239,18 +244,11 @@ public partial class DashboardPage : UserControl
             StopPollingTimers();
             return;
         }
-        if (!_lockTimer.IsEnabled) _lockTimer.Start();
-        if (!_statePollTimer.IsEnabled) _statePollTimer.Start();
-        if (!_gpuActivityTimer.IsEnabled) _gpuActivityTimer.Start();
+        if (!_lockTimer.IsRunning) _lockTimer.Start();
+        if (!_statePollTimer.IsRunning) _statePollTimer.Start();
+        if (!_gpuActivityTimer.IsRunning) _gpuActivityTimer.Start();
         RefreshLockKeys();
         _ = RefreshGpuActivityAsync();
-    }
-
-    private static DispatcherTimer Debounce(Action action)
-    {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-        timer.Tick += (_, _) => { timer.Stop(); action(); };
-        return timer;
     }
 
     public void OnNavigatedTo()
@@ -531,7 +529,7 @@ public partial class DashboardPage : UserControl
         {
             if (cap.HasBlueLightFilter && read.BlueLight is double blue)
             {
-                BlueLightSlider.Value = Math.Clamp(blue, 0, 100);
+                BlueLightSlider.Value = SettingRanges.BlueLight.Clamp(blue);
                 BlueLightValue.Text = $"{BlueLightSlider.Value:0}%";
                 BlueLightPanel.Visibility = Visibility.Visible;
             }
@@ -539,7 +537,7 @@ public partial class DashboardPage : UserControl
 
             if (cap.HasBrightness && read.Brightness is int bright)
             {
-                BrightnessSlider.Value = Math.Clamp(bright, 0, 100);
+                BrightnessSlider.Value = SettingRanges.Brightness.Clamp(bright);
                 BrightnessValue.Text = $"{BrightnessSlider.Value:0}%";
                 BrightnessPanel.Visibility = Visibility.Visible;
             }
@@ -547,7 +545,7 @@ public partial class DashboardPage : UserControl
 
             if (cap.HasVolume && read.Volume is int vol && read.Muted is bool muted)
             {
-                VolumeSlider.Value = Math.Clamp(vol, 0, 100);
+                VolumeSlider.Value = SettingRanges.Volume.Clamp(vol);
                 SetMuteToggle(muted);
                 UpdateVolumeLabel(VolumeSlider.Value);
                 VolumePanel.Visibility = Visibility.Visible;
@@ -1414,13 +1412,13 @@ public partial class DashboardPage : UserControl
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
                 return AppServices.Hardware.WriteKeyboardSettings(v, s, f);
             }, v => AppServices.Osd.Show(loc["Osd.WinLock"], loc[v ? "Osd.Locked" : "Osd.Unlocked"],
-                v ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !v));
+                OsdGlyphs.Lock, disabled: !v));
             AddToggleRow(SystemTogglePanel, loc["Controls.FnKeyLock"], fnLock, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
                 return AppServices.Hardware.WriteKeyboardSettings(w, s, v);
             }, v => AppServices.Osd.Show(loc["Osd.FnLock"], loc[v ? "Osd.Locked" : "Osd.Unlocked"],
-                v ? OsdGlyphs.Lock : OsdGlyphs.Unlock, disabled: !v));
+                OsdGlyphs.Lock, disabled: !v));
             AddToggleRow(SystemTogglePanel, loc["Controls.FnWinSwap"], swap, v =>
             {
                 var (w, s, f) = AppServices.Hardware.ReadKeyboardSettings();
@@ -1432,7 +1430,7 @@ public partial class DashboardPage : UserControl
         if (SystemTogglePanel.Children.Count == 1) Grid.SetColumnSpan((FrameworkElement)SystemTogglePanel.Children[0], 3);
 
         // Caps/Num/Scroll Lock are status-only indicators on their own full-width row.
-        var (caps, num, scroll) = HardwareService.GetLockKeyStates();
+        var (caps, num, scroll) = ReadLockKeyStates();
         _capsIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.CapsLock"], caps);
         _numIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.NumLock"], num);
         _scrollIndicator = AddLockKeyIndicator(LockKeyPanel, loc["Controls.ScrollLock"], scroll);
@@ -1564,23 +1562,35 @@ public partial class DashboardPage : UserControl
             status.Text = value ? AppServices.Loc["Controls.StateOn"] : AppServices.Loc["Controls.StateOff"];
     }
 
-    private void RefreshLockKeys(bool force = false)
+    private void OnLockKeysChanged(object? sender, LockKeyStates state)
     {
-        var (caps, num, scroll) = HardwareService.GetLockKeyStates();
-        if (force || _lastCapsLockState != caps)
+        if (!UiThread.HasAccess) { UiThread.Post(() => ApplyLockKeyStates(state)); return; }
+        ApplyLockKeyStates(state);
+    }
+
+    private static LockKeyStates ReadLockKeyStates() =>
+        AppServices.Osd is { } osd && osd.TryGetLockKeys(out var tracked)
+            ? tracked
+            : HardwareService.GetLockKeyStates();
+
+    private void RefreshLockKeys(bool force = false) => ApplyLockKeyStates(ReadLockKeyStates(), force);
+
+    private void ApplyLockKeyStates(LockKeyStates state, bool force = false)
+    {
+        if (force || _lastCapsLockState != state.Caps)
         {
-            _lastCapsLockState = caps;
-            UpdateLockIndicator(_capsIndicator, caps);
+            _lastCapsLockState = state.Caps;
+            UpdateLockIndicator(_capsIndicator, state.Caps);
         }
-        if (force || _lastNumLockState != num)
+        if (force || _lastNumLockState != state.Num)
         {
-            _lastNumLockState = num;
-            UpdateLockIndicator(_numIndicator, num);
+            _lastNumLockState = state.Num;
+            UpdateLockIndicator(_numIndicator, state.Num);
         }
-        if (force || _lastScrollLockState != scroll)
+        if (force || _lastScrollLockState != state.Scroll)
         {
-            _lastScrollLockState = scroll;
-            UpdateLockIndicator(_scrollIndicator, scroll);
+            _lastScrollLockState = state.Scroll;
+            UpdateLockIndicator(_scrollIndicator, state.Scroll);
         }
     }
 
@@ -1602,7 +1612,7 @@ public partial class DashboardPage : UserControl
         if (BlueLightValue is null) return;
         BlueLightValue.Text = $"{e.NewValue:0}%";
         if (_suppressSliderWrites || _loading) return;
-        _blueTimer.Stop(); _blueTimer.Start();
+        _blueTimer.Trigger();
     }
 
     private void BrightnessSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1611,7 +1621,7 @@ public partial class DashboardPage : UserControl
         BrightnessValue.Text = $"{e.NewValue:0}%";
         if (_suppressSliderWrites || _loading) return;
         Interlocked.Increment(ref _systemStateGeneration);
-        _brightnessTimer.Stop(); _brightnessTimer.Start();
+        _brightnessTimer.Trigger();
     }
 
     private void VolumeSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -1627,7 +1637,7 @@ public partial class DashboardPage : UserControl
             SetToggle(MuteToggle, false);
         UpdateVolumeLabel(e.NewValue);
         Interlocked.Increment(ref _systemStateGeneration);
-        _volumeTimer.Stop(); _volumeTimer.Start();
+        _volumeTimer.Trigger();
     }
 
     private void SetToggle(ToggleSwitch toggle, bool value)
@@ -1696,7 +1706,7 @@ public partial class DashboardPage : UserControl
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_suppressToggleEvents || _suppressSliderWrites || _loading) return;
-        _volumeTimer.Stop();
+        _volumeTimer.Cancel();
         ApplyVolume();
     }
 
@@ -1747,8 +1757,8 @@ public partial class DashboardPage : UserControl
 
     private void ApplySystemBrightness(int brightness)
     {
-        if (_brightnessTimer.IsEnabled || IsSliderDragging(BrightnessSlider)) return;
-        double value = Math.Clamp(brightness, 0, 100);
+        if (_brightnessTimer.IsPending || IsSliderDragging(BrightnessSlider)) return;
+        double value = SettingRanges.Brightness.Clamp(brightness);
         if (Math.Abs(BrightnessSlider.Value - value) > 0.4)
         {
             _suppressSliderWrites = true;
@@ -1765,8 +1775,8 @@ public partial class DashboardPage : UserControl
 
     private void ApplySystemVolume(int volume, bool muted)
     {
-        if (_volumeTimer.IsEnabled || IsSliderDragging(VolumeSlider)) return;
-        double value = Math.Clamp(volume, 0, 100);
+        if (_volumeTimer.IsPending || IsSliderDragging(VolumeSlider)) return;
+        double value = SettingRanges.Volume.Clamp(volume);
         if (Math.Abs(VolumeSlider.Value - value) > 0.4)
         {
             _suppressSliderWrites = true;
@@ -1830,10 +1840,17 @@ public partial class DashboardPage : UserControl
             GpuNameText.Text = gpuName;
             ToolTipService.SetToolTip(GpuNameText, gpuName);
         }
+        FanChannelTelemetry? FanBySlot(int slot) => s.FanChannels.FirstOrDefault(c => c.Slot == slot);
+        static string FanRpmText(FanChannelTelemetry? channel, LocalizationService loc) =>
+            channel?.Rpm is int rpm ? $"{rpm} RPM" : loc["Common.Dash"];
+        var cpuFan = FanBySlot(0);
+        var gpuFan = FanBySlot(1);
+        var gpuFan2 = FanBySlot(2);
+        var systemFan = FanBySlot(3);
         CpuUsageValue.Text = Percent(s.CpuUsagePercent);
         CpuFreqValue.Text = s.CpuFrequencyMhz.HasValue ? $"{s.CpuFrequencyMhz.Value:0} MHz" : loc["Common.Dash"];
         CpuVoltageValue.Text = s.CpuVoltageV.HasValue ? $"{s.CpuVoltageV.Value:0.000} V" : loc["Common.Dash"];
-        CpuFanValue.Text = s.CpuFanRpm.HasValue ? $"{s.CpuFanRpm.Value} RPM" : loc["Common.Dash"];
+        CpuFanValue.Text = FanRpmText(cpuFan, loc);
         CpuTempValue.Text = Temp(s.CpuTemperatureC);
         CpuPowerValue.Text = Watt(s.CpuPowerW);
 
@@ -1859,22 +1876,11 @@ public partial class DashboardPage : UserControl
         ToolTipService.SetToolTip(GpuMemClockValue, gpuMemClock.HasValue && gpuMemEffective.HasValue
             ? string.Format(loc["Overview.VramClockTooltip"], gpuMemClock.Value, gpuMemEffective.Value)
             : null);
-        // Physical GPU fan rows: Fan 2 (slot 1) and Fan 3 (slot 2). A single-fan or
-        // integrated-only system has neither; a three-fan model reports both.
-        int? FanRpm(int slot) => s.FanReadings is { HasRpm: true } f && (f.ReportedMask & (1 << slot)) != 0
-            ? f.GetRpm(slot) : null;
-        int fanMask = caps.FanChannelMask;
-        int? fan2 = (fanMask & 0x02) != 0 ? FanRpm(1) : null;
-        int? fan3 = (fanMask & 0x04) != 0 ? FanRpm(2) : null;
-        if (s.FanReadings is null)
-        {
-            fan2 = s.GpuFanRpm;
-            fan3 = s.GpuFan2Rpm;
-        }
+        // Physical GPU fan rows use the same canonical channel list as the Cooling page.
         GpuFanLabel.Text = loc["Overview.ShortFan2"];
         GpuFan2Label.Text = loc["Overview.ShortFan3"];
-        GpuFanValue.Text = fan2.HasValue ? $"{fan2.Value} RPM" : loc["Common.Dash"];
-        GpuFan2Value.Text = fan3.HasValue ? $"{fan3.Value} RPM" : loc["Common.Dash"];
+        GpuFanValue.Text = FanRpmText(gpuFan, loc);
+        GpuFan2Value.Text = FanRpmText(gpuFan2, loc);
         GpuTempValue.Text = Temp(gpuTemp);
         GpuPowerValue.Text = Watt(gpuPower);
         GpuVramValue.Text = gpuVramUsed.HasValue
@@ -1889,8 +1895,8 @@ public partial class DashboardPage : UserControl
         SetRowVisible(GpuUsageLabel, gpuUsage.HasValue);
         SetRowVisible(GpuClockLabel, gpuClock.HasValue);
         SetRowVisible(GpuMemClockLabel, gpuMemClock.HasValue || gpuMemEffective.HasValue);
-        SetRowVisible(GpuFanLabel, fan2.HasValue);
-        SetRowVisible(GpuFan2Label, fan3.HasValue);
+        SetRowVisible(GpuFanLabel, gpuFan?.Rpm.HasValue == true);
+        SetRowVisible(GpuFan2Label, gpuFan2?.Rpm.HasValue == true);
         SetRowVisible(GpuTempLabel, gpuTemp.HasValue);
         SetRowVisible(GpuPowerLabel, gpuPower.HasValue);
         SetRowVisible(GpuVramLabel, gpuVramUsed.HasValue || gpuVramTotal.HasValue);
@@ -1899,8 +1905,8 @@ public partial class DashboardPage : UserControl
         PchTempValue.Text = Temp(s.PchTemperatureC);
         ToolTipService.SetToolTip(PchTempValue, string.IsNullOrWhiteSpace(s.PchTemperatureSource) ? null : s.PchTemperatureSource);
         SetRowVisible(PchTempLabel, s.PchTemperatureC.HasValue);
-        BoardFanValue.Text = s.SystemFanRpm.HasValue ? $"{s.SystemFanRpm.Value} RPM" : loc["Common.Dash"];
-        SetRowVisible(BoardFanLabel, s.SystemFanRpm.HasValue);
+        BoardFanValue.Text = FanRpmText(systemFan, loc);
+        SetRowVisible(BoardFanLabel, systemFan?.Rpm.HasValue == true);
         NpuUsageValue.Text = s.NpuUsagePercent.HasValue ? $"{s.NpuUsagePercent.Value:0.#}%" : loc["Common.Dash"];
         ToolTipService.SetToolTip(NpuUsageValue, string.IsNullOrWhiteSpace(s.NpuName) ? null : s.NpuName);
         SetRowVisible(NpuUsageLabel, caps.HasNpuUsage);
@@ -1908,7 +1914,7 @@ public partial class DashboardPage : UserControl
         BatteryLevelValue.Text = s.BatteryPercent.HasValue ? $"{s.BatteryPercent.Value:0}%" : loc["Common.Dash"];
         SetRowVisible(BatteryStatusLabel, caps.HasBattery);
         SetRowVisible(BatteryLevelLabel, caps.HasBattery);
-        bool hasBoard = s.PchTemperatureC.HasValue || s.SystemFanRpm.HasValue || caps.HasNpuUsage;
+        bool hasBoard = s.PchTemperatureC.HasValue || systemFan?.Rpm.HasValue == true || caps.HasNpuUsage;
         var boardVisibility = hasBoard || caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         if (MainboardCard.Visibility != boardVisibility || GpuCard.Visibility != gpuVisibility)
         {
@@ -1951,7 +1957,7 @@ public partial class DashboardPage : UserControl
         SetRowVisible(DiskCapacityLabel, s.DiskUsedGb.HasValue && s.DiskTotalGb.HasValue);
 
         SetRowVisible(CpuVoltageLabel, s.CpuVoltageV.HasValue);
-        SetRowVisible(CpuFanLabel, s.CpuFanRpm.HasValue);
+        SetRowVisible(CpuFanLabel, cpuFan?.Rpm.HasValue == true);
         SetRowVisible(CpuTempLabel, s.CpuTemperatureC.HasValue);
         SetRowVisible(CpuPowerLabel, s.CpuPowerW.HasValue);
     }
@@ -2107,7 +2113,7 @@ public partial class DashboardPage : UserControl
         GpuPowerLabel.Text = loc["Overview.ShortPower"];
         GpuVramLabel.Text = loc["Overview.ShortVram"];
         PchTempLabel.Text = loc["Overview.PchTemp"];
-        BoardFanLabel.Text = loc["Overview.Fan"];
+        BoardFanLabel.Text = loc["Overview.ShortFan4"];
         NpuUsageLabel.Text = loc["Overview.NpuUsage"];
         BatteryStatusLabel.Text = loc["Overview.BatteryStatus"];
         BatteryLevelLabel.Text = loc["Overview.BatteryLevel"];

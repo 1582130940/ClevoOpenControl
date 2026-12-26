@@ -5,7 +5,7 @@
         Title="Clevo Open Control Setup Helper">
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -28,21 +28,21 @@
                     </StackPanel>
                 </Grid>
 
-                <InfoBar x:Name="AdminBar" IsOpen="True" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
+                <InfoBar x:Name="AdminBar" IsOpen="True" IsClosable="False" Severity="Informational" Margin="{StaticResource CardGap}" />
 
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                     <StackPanel>
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
-                        <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="0,0,0,12" />
+                        <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="{StaticResource CardGap}" />
                         <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ComponentGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
-                                       FontSize="15" VerticalAlignment="Center" />
+                            <controls:VectorIcon x:Name="ComponentGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 Margin="0,1.5,0,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
@@ -55,8 +55,8 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="PawnGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
-                                       FontSize="15" VerticalAlignment="Center" />
+                            <controls:VectorIcon x:Name="PawnGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 Margin="0,1.5,0,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
@@ -69,8 +69,8 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AcpiGlyph" Grid.Column="0" FontFamily="{StaticResource IconFontFamily}"
-                                       FontSize="15" VerticalAlignment="Center" />
+                            <controls:VectorIcon x:Name="AcpiGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 Margin="0,1.5,0,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                             <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
@@ -87,7 +87,11 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="LogTitle" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
-                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}">
+                                <TextBlock.RenderTransform>
+                                    <TranslateTransform Y="-1" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
                             <controls:AppButton x:Name="CopyLogButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="CopyLogButton_Click" />
                         </Grid>
                         <TextBox x:Name="LogBox" Style="{StaticResource MultilineTextBoxStyle}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
@@ -98,7 +102,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,0,20,16">
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="{StaticResource DialogFooterMargin}">
             <controls:AppButton x:Name="RerunButton" Style="{StaticResource AppButtonStyle}" Click="RerunButton_Click" Margin="0,0,8,0" />
             <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}" Appearance="Primary" Click="CloseButton_Click" />
         </StackPanel>

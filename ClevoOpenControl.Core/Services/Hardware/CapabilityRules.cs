@@ -34,18 +34,18 @@ internal static class CapabilityRules
 
     /// <summary>A dust-cleaning routine needs DCHU, a confirmed fan channel and WMI 96 bit 7.</summary>
     internal static bool AntiDustFan(bool dchu, int fanMask, uint flags) =>
-        dchu && fanMask != 0 && (flags & 0x80) != 0;
+        dchu && fanMask != 0 && (flags & CapabilityMasks.Wmi96AntiDust) != 0;
 
     /// <summary>PCIe ASPM control needs DCHU plus WMI 96 bit 9 or page 7 byte 16 bit 3.</summary>
     internal static bool PcieAspm(bool dchu, uint flags, bool pageFlag) =>
-        dchu && ((flags & 0x200) != 0 || pageFlag);
+        dchu && ((flags & CapabilityMasks.Wmi96PcieAspm) != 0 || pageFlag);
 
     /// <summary>Airplane hotkey/OSD disabling on missing wireless hardware needs DCHU and WMI 122 bit 6.</summary>
     internal static bool AirplaneHotkeyCheck(bool dchu, uint flags) =>
-        dchu && (flags & 0x40) != 0;
+        dchu && (flags & CapabilityMasks.Wmi122AirplaneHotkey) != 0;
 
     internal static int BrightnessSteps(KeyboardBackend backend, uint flags) =>
-        backend == KeyboardBackend.WhiteOnly ? ((flags & 0x4000) != 0 ? 5 : 2) : 4;
+        backend == KeyboardBackend.WhiteOnly ? ((flags & CapabilityMasks.Wmi122BrightnessFiveSteps) != 0 ? 5 : 2) : 4;
 
     // A cleared settings page is not a declaration of timer support. Accept a populated,
     // valid H:M:S slot on a supported RGB controller, never a lone enable byte.
@@ -53,7 +53,7 @@ internal static class CapabilityRules
     {
         if (backend is KeyboardBackend.None or KeyboardBackend.WhiteOnly || fields is not { Length: 4 } ||
             fields[0] > 1 || fields[2] >= 60 || fields[3] >= 60) return false;
-        return fields[1] * 3600 + fields[2] * 60 + fields[3] is >= 5 and <= 43200;
+        return SettingRanges.KeyboardSleepSeconds.Contains(fields[1] * 3600 + fields[2] * 60 + fields[3]);
     }
 
     internal static (int Mask, bool Known) PowerModes(bool dchu, int bits, bool cached, uint? liveCpu, uint? cachedCpu)

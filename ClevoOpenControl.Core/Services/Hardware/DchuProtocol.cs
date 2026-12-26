@@ -28,7 +28,8 @@ public static partial class DchuProtocol
     {
         buffer = new byte[PacketSize];
         // 17 is the compatibility charge-threshold block read by Control Center 3.x EnergySave.
-        if (cmd is not (12 or 13 or 17 or 18))
+        if (cmd is not (DchuConstants.Packages.FanTelemetry or DchuConstants.Packages.FanInfo or
+            DchuConstants.Packages.ChargeLegacyRead or DchuConstants.Packages.ReportedPower))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Buffer({cmd}) is not an allowed read command");
             return false;
@@ -38,11 +39,11 @@ public static partial class DchuProtocol
         {
             lock (LoadGate)
             {
-                if (cmd == 12 && FanSample.TryCopy(Environment.TickCount64, buffer)) return true;
+                if (cmd == DchuConstants.Packages.FanTelemetry && FanSample.TryCopy(Environment.TickCount64, buffer)) return true;
                 if (!AllowCommandReadLocked()) return false;
                 int status = _getBuffer(cmd, Scratch.Reset());
                 if (status != cmd || !Scratch.CopyPacket(buffer)) return false;
-                if (cmd == 12) FanSample.Store(Environment.TickCount64, buffer);
+                if (cmd == DchuConstants.Packages.FanTelemetry) FanSample.Store(Environment.TickCount64, buffer);
                 return true;
             }
         }
@@ -67,7 +68,7 @@ public static partial class DchuProtocol
             {
                 if (!AllowCommandReadLocked()) return false;
                 int value = 0;
-                _getInteger(70, ref value);
+                _getInteger(DchuConstants.Commands.PrimeRead, ref value);
                 return true;
             }
         }
@@ -79,7 +80,9 @@ public static partial class DchuProtocol
         value = 0;
         // 61 is the white-only keyboard brightness read (0x3D); 119 is the compatibility
         // packed charge policy read (enabled/start/stop).
-        if (cmd is not (16 or 61 or 82 or 96 or 119 or 122))
+        if (cmd is not (DchuConstants.Commands.CapabilityCpuFlags or DchuConstants.Commands.WhiteKeyboardBrightness or
+            DchuConstants.Commands.WhiteBrightnessLegacy or DchuConstants.Commands.CapabilityPlatformFlags or
+            DchuConstants.Commands.ChargeLegacy or DchuConstants.Commands.CapabilityKeyboardFlags))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Integer({cmd}) is not an allowed read command");
             return false;
@@ -90,15 +93,15 @@ public static partial class DchuProtocol
             lock (LoadGate)
             {
                 if (!AllowCommandReadLocked()) return false;
-                int result = cmd is 61 or 119 ? int.MinValue : value;
+                int result = cmd is DchuConstants.Commands.WhiteKeyboardBrightness or DchuConstants.Commands.ChargeLegacy ? int.MinValue : value;
                 int status = _getInteger(cmd, ref result);
-                if (cmd == 61)
+                if (cmd == DchuConstants.Commands.WhiteKeyboardBrightness)
                 {
                     if (!ValidWhiteReading(status, result)) return false;
                     value = result;
                     return true;
                 }
-                if (cmd == 119)
+                if (cmd == DchuConstants.Commands.ChargeLegacy)
                 {
                     // Legacy charge read (Control Center 3.x): some DLL builds return the packed
                     // data value as status while older builds echo the command ID and fill result.
@@ -251,7 +254,7 @@ public static partial class DchuProtocol
     public static bool TryPackage(int subCommand, byte[]? input, out byte[] output)
     {
         output = new byte[PacketSize];
-        if (subCommand < 0 || subCommand > 255 || !ValidatePackageInput(subCommand, input))
+        if (!ValidatePackageInput(subCommand, input))
         {
             AppEnvironment.Log($"EC fence: package {subCommand} rejected by command/payload validation");
             return false;
@@ -387,7 +390,7 @@ public static partial class DchuProtocol
             locked = false;
             return true;
         }
-        if (!TryPackage(24, null, out var response)) return false;
+        if (!TryPackage(DchuConstants.Packages.KeyboardSettingsRead, null, out var response)) return false;
         if (response[0] is not (1 or 2)) return false;
         supported = true;
         locked = response[0] == 1;
@@ -501,26 +504,13 @@ public static partial class DchuProtocol
         TryWriteApp(package, subCommand, value);
 
     // CC 4.0 refers to many Application Settings by a 16-bit linear address (package = addr / 256, sub = addr % 256).
-    public static bool TryReadAppLinear(int address, int length, out byte[] data)
-    {
-        data = [];
-        if (!ValidateLinearRange(address, length))
-        {
-            AppEnvironment.Log($"EC fence: ReadAppSettings linear {address}+{length} out of range");
-            return false;
-        }
-        return TryReadApp(address / PacketSize, address % PacketSize, length, out data);
-    }
+    // TryReadApp/TryWriteApp already reject page/offset bounds and page crossings, which is
+    // the same rule as a linear range check; no second native validation call is needed.
+    public static bool TryReadAppLinear(int address, int length, out byte[] data) =>
+        TryReadApp(address / PacketSize, address % PacketSize, length, out data);
 
-    public static bool TryWriteAppLinear(int address, byte[] payload)
-    {
-        if (payload is null || !ValidateLinearRange(address, payload.Length))
-        {
-            AppEnvironment.Log($"EC fence: WriteAppSettings linear {address} out of range");
-            return false;
-        }
-        return TryWriteApp(address / PacketSize, address % PacketSize, payload);
-    }
+    public static bool TryWriteAppLinear(int address, byte[] payload) =>
+        TryWriteApp(address / PacketSize, address % PacketSize, payload);
 
     public static bool WriteAppLinearByte(int address, byte value)
     {
@@ -551,17 +541,14 @@ public static partial class DchuProtocol
     /// no sub-command). Callers gate this on the detected KB type 1; models without the
     /// 0x7A bit 0x4000 maximum-steps flag only accept 0..2.
     /// </summary>
-    public static bool SetWhiteKeyboardBrightness(int level)
-    {
-        if (level is < 0 or > 5) return false;
-        return SetSubCommand(0x27, 0, (uint)level);
-    }
+    public static bool SetWhiteKeyboardBrightness(int level) =>
+        SetSubCommand(DchuConstants.Commands.WhiteKeyboardBrightnessSet, 0, (uint)level);
 
     /// <summary>
     /// Enables or disables the firmware airplane hotkey/OSD (Clevo command 19, value 0/1).
     /// Used only when the platform declares WMI 122 bit 6 and no WLAN interface is present.
     /// </summary>
-    public static bool SetAirplaneHotkey(bool enabled) => SetSubCommand(19, 0, enabled ? 1u : 0u);
+    public static bool SetAirplaneHotkey(bool enabled) => SetSubCommand(DchuConstants.Commands.AirplaneHotkey, 0, enabled ? 1u : 0u);
 
     /// <summary>
     /// Enables BIOS Fn hotkey event delivery (Clevo command 0x46, value 0). Firmware only
@@ -571,6 +558,6 @@ public static partial class DchuProtocol
     public static bool TryEnableKeyEvents()
     {
         if (AppEnvironment.IsSafeMode) return false;
-        return SetSubCommand(0x46, 0, 0);
+        return SetSubCommand(DchuConstants.Commands.EnableKeyEvents, 0, 0);
     }
 }

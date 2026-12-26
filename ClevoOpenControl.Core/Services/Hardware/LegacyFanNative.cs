@@ -150,7 +150,7 @@ internal static class LegacyFanNative
 
     internal static int RawToPercent(int raw) => (raw * 100 + 127) / 255;
 
-    internal static int PercentToRaw(int percent) => Math.Clamp((percent * 255 + 50) / 100, 0, 255);
+    internal static int PercentToRaw(int percent) => (SettingRanges.Percent.Clamp(percent) * 255 + 50) / 100;
 
     /// <summary>Decodes the command 13 response into fan-major temperatures and raw duties.</summary>
     internal static bool TryDecode(byte[] payload, out DecodedCurves decoded)
@@ -201,7 +201,7 @@ internal static class LegacyFanNative
             {
                 int index = fan * PointCount + point;
                 temps[index] = (byte)Math.Clamp(temperatures[fan, point], 0, 255);
-                duties[index] = (byte)Math.Clamp(dutiesPercent[fan, point], 0, 100);
+                duties[index] = (byte)SettingRanges.FanCurveDuty.Clamp(dutiesPercent[fan, point]);
             }
         }
         unsafe

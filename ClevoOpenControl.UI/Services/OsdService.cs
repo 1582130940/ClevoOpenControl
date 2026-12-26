@@ -2,49 +2,55 @@ using System;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 using ClevoOpenControl.Controls;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Services;
 
-/// <summary>Segoe Fluent icon glyphs shared by every OSD notification.</summary>
+/// <summary>Unified monochrome vector glyphs shared by every OSD notification.</summary>
 public static class OsdGlyphs
 {
-    public const string PowerMode = "\uE7E8";
-    public const string FanMode = "\uE9D9";
-    public const string Lighting = "\uE790";
-    public const string Tuning = "\uE9D9";
-    public const string Info = "\uE946";
-    public const string Airplane = "\uE709";
-    public const string Touchpad = "touchpad";
-    public const string Camera = "\uE722";
-    public const string Lock = "\uE72E";
-    public const string Unlock = "\uE785";
-    public const string Brightness = "\uE706";
+    public const VectorIconKind PowerMode = VectorIconKind.Power;
+    public const VectorIconKind FanMode = VectorIconKind.PulseSquare;
+    public const VectorIconKind FanOffset = VectorIconKind.Sliders;
+    public const VectorIconKind Lighting = VectorIconKind.Color;
+    public const VectorIconKind Info = VectorIconKind.Info;
+    public const VectorIconKind Airplane = VectorIconKind.Airplane;
+    public const VectorIconKind Touchpad = VectorIconKind.Touchpad;
+    public const VectorIconKind Camera = VectorIconKind.Camera;
+    public const VectorIconKind Lock = VectorIconKind.Lock;
+    public const VectorIconKind Brightness = VectorIconKind.Brightness;
+    public const VectorIconKind CapsLock = VectorIconKind.OsdCaps;
+    public const VectorIconKind NumLock = VectorIconKind.OsdNum;
+    public const VectorIconKind ScrollLock = VectorIconKind.OsdScroll;
 }
 
 /// <summary>Topmost, non-activating on-screen display overlay used for hotkey and lock-key feedback.</summary>
 public sealed class OsdService : IDisposable
 {
     private OsdWindow? _window;
-    private readonly DispatcherTimer _hideTimer;
+    private readonly UiOneShot _hideTimer;
     private readonly LowLevelKeyboardHook _hook;
     private bool _enabled;
     private bool _disposed;
-    private int _durationMs = 2000;
-    private int _opacityPercent = 50;
+    private int _durationMs = AppSettings.DefaultOsdDurationMs;
+    private int _opacityPercent = SettingRanges.OsdOpacityPercent.Default;
+    private readonly object _lockKeyGate = new();
+    private LockKeyStates _lockKeys;
+    private bool _lockKeysKnown;
 
-    public event EventHandler? CapsLockPressed;
+    /// <summary>Raised on the UI thread after a lock key toggles, with the new states.</summary>
+    public event EventHandler<LockKeyStates>? LockKeysChanged;
 
     public int DurationMs
     {
         get => _durationMs;
         set
         {
-            _durationMs = Math.Clamp(value, 1000, 5000);
+            _durationMs = SettingRanges.OsdDurationMs.Clamp(value);
             UiThread.Post(() => _hideTimer.Interval = TimeSpan.FromMilliseconds(_durationMs));
         }
     }
@@ -55,17 +61,17 @@ public sealed class OsdService : IDisposable
         get => _opacityPercent;
         set
         {
-            _opacityPercent = Math.Clamp(value, 0, 100);
+            _opacityPercent = SettingRanges.OsdOpacityPercent.Clamp(value);
             UiThread.Post(() => { if (_window is not null) _window.OpacityPercent = _opacityPercent; });
         }
     }
 
     public OsdService()
     {
-        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
-        _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); _window?.HideAnimated(); };
+        _hideTimer = new UiOneShot(TimeSpan.FromMilliseconds(_durationMs), () => _window?.HideAnimated());
         _hook = new LowLevelKeyboardHook();
         _hook.KeyUp += OnGlobalKeyUp;
+        SyncLockKeys();
     }
 
     public bool Enabled
@@ -77,6 +83,7 @@ public sealed class OsdService : IDisposable
             _enabled = value;
             if (value)
             {
+                SyncLockKeys();
                 _hook.Install();
             }
             else
@@ -95,17 +102,17 @@ public sealed class OsdService : IDisposable
     {
     }
 
-    public void Show(string title, string subtitle = "", string glyph = "", bool disabled = false)
+    public void Show(string title, string subtitle = "", VectorIconKind glyph = VectorIconKind.None, bool disabled = false)
     {
         if (!_enabled) return;
         ShowCore(title, subtitle, glyph, disabled, requireEnabled: true);
     }
 
     /// <summary>Shows a temporary preview without changing whether OSD notifications are enabled.</summary>
-    public void Preview(string title, string subtitle = "", string glyph = "", bool disabled = false) =>
+    public void Preview(string title, string subtitle = "", VectorIconKind glyph = VectorIconKind.None, bool disabled = false) =>
         ShowCore(title, subtitle, glyph, disabled, requireEnabled: false);
 
-    private void ShowCore(string title, string subtitle, string glyph, bool disabled, bool requireEnabled)
+    private void ShowCore(string title, string subtitle, VectorIconKind glyph, bool disabled, bool requireEnabled)
     {
         UiThread.Post(() =>
         {
@@ -122,33 +129,65 @@ public sealed class OsdService : IDisposable
     private void OnGlobalKeyUp(int vk)
     {
         if (!_enabled) return;
-        var loc = LocalizationService.Instance;
-        switch (vk)
+        if (vk is not (LockKeyStates.CapsLockKey or LockKeyStates.NumLockKey or LockKeyStates.ScrollLockKey)) return;
+        // GetKeyState inside a low-level hook still describes the previous queue state.
+        // Lock keys toggle once per key-up, so update the tracked state from the key event.
+        var state = ToggleLockKeyState(vk);
+        // Never create, show or update WinUI windows inside the low-level hook callback;
+        // always defer the UI work to a later dispatcher turn.
+        UiThread.Enqueue(() =>
         {
-            case 0x14:
-                {
-                    bool caps = (GetKeyState(0x14) & 1) != 0;
-                    Show(loc["Osd.CapsLock"], caps ? loc["Osd.On"] : loc["Osd.Off"], "A");
-                    CapsLockPressed?.Invoke(this, EventArgs.Empty);
+            if (!_enabled) return;
+            var loc = LocalizationService.Instance;
+            switch (vk)
+            {
+                case LockKeyStates.CapsLockKey:
+                    ShowCore(loc["Osd.CapsLock"], state.Caps ? loc["Osd.On"] : loc["Osd.Off"], OsdGlyphs.CapsLock, false, requireEnabled: true);
                     break;
-                }
-            case 0x90:
-                {
-                    bool num = (GetKeyState(0x90) & 1) != 0;
-                    Show(loc["Osd.NumLock"], num ? loc["Osd.On"] : loc["Osd.Off"], "1");
+                case LockKeyStates.NumLockKey:
+                    ShowCore(loc["Osd.NumLock"], state.Num ? loc["Osd.On"] : loc["Osd.Off"], OsdGlyphs.NumLock, false, requireEnabled: true);
                     break;
-                }
-            case 0x91:
-                {
-                    bool scroll = (GetKeyState(0x91) & 1) != 0;
-                    Show(loc["Osd.ScrollLock"], scroll ? loc["Osd.On"] : loc["Osd.Off"], "S");
+                case LockKeyStates.ScrollLockKey:
+                    ShowCore(loc["Osd.ScrollLock"], state.Scroll ? loc["Osd.On"] : loc["Osd.Off"], OsdGlyphs.ScrollLock, false, requireEnabled: true);
                     break;
-                }
+            }
+            LockKeysChanged?.Invoke(this, state);
+        });
+    }
+
+    private void SyncLockKeys()
+    {
+        var state = HardwareService.GetLockKeyStates();
+        lock (_lockKeyGate)
+        {
+            _lockKeys = state;
+            _lockKeysKnown = true;
         }
     }
 
-    [DllImport("user32.dll")]
-    private static extern short GetKeyState(int nVirtKey);
+    /// <summary>Returns the event-driven lock state while the OSD keyboard hook is active.</summary>
+    public bool TryGetLockKeys(out LockKeyStates state)
+    {
+        lock (_lockKeyGate)
+        {
+            state = _lockKeys;
+            return _enabled && _lockKeysKnown;
+        }
+    }
+
+    private LockKeyStates ToggleLockKeyState(int vk)
+    {
+        lock (_lockKeyGate)
+        {
+            if (!_lockKeysKnown)
+            {
+                _lockKeys = HardwareService.GetLockKeyStates();
+                _lockKeysKnown = true;
+            }
+            _lockKeys = _lockKeys.Toggle(vk);
+            return _lockKeys;
+        }
+    }
 
     public void Dispose()
     {
@@ -245,21 +284,18 @@ public sealed class OsdWindow : Window
     private readonly Border _iconBadge;
     private readonly TextBlock _title;
     private readonly TextBlock _subtitle;
-    private readonly TextBlock _icon;
-    private readonly Path _iconPath;
-    private readonly Path _iconCharPath;
-    private readonly Path _iconSlash;
-    private readonly DispatcherTimer _fadeTimer;
+    private readonly VectorIcon _icon;
+    private readonly VectorIcon _slash;
+    private readonly UiPeriodicTimer _fadeTimer;
     private double _fadeFrom, _fadeTo, _fadeDuration, _fadeElapsed;
     private long _fadeStartTick;
     private bool _fadeIn;
     private int _animationVersion;
     private int _fadeVersion;
-    private int _opacityPercent = 50;
+    private int _opacityPercent = SettingRanges.OsdOpacityPercent.Default;
     private byte _windowAlpha;
     private volatile bool _shown;
-    private const double CardHeightDip = 60;
-    private double _cardWidthDip = 160, _cardHeightDip = CardHeightDip;
+    private double _cardWidthDip = OsdLayout.InitialWidthDip, _cardHeightDip = OsdLayout.CardHeightDip;
     private int _regionWidth, _regionHeight;
     private double _regionScale = 1.0;
     private double _lastRasterizationScale = 1.0;
@@ -270,7 +306,7 @@ public sealed class OsdWindow : Window
         get => _opacityPercent;
         set
         {
-            _opacityPercent = Math.Clamp(value, 0, 100);
+            _opacityPercent = SettingRanges.OsdOpacityPercent.Clamp(value);
             ApplyOpacity();
         }
     }
@@ -284,7 +320,7 @@ public sealed class OsdWindow : Window
             return;
         }
         byte alpha = OsdGeometry.WindowAlpha(_opacityPercent);
-        if (_fadeTimer is { IsEnabled: true }) _fadeTo = alpha;
+        if (_fadeTimer.IsRunning) _fadeTo = alpha;
         else ApplyWindowAlpha(alpha);
     }
 
@@ -303,85 +339,46 @@ public sealed class OsdWindow : Window
         catch { }
     }
 
-    private static Geometry? TryCreateGeometry(string data)
-    {
-        try { return XamlBindingHelper.ConvertValue(typeof(Geometry), data) as Geometry; }
-        catch { return null; }
-    }
-
     public OsdWindow()
     {
         Title = "Clevo Open Control OSD";
 
-        _icon = new TextBlock
+        var iconBrush = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
+        _icon = new VectorIcon
         {
-            FontFamily = ThemeResources.IconFont,
-            FontSize = 19,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-        };
-        _iconCharPath = new Path
-        {
-            Width = 14,
-            Height = 14,
-            Stretch = Stretch.Uniform,
-            Fill = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
-            Stroke = null,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-            IsHitTestVisible = false,
-        };
-        _iconPath = new Path
-        {
-            Width = 19,
-            Height = 16,
-            Stretch = Stretch.Uniform,
-            Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
-            StrokeThickness = 1.7,
-            StrokeLineJoin = PenLineJoin.Round,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Data = TryCreateGeometry(
-                "M5.5,4 H18.5 A2.5,2.5 0 0 1 21,6.5 V17.5 A2.5,2.5 0 0 1 18.5,20 H5.5 A2.5,2.5 0 0 1 3,17.5 V6.5 A2.5,2.5 0 0 1 5.5,4 Z M3,15.5 H21"),
+            Width = OsdLayout.IconSizeDip,
+            Height = OsdLayout.IconSizeDip,
+            FitInk = true,
+            Foreground = iconBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
         };
-        _iconSlash = new Path
+        _slash = new VectorIcon
         {
-            Width = 24,
-            Height = 24,
-            Stretch = Stretch.Uniform,
-            Stroke = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
-            StrokeThickness = 2.1,
-            StrokeLineJoin = PenLineJoin.Round,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Data = TryCreateGeometry("M2,2 L22,22"),
+            Kind = VectorIconKind.Slash,
+            Width = OsdLayout.DisabledSlashSizeDip,
+            Height = OsdLayout.DisabledSlashSizeDip,
+            FitInk = true,
+            Foreground = iconBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
-            IsHitTestVisible = false,
         };
         var iconHost = new Grid();
         iconHost.Children.Add(_icon);
-        iconHost.Children.Add(_iconPath);
-        iconHost.Children.Add(_iconCharPath);
-        iconHost.Children.Add(_iconSlash);
+        iconHost.Children.Add(_slash);
         _iconBadge = new Border
         {
-            Width = 34,
-            Height = 34,
-            CornerRadius = new CornerRadius(4),
+            Width = OsdLayout.IconBadgeSizeDip,
+            Height = OsdLayout.IconBadgeSizeDip,
+            CornerRadius = new CornerRadius(OsdLayout.IconBadgeCornerRadius),
             Background = new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x6C, 0xBD)),
             BorderThickness = new Thickness(0),
             Child = iconHost,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0),
+            Margin = new Thickness(0, 0, OsdLayout.IconBadgeGap, 0),
         };
 
         _title = new TextBlock
@@ -390,7 +387,7 @@ public sealed class OsdWindow : Window
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 338,
+            MaxWidth = OsdLayout.TextMaxWidthDip,
         };
         _subtitle = new TextBlock
         {
@@ -398,7 +395,7 @@ public sealed class OsdWindow : Window
             Foreground = new SolidColorBrush(Color.FromArgb(255, 0xB4, 0xBD, 0xCA)),
             Margin = new Thickness(0, 2, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 338,
+            MaxWidth = OsdLayout.TextMaxWidthDip,
         };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(_title);
@@ -414,12 +411,13 @@ public sealed class OsdWindow : Window
         var cardBackground = new SolidColorBrush(Color.FromArgb(255, 0x1A, 0x1E, 0x27));
         _card = new Border
         {
-            MinWidth = 108,
-            Height = CardHeightDip,
+            MinWidth = OsdLayout.MinWidthDip,
+            Height = OsdLayout.CardHeightDip,
             Background = cardBackground,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(14, 9, 14, 9),
+            CornerRadius = new CornerRadius(OsdLayout.CardCornerRadius),
+            Padding = new Thickness(OsdLayout.CardPaddingHorizontal, OsdLayout.CardPaddingVertical,
+                OsdLayout.CardPaddingHorizontal, OsdLayout.CardPaddingVertical),
             Child = panel,
         };
         // A WinUI Window has no per-pixel transparency. The card fills the whole window and
@@ -428,10 +426,9 @@ public sealed class OsdWindow : Window
         _root = new Grid { Background = cardBackground };
         _root.Children.Add(_card);
         Content = _root;
-        WindowHelper.Configure(this, 160, (int)CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,
+        WindowHelper.Configure(this, (int)OsdLayout.InitialWidthDip, (int)OsdLayout.CardHeightDip, resizable: false, showInTaskbar: false, showMinimize: false,
             center: false, backdrop: false, border: false, layered: true);
-        _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-        _fadeTimer.Tick += OnFadeTick;
+        _fadeTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.OsdFadeFrameMs), OnFadeTick);
         ApplyOpacity();
         ApplyNoActivateStyle();
         _root.Loaded += (_, _) =>
@@ -468,7 +465,7 @@ public sealed class OsdWindow : Window
         if (_shown) UiThread.Post(PlaceCurrent);
     }
 
-    private void OnFadeTick(object? sender, object e)
+    private void OnFadeTick()
     {
         _fadeElapsed = Environment.TickCount64 - _fadeStartTick;
         double t = Math.Clamp(_fadeElapsed / Math.Max(1, _fadeDuration), 0, 1);
@@ -504,7 +501,7 @@ public sealed class OsdWindow : Window
         _fadeTimer.Start();
     }
 
-    public void ShowContent(string title, string subtitle, string glyph, bool disabled = false)
+    public void ShowContent(string title, string subtitle, VectorIconKind glyph, bool disabled = false)
     {
         if (_opacityPercent <= 0)
         {
@@ -517,7 +514,7 @@ public sealed class OsdWindow : Window
         _subtitle.Visibility = string.IsNullOrEmpty(subtitle) ? Visibility.Collapsed : Visibility.Visible;
         ApplyIcon(glyph);
         ApplyDisabled(disabled);
-        _iconBadge.Visibility = string.IsNullOrEmpty(glyph) ? Visibility.Collapsed : Visibility.Visible;
+        _iconBadge.Visibility = glyph == VectorIconKind.None ? Visibility.Collapsed : Visibility.Visible;
 
         if (!_shown)
         {
@@ -529,13 +526,13 @@ public sealed class OsdWindow : Window
             _root.UpdateLayout();
             MeasureCard();
             PlaceCurrent();
-            FadeTo(0, OsdGeometry.WindowAlpha(_opacityPercent), 150, fadeIn: true);
+            FadeTo(0, OsdGeometry.WindowAlpha(_opacityPercent), OsdLayout.FadeInMs, fadeIn: true);
         }
         else
         {
             MeasureCard();
             PlaceCurrent();
-            if (_fadeTimer.IsEnabled) _fadeTo = OsdGeometry.WindowAlpha(_opacityPercent);
+            if (_fadeTimer.IsRunning) _fadeTo = OsdGeometry.WindowAlpha(_opacityPercent);
             else ApplyWindowAlpha(OsdGeometry.WindowAlpha(_opacityPercent));
         }
     }
@@ -554,59 +551,20 @@ public sealed class OsdWindow : Window
         _iconBadge.Background = new SolidColorBrush(disabled
             ? Color.FromArgb(255, 0x6A, 0x70, 0x7A)
             : Color.FromArgb(255, 0x0F, 0x6C, 0xBD));
-        _iconSlash.Visibility = disabled ? Visibility.Visible : Visibility.Collapsed;
+        _slash.Visibility = disabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ApplyIcon(string glyph)
+    private void ApplyIcon(VectorIconKind glyph)
     {
-        if (glyph == OsdGlyphs.Touchpad)
-        {
-            _icon.Text = string.Empty;
-            _icon.Visibility = Visibility.Collapsed;
-            _iconPath.Visibility = Visibility.Visible;
-            _iconCharPath.Visibility = Visibility.Collapsed;
-            _iconSlash.Visibility = Visibility.Collapsed;
-            return;
-        }
-        Geometry? character = TryCreateCharacterGeometry(glyph);
-        if (character is not null)
-        {
-            _icon.Text = string.Empty;
-            _icon.Visibility = Visibility.Collapsed;
-            _iconPath.Visibility = Visibility.Collapsed;
-            _iconCharPath.Data = character;
-            _iconCharPath.Visibility = Visibility.Visible;
-            return;
-        }
-        _iconPath.Visibility = Visibility.Collapsed;
-        _iconCharPath.Visibility = Visibility.Collapsed;
-        _icon.Visibility = Visibility.Visible;
-        bool iconFontGlyph = !string.IsNullOrEmpty(glyph) && glyph[0] >= 0xE000;
-        _icon.FontFamily = iconFontGlyph
-            ? ThemeResources.IconFont
-            : new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
-        _icon.FontSize = iconFontGlyph ? 17 : 19;
-        _icon.FontWeight = iconFontGlyph ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
-        _icon.Text = glyph;
-    }
-
-    private static Geometry? TryCreateCharacterGeometry(string glyph)
-    {
-        string? data = glyph switch
-        {
-            "A" => "M 13.53 14 L 10.98 14 L 9.72 10.44 L 4.22 10.44 L 3.01 14 L 0.47 14 L 5.71 0 L 8.33 0 Z M 9.11 8.54 L 7.17 2.96 C 7.11 2.78 7.05 2.48 6.98 2.08 L 6.94 2.08 C 6.88 2.45 6.82 2.74 6.75 2.96 L 4.82 8.54 Z",
-            "1" => "M 9.55 0 L 9.55 14 L 7.33 14 L 7.33 2.71 C 6.93 3 6.5 3.24 6.04 3.44 C 5.57 3.64 5.05 3.82 4.45 3.97 L 4.45 2.08 C 4.82 1.96 5.18 1.83 5.52 1.7 C 5.87 1.57 6.21 1.42 6.54 1.25 C 6.88 1.09 7.21 0.9 7.55 0.7 C 7.89 0.49 8.25 0.26 8.61 0 Z",
-            "S" => "M 2.67 13.23 L 2.67 10.92 C 2.88 11.11 3.12 11.28 3.41 11.43 C 3.7 11.58 4 11.71 4.32 11.81 C 4.64 11.92 4.96 12 5.29 12.05 C 5.61 12.11 5.9 12.14 6.17 12.14 C 7.12 12.14 7.82 11.98 8.28 11.67 C 8.75 11.35 8.98 10.9 8.98 10.3 C 8.98 9.98 8.9 9.7 8.75 9.46 C 8.59 9.22 8.38 9.01 8.1 8.81 C 7.82 8.62 7.5 8.43 7.12 8.25 C 6.75 8.07 6.35 7.88 5.92 7.69 C 5.46 7.44 5.03 7.2 4.63 6.94 C 4.24 6.69 3.89 6.41 3.6 6.11 C 3.31 5.8 3.08 5.46 2.91 5.07 C 2.74 4.69 2.66 4.24 2.66 3.72 C 2.66 3.09 2.8 2.53 3.09 2.06 C 3.38 1.59 3.75 1.21 4.22 0.9 C 4.69 0.6 5.23 0.37 5.82 0.22 C 6.42 0.07 7.03 0 7.66 0 C 9.07 0 10.11 0.16 10.76 0.48 L 10.76 2.7 C 9.99 2.15 9 1.87 7.79 1.87 C 7.46 1.87 7.12 1.9 6.79 1.96 C 6.46 2.03 6.17 2.13 5.9 2.28 C 5.64 2.42 5.43 2.61 5.27 2.83 C 5.1 3.06 5.02 3.33 5.02 3.66 C 5.02 3.96 5.08 4.22 5.21 4.44 C 5.34 4.66 5.52 4.86 5.76 5.04 C 6 5.23 6.3 5.41 6.65 5.58 C 7 5.75 7.4 5.94 7.86 6.14 C 8.34 6.39 8.78 6.64 9.2 6.91 C 9.62 7.19 9.99 7.48 10.31 7.81 C 10.62 8.14 10.88 8.5 11.06 8.9 C 11.25 9.3 11.34 9.76 11.34 10.27 C 11.34 10.96 11.2 11.53 10.93 12.01 C 10.65 12.48 10.27 12.86 9.81 13.16 C 9.34 13.46 8.8 13.67 8.19 13.8 C 7.57 13.93 6.93 14 6.25 14 C 6.02 14 5.74 13.98 5.41 13.95 C 5.08 13.91 4.74 13.86 4.4 13.8 C 4.05 13.73 3.72 13.65 3.41 13.56 C 3.11 13.46 2.86 13.35 2.67 13.23 Z",
-            _ => null,
-        };
-        return data is null ? null : TryCreateGeometry(data);
+        _icon.Kind = glyph;
+        _icon.Visibility = glyph == VectorIconKind.None ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void HideAnimated()
     {
         if (!_shown) return;
         _animationVersion++;
-        FadeTo(_windowAlpha, 0, 150, fadeIn: false);
+        FadeTo(_windowAlpha, 0, OsdLayout.FadeOutMs, fadeIn: false);
     }
 
     public void HideImmediate()
@@ -647,9 +605,9 @@ public sealed class OsdWindow : Window
             ApplyNoActivateStyle();
             ApplyWindowAlpha(0);
             WindowHelper.ApplyBorderlessChrome(this);
-            // Show the AppWindow once so the XAML island is presented, then keep this
-            // tool window out of activation and above normal windows.
-            AppWindow.Show();
+            // AppWindow.Show() activates the window and would push the main window into the
+            // background. The overload keeps the XAML island presentation without activation.
+            AppWindow.Show(false);
             WindowHelper.ApplyBorderlessChrome(this);
             ShowWindow(hwnd, SwShowNoActivate);
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
@@ -729,28 +687,28 @@ public sealed class OsdWindow : Window
         // shape path on every OS version.
         try
         {
-            int radius = Math.Max(1, (int)Math.Round(8 * scale));
+            int radius = Math.Max(1, (int)Math.Round(OsdLayout.CardCornerRadius * scale));
             IntPtr rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
             if (rgn != IntPtr.Zero && SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn);
         }
         catch { }
     }
 
-    private const int GwlExStyle = -20;
-    private const int WsExNoActivate = 0x08000000;
-    private const int WsExToolWindow = 0x00000080;
-    private const int WsExTransparent = 0x00000020;
-    private const int WsExLayered = 0x00080000;
-    private const uint LwaAlpha = 0x00000002;
-    private const uint MonitorDefaultToNearest = 2;
-    private const uint MonitorDefaultToPrimary = 1;
-    private const int MdtEffectiveDpi = 0;
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoMove = 0x0002;
-    private const uint SwpNoZOrder = 0x0004;
-    private const uint SwpNoActivate = 0x0010;
-    private const uint SwpFramechanged = 0x0020;
-    private const int SwShowNoActivate = 4;
+    private const int GwlExStyle = WindowsNative.GwlExStyle;
+    private const int WsExNoActivate = WindowsNative.WsExNoActivate;
+    private const int WsExToolWindow = WindowsNative.WsExToolWindow;
+    private const int WsExTransparent = WindowsNative.WsExTransparent;
+    private const int WsExLayered = WindowsNative.WsExLayered;
+    private const uint LwaAlpha = WindowsNative.LwaAlpha;
+    private const uint MonitorDefaultToNearest = WindowsNative.MonitorDefaultToNearest;
+    private const uint MonitorDefaultToPrimary = WindowsNative.MonitorDefaultToPrimary;
+    private const int MdtEffectiveDpi = WindowsNative.MdtEffectiveDpi;
+    private const uint SwpNoSize = WindowsNative.SwpNoSize;
+    private const uint SwpNoMove = WindowsNative.SwpNoMove;
+    private const uint SwpNoZOrder = WindowsNative.SwpNoZOrder;
+    private const uint SwpNoActivate = WindowsNative.SwpNoActivate;
+    private const uint SwpFramechanged = WindowsNative.SwpFramechanged;
+    private const int SwShowNoActivate = WindowsNative.SwShowNoActivate;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X, Y; }

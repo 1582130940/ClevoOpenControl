@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using ClevoOpenControl.Models;
+using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Controls;
 
@@ -12,16 +15,13 @@ namespace ClevoOpenControl.Controls;
 /// </summary>
 internal sealed class PreviewAnimation
 {
-    private const int FrameIntervalMs = 33;
-    private const int IdlePollIntervalMs = 500;
-
     private readonly FrameworkElement _owner;
     private readonly Func<bool> _isAnimated;
     private readonly Func<bool> _isAsleep;
     private readonly Func<double> _rate;
     private readonly Action<double> _render;
-    private readonly DispatcherTimer _frameTimer;
-    private readonly DispatcherTimer _pollTimer;
+    private readonly UiPeriodicTimer _frameTimer;
+    private readonly UiPeriodicTimer _pollTimer;
     private Window? _window;
     private bool _windowActive = true;
     private bool _motionEnabled = true;
@@ -30,7 +30,13 @@ internal sealed class PreviewAnimation
     private long _lastTick;
 
     internal double Phase => _phase;
-    internal bool IsRunning => _frameTimer.IsEnabled;
+    internal bool IsRunning => _frameTimer.IsRunning;
+
+    /// <summary>Shared factory for keyboard/light-bar previews: same sleep predicate and speed curve.</summary>
+    internal static PreviewAnimation ForLighting(FrameworkElement owner, Func<bool> isAnimated,
+        Func<int> speed, Action<double> render) =>
+        new(owner, isAnimated, () => AppServices.Hardware.IsLightingAsleep,
+            () => MotionTokens.PreviewSpeedBase + MotionTokens.PreviewSpeedPerStep * speed(), render);
 
     internal PreviewAnimation(FrameworkElement owner, Func<bool> isAnimated, Func<bool> isAsleep,
         Func<double> rate, Action<double> render)
@@ -40,10 +46,8 @@ internal sealed class PreviewAnimation
         _isAsleep = isAsleep;
         _rate = rate;
         _render = render;
-        _frameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FrameIntervalMs) };
-        _frameTimer.Tick += (_, _) => OnFrameTick();
-        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IdlePollIntervalMs) };
-        _pollTimer.Tick += (_, _) => Refresh();
+        _frameTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.PreviewFrameMs), OnFrameTick);
+        _pollTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.PreviewIdlePollMs), Refresh);
         owner.Loaded += OnLoaded;
         owner.Unloaded += OnUnloaded;
         owner.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => Refresh());
@@ -59,7 +63,7 @@ internal sealed class PreviewAnimation
             return;
         }
         AttachWindow();
-        _motionEnabled = ThemeResources.AnimationsEnabled;
+        _motionEnabled = Motion.Enabled;
         if (!IsEffectivelyVisible())
         {
             StopFrame();
@@ -106,7 +110,7 @@ internal sealed class PreviewAnimation
 
     private void StartFrame()
     {
-        if (_frameTimer.IsEnabled) return;
+        if (_frameTimer.IsRunning) return;
         _lastTick = Stopwatch.GetTimestamp();
         _frameTimer.Start();
     }
@@ -117,10 +121,10 @@ internal sealed class PreviewAnimation
     {
         // Re-check sleep, window and system motion settings a few times per second instead of
         // querying WinRT and idle state on every rendered frame.
-        if (++_ticks % 15 == 0)
+        if (++_ticks % MotionTokens.PreviewStateCheckFrames == 0)
         {
             if (_window is null) AttachWindow();
-            _motionEnabled = ThemeResources.AnimationsEnabled;
+            _motionEnabled = Motion.Enabled;
             if (!IsAnimatedNow() || !IsWindowActive() || SafeAsleep() || !IsEffectivelyVisible())
             {
                 Refresh();

@@ -37,7 +37,7 @@ public sealed partial class HardwareService
             mode = PowerMode.Quiet;
             return true;
         }
-        if (!DchuProtocol.TryReadApp(1, 1, 1, out var data) || data[0] > 3) return false;
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.PowerMode, 1, 1, out var data) || data[0] > 3) return false;
         mode = PowerModeExtensions.FromHardware(data[0]);
         return true;
     }
@@ -82,16 +82,16 @@ public sealed partial class HardwareService
             // into cmd121/sub25 for both Performance and Entertainment modes. Only forward
             // each bit when the probe confirmed that this firmware declares the feature.
             if (Capabilities.HasDtt &&
-                DchuProtocol.TryReadAppLinear(288, 1, out var x288) && x288[0] == 1) payload |= 0x80;
+                DchuProtocol.TryReadAppLinear(DchuConstants.Fan.DttLinear, 1, out var x288) && x288[0] == 1) payload |= 0x80;
             if (Capabilities.HasTurboFanSwitch &&
-                DchuProtocol.TryReadAppLinear(1032, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
+                DchuProtocol.TryReadAppLinear(DchuConstants.Fan.TurboLinear, 1, out var x1032) && x1032[0] == 1) payload |= 0x40;
         }
         _softwareSession = null;
         _fanHandback = null;
         bool accepted = ChangePowerMode(value,
             offset => DchuProtocol.TryReadApp(1, offset, 1, out var bytes) ? bytes[0] : null,
             (offset, data) => DchuProtocol.WriteAppByte(1, offset, data),
-            () => DchuProtocol.SetSubCommand(121, 25, payload));
+            () => DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.FanStatus, payload));
         Volatile.Write(ref _acceptedPowerMode, accepted ? (int)mode : -1);
         if (accepted) ApplyPcieAspmCore(_settings.Current.PcieAspm, mode);
         return accepted;
@@ -253,7 +253,8 @@ public sealed partial class HardwareService
     private bool SoftwareSessionMatches(SoftwareFanSession session) =>
         !FanAutoRestorePending && (!_manualFanOverride || _manualFanOverrideFromCustom) &&
         TryGetPowerMode(out var power) && power == session.Power &&
-        DchuProtocol.TryGetBuffer(13, out var info) && DchuProtocol.TryReadApp(4, 5, 1, out var mode) &&
+        DchuProtocol.TryGetBuffer(DchuConstants.Packages.FanInfo, out var info) &&
+        DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.ModeOffset, 1, out var mode) &&
         DchuProtocol.TryReadAppLinear(FanSlotAddress(power), 1, out var slot) &&
         session.Matches(power, FanLayout, _fanControlGeneration, info, mode[0], slot[0]);
 
@@ -344,7 +345,7 @@ public sealed partial class HardwareService
             mode = FanMode.Custom;
             return true;
         }
-        if (!DchuProtocol.TryReadApp(4, 5, 1, out var data) || !Enum.IsDefined((FanMode)data[0])) return false;
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.ModeOffset, 1, out var data) || !Enum.IsDefined((FanMode)data[0])) return false;
         mode = (FanMode)data[0];
         if (receipt is not null)
         {
@@ -434,7 +435,7 @@ public sealed partial class HardwareService
             return observed;
         }
         var result = FanModeConfirmation.Request(mode,
-            () => DchuProtocol.SetSubCommand(121, 1, (uint)mode), Read,
+            () => DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.FanMode, (uint)mode), Read,
             () => DchuProtocol.TryPrimeRead(), Thread.Sleep, out var live);
         zeroReports = zeros;
         if (result != FanModeResult.Applied)
@@ -491,7 +492,7 @@ public sealed partial class HardwareService
 
     private DutyReport VerifyDuties(int mask, int[] duties, Func<bool>? repeatMax)
     {
-        FanStatus? Read() => TryGetFanStatus(out var status, allowWmi: false) ? status : null;
+        FanStatus? Read() => TryGetFanStatus(out var status, allowWmi: false, fresh: true) ? status : null;
         var report = FanDutyFeedback.Verify(mask, duties, Read, Thread.Sleep, repeatMax, out var last);
         string actual = last is null ? "unavailable" : string.Join(",", FanLayout.Slots(mask)
             .Select(i => $"{i + 1}:{last.GetDuty(i)}%/{last.GetRpm(i)}rpm"));
@@ -571,12 +572,13 @@ public sealed partial class HardwareService
         for (int slot = 0; slot < 4; slot++)
         {
             if ((mask & (1 << slot)) == 0) continue;
-            int percent = Math.Clamp(duties[Math.Min(k++, duties.Count - 1)], FanCurve.MinDutyPercent, 100);
+            // manual_duty_packet applies the 20..100 percent floor and ceiling.
+            int percent = duties[Math.Min(k++, duties.Count - 1)];
             var packet = FanRulesNative.ManualDutyPacket(slot, percent);
             _manualFanMask |= mask;
             _manualFanOverride = true;
             _manualFanOverrideFromCustom = fromCustomScheduler;
-            if (DchuProtocol.TrySetData(4, packet, 256)) continue;
+            if (DchuProtocol.TrySetData(DchuConstants.Pages.Fan, packet, DchuConstants.PacketSize)) continue;
             // A rejected transport may already have applied a packet. Never leave a partial set.
             bool restored = RestoreFirmwareFanAutoCore(invalidateScheduler: false);
             AppEnvironment.Log($"Fan duty write failed at slot {slot + 1}; partial override released={restored}");
@@ -621,7 +623,7 @@ public sealed partial class HardwareService
             return sent;
         }
         int mask = _manualFanMask | FanLayout.ManualMask;
-        return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload, payload.Length), Thread.Sleep);
+        return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(DchuConstants.Commands.ManualFanDuty, payload, payload.Length), Thread.Sleep);
     }
 
     // Called under the hardware write gate. A later mode command cannot confirm a C1 release.
@@ -663,7 +665,6 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     // One-shot fan dust-cleaning routine (DCHU 121/41, WMI 96 bit 7)
     // ---------------------------------------------------------------------
-    private const int AntiDustDurationMs = 60_000;
     private volatile bool _antiDustActive;
     private long _antiDustUntilMs;
     private FanMode? _antiDustPreviousMode;
@@ -692,10 +693,10 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode)
         {
-            _antiDustUntilMs = Environment.TickCount64 + AntiDustDurationMs;
+            _antiDustUntilMs = Environment.TickCount64 + TelemetryCadence.AntiDustDurationMs;
             _antiDustActive = true;
             _antiDustTimer?.Dispose();
-            _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, AntiDustDurationMs, Timeout.Infinite);
+            _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, TelemetryCadence.AntiDustDurationMs, Timeout.Infinite);
             return true;
         }
         if (!Capabilities.HasAntiDustFan || !Capabilities.HasDchu) return false;
@@ -709,16 +710,16 @@ public sealed partial class HardwareService
                 return false;
             }
         }
-        if (!DchuProtocol.SetSubCommand(121, 41, 1))
+        if (!DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.AntiDust, 1))
         {
             AppEnvironment.Log("Fan anti-dust: firmware rejected 121/41 start");
             return false;
         }
         _antiDustPreviousMode = previous;
-        _antiDustUntilMs = Environment.TickCount64 + AntiDustDurationMs;
+        _antiDustUntilMs = Environment.TickCount64 + TelemetryCadence.AntiDustDurationMs;
         _antiDustActive = true;
         _antiDustTimer?.Dispose();
-        _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, AntiDustDurationMs, Timeout.Infinite);
+        _antiDustTimer = new Timer(_ => OnAntiDustTimer(), null, TelemetryCadence.AntiDustDurationMs, Timeout.Infinite);
         AppEnvironment.Log($"Fan anti-dust started; previous fan mode={previous?.ToString() ?? "unknown"}");
         return true;
     }
@@ -728,7 +729,7 @@ public sealed partial class HardwareService
     private bool StopAntiDustCore(bool restoreMode, bool forceClear)
     {
         if (!_antiDustActive) return false;
-        bool sent = AppEnvironment.IsSafeMode || DchuProtocol.SetSubCommand(121, 41, 0);
+        bool sent = AppEnvironment.IsSafeMode || DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.AntiDust, 0);
         if (!sent)
         {
             AppEnvironment.Log("Fan anti-dust: firmware rejected 121/41 stop");
@@ -782,7 +783,7 @@ public sealed partial class HardwareService
         percent = 0;
         if (AppEnvironment.IsSafeMode) { percent = 0; return true; }
         if (!Capabilities.HasFanOffsetControl) return false;
-        if (!DchuProtocol.TryReadApp(4, 7, 1, out var data) || data[0] > 100) return false;
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.OffsetOffset, 1, out var data) || !SettingRanges.FanOffsetPercent.Contains(data[0])) return false;
         percent = data[0];
         return true;
     }
@@ -795,26 +796,26 @@ public sealed partial class HardwareService
 
     private bool SetFanOffsetCore(int percent, PowerMode expectedPower)
     {
-        percent = Math.Clamp(percent, 0, 100);
+        percent = SettingRanges.FanOffsetPercent.Clamp(percent);
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasFanOffsetControl || FanAutoRestorePending || !TryGetPowerMode(out var mode) ||
             mode != expectedPower || !TryReadLiveFanMode(out var fan) || fan != FanMode.Custom) return false;
         uint raw = (uint)FanRulesNative.PercentToRaw(percent);
-        if (!DchuProtocol.SetSubCommand(121, 14, raw))
+        if (!DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.FanOffset, raw))
         {
             AppEnvironment.Log($"Fan offset {percent}% rejected by EC");
             return false;
         }
-        bool ok = DchuProtocol.WriteAppByte(4, 7, (byte)percent);
+        bool ok = DchuProtocol.WriteAppByte(DchuConstants.Pages.Fan, DchuConstants.Fan.OffsetOffset, (byte)percent);
         int slot = FanRulesNative.SlotIndex((int)mode);
-        if (ok) ok = DchuProtocol.WriteAppLinearByte(1098 + slot, (byte)percent);
+        if (ok) ok = DchuProtocol.WriteAppLinearByte(DchuConstants.Fan.OffsetSlotBase + slot, (byte)percent);
         return ok && TryReadFanOffset(out var verify) && verify == percent;
     }
 
     private bool TurboFanEnabled()
     {
         if (AppEnvironment.IsSafeMode) return _mockTurbo;
-        return DchuProtocol.TryReadApp(4, 8, 1, out var turbo) && turbo[0] != 0;
+        return DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out var turbo) && turbo[0] != 0;
     }
 
     public bool TryReadTurboFan(out bool enabled)
@@ -822,7 +823,7 @@ public sealed partial class HardwareService
         enabled = false;
         if (AppEnvironment.IsSafeMode) { enabled = _mockTurbo; return true; }
         if (!Capabilities.HasTurboFanSwitch) return false;
-        if (!DchuProtocol.TryReadApp(4, 8, 1, out var data)) return false;
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out var data)) return false;
         enabled = data[0] != 0;
         return true;
     }
@@ -850,7 +851,7 @@ public sealed partial class HardwareService
                 return false;
             }
         }
-        bool hadOld = DchuProtocol.TryReadApp(4, 8, 1, out var old);
+        bool hadOld = DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out var old);
         if (!DchuProtocol.WriteAppByte(4, 8, enabled ? (byte)1 : (byte)0))
         {
             AppEnvironment.Log("Turbo Fan save failed");
@@ -869,7 +870,7 @@ public sealed partial class HardwareService
         enabled = false;
         if (AppEnvironment.IsSafeMode) { enabled = _mockNoiseless; return true; }
         if (!Capabilities.HasNoiselessMode) return false;
-        if (!DchuProtocol.TryReadApp(4, 9, 1, out var data)) return false;
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.NoiselessOffset, 1, out var data)) return false;
         enabled = data[0] != 0;
         return true;
     }
@@ -898,7 +899,7 @@ public sealed partial class HardwareService
         var request = new byte[256];
         request[0] = 55;
         request[1] = enabled ? (byte)8 : (byte)0;
-        if (!DchuProtocol.TryPackage(55, request, out _))
+        if (!DchuProtocol.TryPackage(DchuConstants.Packages.NoiselessRequest, request, out _))
         {
             AppEnvironment.Log("Noiseless mode: package 55 rejected");
             return false;
@@ -908,12 +909,12 @@ public sealed partial class HardwareService
             AppEnvironment.Log("Noiseless mode: AppSettings write failed");
             return false;
         }
-        if (!DchuProtocol.WriteAppLinearByte(1029, 0)) // fan mode = Auto
+        if (!DchuProtocol.WriteAppLinearByte(DchuConstants.Fan.ModeLinear, 0)) // fan mode = Auto
         {
             AppEnvironment.Log("Noiseless mode: fan mode reset failed");
             return false;
         }
-        DchuProtocol.TryPackage(54, null, out _);
+        DchuProtocol.TryPackage(DchuConstants.Packages.NoiselessRestore, null, out _);
         return TryReadNoiselessMode(out var verify) && verify == enabled;
     }
 
@@ -935,8 +936,19 @@ public sealed partial class HardwareService
         return status;
     }
 
-    /// <summary>Distinguish transport/decode failures from a successful sample of stopped fans.</summary>
-    public bool TryGetFanStatus(out FanStatus status, bool allowWmi = true)
+    private readonly object _fanStatusGate = new();
+    private FanStatus? _fanStatusCached;
+    private bool _fanStatusCachedResult;
+    private bool _fanStatusCacheAllowWmi;
+    private int _fanStatusCacheGeneration = -1;
+    private long _fanStatusValidUntilMs;
+
+    /// <summary>
+    /// Distinguish transport/decode failures from a successful sample of stopped fans.
+    /// Repeated readers within <see cref="TelemetryCadence.FanSampleMs"/> share one EC/WMI
+    /// read; control and duty verification pass <paramref name="fresh"/> to bypass the cache.
+    /// </summary>
+    public bool TryGetFanStatus(out FanStatus status, bool allowWmi = true, bool fresh = false)
     {
         if (AppEnvironment.IsSafeMode)
         {
@@ -956,7 +968,41 @@ public sealed partial class HardwareService
             };
             return true;
         }
-        int generation = FanControlGeneration;
+        long now = Environment.TickCount64;
+        lock (_fanStatusGate)
+        {
+            int generation = FanControlGeneration;
+            bool usable = !fresh && _fanStatusCachedResult && now < _fanStatusValidUntilMs &&
+                          _fanStatusCacheGeneration == generation &&
+                          (!allowWmi || _fanStatusCacheAllowWmi || _fanStatusCached is not null);
+            if (usable && _fanStatusCached is { } cached)
+            {
+                status = cached.Clone();
+                return true;
+            }
+            if (usable)
+            {
+                status = new FanStatus();
+                return false;
+            }
+            FanStatus? sample = ReadFanStatusCore(generation, allowWmi);
+            _fanStatusCached = sample;
+            _fanStatusCachedResult = true;
+            _fanStatusCacheAllowWmi = allowWmi;
+            _fanStatusCacheGeneration = generation;
+            _fanStatusValidUntilMs = now + (sample is null ? TelemetryCadence.FanFailureMs : TelemetryCadence.FanSampleMs);
+            if (sample is null)
+            {
+                status = new FanStatus();
+                return false;
+            }
+            status = sample.Clone();
+            return true;
+        }
+    }
+
+    private FanStatus? ReadFanStatusCore(int generation, bool allowWmi)
+    {
         int reportedMask = FanLayout.ManualMask;
         bool hasRpm = true;
         bool fromDchu = DchuProtocol.TryGetBuffer(12, out var b);
@@ -974,17 +1020,12 @@ public sealed partial class HardwareService
             }
             else
             {
-                status = new FanStatus();
-                return false;
+                return null;
             }
         }
-        if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t))
-        {
-            status = new FanStatus();
-            return false;
-        }
+        if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t)) return null;
         static double? Temp(int value) => value < 0 ? null : value;
-        status = new FanStatus
+        return new FanStatus
         {
             Generation = generation,
             FromDchu = fromDchu,
@@ -1003,8 +1044,14 @@ public sealed partial class HardwareService
             Gpu2TemperatureC = Temp(t.Gpu2TempC),
             SysTemperatureC = Temp(t.SysTempC),
         };
-        return true;
     }
+
+    private readonly object _pchTempGate = new();
+    private bool _pchTempCachedResult;
+    private bool _pchTempCachedAvailable;
+    private double _pchTempCached;
+    private string _pchSourceCached = string.Empty;
+    private long _pchTempValidUntilMs;
 
     /// <summary>Returns PCH temperature from PawnIO (thermal PCI/PMT); never substitutes the EC SYS sensor.</summary>
     public bool TryReadPchTemperature(out double temperatureC, out string source)
@@ -1015,13 +1062,31 @@ public sealed partial class HardwareService
             source = "Safe mode";
             return true;
         }
-        if (CpuIdentity.IsIntel && Pch.TryRead(out temperatureC, out source))
-            return true;
-        if (CpuIdentity.IsIntel && PmtPch.TryRead(out temperatureC, out source))
-            return true;
         temperatureC = 0;
         source = string.Empty;
-        return false;
+        long now = Environment.TickCount64;
+        lock (_pchTempGate)
+        {
+            if (_pchTempCachedResult && now < _pchTempValidUntilMs)
+            {
+                temperatureC = _pchTempCached;
+                source = _pchSourceCached;
+                return _pchTempCachedAvailable;
+            }
+            bool ok = CpuIdentity.IsIntel && Pch.TryRead(out temperatureC, out source);
+            if (!ok && CpuIdentity.IsIntel) ok = PmtPch.TryRead(out temperatureC, out source);
+            if (!ok)
+            {
+                temperatureC = 0;
+                source = string.Empty;
+            }
+            _pchTempCachedResult = true;
+            _pchTempCachedAvailable = ok;
+            _pchTempCached = temperatureC;
+            _pchSourceCached = source;
+            _pchTempValidUntilMs = now + TelemetryCadence.PchMs;
+            return ok;
+        }
     }
 
     /// <summary>
@@ -1040,7 +1105,8 @@ public sealed partial class HardwareService
         if (!CpuIdentity.IsIntel) return false;
         lock (_memoryTempGate)
         {
-            if ((DateTime.UtcNow - _memoryTempCheckedUtc).TotalSeconds < 10)
+            long now = Environment.TickCount64;
+            if (_memoryTempCheckedMs != 0 && now - _memoryTempCheckedMs < TelemetryCadence.MemorySpdMs)
             {
                 if (_memoryTempListCached is { Count: > 0 })
                 {
@@ -1049,7 +1115,7 @@ public sealed partial class HardwareService
                 }
                 return false;
             }
-            _memoryTempCheckedUtc = DateTime.UtcNow;
+            _memoryTempCheckedMs = now;
             if (MemoryTemp.TryReadAll(out var found) && found.Count > 0)
             {
                 _memoryTempListCached = found;
@@ -1091,21 +1157,47 @@ public sealed partial class HardwareService
         return DchuProtocol.TryReadFnLock(out supported, out locked);
     }
 
+    private readonly object _cpuTempGate = new();
+    private bool _cpuTempCachedResult;
+    private bool _cpuTempCachedAvailable;
+    private double _cpuTempCached;
+    private long _cpuTempValidUntilMs;
+
     /// <summary>
-    /// Reads CPU temperature through PawnIO IntelMSR on Intel CPUs, then the OS thermal zone,
-    /// then the EC telemetry package so AMD/other platforms keep a temperature when available.
+    /// Reads CPU temperature through PawnIO IntelMSR/AMDFamily17, then the EC telemetry
+    /// package (shared fan sample), then the ACPI thermal zone. Same-tick callers share the
+    /// cached reading for <see cref="TelemetryCadence.CpuFastMs"/>.
     /// </summary>
     public bool TryReadCpuTemperature(out double temperatureC)
     {
-        temperatureC = 0;
         if (AppEnvironment.IsSafeMode) { temperatureC = 54; return true; }
+        long now = Environment.TickCount64;
+        lock (_cpuTempGate)
+        {
+            if (_cpuTempCachedResult && now < _cpuTempValidUntilMs)
+            {
+                temperatureC = _cpuTempCached;
+                return _cpuTempCachedAvailable;
+            }
+            bool ok = ReadCpuTemperatureCore(out temperatureC);
+            _cpuTempCachedResult = true;
+            _cpuTempCachedAvailable = ok;
+            _cpuTempCached = temperatureC;
+            _cpuTempValidUntilMs = now + (ok ? TelemetryCadence.CpuFastMs : TelemetryCadence.FanFailureMs);
+            return ok;
+        }
+    }
+
+    private bool ReadCpuTemperatureCore(out double temperatureC)
+    {
+        temperatureC = 0;
         if (CpuIdentity.IsIntel && Msr.TryReadCpuTemperature(out temperatureC)) return true;
         if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuTemperature(out temperatureC)) return true;
-        // The EC telemetry package is cheap; the ACPI thermal-zone WMI query is a last resort.
-        byte[]? telemetry = DchuProtocol.TryGetBuffer(12, out var dchuTelemetry) ? dchuTelemetry
-            : Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyBuffer(12, out var legacyTelemetry)
-                ? legacyTelemetry : null;
-        if (telemetry is { Length: > 18 } && PlausibleTemp(telemetry[18]) is { } ec)
+        // Reuse the shared fan telemetry sample (EC package 12 or legacy equivalents) before
+        // falling back to the slower ACPI thermal-zone WMI query.
+        if ((Capabilities.HasFanControl || Capabilities.HasDchu || Capabilities.HasLegacyClevoWmi ||
+             Capabilities.HasLegacyClevoEc) &&
+            TryGetFanStatus(out var fan) && fan.CpuTemperatureC is { } ec)
         {
             temperatureC = ec;
             return true;
@@ -1124,6 +1216,11 @@ public sealed partial class HardwareService
         return false;
     }
 
+    private readonly object _cpuCoreTempGate = new();
+    private double[]? _cpuCoreTempCached;
+    private bool _cpuCoreTempCachedResult;
+    private long _cpuCoreTempValidUntilMs;
+
     /// <summary>Reads per-physical-core CPU temperatures from Intel thermal MSRs; NaN marks N/A cores.</summary>
     public bool TryReadCpuCoreTemperatures(out double[] temperatures)
     {
@@ -1133,9 +1230,27 @@ public sealed partial class HardwareService
             temperatures = [52, 54, 53, 55, 51, 56, 58, 54];
             return true;
         }
-        if (!CpuIdentity.IsIntel) return false;
-        return Msr.TryReadCpuCoreTemperatures(out temperatures);
+        long now = Environment.TickCount64;
+        lock (_cpuCoreTempGate)
+        {
+            if (_cpuCoreTempCachedResult && now < _cpuCoreTempValidUntilMs)
+            {
+                temperatures = _cpuCoreTempCached is { } cached ? (double[])cached.Clone() : [];
+                return _cpuCoreTempCached is not null;
+            }
+            bool ok = CpuIdentity.IsIntel && Msr.TryReadCpuCoreTemperatures(out temperatures);
+            _cpuCoreTempCachedResult = true;
+            _cpuCoreTempCached = ok ? (double[])temperatures.Clone() : null;
+            _cpuCoreTempValidUntilMs = now + (ok ? TelemetryCadence.CpuFastMs : TelemetryCadence.FanFailureMs);
+            return ok;
+        }
     }
+
+    private readonly object _cpuVoltageGate = new();
+    private bool _cpuVoltageCachedResult;
+    private bool _cpuVoltageCachedAvailable;
+    private double _cpuVoltageCached;
+    private long _cpuVoltageValidUntilMs;
 
     /// <summary>
     /// Reads CPU core voltage: Intel IA32_PERF_STATUS through IntelMSR, or AMD SVI2 TFN through
@@ -1143,12 +1258,33 @@ public sealed partial class HardwareService
     /// </summary>
     public bool TryReadCpuVoltage(out double volts)
     {
-        volts = 0;
         if (AppEnvironment.IsSafeMode) { volts = 1.235; return true; }
-        if (CpuIdentity.IsIntel) return Msr.TryReadCpuVoltage(out volts);
-        if (CpuIdentity.IsAmd) return AmdCpu.TryReadCpuVoltage(out volts);
-        return false;
+        long now = Environment.TickCount64;
+        lock (_cpuVoltageGate)
+        {
+            if (_cpuVoltageCachedResult && now < _cpuVoltageValidUntilMs)
+            {
+                volts = _cpuVoltageCached;
+                return _cpuVoltageCachedAvailable;
+            }
+            bool ok = false;
+            volts = 0;
+            if (CpuIdentity.IsIntel) ok = Msr.TryReadCpuVoltage(out volts);
+            else if (CpuIdentity.IsAmd) ok = AmdCpu.TryReadCpuVoltage(out volts);
+            if (!ok) volts = 0;
+            _cpuVoltageCachedResult = true;
+            _cpuVoltageCachedAvailable = ok;
+            _cpuVoltageCached = volts;
+            _cpuVoltageValidUntilMs = now + (ok ? TelemetryCadence.CpuFastMs : TelemetryCadence.FanFailureMs);
+            return ok;
+        }
     }
+
+    private readonly object _cpuPowerGate = new();
+    private CpuRapPowerSample _cpuPowerCached;
+    private bool _cpuPowerCachedResult;
+    private bool _cpuPowerCachedAvailable;
+    private long _cpuPowerValidUntilMs;
 
     /// <summary>
     /// Reads CPU package power: Intel RAPL through IntelMSR, or the AMD package energy status
@@ -1158,12 +1294,15 @@ public sealed partial class HardwareService
     {
         watts = 0;
         if (AppEnvironment.IsSafeMode) { watts = 42; return true; }
-        if (CpuIdentity.IsIntel) return Msr.TryReadPackagePower(out watts);
-        if (CpuIdentity.IsAmd) return AmdCpu.TryReadCpuPower(out watts);
-        return false;
+        if (!TryReadCpuPowerDomains(out var sample) || sample.PackageW is not double package) return false;
+        watts = package;
+        return true;
     }
 
-    /// <summary>Reads the CPU package power and any available RAPL domain channels in one sample.</summary>
+    /// <summary>
+    /// Reads the CPU package power and any available RAPL domain channels in one sample.
+    /// Telemetry and tray callers in the same tick share one RAPL read.
+    /// </summary>
     public bool TryReadCpuPowerDomains(out CpuRapPowerSample sample)
     {
         sample = default;
@@ -1172,13 +1311,27 @@ public sealed partial class HardwareService
             sample = new CpuRapPowerSample(42, 32.4, 4.8, 2.4);
             return true;
         }
-        if (CpuIdentity.IsIntel) return Msr.TryReadPowerDomains(out sample);
-        if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuPower(out var watts))
+        long now = Environment.TickCount64;
+        lock (_cpuPowerGate)
         {
-            sample = new CpuRapPowerSample(watts, null, null, null);
-            return true;
+            if (_cpuPowerCachedResult && now < _cpuPowerValidUntilMs)
+            {
+                sample = _cpuPowerCached;
+                return _cpuPowerCachedAvailable;
+            }
+            bool ok = false;
+            if (CpuIdentity.IsIntel) ok = Msr.TryReadPowerDomains(out sample);
+            else if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuPower(out var watts))
+            {
+                sample = new CpuRapPowerSample(watts, null, null, null);
+                ok = true;
+            }
+            _cpuPowerCachedResult = true;
+            _cpuPowerCachedAvailable = ok;
+            _cpuPowerCached = sample;
+            _cpuPowerValidUntilMs = now + (ok ? TelemetryCadence.CpuFastMs : TelemetryCadence.FanFailureMs);
+            return ok;
         }
-        return false;
     }
 
     /// <summary>Reads only confirmed curve slots. An unconfirmed protocol never triggers table I/O.</summary>
@@ -1205,7 +1358,7 @@ public sealed partial class HardwareService
                 for (int first = 0; first < 4; first += 2)
                 {
                     int mask = layout.FirmwareMask & (3 << first);
-                    if (mask == 0 || !DchuProtocol.TryPackage(40 + first, null, out var pair)) continue;
+                    if (mask == 0 || !DchuProtocol.TryPackage(DchuConstants.Packages.FanTableReadBase + first, null, out var pair)) continue;
                     foreach (int slot in FanLayout.Slots(mask))
                     {
                         int offset = (slot - first) * 128;
@@ -1263,7 +1416,7 @@ public sealed partial class HardwareService
     // 128. Preserve the entire sibling block, including a confirmed all-zero absent channel.
     private static bool TryReadFanPair(int first, out byte[] payload)
     {
-        if (!DchuProtocol.TryPackage(40 + first, null, out payload)) return false;
+        if (!DchuProtocol.TryPackage(DchuConstants.Packages.FanTableReadBase + first, null, out payload)) return false;
         Array.Copy(payload, 0, payload, 16, FanTableNative.TableSize);
         Array.Clear(payload, 0, 16);
         Array.Clear(payload, 240, 16);
@@ -1300,13 +1453,13 @@ public sealed partial class HardwareService
         foreach (var pair in pairs)
         {
             attempted++;
-            if (DchuProtocol.TryPackage(41 + pair.First, pair.After, out _) && Matches(pair.First, pair.After)) continue;
+            if (DchuProtocol.TryPackage(DchuConstants.Packages.FanTableWriteBase + pair.First, pair.After, out _) && Matches(pair.First, pair.After)) continue;
             // A failure can happen after transmission. Verify the failed pair too.
             bool restored = true;
             for (int i = attempted - 1; i >= 0; i--)
             {
                 var original = pairs[i];
-                DchuProtocol.TryPackage(41 + original.First, original.Before, out _);
+                DchuProtocol.TryPackage(DchuConstants.Packages.FanTableWriteBase + original.First, original.Before, out _);
                 restored &= Matches(original.First, original.Before);
             }
             AppEnvironment.Log($"Fan curve package {41 + pair.First} failed; rollback verified={restored}");
@@ -1374,10 +1527,10 @@ public sealed partial class HardwareService
             AppEnvironment.Log($"Legacy CLEVO_GET fan curve write failed; rollback verified={rollback}");
             return false;
         }
-        if (DchuProtocol.TrySetData(14, payload, payload.Length) && TryReadLegacyTable(out var dchuResult) &&
+        if (DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanTable, payload, payload.Length) && TryReadLegacyTable(out var dchuResult) &&
             dchuResult.Matches(payload, current)) return true;
 
-        DchuProtocol.TrySetData(14, restore, restore.Length);
+        DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanTable, restore, restore.Length);
         bool dchuRestored = TryReadLegacyTable(out var dchuReadBack) && dchuReadBack.Matches(restore, current);
         AppEnvironment.Log($"Legacy fan curve command 14 failed; rollback verified={dchuRestored}");
         return false;

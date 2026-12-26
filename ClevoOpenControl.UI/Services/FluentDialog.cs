@@ -39,13 +39,13 @@ public static class FluentDialog
             if (!UiThread.HasAccess)
             {
                 if (!UiThread.TryPost(() => _ = ShowAlertCoreAsync(title, message, warning)))
-                    MessageBoxW(IntPtr.Zero, message, title, 0x00000000 | (warning ? 0x30u : 0x40u));
+                    MessageBoxW(IntPtr.Zero, message, title, WindowsNative.MbOk | (warning ? WindowsNative.MbIconWarning : WindowsNative.MbIconInformation));
                 return;
             }
             var (root, theme) = FindDialogTarget();
             if (root is null)
             {
-                MessageBoxW(IntPtr.Zero, message, title, 0x00000000 | (warning ? 0x30u : 0x40u));
+                MessageBoxW(IntPtr.Zero, message, title, WindowsNative.MbOk | (warning ? WindowsNative.MbIconWarning : WindowsNative.MbIconInformation));
                 return;
             }
             await DialogGate.WaitAsync();
@@ -149,8 +149,8 @@ public static class FluentDialog
 
     private static bool IsPopupWindow(IntPtr hwnd)
     {
-        long style = GetWindowLongPtrW(hwnd, -20).ToInt64();
-        return (style & 0x00000080L) != 0 || (style & 0x08000000L) != 0;
+        long style = GetWindowLongPtrW(hwnd, WindowsNative.GwlExStyle).ToInt64();
+        return (style & WindowsNative.WsExToolWindow) != 0 || (style & WindowsNative.WsExNoActivate) != 0;
     }
 
     [DllImport("user32.dll")]

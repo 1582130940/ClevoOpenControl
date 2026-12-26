@@ -214,8 +214,7 @@ public sealed class KeyboardLightingPreview : Grid
         Children.Add(_deck);
         Children.Add(_keyCanvas);
 
-        _animation = new PreviewAnimation(this, () => IsAnimated, () => AppServices.Hardware.IsLightingAsleep,
-            () => 0.65 + 0.35 * _speed, Render);
+        _animation = PreviewAnimation.ForLighting(this, () => IsAnimated, () => _speed, Render);
 
         SizeChanged += (_, _) =>
         {
@@ -280,8 +279,8 @@ public sealed class KeyboardLightingPreview : Grid
     public void UpdateWhitePreview(int brightness, int maximum)
     {
         _whiteOnly = true;
-        _brightnessMax = Math.Clamp(maximum, 1, 5);
-        _brightness = Math.Clamp(brightness, 0, _brightnessMax);
+        _brightnessMax = SettingRanges.KeyboardBrightnessMax.Clamp(maximum);
+        _brightness = Math.Clamp(brightness, SettingRanges.KeyboardBrightness.Min, _brightnessMax);
         _previewEffect = KeyboardEffect.Custom;
         _colorRgb = 0xFFFFFF;
         _speed = 1;
@@ -301,8 +300,8 @@ public sealed class KeyboardLightingPreview : Grid
         _brightnessMax = 4;
         _previewEffect = effect;
         _colorRgb = colorRgb;
-        _brightness = Math.Clamp(brightness, 0, _brightnessMax);
-        _speed = Math.Clamp(speed, 1, 3);
+        _brightness = Math.Clamp(brightness, SettingRanges.KeyboardBrightness.Min, _brightnessMax);
+        _speed = SettingRanges.KeyboardSpeed.Clamp(speed);
         _isPerKey = perKey;
         _randomVariant = randomVariant;
         OnVisualStateChanged();

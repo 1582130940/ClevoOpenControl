@@ -163,7 +163,7 @@ internal sealed class NvmlClient : IDisposable
             {
                 if (_getHandle((uint)index, out var device) != 0 || device == IntPtr.Zero) return false;
                 var result = new NvmlSample();
-                if (_getTemperature is not null && _getTemperature(device, NvmlTemperatureGpu, out uint temp) == 0 && temp is > 0 and < 150)
+                if (_getTemperature is not null && _getTemperature(device, NvmlTemperatureGpu, out uint temp) == 0 && temp is > 0 and < SensorPlausibility.MaxGpuTemperatureC)
                     result.TempC = temp;
                 if (_getPowerUsage is not null && _getPowerUsage(device, out uint milliwatts) == 0)
                     result.PowerW = milliwatts / 1000.0;
@@ -373,7 +373,7 @@ internal sealed class NvmlClient : IDisposable
             NvmlValueTypeUnsignedShort => (ushort)field.Value,
             _ => null,
         };
-        if (value is not (> 0 and < 150)) return false;
+        if (value is not (> 0 and < SensorPlausibility.MaxGpuTemperatureC)) return false;
         temperature = value.Value;
         return true;
     }

@@ -47,7 +47,9 @@ internal static class MultiGpuTests
         var three = new TelemetrySnapshot { GpuPowerState = GpuPowerState.Active };
         TelemetryService.ApplyFanStatus(three, caps, fans);
         if (three.CpuFanRpm != 1000 || three.GpuFanRpm != 1200 || three.GpuFan2Rpm != 1300 ||
-            three.SystemFanRpm is not null || three.GpuTemperatureC != 60)
+            three.SystemFanRpm is not null || three.GpuTemperatureC != 60 ||
+            three.FanChannels.Select(c => (c.Slot, c.Role, c.Rpm)).ToArray() is not
+                [(0, FanChannelRole.Cpu, 1000), (1, FanChannelRole.Gpu, 1200), (2, FanChannelRole.Gpu2, 1300)])
             throw new Exception("Three-fan systems must expose Fan 2 and Fan 3 separately");
 
         caps.FanChannelMask = 0x03;
@@ -72,7 +74,8 @@ internal static class MultiGpuTests
 
         var sleeping = new TelemetrySnapshot { GpuPowerState = GpuPowerState.D3Sleep };
         TelemetryService.ApplyFanStatus(sleeping, caps, fans);
-        if (sleeping.GpuFanRpm is not null || sleeping.GpuFan2Rpm is not null || sleeping.CpuFanRpm != 1000)
+        if (sleeping.GpuFanRpm is not null || sleeping.GpuFan2Rpm is not null || sleeping.CpuFanRpm != 1000 ||
+            sleeping.FanChannels.Count != 1 || sleeping.FanChannels[0].Slot != 0)
             throw new Exception("Sleeping GPU must suppress GPU fan rows without hiding CPU fan");
     }
 

@@ -26,9 +26,27 @@ internal static class FanHandoffTests
         TakeoverAndRecovery();
         TaskFailures();
         LegacyAndSupersededTickets(ticket, legacy);
-        if (ProcessPowerService.ShouldThrottle(false, true, false) || ProcessPowerService.ShouldThrottle(false, false, true) ||
-            ProcessPowerService.ShouldThrottle(true, false, false) || !ProcessPowerService.ShouldThrottle(false, false, false))
-            throw new Exception("Active cooling or recovery must not be throttled in the tray");
+        if (RuntimePolicy.ShouldThrottle(false, true, true, false) || RuntimePolicy.ShouldThrottle(false, true, false, true) ||
+            RuntimePolicy.ShouldThrottle(true, true, false, false) || RuntimePolicy.ShouldThrottle(false, false, false, false) ||
+            !RuntimePolicy.ShouldThrottle(false, true, false, false))
+            throw new Exception("Active cooling, safe mode or disabled efficiency must not be throttled in the tray");
+        var idle = RuntimePolicy.IdleTrimDelay;
+        var last = RuntimePolicy.IdleTrimInterval;
+        if (RuntimePolicy.ShouldTrimIdle(false, false, true, false, true, true, idle, last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, true, true, true, true, idle, last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, true, false, false, true, idle, last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, false, idle, last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle - TimeSpan.FromSeconds(1), last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle, last - TimeSpan.FromSeconds(1)) ||
+            RuntimePolicy.ShouldTrimIdle(true, true, true, false, true, true, idle, last) ||
+            RuntimePolicy.ShouldTrimIdle(true, false, false, false, true, true, idle, last) ||
+            !RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle, last))
+            throw new Exception("Idle memory trimming must respect efficiency mode, cooling, visibility and intervals");
+        var activePlan = RuntimePolicy.Evaluate(new RuntimePolicyInput(true, true, false, true, true, false, true, idle, last));
+        var backgroundPlan = RuntimePolicy.Evaluate(new RuntimePolicyInput(false, true, false, true, false, false, true, idle, last));
+        if (activePlan.BackgroundThrottle || activePlan.PauseTelemetry || activePlan.TrimAfterBackground || activePlan.TrimIdle ||
+            !backgroundPlan.BackgroundThrottle || !backgroundPlan.PauseTelemetry || !backgroundPlan.TrimAfterBackground || !backgroundPlan.TrimIdle)
+            throw new Exception("Runtime policy must derive throttling, telemetry pause and trim decisions from one shared state");
     }
 
     private static void TakeoverAndRecovery()

@@ -15,15 +15,15 @@ public static class PopupChrome
     private const uint EventObjectCreate = 0x8000;
     private const uint EventObjectShow = 0x8002;
     private const uint WineventOutOfContext = 0x0000;
-    private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
-    private const int DwmwaUseImmersiveDarkMode = 20;
-    private const int DwmwaTransitionsForcedisabled = 3;
-    private const int DwmwaWindowCornerPreference = 33;
-    private const int DwmwaBorderColor = 34;
-    private const int DwmWindowCornerRound = 2;
-    private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
-    private const int GclpHcursor = -12;
-    private const int IdcArrow = 32512;
+    private const int DwmwaUseImmersiveDarkModeBefore20H1 = WindowsNative.DwmwaUseImmersiveDarkModeBefore20H1;
+    private const int DwmwaUseImmersiveDarkMode = WindowsNative.DwmwaUseImmersiveDarkMode;
+    private const int DwmwaTransitionsForcedisabled = WindowsNative.DwmwaTransitionsForcedisabled;
+    private const int DwmwaWindowCornerPreference = WindowsNative.DwmwaWindowCornerPreference;
+    private const int DwmwaBorderColor = WindowsNative.DwmwaBorderColor;
+    private const int DwmWindowCornerRound = WindowsNative.DwmWindowCornerRound;
+    private const int DwmColorNone = WindowsNative.DwmColorNone;
+    private const int GclpHcursor = WindowsNative.GclpHcursor;
+    private const int IdcArrow = WindowsNative.IdcArrow;
 
     private delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr hwnd, int idObject,
         int idChild, uint eventThread, uint eventTime);
@@ -75,7 +75,7 @@ public static class PopupChrome
         try
         {
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+                WindowsNative.SwpFlagsNoActivate);
         }
         catch { }
     }

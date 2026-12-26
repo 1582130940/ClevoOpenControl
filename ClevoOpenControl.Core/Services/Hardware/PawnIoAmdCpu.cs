@@ -108,7 +108,7 @@ public sealed class PawnIoAmdCpu : IDisposable
             _lastEnergy = energy;
             _lastEnergyTimestamp = now;
             double value = unitJoules * delta / seconds;
-            if (!double.IsFinite(value) || value < 0 || value > 500) return false;
+            if (!double.IsFinite(value) || value < 0 || value > SensorPlausibility.MaxCpuPackagePowerW) return false;
             _lastPowerWatts = value;
             watts = value;
             return true;

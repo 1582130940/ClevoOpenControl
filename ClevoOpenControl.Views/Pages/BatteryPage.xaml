@@ -14,8 +14,8 @@
                   IsTabStop="False">
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
 
-            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="0,0,0,12" />
-            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="0,0,0,12" />
+            <InfoBar Visibility="{x:Bind SafeModeBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="SafeModeBar" IsOpen="False" IsClosable="False" Severity="Informational" Margin="{StaticResource CardGap}" />
+            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}" x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="{StaticResource CardGap}" />
 
             <Border x:Name="UnsupportedCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                 <TextBlock x:Name="UnsupportedText" Style="{StaticResource SubtleTextStyle}" />
@@ -24,7 +24,7 @@
             <controls:AdaptiveCardPanel x:Name="BatteryPanel" Spacing="{StaticResource CardSpacing}" MinColumnWidth="600" MaxColumns="2">
             <Border x:Name="OverviewCard" Style="{StaticResource CardStyle}" controls:AdaptiveCardPanel.Span="2">
                 <StackPanel>
-                    <Grid Margin="0,0,0,12">
+                    <Grid Margin="{StaticResource CardGap}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
@@ -39,7 +39,7 @@
                         <TextBlock Grid.Column="2" x:Name="PercentText" Style="{StaticResource MetricValueLargeStyle}"
                                    FontSize="32" VerticalAlignment="Center" HorizontalAlignment="Right" />
                     </Grid>
-                    <ProgressBar x:Name="LevelBar" Height="6" Minimum="0" Maximum="100" Margin="0,0,0,12"
+                    <ProgressBar x:Name="LevelBar" Height="6" Minimum="0" Maximum="100" Margin="{StaticResource CardGap}"
                                  Background="{ThemeResource ControlStrongFillColorDefaultBrush}"
                                  Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                     <StackPanel>
@@ -267,7 +267,7 @@
                             </controls:WrapPanel>
                             <TextBlock x:Name="BatteryTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" TextAlignment="Right" />
                         </Grid>
-                        <controls:TrendChart x:Name="BatteryTrendChart" Height="200" />
+                        <controls:TrendChart x:Name="BatteryTrendChart" Height="{StaticResource TrendChartHeight}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

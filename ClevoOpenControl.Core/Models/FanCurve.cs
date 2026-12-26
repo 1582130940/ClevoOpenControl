@@ -130,8 +130,8 @@ public sealed class FanCurve
         if (Points is null || Points.Count != LegacyPointCount || Points.Any(p => p is null)) return null;
         var points = Points.Select(p => new FanCurvePoint
         {
-            Temperature = Math.Clamp(p.Temperature, 0, MaxTemperatureC),
-            Duty = Math.Clamp(p.Duty, 0, 100),
+            Temperature = SettingRanges.FanCurveTemperature.Clamp(p.Temperature),
+            Duty = SettingRanges.FanCurveDuty.Clamp(p.Duty),
         }).ToList();
         if (points[1].Temperature <= 0 ||
             points[2].Temperature <= points[1].Temperature ||
@@ -167,10 +167,10 @@ public sealed class FanCurve
             if (point.Temperature <= temperatureC && (below is null || point.Temperature > below.Temperature)) below = point;
             if (point.Temperature >= temperatureC && (above is null || point.Temperature < above.Temperature)) above = point;
         }
-        if (below is null) return Math.Clamp(above?.Duty ?? 0, 0, 100);
-        if (above is null || above.Temperature == below.Temperature) return Math.Clamp(below.Duty, 0, 100);
+        if (below is null) return SettingRanges.FanCurveDuty.Clamp(above?.Duty ?? 0);
+        if (above is null || above.Temperature == below.Temperature) return SettingRanges.FanCurveDuty.Clamp(below.Duty);
         double t = (temperatureC - below.Temperature) / (above.Temperature - below.Temperature);
-        return Math.Clamp(below.Duty + (above.Duty - below.Duty) * t, 0, 100);
+        return SettingRanges.FanCurveDuty.Clamp(below.Duty + (above.Duty - below.Duty) * t);
     }
 }
 
@@ -202,5 +202,28 @@ public sealed class FanSelectionByMode
         }
     }
 
-    private static FanMode Parse(string? s) => Enum.TryParse<FanMode>(s, true, out var m) ? m : FanMode.Auto;
+    internal bool Normalize()
+    {
+        bool changed = false;
+        foreach (PowerMode mode in Enum.GetValues<PowerMode>())
+        {
+            var value = Get(mode);
+            string canonical = value.ToString();
+            string? current = mode switch
+            {
+                PowerMode.Quiet => Quiet,
+                PowerMode.PowerSaving => PowerSaving,
+                PowerMode.Entertainment => Entertainment,
+                PowerMode.Performance => Performance,
+                _ => canonical,
+            };
+            if (string.Equals(current, canonical, StringComparison.Ordinal)) continue;
+            Set(mode, value);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static FanMode Parse(string? s) =>
+        Enum.TryParse<FanMode>(s, true, out var m) && Enum.IsDefined(m) ? m : FanMode.Auto;
 }

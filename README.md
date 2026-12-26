@@ -27,8 +27,7 @@ controls are hidden, disabled or read-only.
 ## Screenshots
 
 These previews use simulated devices and readings from Safe mode. Available controls vary by model. Except for the
-language-specific tray and OSD previews, these screenshots are shared and shown in Simplified Chinese. The version number and some
-interface details in the screenshots may predate the current release; the current release is authoritative.
+language-specific tray and OSD previews, these screenshots are shared and shown in Simplified Chinese.
 
 | Dashboard | Cooling |
 | :---: | :---: |
@@ -104,7 +103,7 @@ interface details in the screenshots may predate the current release; the curren
   width and moves GPU switching into the upper row when maximized.
 - **Temperature** — CPU package, max-core and readable per-core temperatures plus PCH temperature, GPU core, hotspot
   and VRAM temperatures when reported, memory module temperatures on Intel SMBus systems, and one or two NVMe
-  temperatures; unavailable cards and GPU rows are hidden. Core columns adjust to the card width and the package value
+  temperatures; unavailable cards and GPU rows are hidden and unreadable sensors show N/A. Core columns adjust to the card width and the package value
   aligns with the value column. The PCH card shows the board model as reported by firmware, including nonempty OEM placeholders.
   The trend chart switches between 15 minutes, 1 hour and 3 hours.
 - **GPU activity** — the GPU switch card shows GPU activity in every graphics mode and opens a GPU management
@@ -133,8 +132,8 @@ interface details in the screenshots may predate the current release; the curren
   If a saved channel is missing or invalid, select **Recover from firmware** in Cooling. Software-only devices
   offer **Use built-in curves** instead. Confirming repairs only the listed local entries; it does not write a
   fan table or start active control. Review the curves before applying them.
-- **Performance** — live power appears above **Current power limits** with available CPU package, IA, GT and DRAM
-  domains, GPU and 12VHPWR readings, four tiles per row; the total uses CPU package + GPU. Compare three sources: DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
+- **Performance** — live power appears above **Current power limits** with available CPU package, IA, GT, DRAM, GPU
+  and 12VHPWR tiles, four per row; the total uses CPU package + GPU. Compare three sources: DCHU AppSettings page 6 caches PL1, PL2 and PL1 time.
   Buffer 18 reports platform values, not BIOS defaults. On supported Intel CPUs, MSR `0x610` and `0x601` show
   register limits. Verifying the saved profile does not confirm a register change or actual power draw. COC accepts
   1–330 W with PL1 ≤ PL2. Enter a supported PL1 time in seconds (for example, `96`) or leave it blank to keep
@@ -147,14 +146,15 @@ interface details in the screenshots may predate the current release; the curren
 - **Telemetry sources** — CPU frequency is estimated from Windows PDH counters. Missing samples are not zero.
   On Intel CPUs, CPU temperature, package power, voltage and live limits come from the signed
   PawnIO `IntelMSR` module, including RAPL package/IA/GT/DRAM energy counters; PCH temperature uses `IntelPCHThermal`
-  with `IntelOOBMSM` PMT as fallback; DDR5 memory temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
+  with `IntelOOBMSM` PMT as fallback; DDR5 memory
+  temperature reads SPD5118 through PawnIO `SmbusI801`. On AMD family 17h–1Ah CPUs, the signed PawnIO `AMDFamily17`
   module is used read-only for Tctl/Tdie temperature, package power and SVI2 voltage; no SMU/PM-table writes are
   performed. Other CPUs and unavailable AMD sensors fall back to ACPI thermal zones or the EC telemetry package and
   unsupported readings stay hidden. Disk temperature prefers native NVMe SMART, including its second sensor when
   reported. GPU telemetry reads the NVIDIA driver's
   `nvml.dll` directly and falls back to `nvidia-smi` with older-driver field fallbacks, and all vendors fall back to
-  Windows GPU counters filtered by adapter LUID. When enabled in Settings, LibreHardwareMonitor is used only as a fallback for GPU
-  fields such as VRAM temperature that these interfaces do not report. NPU usage is read from the Windows neural GPU Engine
+  Windows GPU counters filtered by adapter LUID. LibreHardwareMonitor is queried in the background only for missing
+  CPU, GPU, memory, motherboard and storage fields. NPU usage is read from the Windows neural GPU Engine
   counter for Intel AI Boost or AMD NPU devices when the installed driver exposes it; otherwise the row is hidden.
   When a hybrid GPU is in D3 sleep or disabled it is not woken for polling or startup probing, and the Dashboard marks
   the state. Its name is kept from PnP and deferred NVIDIA capabilities are confirmed when it wakes. NVIDIA VRAM
@@ -192,9 +192,9 @@ interface details in the screenshots may predate the current release; the curren
 - **Memory and NPU** — memory slot usage, type and speed, and NPU usage when a supported compute accelerator is
   detected and readable.
 - **System information** — click the model badge in the title bar for BIOS, EC/ME firmware, serial number, UUID,
-  mainboard and ACPI bridge information; click the internal-display model pill for EDID details such as model, size,
+  mainboard and ACPI bridge information; click the display model pill for EDID details such as model, size,
   manufacture date, resolution, pixel density, gamma, DPMS and input. The Windows edition follows the interface language.
-- **Settings** — choose one of three languages, a theme, the sampling interval, VRAM clock display and OSD options.
+- **Settings** — choose one of three languages, a theme, the sampling interval, VRAM clock display, efficiency mode and OSD options.
   Configure startup, minimize to tray on close, the tray status tooltip and the auto-start task. Control Center shielding,
   settings import and cleanup are separate actions. The driver and dependency card shows component status;
   **Open driver folder** opens the bundled `drivers` directory, not the Windows driver store.
@@ -207,8 +207,9 @@ interface details in the screenshots may predate the current release; the curren
 - **Tray menu** — Right-click the tray icon to switch power modes, show the window or exit. Use ↑/↓ or Home/End to
   move, Enter or Space to activate, and Esc to close. No check mark appears if the mode cannot be read.
 - **Background operation** — hiding the window pauses full telemetry. The tray tooltip uses a smaller sensor set.
-  While active cooling or a pending firmware release needs normal scheduling, COC does not request below-normal
-  priority or EcoQoS. No telemetry is uploaded. Update checks and the About page use public GitHub metadata.
+  Efficiency mode (on by default) lowers priority, enables EcoQoS and trims idle memory without a blocking GC only
+  while hidden or minimized; a visible window and active cooling keep normal scheduling. No telemetry is uploaded.
+  Update checks and the About page use public GitHub metadata.
 
 ## Usage notes
 
@@ -387,8 +388,10 @@ language. README translations: [English](README.md) · [简体中文](README.zh-
   and EcoQoS ideas.
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — core unparking, HAGS toggle and blue-light filter
   reapplication ideas.
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — optional GPU sensor enhancement
-  source.
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — fallback sensors for CPU,
+  GPU, memory, motherboard and storage readings.
+- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — official monochrome Regular outlines
+  and fills for the single `VectorIcon` renderer used by the sidebar, tray, title bar, cards, OSD and Setup Helper.
 - **[THRM](https://github.com/TIANLI0/THRM)** — trend chart interaction and history persistence reference.
 
 The complete upstream review list, attribution timeline, Control Center 3.0 reference and Rust migration plan are in [docs/UPSTREAMS.md](docs/UPSTREAMS.md), [docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) and [docs/RUST_PLAN.md](docs/RUST_PLAN.md).
@@ -409,8 +412,9 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI queries and fallback |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | Installer builder |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus, read-only AMD family 17h–1Ah and legacy Clevo EC telemetry |
-| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement |
-| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Vector icons, including icons derived from Feather |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Fallback CPU/GPU/memory/motherboard/storage sensors |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Retained line icons (GPU, fan and wind) |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | Monochrome icon outlines and fills in the unified `VectorIcon` table |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or

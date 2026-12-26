@@ -128,8 +128,8 @@ public sealed class PerKeyEffectEngine : IDisposable
             _blinkRandom = randomPerKey;
             _custom = !randomPerKey;
             _enabled = enabled;
-            _brightness = Math.Clamp(brightness, 0, 4);
-            _speedIndex = Math.Clamp(speed - 1, 0, 2);
+            _brightness = SettingRanges.KeyboardBrightnessIndex.Clamp(brightness);
+            _speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(speed - 1);
             _cts = new CancellationTokenSource();
             _running = true;
             _blinkOn = false;
@@ -189,8 +189,8 @@ public sealed class PerKeyEffectEngine : IDisposable
             _custom = custom;
             _enabled = enabled;
             _color = color & 0xFFFFFF;
-            _brightness = Math.Clamp(brightness, 0, 4);
-            _speedIndex = Math.Clamp(speed - 1, 0, 2);
+            _brightness = SettingRanges.KeyboardBrightnessIndex.Clamp(brightness);
+            _speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(speed - 1);
             _cts = new CancellationTokenSource();
             _events = new BlockingCollection<byte>(new ConcurrentQueue<byte>(), QueueCapacity);
             _hookReady = new ManualResetEventSlim(false);
@@ -272,7 +272,7 @@ public sealed class PerKeyEffectEngine : IDisposable
             // Never leave the keyboard dark if a blink cycle happened to end in the off phase.
             if (_effect == KeyboardEffect.Blink && _enabled && _brightness > 0 && _hid is not null)
             {
-                try { _hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(Math.Clamp(_brightness, 0, 4)), (byte)_speedIndex, 0, 0); } catch { }
+                try { _hid.TrySend(9, (byte)LightingRulesNative.PerKeyBrightnessRaw(SettingRanges.KeyboardBrightnessIndex.Clamp(_brightness)), (byte)_speedIndex, 0, 0); } catch { }
             }
             _blinkOn = false;
             lock (_frameLock) { _blinkFrameValid = false; }

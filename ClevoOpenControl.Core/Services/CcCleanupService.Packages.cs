@@ -379,22 +379,13 @@ public sealed partial class CcCleanupService
 
     private static (int ExitCode, string Output, string Error) RunTool(ProcessStartInfo psi)
     {
-        psi.UseShellExecute = false;
-        psi.CreateNoWindow = true;
-        psi.RedirectStandardOutput = true;
-        psi.RedirectStandardError = true;
-        using var proc = Process.Start(psi) ?? throw new IOException("failed to start " + psi.FileName);
-        var stdout = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-        var stderr = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-        if (!proc.WaitForExit(180_000))
-        {
-            if (!proc.HasExited) proc.Kill(entireProcessTree: false);
-            throw new TimeoutException(psi.FileName + " timed out; removal could not be verified");
-        }
-        if (!Task.WaitAll([stdout, stderr], 3000))
-            throw new TimeoutException("incomplete output from " + psi.FileName);
-        if (stdout.Result.Length >= ProcessOutput.DefaultMaxChars || stderr.Result.Length >= ProcessOutput.DefaultMaxChars)
+        var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 180_000, drainTimeoutMs: 3000,
+            killDrainMs: 500, killTree: false);
+        if (!capture.Started) throw new IOException("failed to start " + psi.FileName);
+        if (capture.TimedOut) throw new TimeoutException(psi.FileName + " timed out; removal could not be verified");
+        if (!capture.OutputComplete) throw new TimeoutException("incomplete output from " + psi.FileName);
+        if (capture.Output.Length >= ProcessOutput.DefaultMaxChars || capture.Error.Length >= ProcessOutput.DefaultMaxChars)
             throw new IOException("truncated output from " + psi.FileName);
-        return (proc.ExitCode, stdout.Result, stderr.Result);
+        return (capture.ExitCode, capture.Output, capture.Error);
     }
 }

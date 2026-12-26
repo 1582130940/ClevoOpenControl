@@ -129,7 +129,7 @@ public static partial class SetupEngine
     private static bool? ProbePawnDevice()
     {
         bool? result = false;
-        foreach (string path in new[] { @"\\.\PawnIO", @"\\?\GLOBALROOT\Device\PawnIO" })
+        foreach (string path in ClevoHardware.PawnIoDevicePaths)
         {
             using var handle = CreateFileW(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
             if (!handle.IsInvalid) return true;

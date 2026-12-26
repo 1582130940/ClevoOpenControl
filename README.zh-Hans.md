@@ -24,7 +24,7 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
 
 ## 截图
 
-以下预览使用安全模式下的模拟设备和读数，实际可用的控件取决于机型。除语言特定的托盘和 OSD 截图外，其余界面截图为各语言共用的简体中文截图。截图中的版本号和少量界面细节可能早于当前版本，实际界面以当前版本为准。
+以下预览使用安全模式下的模拟设备和读数，实际可用的控件取决于机型。除语言特定的托盘和 OSD 截图外，其余界面截图为各语言共用的简体中文截图。
 
 | 概览 | 散热 |
 | :---: | :---: |
@@ -86,9 +86,9 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
   Control Center 进程仍在运行或 COC 无法核实扫描结果时，概览页会显示警告。
 - **自适应布局** — 各页面使用统一的响应式卡片布局，卡片保持自然高度，窗口变宽或最大化时自动增加列数并利用横向
   空间，不会把单张卡片拉成长条。概览页在默认宽度下保持紧凑布局，最大化后显卡切换并入上方一行。
-- **温度** — 显示处理器封装、最高核心与可读的各核心温度及 PCH 温度，显卡核心、热点与显存温度（如有），
-  Intel SMBus 平台的内存模块温度，以及 NVMe 的一个或两个温度传感器；读不到的卡片和 GPU 行会隐藏。核心随卡片
-  宽度自动分栏，封装温度与数值列对齐。主板卡片在 PCH 温度上方显示固件报告的主板产品名，包括非空的 OEM 占位文本。
+- **温度** — 显示处理器封装、最高核心与可读的各核心温度及 PCH 温度，显卡核心、热点与显存温度（如有），Intel SMBus
+  平台的内存模块温度，以及 NVMe 的一个或两个温度传感器。不支持的卡片和 GPU 行会自动隐藏，无法读取的传感器显示 N/A。核心随卡片宽度自动
+  分栏，封装温度与数值列对齐。主板卡片在 PCH 温度上方显示固件报告的主板产品名，包括非空的 OEM 占位文本。
   底部趋势图可切换最近 15 分钟、1 小时或 3 小时。
 - **显卡活动** — 各显卡模式下显卡切换卡片都会显示 GPU 活动并提供显卡管理入口。窗口可按核显或独显分别查看正在
   使用对应显卡的应用（列表来自 Windows GPU Engine 计数器，有 NVIDIA 驱动时还会合并其进程列表）并关闭应用；
@@ -109,18 +109,18 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
   只有各路占空比回读都匹配时才显示“软件曲线运行中”。散热页依次显示曲线、最多四路风扇的转速和占空比、功能选项。
   本地曲线缺失或无效时，在散热页选择“从固件读取曲线”；仅支持软件曲线时选择“使用内置曲线”。确认后只修复列出的本地通道，
   不写入风扇表，不启动主动控制。请检查曲线后再应用。
-- **性能** — 实时功耗显示可用的 CPU 封装、IA、GT、DRAM 域与 GPU、12VHPWR 读数，每行最多四个；总功耗使用 CPU 封装 + GPU。“当前功耗限制”显示在实时功耗下方，并列对比三种来源：DCHU AppSettings 第 6 页缓存的 PL1、PL2 与 PL1 时间；18 号缓冲区报告的是平台值，而非 BIOS 默认值；受支持的 Intel CPU 上 MSR `0x610` 和 `0x601` 显示寄存器限制值。核验已保存的配置不能证明寄存器已更改或实际功耗已变化。
+- **性能** — 实时功耗显示可用的 CPU 封装、IA、GT、DRAM、GPU 与 12VHPWR 读数，每行最多四个；总功耗使用 CPU 封装 + GPU。“当前功耗限制”显示在实时功耗下方，并列对比三种来源：DCHU AppSettings 第 6 页缓存的 PL1、PL2 与 PL1 时间；18 号缓冲区报告的是平台值，而非 BIOS 默认值；受支持的 Intel CPU 上 MSR `0x610` 和 `0x601` 显示寄存器限制值。核验已保存的配置不能证明寄存器已更改或实际功耗已变化。
   COC 接受 1–330 W，且要求 PL1 ≤ PL2。PL1 时间以秒为单位输入受支持的数值（例如 `96`），留空则保留已保存的时间。将鼠标悬停在输入框上可查看可用值；灰字提示不会写入。
   PL2 时间和以瓦特为单位的 PL4 峰值限制为只读。GPU 功耗上限卡片显示当前生效上限、可写入的最大上限和默认上限；仅当 NVIDIA 软件请求与当前上限不同时才会显示。驱动未提供可软件写入的功耗上限接口或范围时，该卡片隐藏。
   可用时，Windows 设置包括 HAGS、处理器状态范围、EPP、最高频率、核心休眠和 PCIe ASPM。
-- **遥测来源** — CPU 频率由 Windows PDH 计数器估算，未取得的样本不当作零值。Intel CPU 的温度、封装功耗、电压与实时限制
+- **遥测来源** — CPU 频率由 Windows PDH 计数器估算，未取得的样本不当作零值。Intel CPU 的温度、封装/域功耗、电压与实时限制
   通过签名的 PawnIO `IntelMSR` 读取（含 RAPL 封装/IA/GT/DRAM 能量计数器）；PCH 温度
   使用 `IntelPCHThermal`，以 `IntelOOBMSM` PMT 作为回退；DDR5 内存温度通过 PawnIO `SmbusI801` 读取 SPD5118。
   在 AMD 17h–1Ah 系列 CPU 上，通过签名的 PawnIO `AMDFamily17` 模块以只读方式读取 Tctl/Tdie 温度、封装功耗与
   SVI2 电压，不执行 SMU/PM 表写入；其他 CPU 及不可用的 AMD 传感器回退到 ACPI 热区或 EC 遥测包，无法读取的项目
-  保持隐藏。硬盘温度优先读取原生 NVMe SMART。GPU 遥测优先直接读取 NVIDIA 驱动的 `nvml.dll`，不可用时回退到 `nvidia-smi` 并兼容旧驱动
-  字段，所有显卡都会回退到按适配器 LUID 过滤的 Windows GPU 计数器。设置中开启后，LibreHardwareMonitor 仅作为
-  后备补充这些接口未提供的 GPU 字段（如显存温度）。NPU 使用率通过 Windows 的神经网络
+  保持隐藏。硬盘温度优先读取原生 NVMe SMART（包含报告时可用的第二个传感器）。GPU 遥测优先直接读取 NVIDIA 驱动的 `nvml.dll`，不可用时回退到 `nvidia-smi` 并兼容旧驱动
+  字段，所有显卡都会回退到按适配器 LUID 过滤的 Windows GPU 计数器。LibreHardwareMonitor 仅在后台补充缺失的
+  CPU、GPU、内存、主板与硬盘字段。NPU 使用率通过 Windows 的神经网络
   GPU Engine 计数器读取，支持 Intel AI Boost 与 AMD NPU；驱动未提供计数器时隐藏该行。混合显卡处于 D3 休眠或
   停用时，不会为了轮询或启动探测而唤醒它，概览页会标注该状态；其名称从 PnP 保留，唤醒后会确认此前延迟的
   NVIDIA 能力。NVIDIA 显存频率会结合最大显存频率与位宽，从驱动提供的半数据速率换算为与 HWiNFO 一致的芯片频率
@@ -144,7 +144,7 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
 - **内存与 NPU** — 显示插槽占用、内存类型与频率，以及检测到可用的计算加速器并能够读取时显示 NPU 使用率。
 - **系统信息** — 点击标题栏型号徽标查看 BIOS、EC/ME 固件、序列号、UUID、主板与 ACPI 桥信息；点击内屏型号可查看
   EDID 详细信息（型号、尺寸、制造日期、分辨率、像素密度、伽马值、DPMS 与输入）。Windows 版本名称按当前界面语言显示。
-- **设置** — 可选择三种界面语言之一，并设置主题、采样间隔、显存频率显示和 OSD 选项。可配置启动行为、关闭时最小化到托盘、托盘状态提示和开机自启动任务。
+- **设置** — 可选择三种界面语言之一，并设置主题、采样间隔、显存频率显示、效率模式和 OSD 选项。可配置启动行为、关闭时最小化到托盘、托盘状态提示和开机自启动任务。
   Control Center 屏蔽、设置导入和清理是相互独立的操作。驱动与必备组件卡片会显示组件状态；“打开驱动目录”打开 COC 随附的 `drivers` 目录，
   而非 Windows 驱动存储。更新检查默认每 24 小时运行一次，发现新版本时会显示非模态横幅和托盘通知。可以更改检查间隔或关闭自动检查，
   这不会禁用“立即检查”或“打开发布页”。还可以设置日志保留时间并打开日志目录。
@@ -153,8 +153,9 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
 - **安装助手** — 提供本地化界面，负责组件检查、驱动安装更新与修复。
 - **托盘菜单** — 右键单击托盘图标可切换性能模式、显示窗口或退出。用 ↑/↓ 或 Home/End 移动，按 Enter 或空格执行，
   按 Esc 关闭。读取不到当前模式时不显示勾选标记。
-- **后台运行** — 窗口隐藏时暂停完整遥测，托盘提示只读取少量传感器。主动温控或等待交还风扇控制时，COC 不降低进程优先级，
-  也不启用 EcoQoS。遥测不上传，更新检查和关于页只读取 GitHub 公开信息。
+- **后台运行** — 窗口隐藏时暂停完整遥测，托盘提示只读取少量传感器。效率模式默认开启，仅在 COC 隐藏或最小化时
+  降低进程优先级、启用 EcoQoS 并以非阻塞方式回收空闲内存；窗口可见或主动温控时保持正常调度。
+  遥测不上传，更新检查和关于页只读取 GitHub 公开信息。
 
 ## 使用说明
 
@@ -297,7 +298,8 @@ scripts\                      环境与构建脚本
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — GPU 的 D3 无唤醒检测、采样间隔与
   EcoQoS 思路参考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 处理器核心不休眠、HAGS 开关与蓝光滤镜重新应用思路参考。
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 可选的 GPU 传感器增强来源。
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — CPU、GPU、内存、主板与硬盘的后备传感器。
+- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 统一 `VectorIcon` 渲染器（侧栏、托盘、标题栏、卡片、OSD 与安装助手）使用的官方单色 Regular 轮廓与填充。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趋势图交互与历史记录持久化策略参考。
 
 完整的上游参考清单、归属时间线、Control Center 3.0 参考与 Rust 迁移规划见 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 与 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
@@ -318,8 +320,9 @@ scripts\                      环境与构建脚本
 | [System.Management](https://learn.microsoft.com/dotnet/api/system.management) | 11.0.1 | MIT | WMI 查询与回退 |
 | [FluentSetup](https://github.com/TIANLI0/FluentSetup) | 1.6.1 | MIT | 安装包构建 |
 | [PawnIO](https://github.com/namazso/PawnIO) | 2.2.0 | LGPL-2.1-or-later | Intel MSR/PCH/SMBus 与只读 AMD 17h–1Ah 遥测 |
-| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | 可选 GPU 传感器增强 |
-| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | 矢量线条图标，包含源自 Feather 的图标 |
+| [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | CPU/GPU/内存/主板/硬盘后备传感器 |
+| [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | 保留的线条图标（GPU、风扇、风） |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | 统一 `VectorIcon` 路径表中的单色图标轮廓与填充 |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 是原样分发的厂商或上游

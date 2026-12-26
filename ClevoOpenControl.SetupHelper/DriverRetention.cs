@@ -1,12 +1,13 @@
 using System.Text.RegularExpressions;
 
+using ClevoOpenControl.Services;
 namespace ClevoOpenControl.SetupHelper;
 
 internal sealed record DriverFamily(string HardwareId, string InfName, string Provider, Guid ClassId, string Service)
 {
     private static readonly Guid SystemClass = new("4d36e97d-e325-11ce-bfc1-08002be10318");
-    internal static readonly DriverFamily Bridge = new(@"ACPI\CLV0001", "AcpiBridge.inf", "Insyde", SystemClass, "AcpiBridge");
-    internal static readonly DriverFamily Bridge1 = new(@"ACPI\CLV0002", "AcpiBridge1.inf", "CLEVO", SystemClass, "CCDCHUService");
+    internal static readonly DriverFamily Bridge = new(ClevoHardware.AcpiBridgeId, "AcpiBridge.inf", "Insyde", SystemClass, "AcpiBridge");
+    internal static readonly DriverFamily Bridge1 = new(ClevoHardware.AcpiBridge1Id, "AcpiBridge1.inf", "CLEVO", SystemClass, "CCDCHUService");
     internal static readonly DriverFamily Pawn = new(@"ROOT\PawnIO", "PawnIO.inf", "namazso",
         new Guid("62f9c741-b25a-46ce-b54c-9bccce08b6f2"), "PawnIO");
 }

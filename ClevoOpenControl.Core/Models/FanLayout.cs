@@ -1,3 +1,4 @@
+using ClevoOpenControl.Services.Hardware;
 namespace ClevoOpenControl.Models;
 
 /// <summary>Physical EC slots, never dense fan ordinals: CPU, GPU1, GPU2, SYS.</summary>
@@ -17,7 +18,7 @@ public readonly record struct FanLayout
     {
         if (!caps.HasFanControl) return;
         ScheduleAllowed = caps.AllowSoftwareFanCurve;
-        ManualMask = caps.FanChannelMask & 0x0F;
+        ManualMask = caps.FanChannelMask & CapabilityMasks.FanChannelAll;
         IsLegacy = caps.HasLegacyFanTable && caps.FanCurvePointCount == FanCurve.LegacyPointCount;
         FirmwareMask = IsLegacy ? caps.FanCurveChannelMask & 0x07
             : !caps.HasLegacyFanTable && caps.FanCurvePointCount == FanCurve.PointCount

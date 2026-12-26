@@ -18,9 +18,6 @@ internal static class DchuProtocolRulesNative
     [DllImport(Library, EntryPoint = "coc_dchu_validate_app_range", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ValidateAppRangeNative(int page, int offset, int length);
 
-    [DllImport(Library, EntryPoint = "coc_dchu_validate_linear_range", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    private static extern int ValidateLinearRangeNative(int address, int length);
-
     [DllImport(Library, EntryPoint = "coc_dchu_validate_set_data", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ValidateSetDataNative(int cmd, byte[] payload, int length);
 
@@ -47,9 +44,6 @@ internal static class DchuProtocolRulesNative
 
     internal static bool ValidateAppRange(int page, int offset, int length) =>
         ValidateAppRangeNative(page, offset, length) != 0;
-
-    internal static bool ValidateLinearRange(int address, int length) =>
-        ValidateLinearRangeNative(address, length) != 0;
 
     internal static bool ValidateSetData(int cmd, byte[] payload, int length)
     {

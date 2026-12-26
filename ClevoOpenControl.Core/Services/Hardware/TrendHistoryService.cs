@@ -68,7 +68,10 @@ public sealed class TrendHistoryService
         }
     }
 
-    private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot) => AddSample(snapshot);
+    private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
+    {
+        if (!snapshot.IsBackground) AddSample(snapshot);
+    }
 
     private static TrendPoint CloneWithTimestamp(TrendPoint point, DateTime timestamp) => new()
     {
@@ -501,7 +504,7 @@ public sealed class TrendHistoryService
                 GpuPowerW = Math.Round(Math.Max(3, gpuPower), 1),
                 CpuFanRpm = (int)Math.Round(Math.Max(0, cpuFan)),
                 GpuFanRpm = (int)Math.Round(Math.Max(0, gpuFan)),
-                BatteryPercent = Math.Round(Math.Clamp(percent, 0, 100), 1),
+                BatteryPercent = Math.Round(SettingRanges.Percent.Clamp(percent), 1),
                 BatteryChargeW = Math.Round(charge, 1),
                 BatteryDischargeW = Math.Round(discharge, 1),
             });

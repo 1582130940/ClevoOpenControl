@@ -8,7 +8,7 @@
         <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
             <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
-                    <Grid Margin="0,0,0,12">
+                    <Grid Margin="{StaticResource CardGap}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -25,29 +25,29 @@
                             </StackPanel>
                         </StackPanel>
                     </Grid>
-                    <TextBlock x:Name="ProjectDescText" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,12" />
+                    <TextBlock x:Name="ProjectDescText" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}" Margin="{StaticResource CardGap}" />
                     <controls:WrapPanel Margin="0,0,0,-8">
                         <controls:AppButton x:Name="GitHubButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="GitHubButton_Click" Margin="0,0,8,8">
                             <StackPanel Orientation="Horizontal">
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Code" Margin="0,0,6,0" />
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Code" />
                                 <TextBlock x:Name="GitHubButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:AppButton>
                         <controls:AppButton x:Name="IssuesButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="IssuesButton_Click" Margin="0,0,8,8">
                             <StackPanel Orientation="Horizontal">
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Comment" Margin="0,0,6,0" />
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Comment" />
                                 <TextBlock x:Name="IssuesButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:AppButton>
                         <controls:AppButton x:Name="SponsorButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="SponsorButton_Click" Margin="0,0,8,8">
                             <StackPanel Orientation="Horizontal">
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Heart" Margin="0,0,6,0" />
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Heart" />
                                 <TextBlock x:Name="SponsorButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:AppButton>
                         <controls:AppButton x:Name="ChangelogButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="ChangelogButton_Click" Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal">
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="History" Margin="0,0,6,0" />
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="History" />
                                 <TextBlock x:Name="ChangelogButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:AppButton>
@@ -56,14 +56,14 @@
             </Border>
 
             <controls:AdaptiveCardPanel x:Name="AboutPanel" x:FieldModifier="internal" Spacing="{StaticResource CardSpacing}" MinColumnWidth="388" MaxColumns="2"
-                                        StretchRows="True" Margin="0,12,0,0">
+                                        Margin="0,12,0,0">
                 <Border x:Name="DeveloperCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="User" />
                             <TextBlock x:Name="DeveloperTitle" x:FieldModifier="internal" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
-                        <Grid Margin="0,0,0,12">
+                        <Grid Margin="{StaticResource CardGap}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -84,7 +84,7 @@
                         </Grid>
                         <controls:AppButton x:Name="DeveloperButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="DeveloperButton_Click" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal">
-                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" Margin="0,0,6,0" />
+                                <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
                                 <TextBlock x:Name="DeveloperButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:AppButton>
@@ -99,27 +99,27 @@
                         </StackPanel>
                         <TextBlock x:Name="OpenSourceDesc" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
                         <controls:WrapPanel>
-                            <controls:AppButton x:Name="LicenseButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,8,8">
+                            <controls:AppButton x:Name="LicenseButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,6,8">
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="License" Margin="0,0,6,0" />
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="License" />
                                     <TextBlock x:Name="LicenseButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>
-                            <controls:AppButton x:Name="ThirdPartyButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,8,8">
+                            <controls:AppButton x:Name="ThirdPartyButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,6,8">
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Document" Margin="0,0,6,0" />
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Document" />
                                     <TextBlock x:Name="ThirdPartyButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>
-                            <controls:AppButton x:Name="UpstreamButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,8,8">
+                            <controls:AppButton x:Name="UpstreamButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,6,8">
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" Margin="0,0,6,0" />
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
                                     <TextBlock x:Name="UpstreamButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>
                             <controls:AppButton x:Name="CcReferenceButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="CcReferenceButton_Click" Margin="0,0,0,8">
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Book" Margin="0,0,6,0" />
+                                    <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Book" />
                                     <TextBlock x:Name="CcReferenceButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>

@@ -21,6 +21,18 @@ internal static class TelemetryTests
         BatteryReadings();
         LhmExpiryAndBackoff();
         GpuPowerPlausibility();
+        CadencePolicy();
+    }
+
+    private static void CadencePolicy()
+    {
+        if (TelemetryCadence.FanSampleMs > 500 || TelemetryCadence.CpuFastMs > 500 ||
+            TelemetryCadence.NvmlMs > 1_000 || TelemetryCadence.GpuCounterMs > 1_000 ||
+            TelemetryCadence.BatteryMs < 5_000 || TelemetryCadence.NpuUsageMs < 5_000 ||
+            TelemetryCadence.MemorySpdMs < 5_000 || TelemetryCadence.DiskTemperatureMs < 10_000 ||
+            TelemetryCadence.LhmSampleMs < 2_000 || TelemetryCadence.TrayIntervalMs < 3_000 ||
+            TelemetryCadence.PowerRegisterPollMs < 3_000 || TelemetryCadence.SystemStatePollMs < 3_000)
+            throw new Exception("Telemetry cadence must keep fast channels fresh and slow channels cached");
     }
 
     private static void GpuPowerPlausibility()
@@ -112,6 +124,10 @@ internal static class TelemetryTests
             HasNpu = true,
         };
         var fans = new FanStatus { ReportedMask = 15, HasRpm = true, Fan1Rpm = 0, Fan2Rpm = 1200, Fan4Rpm = 900, GpuTemperatureC = 68 };
+        var annotated = fans.Clone();
+        annotated.CpuTemperatureC = 99;
+        if (fans.CpuTemperatureC is not null)
+            throw new Exception("Caller annotation leaked into the shared fan sample");
         var previous = new TelemetrySnapshot
         {
             GpuName = "dGPU",
@@ -136,7 +152,8 @@ internal static class TelemetryTests
             var snap = TelemetryService.NewSnapshot(previous, state);
             snap.NpuUsagePercent = 0;
             TelemetryService.ApplyFanStatus(snap, caps, fans);
-            if (snap.GpuPowerState != state || snap.GpuName != "dGPU" || snap.GpuUsagePercent.HasValue ||
+            if (snap.FanChannels.Count != 2 || snap.FanChannels.Any(c => c.Role is FanChannelRole.Gpu or FanChannelRole.Gpu2) ||
+                snap.GpuPowerState != state || snap.GpuName != "dGPU" || snap.GpuUsagePercent.HasValue ||
                 snap.GpuTemperatureC.HasValue || snap.GpuClockMhz.HasValue || snap.GpuMemoryClockMhz.HasValue ||
                 snap.GpuMemoryClockEffectiveMhz.HasValue || snap.GpuMemoryTemperatureC.HasValue ||
                 snap.GpuPowerW.HasValue || snap.GpuMemoryUsedMb.HasValue || snap.GpuMemoryTotalMb.HasValue ||
@@ -148,10 +165,15 @@ internal static class TelemetryTests
 
         var awake = TelemetryService.NewSnapshot(previous, GpuPowerState.Active);
         TelemetryService.ApplyFanStatus(awake, caps, null);
-        if (awake.CpuFanRpm.HasValue || awake.GpuFanRpm.HasValue || awake.SystemFanRpm.HasValue || awake.GpuTemperatureC.HasValue)
+        if (awake.CpuFanRpm.HasValue || awake.GpuFanRpm.HasValue || awake.SystemFanRpm.HasValue ||
+            awake.GpuTemperatureC.HasValue || awake.FanChannels.Count != 0)
             throw new Exception("Failed fan reads must not report stopped fans");
         TelemetryService.ApplyFanStatus(awake, caps, fans);
-        if (awake.CpuFanRpm != 0 || awake.GpuFanRpm != 1200 || awake.GpuTemperatureC != 68)
+        if (awake.CpuFanRpm != 0 || awake.GpuFanRpm != 1200 || awake.GpuTemperatureC != 68 ||
+            awake.FanChannels.Count != 3 ||
+            awake.FanChannels.First(c => c.Slot == 0) is not { Role: FanChannelRole.Cpu, Rpm: 0, Duty: 0 } ||
+            awake.FanChannels.First(c => c.Slot == 1) is not { Role: FanChannelRole.Gpu, Rpm: 1200 } ||
+            awake.FanChannels.First(c => c.Slot == 3) is not { Role: FanChannelRole.System, Rpm: 900 })
             throw new Exception("Valid EC readings were not used on wake");
         caps.FanChannelMask = 13;
         fans.Fan3Rpm = 710;
@@ -159,7 +181,8 @@ internal static class TelemetryTests
         TelemetryService.ApplyFanStatus(awake, caps, fans);
         var sparse = TelemetryService.NewSnapshot(previous, GpuPowerState.Active);
         TelemetryService.ApplyFanStatus(sparse, caps, new() { ReportedMask = 1, HasRpm = true, Fan1Rpm = 1000 });
-        if (sparse.CpuFanRpm != 1000 || sparse.GpuFanRpm.HasValue || sparse.SystemFanRpm.HasValue)
+        if (sparse.CpuFanRpm != 1000 || sparse.GpuFanRpm.HasValue || sparse.SystemFanRpm.HasValue ||
+            sparse.FanChannels.Count != 1 || sparse.FanChannels[0].Slot != 0)
             throw new Exception("A missing channel became a stopped fan");
         if (awake.GpuFanRpm != 710 || awake.GpuTemperatureC != 54)
             throw new Exception("Sparse fan masks or vendor temperature precedence were lost");
@@ -181,21 +204,29 @@ internal static class TelemetryTests
 
     private static void LhmExpiryAndBackoff()
     {
-        var cache = new LhmSampleCache();
-        var idle = new LhmGpuSample { UsagePercent = 0, MemoryUsedMb = 0, PowerW = 0 };
-        static LhmGpuSample? UnexpectedRead() => throw new Exception("LHM cache/cooldown was bypassed");
-        if (cache.GetOrRefresh(0, () => idle) != idle || cache.GetOrRefresh(9999, UnexpectedRead) != idle ||
-            cache.GetOrRefresh(10_000, () => null) is not null)
-            throw new Exception("LHM reused an expired sample or discarded valid zeroes");
-        cache.Invalidate();
-        if (cache.GetOrRefresh(129_999, UnexpectedRead) is not null ||
-            cache.GetOrRefresh(130_000, () => new LhmGpuSample()) is not null ||
-            cache.GetOrRefresh(140_000, UnexpectedRead) is not null ||
-            cache.GetOrRefresh(250_000, () => idle) != idle)
-            throw new Exception("Missing and empty LHM samples must both trigger a bounded retry delay");
-        cache.Invalidate();
-        var fresh = new LhmGpuSample { CoreTempC = 44 };
-        if (cache.GetOrRefresh(250_001, () => fresh) != fresh)
-            throw new Exception("Wake reused a pre-sleep LHM reading");
+        var cache = new LhmSnapshotCache();
+        var sample = new LhmSnapshot { Cpu = new LhmCpuSample { PackageTempC = 44 } };
+        static LhmSnapshot? Unexpected() => throw new Exception("LHM cache/cooldown was bypassed");
+        int reads = 0;
+        if (cache.GetOrRefresh(0, true, () => { reads++; return sample; }) != sample ||
+            cache.GetOrRefresh(4_999, true, Unexpected) != sample ||
+            cache.GetOrRefresh(5_000, false, () => { reads++; return null; }) is not null)
+            throw new Exception("LHM reused an expired sample or bypassed its expiry");
+        if (reads != 2) throw new Exception("LHM cache refreshed a live sample early");
+        if (cache.GetOrRefresh(124_999, false, Unexpected) is not null ||
+            cache.GetOrRefresh(125_000, true, () => { reads++; return new LhmSnapshot(); }) is not null ||
+            cache.GetOrRefresh(135_000, true, Unexpected) is not null ||
+            cache.GetOrRefresh(245_000, true, () => { reads++; return sample; }) != sample)
+            throw new Exception("Missing and empty LHM snapshots must both trigger a bounded retry delay");
+        cache.Reset();
+        if (cache.GetOrRefresh(245_001, false, () => { reads++; return sample; }) != sample)
+            throw new Exception("Wake invalidation reused a pre-sleep LHM reading");
+        cache.Reset();
+        var cpuOnly = new LhmSnapshot { Cpu = new LhmCpuSample { PackageTempC = 50 } };
+        if (cache.GetOrRefresh(245_002, false, () => { reads++; return cpuOnly; }) != cpuOnly ||
+            cache.GetOrRefresh(245_003, false, Unexpected) != cpuOnly ||
+            cache.GetOrRefresh(245_004, true, () => { reads++; return sample; }) != sample ||
+            reads != 7)
+            throw new Exception("A GPU-less LHM snapshot must be reused only for GPU-less polls");
     }
 }

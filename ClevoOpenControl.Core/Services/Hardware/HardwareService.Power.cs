@@ -21,13 +21,13 @@ public sealed partial class HardwareService
             _previewPl ??= [1, .. BitConverter.GetBytes(55), .. BitConverter.GetBytes(90), .. BitConverter.GetBytes(28f)];
             return _previewPl.ToArray();
         }
-        return DchuProtocol.TryReadApp(6, PowerLimitTransaction.Start, PowerLimitTransaction.Length, out var block)
+        return DchuProtocol.TryReadApp(DchuConstants.Pages.Power, PowerLimitTransaction.Start, PowerLimitTransaction.Length, out var block)
             ? block : null;
     }
 
     private bool WriteProfileField(int offset, byte[] payload)
     {
-        if (!AppEnvironment.IsSafeMode) return DchuProtocol.TryWriteApp(6, offset, payload);
+        if (!AppEnvironment.IsSafeMode) return DchuProtocol.TryWriteApp(DchuConstants.Pages.Power, offset, payload);
         payload.CopyTo(_previewPl!, offset - PowerLimitTransaction.Start);
         return true;
     }
@@ -88,7 +88,8 @@ public sealed partial class HardwareService
         PowerWriteResult result;
         lock (_hardwareWriteGate)
         {
-            if (!HasPowerProfile || !PowerRulesNative.ValidatePlSet(pl1, pl2, plTime))
+            // Tuple validation is performed once by PowerLimitTransaction.ValidRequest before I/O.
+            if (!HasPowerProfile)
                 return new(PowerWriteStatus.NotWritten, "DCHU 6");
             result = PowerLimitTransaction.Save(pl1, pl2, plTime, expected.Block, ReadProfileBlock, WriteProfileField,
                 block => PowerRulesNative.VerifyPlReadback(block, pl1, pl2, plTime),
@@ -198,8 +199,10 @@ public sealed partial class HardwareService
         lock (_gpuLimitGate)
         {
             current = null;
-            if (!double.IsFinite(watts) || watts is <= 0 or > 1000 || Math.Round(watts, 2) != watts ||
-                !TryGetGpuPowerLimit(out var before)) return new(PowerWriteStatus.NotWritten);
+            // The native rule enforces finite/positive/<= GpuMaxWatts and the reported range;
+            // only nvidia-smi's two-decimal precision is app-specific.
+            if (Math.Round(watts, 2) != watts || !TryGetGpuPowerLimit(out var before))
+                return new(PowerWriteStatus.NotWritten);
             current = before;
             if (expected is not null && (expected.MinW != before.MinW || expected.MaxW != before.MaxW ||
                 expected.DefaultW != before.DefaultW || expected.RequestedW != before.RequestedW ||
@@ -232,7 +235,7 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) return _mockGpu;
         if (!Capabilities.HasGpuSwitch || !Capabilities.HasDiscreteGpu) return null;
-        if (!DchuProtocol.TryPackage(21, null, out var o)) return null;
+        if (!DchuProtocol.TryPackage(DchuConstants.Packages.GpuSwitch, null, out var o)) return null;
         if (!PowerRulesNative.TryDecodeGpuSwitch(o[0], o[1], out var sw)) return null;
         return new GpuSwitchInfo
         {
@@ -270,10 +273,9 @@ public sealed partial class HardwareService
         }
         if (info.CurrentMode == mode) return true;
         int hardware = PowerRulesNative.GpuModeHardware(mode);
-        if (hardware == 0) return false;
         var payload = new byte[2];
         payload[1] = (byte)hardware;
-        bool ok = DchuProtocol.TryPackage(22, payload, out _);
+        bool ok = DchuProtocol.TryPackage(DchuConstants.Packages.GpuSwitchSet, payload, out _);
         if (!ok) AppEnvironment.Log($"GPU mode {mode} command failed");
         return ok;
     }

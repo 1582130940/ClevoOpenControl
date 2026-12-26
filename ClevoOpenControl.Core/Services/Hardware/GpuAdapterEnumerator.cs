@@ -24,10 +24,10 @@ public sealed record GpuAdapterInfo(string DeviceInstanceId, string Name, ulong?
 
 internal static class GpuAdapterEnumerator
 {
-    private static readonly Guid DisplayClassGuid = new("4d36e968-e325-11ce-bfc1-08002be10318");
+    private static readonly Guid DisplayClassGuid = WindowsGuids.DisplayClass;
     private static readonly Guid ComputeAcceleratorClassGuid = new("f01a9d53-3ff6-48d2-9f97-c8a7004be10c");
     private static readonly Guid DevicePropertyFmtId = new("60b193cb-5276-4d0f-96fc-f173abad3ec6");
-    private static readonly Guid DeviceFmtId = new("a45c254e-df1c-4efd-8020-67d146a850e0");
+    private static readonly Guid DeviceFmtId = WindowsGuids.DeviceFmtId;
     private static readonly DEVPROPKEY DeviceFriendlyNameKey = new() { fmtid = DeviceFmtId, pid = 14 };
     private static readonly DEVPROPKEY DeviceLuidKey = new() { fmtid = DevicePropertyFmtId, pid = 2 };
     private static readonly DEVPROPKEY DevicePhysAddrKey = new() { fmtid = DevicePropertyFmtId, pid = 3 };

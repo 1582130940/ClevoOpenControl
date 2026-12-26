@@ -6,13 +6,14 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 using ClevoOpenControl.Controls;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.SetupHelper;
 
 public partial class SetupWindow : Window
 {
     private readonly SetupOptions _options;
-    private readonly DispatcherTimer _copyResetTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly UiOneShot _copyResetTimer;
     private bool _running;
     private int _exitCode;
     private string _lastLog = string.Empty;
@@ -26,11 +27,8 @@ public partial class SetupWindow : Window
             resizable: true, showInTaskbar: true, showMinimize: true,
             center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         DialogPlacement.Prepare(this);
-        _copyResetTimer.Tick += (_, _) =>
-        {
-            _copyResetTimer.Stop();
-            CopyLogButton.Content = SetupText.T("CopyLog");
-        };
+        _copyResetTimer = new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.CopyResetMs),
+            () => CopyLogButton.Content = SetupText.T("CopyLog"));
         Closed += (_, _) => _copyResetTimer.Stop();
         AppWindow.Closing += OnAppWindowClosing;
         ApplyTexts();
@@ -163,24 +161,21 @@ public partial class SetupWindow : Window
         return null;
     }
 
-    private static void SetStatus(TextBlock glyph, TextBlock text, bool? ok, string message)
+    private static void SetStatus(VectorIcon glyph, TextBlock text, bool? ok, string message)
     {
         text.Text = message;
-        if (ok is null)
+        glyph.Kind = ok switch
         {
-            glyph.Text = "\uE946";
-            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0x8A, 0x8A, 0x8A));
-        }
-        else if (ok == true)
+            null => VectorIconKind.Info,
+            true => VectorIconKind.Check,
+            _ => VectorIconKind.Dismiss,
+        };
+        glyph.Foreground = new SolidColorBrush(ok switch
         {
-            glyph.Text = "\uE73E";
-            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0x2E, 0x9E, 0x5B));
-        }
-        else
-        {
-            glyph.Text = "\uE711";
-            glyph.Foreground = new SolidColorBrush(Color.FromArgb(255, 0xD1, 0x34, 0x38));
-        }
+            null => Color.FromArgb(255, 0x8A, 0x8A, 0x8A),
+            true => Color.FromArgb(255, 0x2E, 0x9E, 0x5B),
+            _ => Color.FromArgb(255, 0xD1, 0x34, 0x38),
+        });
     }
 
     private async void RerunButton_Click(object sender, RoutedEventArgs e)

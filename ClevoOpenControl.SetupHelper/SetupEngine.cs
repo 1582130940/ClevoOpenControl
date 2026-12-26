@@ -202,34 +202,9 @@ public static partial class SetupEngine
 
     private const long MaxLogBytes = 256 * 1024;
 
-    /// <summary>Appends the run log, rotating to setup-helper.log.1 once the file exceeds 256 KB.</summary>
-    private static void AppendLogRotating(string? path, string text)
-    {
-        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrEmpty(text)) return;
-        if (AppEnvironment.IsReparsePointOrParent(path)) return;
-        try
-        {
-            if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(text) > MaxLogBytes)
-            {
-                var backup = path + ".1";
-                try
-                {
-                    if (AppEnvironment.IsReparsePoint(backup)) return;
-                    if (File.Exists(backup)) File.Delete(backup);
-                    File.Move(path, backup);
-                }
-                catch { try { File.WriteAllText(path, string.Empty); } catch { } }
-            }
-            // Skip identical back-to-back runs (e.g. repeated installer retries) to avoid disk spam.
-            if (File.Exists(path) && new FileInfo(path).Length > 0)
-            {
-                var tail = File.ReadAllText(path, Encoding.UTF8);
-                if (tail.EndsWith(text, StringComparison.Ordinal)) return;
-            }
-            File.AppendAllText(path, text, Encoding.UTF8);
-        }
-        catch { }
-    }
+    /// <summary>Appends the run log through the shared rotating writer (single .1 backup).</summary>
+    private static void AppendLogRotating(string? path, string text) =>
+        AppFile.AppendTextRotating(path ?? string.Empty, text, MaxLogBytes);
 
     // ------------------------------------------------------------------
     // Final health check. Do not resubmit both INFs when one bridge is missing.
@@ -306,38 +281,14 @@ public static partial class SetupEngine
     {
         try
         {
-            var psi = new ProcessStartInfo(AppEnvironment.SystemTool(fileName), arguments)
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
-            using var proc = Process.Start(psi);
-            if (proc is null) { output = SetupText.T("ProcessFailedToStart"); return -1; }
-            // Drain both pipes concurrently so neither side can block on a full buffer.
-            var stdoutTask = ProcessOutput.ReadBoundedAsync(proc.StandardOutput);
-            var stderrTask = ProcessOutput.ReadBoundedAsync(proc.StandardError);
-            if (!proc.WaitForExit(180_000))
-            {
-                try { proc.Kill(true); } catch { }
-                try { Task.WaitAll([stdoutTask, stderrTask], 2000); } catch { }
-                output = SetupText.T("ProcessTimeout");
-                return -2;
-            }
-            try { Task.WaitAll([stdoutTask, stderrTask], 3000); } catch { }
-            string stdout = ReadCompleted(stdoutTask);
-            string stderr = ReadCompleted(stderrTask);
-            output = (stdout + " " + stderr).Trim();
-            return proc.ExitCode;
+            var psi = new ProcessStartInfo(AppEnvironment.SystemTool(fileName), arguments);
+            var capture = ProcessOutput.RunCaptured(psi, timeoutMs: 180_000, drainTimeoutMs: 3000, killDrainMs: 2000);
+            if (!capture.Started) { output = SetupText.T("ProcessFailedToStart"); return -1; }
+            if (capture.TimedOut) { output = SetupText.T("ProcessTimeout"); return -2; }
+            output = (capture.Output + " " + capture.Error).Trim();
+            return capture.ExitCode;
         }
         catch (Exception ex) { output = ex.Message; return -1; }
-    }
-
-    private static string ReadCompleted(Task<string> task)
-    {
-        try { return task.Wait(2000) ? task.Result : string.Empty; }
-        catch { return string.Empty; }
     }
 
     private static bool DetectRebootRequired(string output)

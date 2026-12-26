@@ -68,11 +68,9 @@ public partial class App : Application
         try
         {
             settingsFile ??= AppEnvironment.SettingsFile;
-            if (File.Exists(settingsFile) && !AppEnvironment.IsReparsePoint(settingsFile))
+            if (AppFile.TryReadText(settingsFile, out string settingsJson, AppFile.MaxConfigBytes, checkReparse: true) == FileReadStatus.Ok)
             {
-                var info = new FileInfo(settingsFile);
-                if (!info.Exists || info.Length > 4 * 1024 * 1024) throw new IOException("Settings file too large");
-                using var doc = JsonDocument.Parse(File.ReadAllText(settingsFile));
+                using var doc = JsonDocument.Parse(settingsJson);
                 if (doc.RootElement.TryGetProperty("Theme", out var theme))
                 {
                     if (theme.ValueKind == JsonValueKind.String)

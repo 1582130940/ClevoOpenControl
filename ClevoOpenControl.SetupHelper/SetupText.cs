@@ -46,8 +46,9 @@ internal static class SetupText
         try
         {
             string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Lang", language.FileName);
-            if (!File.Exists(path)) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
+            if (AppFile.TryReadText(path, out string json, AppFile.MaxConfigBytes, checkReparse: false) != FileReadStatus.Ok)
+                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(json, AppJson.Options);
             return parsed is null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);

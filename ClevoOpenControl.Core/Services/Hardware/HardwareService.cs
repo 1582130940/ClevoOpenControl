@@ -58,7 +58,7 @@ public sealed partial class HardwareService : IDisposable
     private volatile bool _manualFanOverrideFromCustom;
     private readonly object _perKeyEngineGate = new();
     private PerKeyEffectEngine? _perKeyEngine;
-    private DateTime _memoryTempCheckedUtc = DateTime.MinValue;
+    private long _memoryTempCheckedMs;
     private double? _memoryTempCached;
     private List<MemoryTemperatureReading>? _memoryTempListCached;
     private string _memoryTempSource = string.Empty;
@@ -80,7 +80,7 @@ public sealed partial class HardwareService : IDisposable
             if (AppEnvironment.IsSafeMode) return false;
             var kb = _settings.Current.Keyboard;
             if (!kb.SleepTimerEnabled) return false;
-            int seconds = Math.Clamp(kb.SleepTimerSeconds, 5, 43200);
+            int seconds = SettingRanges.KeyboardSleepSeconds.Clamp(kb.SleepTimerSeconds);
             return LightingIdleState.IsIdle(seconds);
         }
     }
@@ -140,6 +140,43 @@ public sealed partial class HardwareService : IDisposable
                 if (setPower) updated.HasGpuPower = true;
                 if (setTemp) updated.HasGpuTemperature = true;
                 if (setLimit) updated.HasGpuPowerLimit = true;
+                Capabilities = updated;
+                changed = true;
+            }
+        }
+        if (changed) CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Promotes read-only telemetry capabilities when a fallback provider (LibreHardwareMonitor)
+    /// reports a sensor the startup probe could not read. Only missing flags are added and a
+    /// fresh snapshot is published so UI pages re-evaluate visibility safely.
+    /// </summary>
+    public void ConfirmTelemetryCapabilities(bool cpuTemp, bool cpuPower, bool gpuTemp, bool gpuPower,
+        bool memoryTemp, bool diskTemp, bool pchTemp)
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        bool changed = false;
+        lock (_capabilityUpdateGate)
+        {
+            var current = Capabilities;
+            bool setCpuTemp = cpuTemp && !current.HasCpuTemperature;
+            bool setCpuPower = cpuPower && !current.HasCpuPower;
+            bool setGpuTemp = gpuTemp && !current.HasGpuTemperature;
+            bool setGpuPower = gpuPower && !current.HasGpuPower;
+            bool setMemory = memoryTemp && !current.HasMemoryTemperature;
+            bool setDisk = diskTemp && !current.HasDiskTemperature;
+            bool setPch = pchTemp && !current.HasPchTemperature;
+            if (setCpuTemp || setCpuPower || setGpuTemp || setGpuPower || setMemory || setDisk || setPch)
+            {
+                var updated = current.CloneForUpdate();
+                if (setCpuTemp) updated.HasCpuTemperature = true;
+                if (setCpuPower) updated.HasCpuPower = true;
+                if (setGpuTemp) updated.HasGpuTemperature = true;
+                if (setGpuPower) updated.HasGpuPower = true;
+                if (setMemory) updated.HasMemoryTemperature = true;
+                if (setDisk) updated.HasDiskTemperature = true;
+                if (setPch) updated.HasPchTemperature = true;
                 Capabilities = updated;
                 changed = true;
             }
@@ -261,14 +298,14 @@ public sealed partial class HardwareService : IDisposable
                 [
                     new AcpiBridgeDevice
                     {
-                        DeviceId = @"ACPI\CLV0001",
+                        DeviceId = ClevoHardware.AcpiBridgeId,
                         Name = "AcpiBridge (safe mode)",
                         Status = "OK",
                         DriverVersion = "1.0.0.9",
                     },
                     new AcpiBridgeDevice
                     {
-                        DeviceId = @"ACPI\CLV0002",
+                        DeviceId = ClevoHardware.AcpiBridge1Id,
                         Name = "AcpiBridge1 (safe mode)",
                         Status = "OK",
                         DriverVersion = "7.0.67.0",
@@ -491,19 +528,21 @@ public sealed partial class HardwareService : IDisposable
                 return wide ? BitConverter.ToUInt32(cap!, offset) : BitConverter.ToUInt16(cap!, offset);
             return DchuProtocol.TryGetInteger(command, out int value) ? (uint)value : null;
         }
-        uint? cpuFlags = Flag(16, 13), platformFlags = Flag(96, 10), keyboardFlags = Flag(122, 6, true);
+        uint? cpuFlags = Flag(DchuConstants.Commands.CapabilityCpuFlags, 13),
+            platformFlags = Flag(DchuConstants.Commands.CapabilityPlatformFlags, 10),
+            keyboardFlags = Flag(DchuConstants.Commands.CapabilityKeyboardFlags, 6, true);
         uint wmi16 = cpuFlags ?? (flagBlock ? BitConverter.ToUInt16(cap!, 13) : 0u);
         uint wmi96 = platformFlags ?? (flagBlock ? BitConverter.ToUInt16(cap!, 10) : 0u);
         uint wmi122 = keyboardFlags ?? (flagBlock ? BitConverter.ToUInt32(cap!, 6) : 0u);
         bool fanless = legacyWmi
             ? legacyHas122 && LegacyWmiRules.FanLess(legacyFlags122)
-            : (wmi122 & 0x8000) != 0;
+            : (wmi122 & CapabilityMasks.Wmi122FanLess) != 0;
         bool legacyFanAbsent = legacyWmi && legacyHas122 && LegacyWmiRules.FanAbsent(legacyFlags122);
         bool legacyFanSpeedSupport = !legacyWmi || !legacyHas122 || LegacyWmiRules.SupportsFanSpeed(legacyFlags122);
         bool legacyCustomFanSupport = !legacyWmi || !legacyHas122 || LegacyWmiRules.SupportsCustomFan(legacyFlags122);
-        bool cpuOcSupported = (wmi16 & 0x40) != 0;
-        bool dttSupported = (wmi96 & 0x1000) != 0;
-        bool fanOffsetAllowed = (wmi96 & 0x0400) == 0;
+        bool cpuOcSupported = (wmi16 & CapabilityMasks.Wmi16CpuOc) != 0;
+        bool dttSupported = (wmi96 & CapabilityMasks.Wmi96Dtt) != 0;
+        bool fanOffsetAllowed = (wmi96 & CapabilityMasks.Wmi96NoFanOffset) == 0;
 
         var pawnIo = pawnIoTask.Result;
         bool pchPawnIo = pawnIo.Item1;
@@ -540,7 +579,7 @@ public sealed partial class HardwareService : IDisposable
         if (backend == KeyboardBackend.MultiZone)
         {
             int bits = extendedCap && cap is { Length: > 23 } ? cap[23] : 0;
-            multiZoneCount = (bits & 0x20) != 0 ? 6 : (bits & 0x08) != 0 ? 5 : 4;
+            multiZoneCount = (bits & CapabilityMasks.Cap23MultiZoneSix) != 0 ? 6 : (bits & CapabilityMasks.Cap23MultiZoneFive) != 0 ? 5 : 4;
         }
         int keyboardBrightnessMax = legacyWmi && backend == KeyboardBackend.WhiteOnly
             ? (legacyHas122 ? LegacyWmiRules.WhiteBrightnessStepCount(legacyFlags122) : 5)
@@ -548,7 +587,7 @@ public sealed partial class HardwareService : IDisposable
         bool timerSupported = !legacyWmi && backend is not (KeyboardBackend.None or KeyboardBackend.WhiteOnly) &&
             DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 4, out var timer) && CapabilityRules.HasTimer(backend, timer);
         bool lightBar = hasDchu && LightBarService.IsHardwarePresent();
-        bool barDeclared = extendedCap && cap is { Length: > 23 } && (cap[23] & 0x80) != 0;
+        bool barDeclared = extendedCap && cap is { Length: > 23 } && (cap[23] & CapabilityMasks.Cap23LightBar) != 0;
 
         // Command 12 is telemetry, not authority to address a fan. Validate each table
         // separately; a missing firmware table does not preclude manual cooling.
@@ -623,14 +662,14 @@ public sealed partial class HardwareService : IDisposable
         // package cmd4/sub1 [1,11,...] turbo duty readback.
         if (fanControl && hasDchu)
         {
-            if (DchuProtocol.TryReadApp(4, 4, 2, out var p45) && (p45[0] == 5 || p45[1] == 5)) fanTurbo = true;
-            if (DchuProtocol.TryReadApp(4, 8, 1, out var p8) && p8[0] == 1) fanTurbo = true;
+            if (DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, 4, 2, out var p45) && (p45[0] == 5 || p45[1] == 5)) fanTurbo = true;
+            if (DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out var p8) && p8[0] == 1) fanTurbo = true;
             if (!fanTurbo && DchuProtocol.HasPackageChannel)
             {
                 var req = new byte[256];
                 req[1] = 11;
                 req[6] = 192;
-                if (DchuProtocol.TryPackage(1, req, out var turbo) && turbo[2] != 0 && turbo[2] != 255) fanTurbo = true;
+                if (DchuProtocol.TryPackage(DchuConstants.Commands.FanControlPacket, req, out var turbo) && turbo[2] != 0 && turbo[2] != 255) fanTurbo = true;
             }
         }
         if (fanControl && legacyWmi)
@@ -638,8 +677,8 @@ public sealed partial class HardwareService : IDisposable
 
         bool antiDustFan = CapabilityRules.AntiDustFan(hasDchu, fanMask, wmi96);
         bool pcieAspm = CapabilityRules.PcieAspm(hasDchu, wmi96,
-            extendedCap && cap is { Length: > 16 } && (cap[16] & 0x08) != 0);
-        bool noiselessMode = hasDchu && cap is not null && extendedCap && (cap[20] & 0x01) != 0;
+            extendedCap && cap is { Length: > 16 } && (cap[16] & CapabilityMasks.Cap16PcieAspm) != 0);
+        bool noiselessMode = hasDchu && cap is not null && extendedCap && (cap[20] & CapabilityMasks.Cap20Noiseless) != 0;
         bool pl1Pl2 = hasDchu && cpuOcSupported;
         bool hasPowerModes = hasDchu || (legacyWmi && legacySystemControl);
 
@@ -647,8 +686,8 @@ public sealed partial class HardwareService : IDisposable
         // The integrated adapter may be hidden from Windows while the MUX is in Discrete mode,
         // so the firmware package 21 mask remains the authority for the available modes.
         bool hasDiscreteGpu = discreteGpuName is not null;
-        bool gpuSwitchCap = isClevoPlatform && hasDchu && cap is not null && (cap[18] & 0x01) != 0 && hasDiscreteGpu;
-        bool touchpad = hasDchu && ((cap is not null && (cap[21] & 0x20) != 0) || Os.HasPrecisionTouchpad());
+        bool gpuSwitchCap = isClevoPlatform && hasDchu && cap is not null && (cap[18] & CapabilityMasks.Cap18GpuSwitch) != 0 && hasDiscreteGpu;
+        bool touchpad = hasDchu && ((cap is not null && (cap[21] & CapabilityMasks.Cap21Touchpad) != 0) || Os.HasPrecisionTouchpad());
         bool camera = hasDchu && Os.HasCameraDevice();
         bool winFn = hasDchu && TryReadLiveKeyboard(out _);
         bool airplane = hasWireless && RadioManagementService.TryGetAirplaneMode(out _);
@@ -666,11 +705,11 @@ public sealed partial class HardwareService : IDisposable
 
         // CPU temperature and package power are read through PawnIO IntelMSR first; the EC/thermal zone
         // readings are only a capability fallback.
-        bool hasFanOffset = hasDchu && fanOffsetAllowed && DchuProtocol.TryReadApp(4, 7, 1, out _);
+        bool hasFanOffset = hasDchu && fanOffsetAllowed && DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.OffsetOffset, 1, out _);
         // Turbo fan switch requires the v1.0 capability packet flag byte 16 bit 4 and a readable
         // AppSettings slot; a readable AppSettings byte alone does not prove firmware support.
-        bool turboSwitchCap = extendedCap && cap is not null && cap.Length > 16 && (cap[16] & 0x10) != 0;
-        bool hasTurboSwitch = hasDchu && turboSwitchCap && DchuProtocol.TryReadApp(4, 8, 1, out _);
+        bool turboSwitchCap = extendedCap && cap is not null && cap.Length > 16 && (cap[16] & CapabilityMasks.Cap16TurboFan) != 0;
+        bool hasTurboSwitch = hasDchu && turboSwitchCap && DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out _);
         int modeBits = hasDchu && cap is { Length: > 17 } ? cap[17] & 15 : 0;
         var (powerModeMask, modesKnown) = CapabilityRules.PowerModes(hasDchu, modeBits, usesCachedCapabilityPage,
             cpuFlags, flagBlock ? wmi16 : null);
@@ -703,7 +742,7 @@ public sealed partial class HardwareService : IDisposable
                 _memoryTempCached = memoryTemp;
                 _memoryTempListCached = memoryReadings;
                 _memoryTempSource = $"PawnIO SMBus (SPD5118 ×{memoryReadings.Count})";
-                _memoryTempCheckedUtc = DateTime.UtcNow;
+                _memoryTempCheckedMs = Environment.TickCount64;
             }
         }
 

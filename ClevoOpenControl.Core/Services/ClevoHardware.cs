@@ -8,6 +8,10 @@ public static class ClevoHardware
 {
     public const string AcpiBridgeId = @"ACPI\CLV0001";
     public const string AcpiBridge1Id = @"ACPI\CLV0002";
+    public const string PawnIoDevicePath = @"\\.\PawnIO";
+    public const string PawnIoGlobalPath = @"\\?\GLOBALROOT\Device\PawnIO";
+
+    public static IReadOnlyList<string> PawnIoDevicePaths { get; } = [PawnIoDevicePath, PawnIoGlobalPath];
 
     public static IReadOnlyList<string> CoreAcpiIds { get; } = [AcpiBridgeId, AcpiBridge1Id];
 

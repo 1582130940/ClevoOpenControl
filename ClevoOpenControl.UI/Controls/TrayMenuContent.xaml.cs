@@ -15,7 +15,7 @@ namespace ClevoOpenControl.Controls;
 /// <summary>Presentation only. A mode read must never look like a user request.</summary>
 public partial class TrayMenuContent : UserControl
 {
-    private sealed record Row(string Text, FluentIconKind Icon, PowerMode? Mode = null, bool Selected = false);
+    private sealed record Row(string Text, VectorIconKind Icon, PowerMode? Mode = null, bool Selected = false);
 
     private ILocalizationService? _lastLoc;
     private PowerMode? _lastMode;
@@ -52,8 +52,8 @@ public partial class TrayMenuContent : UserControl
         HeaderVersion.Text = version;
         HeaderModel.Text = string.IsNullOrWhiteSpace(model) ? loc["Common.Dash"] : model;
         ToolTipService.SetToolTip(HeaderModel, HeaderModel.Text);
-        ShowRow.Content = BuildRowContent(new Row(loc["Tray.Show"], FluentIconKind.TrayShow));
-        ExitRow.Content = BuildRowContent(new Row(loc["Tray.Exit"], FluentIconKind.TrayExit));
+        ShowRow.Content = BuildRowContent(new Row(loc["Tray.Show"], VectorIconKind.TrayShow));
+        ExitRow.Content = BuildRowContent(new Row(loc["Tray.Exit"], VectorIconKind.TrayExit));
         AutomationProperties.SetName(ShowRow, loc["Tray.Show"]);
         AutomationProperties.SetName(ExitRow, loc["Tray.Exit"]);
 
@@ -61,12 +61,12 @@ public partial class TrayMenuContent : UserControl
         ModePanel.Children.Clear();
         foreach (var mode in modes.Distinct())
         {
-            FluentIconKind? icon = mode switch
+            VectorIconKind? icon = mode switch
             {
-                PowerMode.Quiet => FluentIconKind.ModeQuiet,
-                PowerMode.Performance => FluentIconKind.ModePerformance,
-                PowerMode.Entertainment => FluentIconKind.ModeEntertainment,
-                PowerMode.PowerSaving => FluentIconKind.ModePowerSaving,
+                PowerMode.Quiet => VectorIconKind.ModeQuiet,
+                PowerMode.Performance => VectorIconKind.ModePerformance,
+                PowerMode.Entertainment => VectorIconKind.ModeEntertainment,
+                PowerMode.PowerSaving => VectorIconKind.ModePowerSaving,
                 _ => null,
             };
             if (icon is null) continue;
@@ -124,9 +124,9 @@ public partial class TrayMenuContent : UserControl
 
     private void ApplyRowColors(Grid grid, bool selected)
     {
-        var glyph = grid.Children.OfType<FluentIcon>().FirstOrDefault();
+        var glyph = grid.Children.OfType<VectorIcon>().FirstOrDefault(icon => Grid.GetColumn(icon) == 0);
         var text = grid.Children.OfType<TextBlock>().FirstOrDefault();
-        var tick = grid.Children.OfType<FontIcon>().FirstOrDefault();
+        var tick = grid.Children.OfType<VectorIcon>().FirstOrDefault(icon => Grid.GetColumn(icon) == 2);
         var accent = ThemeResources.Brush(this, "AccentTextFillColorPrimaryBrush", Color.FromArgb(255, 0x60, 0xCD, 0xFF));
         var primary = ThemeResources.PrimaryText(this);
         if (glyph is not null) glyph.Foreground = selected ? accent : primary;
@@ -145,13 +145,14 @@ public partial class TrayMenuContent : UserControl
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18, GridUnitType.Pixel) });
 
-        var glyph = new FluentIcon
+        var glyph = new VectorIcon
         {
             Kind = row.Icon,
             Width = 17,
             Height = 17,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = IconLayout.InlineIconMargin(right: 0),
         };
         var text = new TextBlock
         {
@@ -161,12 +162,14 @@ public partial class TrayMenuContent : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(text, 1);
-        var tick = new FontIcon
+        var tick = new VectorIcon
         {
-            FontFamily = ThemeResources.IconFont,
-            Glyph = "\uE73E",
-            FontSize = 15,
+            Kind = VectorIconKind.Check,
+            Width = 15,
+            Height = 15,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = IconLayout.InlineIconMargin(right: 0),
         };
         Grid.SetColumn(tick, 2);
         grid.Children.Add(glyph);

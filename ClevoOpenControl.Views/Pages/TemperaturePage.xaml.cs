@@ -27,7 +27,7 @@ public partial class TemperaturePage : UserControl
         {
             TrendUi.InitializeRangeCombo(TemperatureTrendRangeCombo);
             TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, AppServices.Loc);
-            TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+            TrendUi.SelectRange(TemperatureTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         }
         finally { _trendRangeInitializing = false; }
         _trendToggleUpdating = true;
@@ -218,7 +218,7 @@ public partial class TemperaturePage : UserControl
         // The package row and every core row share the same column grid: one label/value pair
         // per core column, separated by 18 px. The package value therefore always aligns with
         // the first core value column, whatever the current column count.
-        ConfigurePairColumns(CpuPackageGrid, _corePairs);
+        ConfigurePairColumns(CpuPackageGrid, Math.Max(2, _corePairs));
         ConfigurePairColumns(CpuCorePanel, _corePairs);
         int coreRows = coreCount == 0 ? 0 : (coreCount + _corePairs - 1) / _corePairs;
         for (int r = 0; r < coreRows; r++)
@@ -346,21 +346,25 @@ public partial class TemperaturePage : UserControl
         bool vramTemp = !paused && HasReading(s.GpuMemoryTemperatureC);
         bool hasGpuTemps = gpuCore || gpuHotspot || vramTemp;
         bool hasGpu = caps.HasDiscreteGpu || caps.HasIntegratedGpu || hasGpuTemps;
-        bool gpuTemp = hasGpu && (caps.HasGpuTemperature || gpuCore);
         bool cpuPackage = HasReading(s.CpuTemperatureC);
         bool hasCores = _coreValues.Count > 0;
-        CpuCard.Visibility = VisibleIf(caps.HasCpuTemperature && (cpuPackage || hasCores));
+        bool memoryTemps = caps.HasMemoryTemperature || HasReading(s.MemoryTemperatureC) ||
+                           s.MemoryModules.Any(m => HasReading(m.TemperatureC));
+        bool diskTemps = caps.HasDiskTemperature || HasReading(s.DiskTemperatureC) ||
+                         s.Disks.Any(d => HasReading(d.TemperatureC) || HasReading(d.Temperature2C));
+        bool pchTemp = caps.HasPchTemperature || HasReading(s.PchTemperatureC);
+        CpuCard.Visibility = VisibleIf(cpuPackage || hasCores);
         GpuCard.Visibility = VisibleIf(hasGpuTemps || paused);
         GpuCoreTempRow.Visibility = VisibleIf(gpuCore);
         GpuHotspotTempRow.Visibility = VisibleIf(gpuHotspot);
         GpuMemoryTempRow.Visibility = VisibleIf(vramTemp);
-        MemoryCard.Visibility = VisibleIf(caps.HasMemoryTemperature);
-        StorageCard.Visibility = VisibleIf(caps.HasDiskTemperature);
-        BoardCard.Visibility = VisibleIf(caps.HasPchTemperature);
+        MemoryCard.Visibility = VisibleIf(memoryTemps);
+        StorageCard.Visibility = VisibleIf(diskTemps);
+        BoardCard.Visibility = VisibleIf(pchTemp);
         // A two-column CPU card prevents AdaptiveCardPanel's single-span column clamp.
         CardsGrid.MaxColumns = Math.Clamp(CardsGrid.Children.Cast<UIElement>()
             .Where(card => card.Visibility == Visibility.Visible).Sum(card => AdaptiveCardPanel.GetSpan(card)), 1, 4);
-        UpdateTrendChannels(caps.HasCpuTemperature, gpuTemp, caps.HasFanControl && caps.HasCpuFan,
+        UpdateTrendChannels(cpuPackage || hasCores, gpuCore, caps.HasFanControl && caps.HasCpuFan,
             hasGpu && caps.HasFanControl && caps.HasGpuFan);
 
         CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
@@ -408,7 +412,7 @@ public partial class TemperaturePage : UserControl
         bool safe = AppEnvironment.IsSafeMode || caps.IsSafeMode;
         // BoardName is the already-probed baseboard product. Neither the notebook model nor
         // the vendor alone identifies a board, and a name is not evidence of a PCH sensor.
-        ShowModel(BoardNameText, caps.HasPchTemperature ? BoardCaption(caps.BoardName, safe) : string.Empty);
+        ShowModel(BoardNameText, pchTemp ? BoardCaption(caps.BoardName, safe) : string.Empty);
         string cpu = CleanModelName(s.CpuName);
         if (cpu.Length == 0) cpu = CleanModelName(caps.CpuName);
         ShowModel(CpuNameText, safe ? SafeModeData.CpuName : cpu);
@@ -463,7 +467,7 @@ public partial class TemperaturePage : UserControl
         TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;
         TrendUi.ApplyLanguage(TemperatureTrendRangeCombo, loc);
         _trendRangeInitializing = true;
-        TrendUi.SelectRange(TemperatureTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(TemperatureTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         ConfigureTrendChart();
         _rowSignature = string.Empty;

@@ -77,7 +77,7 @@ internal static class LegacyEcRules
     /// <summary>EC command 0x99 + [fan index (1-based), raw duty] for manual fan duty.</summary>
     internal static byte[] FanDutyPacket(int channel, int percent)
     {
-        int raw = Math.Clamp((Math.Clamp(percent, 0, 100) * 255 + 50) / 100, 0, 255);
+        int raw = (SettingRanges.Percent.Clamp(percent) * 255 + 50) / 100;
         return [EcFanCommand, (byte)(channel + 1), (byte)raw];
     }
 

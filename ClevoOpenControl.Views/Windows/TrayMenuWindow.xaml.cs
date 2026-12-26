@@ -17,10 +17,10 @@ public partial class TrayMenuWindow : Window
     public event EventHandler? ShowRequested;
     public event EventHandler? ExitRequested;
 
-    private const uint MonitorDefaultToNearest = 2;
-    private const int MdtEffectiveDpi = 0;
-    private const uint SwpNoZOrder = 0x0004;
-    private const uint SwpNoActivate = 0x0010;
+    private const uint MonitorDefaultToNearest = WindowsNative.MonitorDefaultToNearest;
+    private const int MdtEffectiveDpi = WindowsNative.MdtEffectiveDpi;
+    private const uint SwpNoZOrder = WindowsNative.SwpNoZOrder;
+    private const uint SwpNoActivate = WindowsNative.SwpNoActivate;
     private const double MenuWidth = 233;
     private const double MenuBaseHeight = 140;
     private const double ModeRowHeight = 36;

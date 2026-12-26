@@ -447,7 +447,7 @@ public sealed class PawnIoIntelMsr : IDisposable
             _lastEnergySeconds = now;
             if (!double.IsFinite(de) || de < 0) return false;
             double w = de / dt;
-            if (!double.IsFinite(w) || w is < 0 or >= 500) return false;
+            if (!double.IsFinite(w) || w is < 0 or >= SensorPlausibility.MaxCpuPackagePowerW) return false;
             _lastPowerWatts = w;
             watts = w;
             return true;
@@ -504,7 +504,7 @@ public sealed class PawnIoIntelMsr : IDisposable
         domain.LastSeconds = now;
         if (!double.IsFinite(de) || de < 0) return null;
         double watts = de / dt;
-        if (!double.IsFinite(watts) || watts is < 0 or >= 500) return null;
+        if (!double.IsFinite(watts) || watts is < 0 or >= SensorPlausibility.MaxCpuPackagePowerW) return null;
         domain.LastWatts = watts;
         return watts;
     }

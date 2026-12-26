@@ -26,7 +26,7 @@ public sealed partial class HardwareService
     {
         live = new byte[5];
         if (AppEnvironment.IsSafeMode) return false;
-        if (!DchuProtocol.TryPackage(24, null, out var packet)) return false;
+        if (!DchuProtocol.TryPackage(DchuConstants.Packages.KeyboardSettingsRead, null, out var packet)) return false;
         // Package 24 uses 0 to mark an unsupported lock feature and 1/2 for its two states.
         // Require all three lock features to be declared supported before exposing the card.
         if (!HardwareRulesNative.TryDecodeKeyboardSettings(packet, out _, out _, out _)) return false;
@@ -50,11 +50,11 @@ public sealed partial class HardwareService
         // Package 25 carries five live bytes; preserve the two trailing firmware states from the snapshot.
         var request = new byte[256];
         Array.Copy(requestPrefix, request, requestPrefix.Length);
-        bool ok = DchuProtocol.TryPackage(25, request, out _);
+        bool ok = DchuProtocol.TryPackage(DchuConstants.Packages.KeyboardSettingsWrite, request, out _);
         if (ok && TryReadLiveKeyboard(out var verify))
             ok = verify.Take(3).SequenceEqual(target);
-        bool saved = DchuProtocol.TryWriteAppLinear(292, target);
-        if (saved && DchuProtocol.TryReadAppLinear(292, 3, out var savedBack))
+        bool saved = DchuProtocol.TryWriteAppLinear(DchuConstants.Addresses.KeyboardSettingsLinear, target);
+        if (saved && DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.KeyboardSettingsLinear, 3, out var savedBack))
             saved = savedBack.Take(3).SequenceEqual(target);
         return ok && saved;
     }
@@ -84,7 +84,7 @@ public sealed partial class HardwareService
     private static bool TryReadTouchpad(out bool enabled)
     {
         if (ReadTouchpadRegistry(out enabled)) return true;
-        if (DchuProtocol.TryReadAppLinear(266, 1, out var d)) { enabled = d[0] == 1; return true; }
+        if (DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.TouchpadLinear, 1, out var d)) { enabled = d[0] == 1; return true; }
         enabled = false;
         return false;
     }
@@ -170,7 +170,7 @@ public sealed partial class HardwareService
     public bool ReadCamera()
     {
         if (AppEnvironment.IsSafeMode) return _mockCamera;
-        if (DchuProtocol.TryReadAppLinear(262, 1, out var d)) return d[0] == 1;
+        if (DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.CameraLinear, 1, out var d)) return d[0] == 1;
         return true;
     }
 
@@ -184,9 +184,9 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) { _mockCamera = enabled; return true; }
         if (!Capabilities.HasCameraControl) return false;
         byte value = enabled ? (byte)1 : (byte)0;
-        bool saved = DchuProtocol.WriteAppLinearByte(262, value);
+        bool saved = DchuProtocol.WriteAppLinearByte(DchuConstants.Addresses.CameraLinear, value);
         // DCHU command 34 (SetCCD): 4-byte little-endian 0/1 via SetDCHU_Data.
-        bool command = DchuProtocol.SetSubCommand(34, 0, value);
+        bool command = DchuProtocol.SetSubCommand(DchuConstants.Commands.Camera, 0, value);
         if (!command) AppEnvironment.Log($"Camera command 34 failed (saved={saved})");
         return command;
     }
@@ -295,7 +295,7 @@ public sealed partial class HardwareService
         brightness = 0;
         if (AppEnvironment.IsSafeMode) { brightness = 50; return true; }
         if (!Os.TryGetBrightness(out var current)) return false;
-        brightness = Math.Clamp(current + delta, 0, 100);
+        brightness = SettingRanges.Brightness.Clamp(current + delta);
         return Os.TrySetBrightness(brightness);
     }
 
@@ -314,7 +314,7 @@ public sealed partial class HardwareService
         preferenceNotSaved = false;
         brightness = 0;
         if (!Capabilities.HasKeyboardLed) return false;
-        int max = Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+        int max = SettingRanges.KeyboardBrightnessMax.Clamp(Capabilities.KeyboardBrightnessMax);
         if (AppEnvironment.IsSafeMode) { brightness = Math.Clamp(_mockKeyboard.Brightness + delta, 0, max); _mockKeyboard.Brightness = brightness; return true; }
         var state = ReadKeyboardState();
         brightness = Math.Clamp(state.Brightness + delta, 0, max);
@@ -333,7 +333,7 @@ public sealed partial class HardwareService
         preferenceNotSaved = false;
         brightness = 0;
         if (!Capabilities.HasKeyboardLed) return false;
-        int max = Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+        int max = SettingRanges.KeyboardBrightnessMax.Clamp(Capabilities.KeyboardBrightnessMax);
         if (AppEnvironment.IsSafeMode)
         {
             _mockKeyboard.Enabled = !_mockKeyboard.Enabled;
@@ -429,11 +429,11 @@ public sealed partial class HardwareService
     private ChargeChannel _chargeChannel;
     private static readonly BatteryChargeProtocol ChargeProtocol = new(
         hasPackageChannel: () => DchuProtocol.HasPackageChannel,
-        read30: () => DchuProtocol.TryPackage(30, null, out var packet) ? packet : null,
-        read119: () => DchuProtocol.TryGetInteger(119, out var packed) ? packed : null,
+        read30: () => DchuProtocol.TryPackage(DchuConstants.Packages.ChargeRead, null, out var packet) ? packet : null,
+        read119: () => DchuProtocol.TryGetInteger(DchuConstants.Commands.ChargeLegacy, out var packed) ? packed : null,
         read17: () => DchuProtocol.TryGetBuffer(17, out var buffer) ? buffer : null,
-        write31: payload => DchuProtocol.TryPackage(31, payload, out _),
-        write118: (sub, value) => DchuProtocol.SetSubCommand(118, sub, value),
+        write31: payload => DchuProtocol.TryPackage(DchuConstants.Packages.ChargeWrite, payload, out _),
+        write118: (sub, value) => DchuProtocol.SetSubCommand(DchuConstants.Commands.ChargeLegacyWrite, sub, value),
         waitForUpdate: () => Thread.Sleep(30));
 
     internal static ChargeChannel ProbeChargeChannel(out ChargeModeInfo? info)

@@ -91,12 +91,6 @@ public static class ThemeResources
 
     public static Style? Style(string key) => TryResource(key, out Style style) ? style : null;
 
-    private static readonly FontFamily FallbackIconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-
-    /// <summary>Icon font with the Windows 10 MDL2 fallback used by WinUI's SymbolThemeFontFamily.</summary>
-    public static FontFamily IconFont =>
-        TryResource("IconFontFamily", out FontFamily font) ? font : FallbackIconFont;
-
     public static bool TryResource<T>(string key, out T value)
     {
         try

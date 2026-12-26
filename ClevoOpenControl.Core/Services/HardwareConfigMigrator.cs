@@ -449,7 +449,7 @@ public static class HardwareConfigMigrator
         foreach (int temperature in LegacyTemperatures)
         {
             int duty = (int)Math.Round(normalized.Evaluate(temperature), MidpointRounding.AwayFromZero);
-            duty = Math.Clamp(duty, 0, 100);
+            duty = SettingRanges.FanCurveDuty.Clamp(duty);
             if (duty < previousDuty) duty = previousDuty;
             previousDuty = duty;
             points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
@@ -465,7 +465,7 @@ public static class HardwareConfigMigrator
         {
             double raw = source.EvaluateLegacyLinear(temperature);
             int duty = Math.Clamp((int)Math.Round(raw, MidpointRounding.AwayFromZero),
-                FanCurve.MinDutyPercent, 100);
+                FanCurve.MinDutyPercent, SettingRanges.FanCurveDuty.Max);
             points.Add(new FanCurvePoint { Temperature = temperature, Duty = duty });
         }
         return new FanCurve { Points = points }.Normalized();
@@ -644,21 +644,22 @@ public static class HardwareConfigMigrator
             }
             return;
         }
-        if (!Enum.IsDefined(state.LightBarEffect) || state.LightBarBrightness is < 0 or > 4 ||
-            state.LightBarSpeed is < 1 or > 3 || state.LightBarColor is < 0 or > 0xFFFFFF)
+        if (!Enum.IsDefined(state.LightBarEffect) || !SettingRanges.LightBarBrightness.Contains(state.LightBarBrightness) ||
+            !SettingRanges.LightBarSpeed.Contains(state.LightBarSpeed) || state.LightBarColor is < 0 or > 0xFFFFFF)
         {
             if (!Enum.IsDefined(state.LightBarEffect)) state.LightBarEffect = LightBarEffect.Static;
-            state.LightBarBrightness = Math.Clamp(state.LightBarBrightness, 0, 4);
-            state.LightBarSpeed = Math.Clamp(state.LightBarSpeed, 1, 3);
+            state.LightBarBrightness = SettingRanges.LightBarBrightness.Clamp(state.LightBarBrightness);
+            state.LightBarSpeed = SettingRanges.LightBarSpeed.Clamp(state.LightBarSpeed);
             state.LightBarColor &= 0xFFFFFF;
             result.Add(LightBarAdjusted);
         }
         if (settings.LastLitLightBar is { } bar && (!Enum.IsDefined(bar.Effect) ||
-            bar.Brightness is < 1 or > 4 || bar.Speed is < 1 or > 3 || bar.Color is < 0 or > 0xFFFFFF))
+            !SettingRanges.LightBarSnapshotBrightness.Contains(bar.Brightness) ||
+            !SettingRanges.LightBarSpeed.Contains(bar.Speed) || bar.Color is < 0 or > 0xFFFFFF))
         {
             if (!Enum.IsDefined(bar.Effect)) bar.Effect = LightBarEffect.Static;
-            bar.Brightness = Math.Clamp(bar.Brightness, 1, 4);
-            bar.Speed = Math.Clamp(bar.Speed, 1, 3);
+            bar.Brightness = SettingRanges.LightBarSnapshotBrightness.Clamp(bar.Brightness);
+            bar.Speed = SettingRanges.LightBarSpeed.Clamp(bar.Speed);
             bar.Color &= 0xFFFFFF;
             result.Add(LightBarAdjusted);
         }
@@ -675,9 +676,10 @@ public static class HardwareConfigMigrator
         bool white = caps.KeyboardBackend == KeyboardBackend.WhiteOnly;
         var effect = Enum.IsDefined(state.Effect) && IsEffectSupported(caps, state.Effect) ? state.Effect
             : white || caps.LegacyRgbKeyboard ? KeyboardEffect.Custom : KeyboardEffect.Wave;
-        int speed = white ? 1 : Math.Clamp(state.Speed, 1, 3);
-        int level = Math.Clamp(state.Brightness, 0, Math.Clamp(caps.KeyboardBrightnessMax, 1, 5));
-        int seconds = Math.Clamp(state.SleepTimerSeconds, 5, 43200);
+        int speed = white ? 1 : SettingRanges.KeyboardSpeed.Clamp(state.Speed);
+        int level = Math.Clamp(state.Brightness, SettingRanges.KeyboardBrightness.Min,
+            SettingRanges.KeyboardBrightnessMax.Clamp(caps.KeyboardBrightnessMax));
+        int seconds = SettingRanges.KeyboardSleepSeconds.Clamp(state.SleepTimerSeconds);
         bool timer = !white && (caps.HasKeyboardSleepTimer || !caps.KeyboardTimerSupportKnown) && state.SleepTimerEnabled;
         int count = Math.Clamp(Math.Max(caps.MultiZoneCount, caps.LegacyRgbZoneCount), 0, 6);
         var zones = new KeyboardState().ZoneColors;

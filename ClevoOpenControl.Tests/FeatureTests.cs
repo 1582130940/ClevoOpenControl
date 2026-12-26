@@ -40,6 +40,26 @@ internal static class FeatureTests
               features.AirplaneMode.SetState(false).Success &&
               features.AirplaneMode.TryGetState(out airplane) && !airplane,
             "AirplaneModeFeature must expose and change the radio state");
+        Check(features.Camera.IsSupported &&
+              features.Camera.SetState(false).Success &&
+              features.Camera.TryGetState(out var camera) && !camera &&
+              features.Camera.SetState(true).Success &&
+              features.Camera.TryGetState(out camera) && camera,
+            "CameraFeature must expose and change the camera state through the feature contract");
+        Check(features.Touchpad.IsSupported &&
+              features.Touchpad.SetState(false).Success &&
+              features.Touchpad.TryGetState(out var touchpad) && !touchpad &&
+              features.Touchpad.SetState(true).Success &&
+              features.Touchpad.TryGetState(out touchpad) && touchpad,
+            "TouchpadFeature must expose and change the touchpad state through the feature contract");
+        Check(features.FanOffset.IsSupported && features.FanOffset.TryGetState(out _) &&
+              features.FanOffset.SetState(10, PowerMode.Entertainment).Success,
+            "FanOffsetFeature must apply the per-call expected power mode through the contextual contract");
+        Check(features.GpuPowerLimit.IsSupported && features.GpuPowerLimit.TryGetState(out double gpuWatts) &&
+              gpuWatts > 0 && hardware.TryGetGpuPowerLimit(out var gpuInfo) &&
+              features.GpuPowerLimit.SetState(160, gpuInfo).Success &&
+              features.GpuPowerLimit.TryGetState(out gpuWatts) && Math.Abs(gpuWatts - 160) < 0.01,
+            "GpuPowerLimitFeature must apply the per-call baseline limit through the contextual contract");
 
         AutoListenerContract();
         LogCaller();

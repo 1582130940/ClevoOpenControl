@@ -5,20 +5,19 @@ using ClevoOpenControl.Services.Hardware;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Builds the multi-line tray icon tooltip. Follow the published telemetry snapshot in the
-/// foreground and request just the fast sensors from the same service while hidden.
+/// Builds the multi-line tray icon tooltip from the unified telemetry snapshot stream.
+/// Foreground and hidden-window tray snapshots are published by TelemetryService; this
+/// service consumes them and refreshes the low-frequency power/fan mode labels.
 /// </summary>
 public sealed class TrayStatusService : IDisposable
 {
     private readonly HardwareService _hardware;
     private readonly TelemetryService _telemetry;
     private readonly SettingsService _settings;
-    private readonly System.Threading.Timer _timer;
     private readonly object _gate = new();
     private TrayService? _tray;
     private bool _foreground;
     private volatile bool _disposed;
-    private int _busy;
     private long _nextModeReadMs;
     private PowerMode? _powerMode;
     private FanMode? _fanMode;
@@ -29,7 +28,6 @@ public sealed class TrayStatusService : IDisposable
         _hardware = hardware;
         _telemetry = telemetry;
         _settings = settings;
-        _timer = new System.Threading.Timer(_ => OnTimer(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     public void Attach(TrayService tray)
@@ -41,18 +39,18 @@ public sealed class TrayStatusService : IDisposable
         ApplyEnabledState();
     }
 
-    /// <summary>Switches between live telemetry following (foreground) and lightweight tray polling.</summary>
+    /// <summary>Switches between full foreground snapshots and lightweight hidden-window snapshots.</summary>
     public void SetForeground(bool foreground)
     {
         if (_disposed) return;
         lock (_gate)
         {
-            // Current may predate a long pause. Wait for the first fresh poll instead of
+            // Current may predate a long pause. Wait for the first fresh snapshot instead of
             // restoring GPU data from before the window was minimized.
             if (_foreground != foreground) _snapshot = null;
             _foreground = foreground;
         }
-        ApplyEnabledState();
+        Publish();
     }
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
@@ -60,7 +58,8 @@ public sealed class TrayStatusService : IDisposable
         if (_disposed || !_settings.Current.TrayStatusEnabled) return;
         lock (_gate)
         {
-            if (!_foreground) return;
+            // Accept foreground snapshots while visible and background snapshots while hidden.
+            if (_foreground == snapshot.IsBackground) return;
             _snapshot = snapshot;
         }
         RefreshModes(force: false);
@@ -79,53 +78,13 @@ public sealed class TrayStatusService : IDisposable
     {
         if (_disposed) return;
         bool enabled = _settings.Current.TrayStatusEnabled;
-        bool foreground;
         lock (_gate)
         {
-            foreground = _foreground;
             if (!enabled) _snapshot = null;
         }
-        try
-        {
-            if (enabled && !foreground) _timer.Change(1500, 5000);
-            else _timer.Change(Timeout.Infinite, Timeout.Infinite);
-        }
-        catch (ObjectDisposedException) { }
+        // TelemetryService owns hidden-window sampling so every consumer receives one event stream.
+        _telemetry.BackgroundPolling = enabled;
         Publish();
-    }
-
-    private void OnTimer()
-    {
-        if (_disposed || !_settings.Current.TrayStatusEnabled || AppEnvironment.IsSafeMode) return;
-        lock (_gate) { if (_foreground) return; }
-        if (Interlocked.Exchange(ref _busy, 1) != 0) return;
-        try
-        {
-            var snapshot = _telemetry.ReadTraySnapshot();
-            if (snapshot is null) return;
-            lock (_gate)
-            {
-                // A full foreground poll may already have superseded this in-flight tray read.
-                if (_foreground || _disposed || !_settings.Current.TrayStatusEnabled) return;
-                _snapshot = snapshot;
-            }
-            RefreshModes(force: true);
-            Publish();
-        }
-        catch (Exception ex)
-        {
-            AppEnvironment.Log("Tray status refresh failed", ex);
-            lock (_gate)
-            {
-                if (_foreground || _disposed) return;
-                _snapshot = null;
-            }
-            _tray?.SetStatus(string.Empty);
-        }
-        finally
-        {
-            Volatile.Write(ref _busy, 0);
-        }
     }
 
     private void RefreshModes(bool force)
@@ -133,7 +92,7 @@ public sealed class TrayStatusService : IDisposable
         lock (_gate)
         {
             if (!force && Environment.TickCount64 < _nextModeReadMs) return;
-            _nextModeReadMs = Environment.TickCount64 + 3000;
+            _nextModeReadMs = Environment.TickCount64 + TelemetryCadence.TrayModeRefreshMs;
         }
         PowerMode? power = null;
         FanMode? fan = null;
@@ -220,12 +179,7 @@ public sealed class TrayStatusService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        try { _timer.Dispose(); } catch { }
-        // Wait briefly for an in-flight lightweight poll so it cannot touch hardware or the
-        // tray window after their own disposal.
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (Volatile.Read(ref _busy) != 0 && watch.ElapsedMilliseconds < 1000)
-            Thread.Sleep(10);
+        _telemetry.BackgroundPolling = false;
         _tray = null;
         _telemetry.Updated -= OnTelemetryUpdated;
         _settings.SettingsChanged -= OnSettingsChanged;

@@ -116,8 +116,7 @@ public sealed class LightBarPreview : Grid
             _canvas.Children.Add(segment);
         }
 
-        _animation = new PreviewAnimation(this, () => IsAnimated, () => AppServices.Hardware.IsLightingAsleep,
-            () => 0.65 + 0.35 * _speed, Render);
+        _animation = PreviewAnimation.ForLighting(this, () => IsAnimated, () => _speed, Render);
 
         SizeChanged += (_, _) =>
         {
@@ -201,8 +200,8 @@ public sealed class LightBarPreview : Grid
     {
         _previewEffect = effect;
         _colorRgb = colorRgb;
-        _brightness = Math.Clamp(brightness, 0, 4);
-        _speed = Math.Clamp(speed, 1, 3);
+        _brightness = SettingRanges.LightBarBrightness.Clamp(brightness);
+        _speed = SettingRanges.LightBarSpeed.Clamp(speed);
         OnVisualStateChanged();
     }
 

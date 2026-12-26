@@ -11,12 +11,20 @@ public sealed class HardwareFeatures
         PcieAspm = new PcieAspmFeature(hardware, settings);
         AntiDust = new AntiDustFeature(hardware);
         AirplaneMode = new AirplaneModeFeature(hardware);
+        Camera = new CameraFeature(hardware);
+        Touchpad = new TouchpadFeature(hardware);
+        FanOffset = new FanOffsetFeature(hardware);
+        GpuPowerLimit = new GpuPowerLimitFeature(hardware);
     }
 
     public IFeature<PowerMode> PowerMode { get; }
     public IFeature<PcieAspmPreference> PcieAspm { get; }
     public IFeature<bool> AntiDust { get; }
     public IFeature<bool> AirplaneMode { get; }
+    public IFeature<bool> Camera { get; }
+    public IFeature<bool> Touchpad { get; }
+    public IContextualFeature<int, PowerMode> FanOffset { get; }
+    public IContextualFeature<double, GpuPowerLimitInfo?> GpuPowerLimit { get; }
 }
 
 public sealed class PowerModeFeature(HardwareService hardware) : IFeature<PowerMode>
@@ -93,7 +101,78 @@ public sealed class AirplaneModeFeature(HardwareService hardware) : IFeature<boo
     }
 
     public PowerWriteResult SetState(bool state) =>
-        IsSupported && hardware.Capabilities.HasWirelessAdapter && hardware.SetAirplaneMode(state)
+        IsSupported && hardware.SetAirplaneMode(state)
             ? new PowerWriteResult(PowerWriteStatus.Verified)
             : new PowerWriteResult(PowerWriteStatus.NotWritten);
+}
+
+public sealed class CameraFeature(HardwareService hardware) : IFeature<bool>
+{
+    public bool IsSupported => hardware.Capabilities.HasCameraControl;
+
+    public IReadOnlyList<bool> GetAllStates() => [false, true];
+
+    public bool TryGetState(out bool state)
+    {
+        state = hardware.ReadCamera();
+        return IsSupported;
+    }
+
+    public PowerWriteResult SetState(bool state) =>
+        !IsSupported ? new(PowerWriteStatus.NotWritten, "Camera")
+        : state == hardware.ReadCamera() ? new(PowerWriteStatus.Verified)
+        : hardware.SetCamera(state) ? new(PowerWriteStatus.Verified)
+        : new(PowerWriteStatus.NotWritten, "Camera");
+}
+
+public sealed class TouchpadFeature(HardwareService hardware) : IFeature<bool>
+{
+    public bool IsSupported => hardware.Capabilities.HasTouchpadControl;
+
+    public IReadOnlyList<bool> GetAllStates() => [false, true];
+
+    public bool TryGetState(out bool state)
+    {
+        state = hardware.ReadTouchpad();
+        return IsSupported;
+    }
+
+    public PowerWriteResult SetState(bool state) =>
+        !IsSupported ? new(PowerWriteStatus.NotWritten, "Touchpad")
+        : state == hardware.ReadTouchpad() ? new(PowerWriteStatus.Verified)
+        : hardware.SetTouchpad(state) ? new(PowerWriteStatus.Verified)
+        : new(PowerWriteStatus.NotWritten, "Touchpad");
+}
+
+public sealed class FanOffsetFeature(HardwareService hardware) : IContextualFeature<int, PowerMode>
+{
+    public bool IsSupported => hardware.Capabilities.HasFanOffsetControl;
+
+    public bool TryGetState(out int state) => hardware.TryReadFanOffset(out state);
+
+    public PowerWriteResult SetState(int state, PowerMode expectedPower) =>
+        IsSupported && hardware.SetFanOffset(state, expectedPower)
+            ? new PowerWriteResult(PowerWriteStatus.Verified)
+            : new PowerWriteResult(PowerWriteStatus.NotWritten, "FanOffset");
+}
+
+public sealed class GpuPowerLimitFeature(HardwareService hardware) : IContextualFeature<double, GpuPowerLimitInfo?>
+{
+    public bool IsSupported => hardware.Capabilities.HasGpuPowerLimit;
+
+    public bool TryGetState(out double state)
+    {
+        if (hardware.TryGetGpuPowerLimit(out var info))
+        {
+            state = info.CurrentW;
+            return true;
+        }
+        state = 0;
+        return false;
+    }
+
+    public PowerWriteResult SetState(double state, GpuPowerLimitInfo? expected) =>
+        IsSupported
+            ? hardware.ApplyGpuPowerLimit(state, expected, out _)
+            : new PowerWriteResult(PowerWriteStatus.NotWritten, "GPU");
 }

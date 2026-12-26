@@ -48,7 +48,7 @@ public sealed partial class HardwareService
     private bool IsWhiteOnlyKeyboard => !AppEnvironment.IsSafeMode &&
         Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly;
 
-    private int WhiteKeyboardBrightnessMax => Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+    private int WhiteKeyboardBrightnessMax => SettingRanges.KeyboardBrightnessMax.Clamp(Capabilities.KeyboardBrightnessMax);
 
     /// <summary>
     /// Reads the white-only keyboard brightness through DCHU 0x3D or legacy CLEVO_GET
@@ -69,7 +69,7 @@ public sealed partial class HardwareService
             }
             return false;
         }
-        if (DchuProtocol.TryGetInteger(61, out var raw) && raw >= 0 && raw <= max)
+        if (DchuProtocol.TryGetInteger(DchuConstants.Commands.WhiteKeyboardBrightness, out var raw) && raw >= 0 && raw <= max)
         {
             level = raw;
             return true;
@@ -79,7 +79,7 @@ public sealed partial class HardwareService
 
     private bool SendWhiteKeyboardBrightness(int level)
     {
-        int clamped = Math.Clamp(level, 0, WhiteKeyboardBrightnessMax);
+        int clamped = Math.Clamp(level, SettingRanges.KeyboardBrightness.Min, WhiteKeyboardBrightnessMax);
         bool ok = Capabilities.HasLegacyClevoWmi
             ? ClevoWmiService.TrySetLegacyWhiteBrightness(clamped)
             : DchuProtocol.SetWhiteKeyboardBrightness(clamped);
@@ -91,7 +91,7 @@ public sealed partial class HardwareService
     {
         if (!Capabilities.HasDchu && !Capabilities.HasLegacyClevoWmi) return false;
         int max = WhiteKeyboardBrightnessMax;
-        level = Math.Clamp(level, 0, max);
+        level = Math.Clamp(level, SettingRanges.KeyboardBrightness.Min, max);
         int? ReadLevel() => write.Io.ReadWhite() is int value && value >= 0 && value <= max ? value : null;
         int? previous = ReadLevel();
         bool Restore()
@@ -142,15 +142,15 @@ public sealed partial class HardwareService
     {
         public byte[]? ReadPage(int page) => ReadLightingPage(page);
         public bool WriteApp(int address, byte[] bytes) => DchuProtocol.TryWriteAppLinear(address, bytes);
-        public bool SetTimer(uint command) => DchuProtocol.SetSubCommand(121, 24, command);
+        public bool SetTimer(uint command) => DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.KeyboardSleepTimer, command);
         public int? ReadWhite() => owner.TryReadWhiteKeyboardBrightness(out int level) ? level : null;
         public bool SetWhite(int level) => owner.SendWhiteKeyboardBrightness(level);
         public bool SetPerKey(KeyboardState state) => state.Effect == KeyboardEffect.Custom
             ? owner.SendStatic(state) : owner.TryApplyPerKeyEffect(state);
         public bool SetLevel(int brightness, int speedIndex, bool enabled) =>
             owner.TrySendPerKeyLevel(brightness, speedIndex, enabled);
-        public bool SetZones(byte[] payload) => DchuProtocol.TryPackage(44, payload, out _);
-        public bool SetLegacyDchu(uint packet) => DchuProtocol.SetSubCommand(103, (byte)(packet >> 24), packet & 0xFFFFFF);
+        public bool SetZones(byte[] payload) => DchuProtocol.TryPackage(DchuConstants.Packages.RgbZones, payload, out _);
+        public bool SetLegacyDchu(uint packet) => DchuProtocol.SetSubCommand(DchuConstants.Commands.LegacyLighting, (byte)(packet >> 24), packet & 0xFFFFFF);
         public bool SetLegacyWmi(uint packet) => ClevoWmiService.TrySendKbLed(packet);
         public bool SetBar(int mode, int brightness, int speed, int palette, bool restoring)
         {
@@ -170,9 +170,9 @@ public sealed partial class HardwareService
             if (!CanApplyKeyboard) return false;
             var state = selection.Clone();
             int max = Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly ? WhiteKeyboardBrightnessMax : 4;
-            state.Brightness = Math.Clamp(state.Brightness, 0, max);
+            state.Brightness = Math.Clamp(state.Brightness, SettingRanges.KeyboardBrightness.Min, max);
             state.Enabled &= state.Brightness > 0;
-            state.Speed = Math.Clamp(state.Speed, 1, 3);
+            state.Speed = SettingRanges.KeyboardSpeed.Clamp(state.Speed);
             if (Capabilities.LegacyRgbKeyboard && !Capabilities.HasLegacyRgbEffects) state.Effect = KeyboardEffect.Custom;
             return EditLighting(write => ApplyKeyboardStateCore(write, state), s =>
             {
@@ -239,7 +239,7 @@ public sealed partial class HardwareService
     {
         lock (_hardwareWriteGate)
         {
-            speed = Math.Clamp(speed, 1, 3);
+            speed = SettingRanges.KeyboardSpeed.Clamp(speed);
             return EditLighting(write => SetKeyboardSpeedCore(write, speed), s => s.Keyboard.Speed = speed);
         }
     }
@@ -261,8 +261,8 @@ public sealed partial class HardwareService
     {
         lock (_hardwareWriteGate)
         {
-            int brightness = Math.Clamp(selection.Brightness, 0, 4);
-            int speed = Math.Clamp(selection.Speed, 1, 3);
+            int brightness = SettingRanges.LightBarBrightness.Clamp(selection.Brightness);
+            int speed = SettingRanges.LightBarSpeed.Clamp(selection.Speed);
             var effect = selection.Effect;
             int color = selection.Color & 0xFFFFFF;
             return EditLighting(write => ApplyLightBarCore(write, effect, brightness, speed, color), s =>
@@ -409,7 +409,8 @@ public sealed partial class HardwareService
     private bool SetKeyboardBrightnessCore(int brightness) => EditLighting(write =>
     {
         if (!CanApplyKeyboard) return false;
-        brightness = Math.Clamp(brightness, 0, Capabilities.KeyboardBrightnessMax);
+        brightness = Math.Clamp(brightness, SettingRanges.KeyboardBrightness.Min,
+            SettingRanges.KeyboardBrightnessMax.Clamp(Capabilities.KeyboardBrightnessMax));
         if (PreviewLighting)
         {
             _mockKeyboard.Brightness = brightness;
@@ -467,8 +468,8 @@ public sealed partial class HardwareService
             AppEnvironment.Log("Per-key HID open failed: " + error);
             return false;
         }
-        byte level = enabled ? PerKeyBrightnessRaw(Math.Clamp(brightness, 0, 4)) : (byte)0;
-        byte speed = enabled ? (byte)Math.Clamp(speedIndex, 0, 2) : (byte)0;
+        byte level = enabled ? PerKeyBrightnessRaw(SettingRanges.LightBarBrightness.Clamp(brightness)) : (byte)0;
+        byte speed = enabled ? (byte)SettingRanges.KeyboardSpeedIndex.Clamp(speedIndex) : (byte)0;
         bool ok = hid.TrySend(9, level, speed, 0, 0);
         if (!ok) AppEnvironment.Log($"Per-key level command failed (brightness={brightness}, speed={speedIndex}, enabled={enabled})");
         return ok;
@@ -535,8 +536,8 @@ public sealed partial class HardwareService
         if (!Capabilities.HasPerKeyCustomColors) return false;
         EnsureKeyboardAwake();
         StopPerKeyEffect();
-        int brightness = Math.Clamp(state.Brightness, 0, 4);
-        int speedIndex = Math.Clamp(state.Speed - 1, 0, 2);
+        int brightness = SettingRanges.LightBarBrightness.Clamp(state.Brightness);
+        int speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(state.Speed - 1);
         bool enabled = state.Enabled && brightness > 0;
 
         if (state.Effect == KeyboardEffect.Blink)
@@ -638,7 +639,7 @@ public sealed partial class HardwareService
     private bool SetKeyboardSleepTimerCore(LightingWrite write, bool enabled, int seconds)
     {
         if (!CanApplyKeyboard || !Capabilities.HasKeyboardSleepTimer || Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly) return false;
-        seconds = Math.Clamp(seconds, 5, 43200);
+        seconds = SettingRanges.KeyboardSleepSeconds.Clamp(seconds);
         if (PreviewLighting) { _mockKeyboard.SleepTimerEnabled = enabled; _mockKeyboard.SleepTimerSeconds = seconds; return true; }
         if (!Capabilities.HasDchu || write.Page(2) is not { } page) return false;
         uint? previous = PreviousTimer(page);
@@ -664,9 +665,9 @@ public sealed partial class HardwareService
         if (AppEnvironment.IsSafeMode) return true;
         if (!Capabilities.HasKeyboardLed || !Capabilities.HasKeyboardSleepTimer) return false;
         var kb = _settings.Current.Keyboard;
-        int seconds = Math.Clamp(kb.SleepTimerSeconds, 5, 43200);
+        int seconds = SettingRanges.KeyboardSleepSeconds.Clamp(kb.SleepTimerSeconds);
         uint command = kb.SleepTimerEnabled ? (uint)((seconds << 8) + 255) : 0u;
-        return DchuProtocol.SetSubCommand(121, 24, command);
+        return DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.KeyboardSleepTimer, command);
     }
 
     private void EnsureKeyboardAwake()
@@ -679,7 +680,7 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     // Per-key RGB (HID PID 8910 + AppSettings page 2/3 matrix)
     // ---------------------------------------------------------------------
-    private const int AppPerKeyMatrixAddress = 640; // page 2 offset 128
+    private const int AppPerKeyMatrixAddress = DchuConstants.Addresses.PerKeyMatrix; // page 2 offset 128
 
     private static int PerKeyMatrixOffset(int ledIndex) => LightingRulesNative.PerKeyMatrixOffset(ledIndex);
 
@@ -698,7 +699,8 @@ public sealed partial class HardwareService
             colors = _mockKeyboard.PerKeyColors.ToArray();
             return true;
         }
-        if (!DchuProtocol.TryReadApp(2, 128, 128, out var first) || !DchuProtocol.TryReadApp(3, 0, 256, out var second))
+        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.KeyboardMatrixFirst, 128, 128, out var first) ||
+            !DchuProtocol.TryReadApp(DchuConstants.Pages.KeyboardMatrixSecond, 0, DchuConstants.PacketSize, out var second))
             return false;
         colors = DecodePerKeyColors(first, second);
         return true;
@@ -885,8 +887,8 @@ public sealed partial class HardwareService
     private bool ApplyLightBarCore(LightingWrite write, LightBarEffect effect, int brightness, int speed, int color)
     {
         if (!Enum.IsDefined(effect) || !Capabilities.IsClevoPlatform || !Capabilities.HasLightBar) return false;
-        brightness = Math.Clamp(brightness, 0, 4);
-        speed = Math.Clamp(speed, 1, 3);
+        brightness = SettingRanges.LightBarBrightness.Clamp(brightness);
+        speed = SettingRanges.LightBarSpeed.Clamp(speed);
         if (PreviewLighting)
         {
             StoreLightBar(_mockKeyboard, effect, brightness, speed, color);
@@ -938,13 +940,13 @@ public sealed partial class HardwareService
         catch (Exception ex) { AppEnvironment.Log($"Toggle lock key 0x{virtualKey:X2} failed", ex); }
     }
 
-    public static (bool Caps, bool Num, bool Scroll) GetLockKeyStates()
+    public static LockKeyStates GetLockKeyStates()
     {
-        if (AppEnvironment.IsSafeMode) return (false, false, false);
-        bool caps = (GetKeyState(0x14) & 0x0001) != 0;
-        bool num = (GetKeyState(0x90) & 0x0001) != 0;
-        bool scroll = (GetKeyState(0x91) & 0x0001) != 0;
-        return (caps, num, scroll);
+        if (AppEnvironment.IsSafeMode) return new LockKeyStates(false, false, false);
+        bool caps = (GetKeyState(LockKeyStates.CapsLockKey) & 0x0001) != 0;
+        bool num = (GetKeyState(LockKeyStates.NumLockKey) & 0x0001) != 0;
+        bool scroll = (GetKeyState(LockKeyStates.ScrollLockKey) & 0x0001) != 0;
+        return new LockKeyStates(caps, num, scroll);
     }
 
     public void Dispose() => Dispose(restoreFanAuto: true);

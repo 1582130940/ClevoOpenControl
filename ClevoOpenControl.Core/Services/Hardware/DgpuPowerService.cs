@@ -123,7 +123,7 @@ public sealed class DgpuPowerService : IDisposable
 
     private static readonly DEVPROPKEY DevPkeyDevicePowerData = new()
     {
-        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        fmtid = WindowsGuids.DeviceFmtId,
         pid = 32,
     };
 

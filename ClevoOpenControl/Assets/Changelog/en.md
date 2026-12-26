@@ -1,3 +1,10 @@
+## 0.0.8.0
+- Unify all icons in one vector set, fix icon/text and OSD alignment, keep the DPMS row on one line, equalize About card heights, and refresh README screenshots.
+- Share timers, telemetry snapshots, storage, ranges, runtime policy and hardware rules; enable Efficiency mode only while hidden or minimized, with LibreHardwareMonitor as a background fallback.
+- Remove duplicate input validation while keeping write verification and rollback.
+- Migrate older profiles on load, update lock keys from key events, and keep the OSD from stealing focus.
+- Fix missing shared theme brushes that could crash the About page during layout.
+
 ## 0.0.7.7
 - Click the display model pill to view EDID details: model, ID, size, manufacture date, resolution, pixel density, gamma, DPMS and input.
 - System information includes Intel ME firmware below EC firmware; memory temperature rows use unique DIMM A1/B1 labels.

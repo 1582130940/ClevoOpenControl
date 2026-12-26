@@ -123,8 +123,9 @@ public sealed class LocalizationService : INotifyPropertyChanged, ILocalizationS
         try
         {
             string path = Path.Combine(AppEnvironment.BaseDirectory, "Assets", "Lang", language.FileName);
-            if (!File.Exists(path)) return null;
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
+            if (AppFile.TryReadText(path, out string text, AppFile.MaxConfigBytes, checkReparse: false) != FileReadStatus.Ok)
+                return null;
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(text, AppJson.Options);
             return parsed is null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);
