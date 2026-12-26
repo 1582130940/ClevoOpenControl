@@ -13,6 +13,9 @@ namespace ClevoOpenControl.Views;
 public partial class ChangelogWindow : Window
 {
     private const double LineStep = 40;
+    private readonly string _markdown;
+    private bool _rendered;
+    private bool _renderedDark;
 
     public ChangelogWindow()
     {
@@ -21,15 +24,17 @@ public partial class ChangelogWindow : Window
             resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
+        _markdown = ChangelogService.LoadCurrentRelease();
         RenderDocument();
+        WindowHelper.FitHeightToContent(this, RootGrid, maxHeight: 541, minHeight: 240, fitScroll: ChangelogViewer);
         RootGrid.Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
             RootGrid.ActualThemeChanged -= OnActualThemeChanged;
             RootGrid.ActualThemeChanged += OnActualThemeChanged;
-            RenderDocument();
-            ChangelogViewer.Focus(FocusState.Programmatic);
+            RenderDocumentIfThemeChanged();
+            CloseButton.Focus(FocusState.Programmatic);
         };
         Closed += (_, _) =>
         {
@@ -40,21 +45,38 @@ public partial class ChangelogWindow : Window
 
     private void OnThemeApplied(object? sender, EventArgs e)
     {
-        if (!UiThread.HasAccess) { UiThread.Post(RenderDocument); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(RenderDocumentIfThemeChanged); return; }
+        RenderDocumentIfThemeChanged();
+    }
+
+    private void OnActualThemeChanged(FrameworkElement sender, object args) => RenderDocumentIfThemeChanged();
+
+    /// <summary>
+    /// Rebuilds the RichTextBlock only when the effective theme actually changes. The
+    /// initial Loaded/ActualThemeChanged sequence must not clear and re-layout the whole
+    /// changelog after the window is already on screen.
+    /// </summary>
+    private void RenderDocumentIfThemeChanged()
+    {
+        bool dark = ThemeResources.IsDark(RootGrid);
+        if (_rendered && _renderedDark == dark) return;
         RenderDocument();
     }
 
-    private void OnActualThemeChanged(FrameworkElement sender, object args) => RenderDocument();
-
-    private void RenderDocument() => MarkdownRenderer.RenderInto(ChangelogText, ChangelogService.LoadBuiltIn());
+    private void RenderDocument()
+    {
+        _renderedDark = ThemeResources.IsDark(RootGrid);
+        MarkdownRenderer.RenderInto(ChangelogText, _markdown);
+        _rendered = true;
+    }
 
     public void ShowForOwner(Window? owner)
     {
         DialogPlacement.Show(this, owner);
-        ChangelogViewer.Focus(FocusState.Programmatic);
+        CloseButton.Focus(FocusState.Programmatic);
     }
 
-    private void ChangelogViewer_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    private void RootGrid_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         double viewport = Math.Max(1, ChangelogViewer.ViewportHeight);
         double page = Math.Max(LineStep, viewport - 24);

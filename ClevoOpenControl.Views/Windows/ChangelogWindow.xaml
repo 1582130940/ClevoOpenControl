@@ -7,26 +7,26 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:ClevoOpenControl.Controls"
         Title="Clevo Open Control">
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" UseLayoutRounding="True"
+          PreviewKeyDown="RootGrid_PreviewKeyDown">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TitleBar x:Name="DialogTitleBar" Grid.Row="0" FontFamily="{StaticResource AppFontFamily}" />
+        <!-- Keep the scroll bar in the 20 DIP window margin rather than inside the card: the
+             expanded WinUI scroll bar is 16 DIP wide and clips wrapped text when overlaid. -->
         <ScrollViewer x:Name="ChangelogViewer" Grid.Row="1"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      IsTabStop="True"
-                      PreviewKeyDown="ChangelogViewer_PreviewKeyDown">
-            <RichTextBlock x:Name="ChangelogText" FontFamily="{StaticResource AppFontFamily}" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="20,2,20,24" />
+                      IsTabStop="False">
+            <Border Margin="{StaticResource DialogContentMargin}" Style="{StaticResource DialogCardStyle}">
+                <RichTextBlock x:Name="ChangelogText" FontFamily="{StaticResource AppFontFamily}" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            </Border>
         </ScrollViewer>
-        <Border Grid.Row="2" Background="{ThemeResource ApplicationBackgroundBrush}"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
-                Padding="20,10,20,14">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}"
-                                    Appearance="Primary" Click="CloseButton_Click" />
-            </StackPanel>
-        </Border>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="{StaticResource DialogFooterMargin}">
+            <controls:AppButton x:Name="CloseButton" Style="{StaticResource AppButtonStyle}"
+                                Appearance="Primary" Click="CloseButton_Click" />
+        </StackPanel>
     </Grid>
 </Window>

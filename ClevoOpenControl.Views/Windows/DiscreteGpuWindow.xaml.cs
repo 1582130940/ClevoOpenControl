@@ -136,7 +136,7 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
     private string _selectedDeviceId = string.Empty;
     private readonly List<GpuAppGroupItem> _groupItems = new();
     private readonly HashSet<string> _selectedKeys = new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _autoRefreshTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly UiPeriodicTimer _autoRefreshTimer;
 
     public bool? DialogResult { get; set; }
 
@@ -146,11 +146,12 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
         WindowHelper.Configure(this, 624, 480, 562, 0,
             resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         ApplyLanguage();
-        _autoRefreshTimer.Tick += async (_, _) =>
-        {
-            if (AutoRefreshToggle.IsOn && !_busy && !_closing)
-                await RefreshInternalAsync(silent: true);
-        };
+        _autoRefreshTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.DiscreteGpuRefreshMs),
+            async () =>
+            {
+                if (AutoRefreshToggle.IsOn && !_busy && !_closing)
+                    await RefreshInternalAsync(silent: true);
+            });
         RootGrid.Loaded += async (_, _) =>
         {
             if (AutoRefreshToggle.IsOn) _autoRefreshTimer.Start();
@@ -353,6 +354,17 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
         NoProcessesText.Text = status ?? loc["Gpu.Manage.NoProcesses"];
         NoProcessesText.Visibility = hasProcesses ? Visibility.Collapsed : Visibility.Visible;
         ProcessScroll.Visibility = hasProcesses ? Visibility.Visible : Visibility.Collapsed;
+        FitToContent();
+    }
+
+    /// <summary>
+    /// Keeps the dialog height fitted to the process list up to the work area, like the
+    /// original auto-sized window, so the outer ScrollViewer never shows a second scrollbar.
+    /// </summary>
+    private void FitToContent()
+    {
+        if (!RootGrid.IsLoaded) return;
+        WindowHelper.FitHeightToContent(this, RootGrid, minHeight: 480);
     }
 
     private static GpuAppGroupItem CreateGroup(IGrouping<string, DiscreteGpuProcessInfo> group, LocalizationService loc)
@@ -473,6 +485,7 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
         ResultBar.Title = title;
         ResultBar.Message = message;
         ResultBar.IsOpen = true;
+        FitToContent();
     }
 
     private void AutoRefreshToggle_Toggled(object sender, RoutedEventArgs e)

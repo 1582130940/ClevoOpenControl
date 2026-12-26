@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   SPDX-FileCopyrightText: 1582130940
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -9,7 +9,7 @@
         Title="Clevo Open Control">
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationBackgroundBrush}" PreviewKeyDown="RootGrid_PreviewKeyDown" UseLayoutRounding="True">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="{StaticResource WindowHeaderHeight}" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -18,17 +18,14 @@
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       IsTabStop="False">
-            <StackPanel Margin="20,2,20,12">
-                <Grid Margin="0,0,0,12">
+            <StackPanel Margin="{StaticResource DialogContentMargin}">
+                <Grid Margin="{StaticResource CardGap}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="IconBadge" Width="44" Height="44" CornerRadius="{ThemeResource ControlCornerRadius}"
-                            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" VerticalAlignment="Center">
-                        <controls:VectorIcon Kind="Warning" Width="24" Height="24"
-                                             Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border x:Name="IconBadge" Style="{StaticResource NoticeBadgeStyle}">
+                        <controls:VectorIcon Kind="Warning" Style="{StaticResource NoticeIconStyle}" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"

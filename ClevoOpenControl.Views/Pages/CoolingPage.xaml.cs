@@ -54,7 +54,6 @@ public partial class CoolingPage : UserControl
     private bool _applyingCurveChange;
     private int _appliedFanOffset;
     private const string FanCurveFileSchema = "coc.fan-curves.v1";
-    private static readonly JsonSerializerOptions CurveJsonOptions = new() { WriteIndented = true };
     private bool IsLegacyFan => _layout.IsLegacy;
     private int CurvePointCount => IsLegacyFan ? FanCurve.LegacyPointCount : FanCurve.PointCount;
 
@@ -227,17 +226,15 @@ public partial class CoolingPage : UserControl
     {
         ReloadFanOptions(snapshot);
         ReloadFanExtras(snapshot);
-        ShowFanReadings(AppServices.Telemetry?.Current.FanReadings);
+        ShowFanReadings(AppServices.Telemetry?.Current);
     }
 
-    public void ShowFanReadings(FanStatus? sample)
+    public void ShowFanReadings(TelemetrySnapshot? snapshot)
     {
         var loc = AppServices.Loc;
-        if (!AppServices.Hardware.IsCurrentFanSample(sample)) sample = null;
-        FanReading[] readings = sample is null ? [] : FanLayout.Slots(_layout.ManualMask & sample.ReportedMask)
-            .Where(i => sample.GetDuty(i) is >= 0 and <= 100)
-            .Select(i => new FanReading(loc[$"Controls.Fan.Fan{i + 1}"],
-                sample.HasRpm ? $"{sample.GetRpm(i)} RPM" : null, $"{sample.GetDuty(i)}%"))
+        FanReading[] readings = snapshot?.FanChannels is not { Count: > 0 } channels ? [] : channels
+            .Select(c => new FanReading(loc[$"Controls.Fan.Fan{c.Slot + 1}"],
+                c.Rpm is int rpm ? $"{rpm} RPM" : null, $"{c.Duty}%"))
             .ToArray();
         if (FanReadings.ItemsSource is FanReading[] previous && readings.SequenceEqual(previous)) return;
         bool countChanged = readings.Length != FanReadings.Items.Count;
@@ -382,8 +379,8 @@ public partial class CoolingPage : UserControl
             {
                 var settings = AppServices.Settings.Current;
                 bool custom = _fanMode == FanMode.Custom && !LocalOnly;
-                int offset = Math.Clamp((custom && !_softwareRunning ? snapshot.Offset : null)
-                    ?? settings.FanOffsetPercent, 0, 100);
+                int offset = SettingRanges.FanOffsetPercent.Clamp((custom && !_softwareRunning ? snapshot.Offset : null)
+                    ?? settings.FanOffsetPercent);
                 bool enabled = custom && (settings.FanOffsetEnabled || (!_softwareRunning && snapshot.Offset > 0));
                 _appliedFanOffset = offset;
                 SetToggle(FanOffsetToggle, enabled);
@@ -437,7 +434,7 @@ public partial class CoolingPage : UserControl
                 FanOffsetApplyButton.IsEnabled = false;
                 return;
             }
-            selected = Math.Clamp(selected, 0, 100);
+            selected = SettingRanges.FanOffsetPercent.Clamp(selected);
         }
         FanOffsetApplyButton.IsEnabled = active && selected != _appliedFanOffset;
     }
@@ -480,7 +477,7 @@ public partial class CoolingPage : UserControl
                 software = result == FanModeResult.SoftwareControl;
             }
             else if (mode != FanMode.Custom || LocalOnly) return false;
-            int offset = enabled ? Math.Clamp(AppServices.Settings.Current.FanOffsetPercent, 0, 100) : 0;
+            int offset = enabled ? SettingRanges.FanOffsetPercent.Clamp(AppServices.Settings.Current.FanOffsetPercent) : 0;
             if (software)
             {
                 if (!hw.UsingSoftwareCurve || !hw.CanStartSoftwareCurve(power)) return false;
@@ -491,7 +488,7 @@ public partial class CoolingPage : UserControl
         if (await ChangeAsync(ChangeOffset, failure: () => result is FanModeResult.Applied or FanModeResult.SoftwareControl
             ? AppServices.Loc["Common.Failed"] : AppServices.FanChangeMessage(result)))
             AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], AppServices.Loc[enabled ? "Osd.On" : "Osd.Off"],
-                "", disabled: !enabled);
+                OsdGlyphs.FanOffset, disabled: !enabled);
     }
 
     private void FanOffsetSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -524,7 +521,7 @@ public partial class CoolingPage : UserControl
         }
         if (int.TryParse(FanOffsetBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
         {
-            value = Math.Clamp(value, 0, 100);
+            value = SettingRanges.FanOffsetPercent.Clamp(value);
             FanOffsetSlider.Value = value;
             FanOffsetBox.Text = value.ToString(CultureInfo.InvariantCulture);
         }
@@ -544,7 +541,7 @@ public partial class CoolingPage : UserControl
             !LocalOnly && (_softwareRunning ? AppServices.Hardware.UsingSoftwareCurve && AppServices.Hardware.CanStartSoftwareCurve(power)
                 : AppServices.Hardware.SetFanOffset(percent, power)) &&
             AppServices.Settings.Update(s => { s.FanOffsetEnabled = true; s.FanOffsetPercent = percent; })))
-            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", "");
+            AppServices.Osd.Show(AppServices.Loc["Fan.Offset"], $"{percent}%", OsdGlyphs.FanOffset);
     }
 
     private async void TurboFanToggle_Click(object sender, RoutedEventArgs e)
@@ -691,8 +688,8 @@ public partial class CoolingPage : UserControl
     {
         var curve = new FanCurve(_fanRows.Select(row => new FanCurvePoint
         {
-            Temperature = Math.Clamp(row.Temperature, 0, FanCurve.MaxTemperatureC),
-            Duty = Math.Clamp(row.Duty, 0, 100),
+            Temperature = SettingRanges.FanCurveTemperature.Clamp(row.Temperature),
+            Duty = SettingRanges.FanCurveDuty.Clamp(row.Duty),
         }).ToList());
         return IsLegacyFan ? curve : curve.Normalized();
     }
@@ -760,7 +757,7 @@ public partial class CoolingPage : UserControl
             fillBrush.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(8, accent.R, accent.G, accent.B) });
 
             double X(double t) => left + (t - minTemp) / (maxTemp - minTemp) * plotW;
-            double Y(double d) => top + (1.0 - Math.Clamp(d, 0, 100) / 100.0) * plotH;
+            double Y(double d) => top + (1.0 - SettingRanges.FanCurveDuty.Clamp(d) / 100.0) * plotH;
 
             foreach (int pct in new[] { 0, 25, 50, 75, 100 })
             {
@@ -880,7 +877,7 @@ public partial class CoolingPage : UserControl
                 for (int i = 0; i <= samples; i++)
                 {
                     double t = minTemp + (maxTemp - minTemp) * i / samples;
-                    offsetPoints.Add(new Point(X(t), Y(Math.Min(100, EvaluateAt(t) + offset))));
+                    offsetPoints.Add(new Point(X(t), Y(SettingRanges.FanCurveDuty.Clamp(EvaluateAt(t) + offset))));
                 }
                 FanCurveCanvas.Children.Add(new Polyline
                 {
@@ -902,7 +899,7 @@ public partial class CoolingPage : UserControl
             foreach (var p in points)
             {
                 string tip = offset > 0
-                    ? $"{p.Temperature}°C · {p.Duty}% → {Math.Min(100, p.Duty + offset)}%"
+                    ? $"{p.Temperature}°C · {p.Duty}% → {SettingRanges.FanCurveDuty.Clamp(p.Duty + offset)}%"
                     : $"{p.Temperature}°C · {p.Duty}%";
                 var dot = new Ellipse
                 {
@@ -1212,7 +1209,7 @@ public partial class CoolingPage : UserControl
             pointCount = layout.IsLegacy ? FanCurve.LegacyPointCount : FanCurve.PointCount,
             fans,
         };
-        AppEnvironment.WriteAllTextAtomic(path, JsonSerializer.Serialize(payload, CurveJsonOptions));
+        AppFile.WriteAllTextAtomic(path, JsonSerializer.Serialize(payload, AppJson.Options));
         return true;
     }
 
@@ -1241,10 +1238,9 @@ public partial class CoolingPage : UserControl
             FanImportButton.IsEnabled = false;
             var imported = await Task.Run(() =>
             {
-                using var stream = System.IO.File.OpenRead(path);
-                if (stream.Length > 1024 * 1024) return null;
-                using var reader = new System.IO.StreamReader(stream, Encoding.UTF8);
-                if (TryParseFanCurvesFile(reader.ReadToEnd(), count, legacy, out var curves, out var error))
+                if (AppFile.TryReadText(path, out string json, AppFile.MaxImportBytes, checkReparse: false) != FileReadStatus.Ok)
+                    return null;
+                if (TryParseFanCurvesFile(json, count, legacy, out var curves, out var error))
                     return curves;
                 AppEnvironment.Log("Fan curve import rejected: " + error);
                 return null;
@@ -1331,8 +1327,8 @@ public partial class CoolingPage : UserControl
                         error = "invalid point";
                         return false;
                     }
-                    if (temperature is < 0 or > FanCurve.MaxTemperatureC ||
-                        duty < minDuty || duty > 100)
+                    if (!SettingRanges.FanCurveTemperature.Contains(temperature) ||
+                        !SettingRanges.FanCurveDuty.Contains(duty) || duty < minDuty)
                     {
                         error = "point out of range";
                         return false;

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.UI.Xaml.Controls;
 using Windows.UI;
 using ClevoOpenControl.Controls;
+using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 
 namespace ClevoOpenControl.Views;
@@ -12,7 +14,7 @@ namespace ClevoOpenControl.Views;
 /// <summary>Shared setup for the trend range dropdown and series definitions.</summary>
 public static class TrendUi
 {
-    public static readonly int[] RangeMinutes = [15, 60, 180];
+    public static readonly IReadOnlyList<int> RangeMinutes = SettingChoices.TrendRangeMinutes;
     public static readonly Color CpuColor = Color.FromArgb(255, 0x2B, 0x7F, 0xFF);
     public static readonly Color GpuColor = Color.FromArgb(255, 0xF9, 0x73, 0x16);
     public static readonly Color FanColor = Color.FromArgb(255, 0x10, 0xB9, 0x81);

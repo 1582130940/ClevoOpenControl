@@ -29,7 +29,6 @@ public sealed record AspmOption(PcieAspmPreference Preference, string Caption)
 
 public partial class PowerPage : UserControl
 {
-    private readonly DispatcherTimer _livePowerTimer;
     private readonly HashSet<TextBox> _focusedInputs = new();
     private int _generation;
     private int _policyRequest;
@@ -52,6 +51,7 @@ public partial class PowerPage : UserControl
     private bool _updatingGpu;
     private int _gpuRequest;
     private int _lastGpuPowerState = (int)GpuPowerState.Unknown;
+    private long _nextRegisterReadMs;
 
     private sealed class LivePowerTile
     {
@@ -80,35 +80,24 @@ public partial class PowerPage : UserControl
         _trendRangeInitializing = true;
         TrendUi.InitializeRangeCombo(PowerTrendRangeCombo);
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, AppServices.Loc);
-        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(PowerTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         SetToggle(PowerTrendToggle, AppServices.Settings.Current.ShowPowerTrend);
         PowerTrendBody.Visibility = VisibleIf(PowerTrendToggle.IsOn);
         ConfigurePowerTrendChart();
         PowerTrendChart.ZoomChanged += (_, _) => PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;
-        _livePowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _livePowerTimer.Tick += (_, _) =>
-        {
-            if (!_liveBusy && IsLoaded && Visibility == Visibility.Visible &&
-                WindowHelper.FindWindow(this) is { } window && WindowHelper.IsShown(window) && !WindowHelper.IsMinimized(window))
-                _ = RefreshLivePowerAsync();
-        };
         Loaded += (_, _) =>
         {
             AppServices.Trends.Updated += OnTrendsUpdated;
             AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
-            if (AppServices.Telemetry is { } telemetry) telemetry.Updated += OnTelemetryUpdatedForGpu;
             _lastGpuPowerState = (int)(AppServices.Telemetry?.Current.GpuPowerState ?? GpuPowerState.Unknown);
             ReloadAll();
-            _livePowerTimer.Start();
         };
         Unloaded += (_, _) =>
         {
             ++_generation;
-            _livePowerTimer.Stop();
             AppServices.Trends.Updated -= OnTrendsUpdated;
             AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
-            if (AppServices.Telemetry is { } telemetry) telemetry.Updated -= OnTelemetryUpdatedForGpu;
         };
     }
 
@@ -145,7 +134,7 @@ public partial class PowerPage : UserControl
         if (_writing) return;
         var cap = AppServices.Hardware.Capabilities;
         _trendRangeInitializing = true;
-        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(PowerTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         ShowPowerChannels(cap);
         CpuFeatureCard.Visibility = VisibleIf(cap.HasPStateControl || cap.HasEppControl || cap.HasMaxFrequencyControl);
@@ -157,7 +146,9 @@ public partial class PowerPage : UserControl
         PowerPanel.Visibility = Visibility.Visible;
         UnsupportedCard.Visibility = Visibility.Collapsed;
         if (cap.HasPl1Pl2) _ = RefreshProfileAsync(keepDraft: false);
-        _ = RefreshLivePowerAsync();
+        ShowLivePower(AppServices.Telemetry?.Current);
+        _nextRegisterReadMs = 0;
+        if (cap.HasPl1Pl2) _ = RefreshRegisterLimitsAsync();
         _ = RefreshPoliciesAsync();
         _ = RefreshGpuAsync();
         UpdatePowerTrend();
@@ -291,7 +282,7 @@ public partial class PowerPage : UserControl
         if (!AppServices.Settings.Update(s => s.TrendRangeMinutes = range))
         {
             _trendRangeInitializing = true;
-            TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+            TrendUi.SelectRange(PowerTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
             _trendRangeInitializing = false;
             ShowPreferenceWarning(PowerTrendTitle.Text);
         }
@@ -461,7 +452,7 @@ public partial class PowerPage : UserControl
     {
         if (_writing) return;
         _ = RefreshProfileAsync(keepDraft: true);
-        _ = RefreshLivePowerAsync();
+        _ = RefreshRegisterLimitsAsync();
     }
 
     private async void PlApplyButton_Click(object sender, RoutedEventArgs e)
@@ -471,16 +462,35 @@ public partial class PowerPage : UserControl
             PlTitle.Text, AppServices.Loc["Power.PlSaved"]);
         if (result is null) return;
         _ = RefreshProfileAsync(keepDraft: !result.Value.Success);
-        _ = RefreshLivePowerAsync();
+        _ = RefreshRegisterLimitsAsync();
     }
 
-    private async Task RefreshLivePowerAsync()
+    /// <summary>
+    /// Live power tiles follow the shared telemetry snapshot; only the read-only MSR
+    /// register limits need a slower independent refresh.
+    /// </summary>
+    public void UpdateTelemetry(TelemetrySnapshot? snapshot)
+    {
+        if (snapshot is null || snapshot.IsBackground) return;
+        if (!UiThread.HasAccess) { UiThread.Post(() => UpdateTelemetry(snapshot)); return; }
+        if (!IsLoaded) return;
+        ShowLivePower(snapshot);
+        HandleGpuPowerState(snapshot);
+        long now = Environment.TickCount64;
+        if (!_liveBusy && now >= _nextRegisterReadMs && AppServices.Hardware.Capabilities.HasPl1Pl2)
+        {
+            _nextRegisterReadMs = now + TelemetryCadence.PowerRegisterPollMs;
+            _ = RefreshRegisterLimitsAsync();
+        }
+    }
+
+    private async Task RefreshRegisterLimitsAsync()
     {
         if (!IsLoaded) return;
-        var capabilities = AppServices.Hardware.Capabilities;
-        if (!capabilities.HasPl1Pl2)
+        _nextRegisterReadMs = Environment.TickCount64 + TelemetryCadence.PowerRegisterPollMs;
+        if (!AppServices.Hardware.Capabilities.HasPl1Pl2)
         {
-            if (capabilities.HasPowerReadings) ShowLivePower(AppServices.Telemetry?.Current);
+            ShowRegisterLimits(null, null, null, null, null);
             return;
         }
         int generation = _generation, request = ++_liveRequest;
@@ -492,23 +502,17 @@ public partial class PowerPage : UserControl
             {
                 bool ok = hardware.TryReadLivePl1Pl2(out var pl1, out var pl2, out var time1, out var time2);
                 bool pl4Ok = hardware.TryReadLivePl4(out var pl4);
-                var telemetry = AppServices.Telemetry?.Current;
-                var caps = hardware.Capabilities;
-                double? fallback = caps.HasCpuPower && telemetry?.CpuPowerW is null && hardware.TryReadCpuPower(out var packageW)
-                    ? packageW : null;
-                return (ok, pl1, pl2, time1, time2, pl4Ok, pl4, telemetry, fallback);
+                return (ok, pl1, pl2, time1, time2, pl4Ok, pl4);
             });
             if (!Current(generation) || request != _liveRequest) return;
             ShowRegisterLimits(sample.ok ? sample.pl1 : null, sample.ok ? sample.pl2 : null,
                 sample.ok ? sample.time1 : null, sample.ok ? sample.time2 : null, sample.pl4Ok ? sample.pl4 : null);
-            ShowLivePower(sample.telemetry, sample.fallback);
         }
         catch (Exception ex)
         {
-            AppEnvironment.Log("Live power read failed", ex);
+            AppEnvironment.Log("Live power limit read failed", ex);
             if (!Current(generation) || request != _liveRequest) return;
             ShowRegisterLimits(null, null, null, null, null);
-            ShowLivePower(AppServices.Telemetry?.Current);
         }
         finally { if (request == _liveRequest) _liveBusy = false; }
     }
@@ -523,7 +527,7 @@ public partial class PowerPage : UserControl
         LivePl1Value.Text = FormatWatts(pl1);
         LivePl2Value.Text = FormatWatts(pl2);
         LivePl1TimeValue.Text = FormatWindow(time1 ?? 0);
-        bool showPl2Time = time2 is > 0 and <= 128;
+        bool showPl2Time = time2 is > 0 and <= PowerLimits.PlTimeMaxSeconds;
         bool showPl4 = pl4 is > 0 && double.IsFinite(pl4.Value);
         RegisterOnlyDivider.Visibility = VisibleIf(showPl2Time || showPl4);
         LivePl2TimeRow.Visibility = VisibleIf(showPl2Time);
@@ -595,7 +599,7 @@ public partial class PowerPage : UserControl
     private static string FormatWatts(double? watts) => watts is double w && double.IsFinite(w) && w >= 0
         ? $"{w:0.##} W" : AppServices.Loc["Common.NotAvailable"];
 
-    private static string FormatWindow(double seconds) => !double.IsFinite(seconds) || seconds <= 0 || seconds > 128
+    private static string FormatWindow(double seconds) => !double.IsFinite(seconds) || seconds <= 0 || seconds > PowerLimits.PlTimeMaxSeconds
         ? AppServices.Loc["Common.NotAvailable"] : seconds < 1 ? $"{seconds * 1000:0.##} ms" : $"{seconds:0.##} s";
 
     internal static string WriteTarget(string title, string? target)
@@ -813,17 +817,13 @@ public partial class PowerPage : UserControl
     }
 
     // NVIDIA reports the requested limit and the enforced ceiling separately.
-    private void OnTelemetryUpdatedForGpu(object? sender, TelemetrySnapshot snapshot)
+    private void HandleGpuPowerState(TelemetrySnapshot snapshot)
     {
         var previous = (GpuPowerState)Interlocked.Exchange(ref _lastGpuPowerState, (int)snapshot.GpuPowerState);
         if (previous == snapshot.GpuPowerState) return;
-        if (snapshot.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled or GpuPowerState.Active)
-            UiThread.Post(() =>
-            {
-                if (!IsLoaded || (int)snapshot.GpuPowerState != Volatile.Read(ref _lastGpuPowerState)) return;
-                if (snapshot.GpuPowerState != GpuPowerState.Active || _gpuInfo is null ||
-                    previous is GpuPowerState.D3Sleep or GpuPowerState.Disabled) _ = RefreshGpuAsync();
-            });
+        if (snapshot.GpuPowerState is not (GpuPowerState.D3Sleep or GpuPowerState.Disabled or GpuPowerState.Active)) return;
+        if (snapshot.GpuPowerState != GpuPowerState.Active || _gpuInfo is null ||
+            previous is GpuPowerState.D3Sleep or GpuPowerState.Disabled) _ = RefreshGpuAsync();
     }
 
     private void GpuRefreshButton_Click(object sender, RoutedEventArgs e)
@@ -955,7 +955,7 @@ public partial class PowerPage : UserControl
         const NumberStyles style = NumberStyles.AllowDecimalPoint;
         return (double.TryParse(text, style, CultureInfo.CurrentCulture, out watts) ||
                 double.TryParse(text, style, CultureInfo.InvariantCulture, out watts)) &&
-            double.IsFinite(watts) && watts is > 0 and <= 1000 && Math.Round(watts, 2) == watts &&
+            double.IsFinite(watts) && watts is > 0 and <= PowerLimits.GpuMaxWatts && Math.Round(watts, 2) == watts &&
             _gpuInfo is { } info && info.IsConfigurable && watts >= info.MinW && watts <= info.MaxW;
     }
 
@@ -1064,7 +1064,7 @@ public partial class PowerPage : UserControl
         ShowAspm(_aspm);
         _trendRangeInitializing = true;
         TrendUi.ApplyLanguage(PowerTrendRangeCombo, loc);
-        TrendUi.SelectRange(PowerTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(PowerTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         ConfigurePowerTrendChart();
         ReloadAll();

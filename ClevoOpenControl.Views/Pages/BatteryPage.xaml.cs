@@ -40,7 +40,7 @@ public partial class BatteryPage : UserControl
         TrendUi.InitializeRangeCombo(BatteryTrendRangeCombo);
         _trendRangeInitializing = true;
         TrendUi.ApplyLanguage(BatteryTrendRangeCombo, AppServices.Loc);
-        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(BatteryTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         bool showTrend = AppServices.Settings.Current.ShowBatteryTrend;
         SetTrendToggle(showTrend);
@@ -152,7 +152,7 @@ public partial class BatteryPage : UserControl
     public void OnNavigatedTo()
     {
         _trendRangeInitializing = true;
-        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(BatteryTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         UpdateTrend();
         RequestRefresh();
@@ -336,7 +336,7 @@ public partial class BatteryPage : UserControl
         bool hasChemistry = chemistryText is not null;
         BatteryChemistryValue.Text = chemistryText ?? loc["Common.Dash"];
         BatteryWearValue.Text = info.HealthPercent.HasValue
-            ? $"{Math.Clamp(100.0 - info.HealthPercent.Value, 0.0, 100.0):0.#}%"
+            ? $"{SettingRanges.Percent.Clamp(100.0 - info.HealthPercent.Value):0.#}%"
             : loc["Common.Dash"];
         SetDetailRow(BatteryElectricalRow, info.VoltageV.HasValue, hasChemistry);
     }
@@ -670,7 +670,7 @@ public partial class BatteryPage : UserControl
         BatteryTrendResetButton.IsEnabled = BatteryTrendChart.IsZoomed;
         TrendUi.ApplyLanguage(BatteryTrendRangeCombo, loc);
         _trendRangeInitializing = true;
-        TrendUi.SelectRange(BatteryTrendRangeCombo, Math.Clamp(AppServices.Settings.Current.TrendRangeMinutes, 15, 180));
+        TrendUi.SelectRange(BatteryTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
         _trendRangeInitializing = false;
         ConfigureTrendChart();
         RenderBattery(_batteryInfo);
