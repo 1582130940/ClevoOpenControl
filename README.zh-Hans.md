@@ -12,7 +12,7 @@
   [![目标框架](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
   [![架构](https://img.shields.io/badge/Arch-x64-informational?logo=intel&logoColor=white)](https://github.com/1582130940/ClevoOpenControl)
   <br>
-  [English](README.md) | 简体中文 | [繁體中文](README.zh-TW.md)
+  [English](README.md) | 简体中文 | [繁體中文](README.zh-Hant.md)
 </div>
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
 | **电池** | **设置** |
 | <img src="docs/screenshots/battery.png" width="100%" alt="电池" /> | <img src="docs/screenshots/settings.png" width="100%" alt="设置" /> |
 | **浅色主题** | **托盘菜单 · OSD** |
-| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/tray-zh-CN.png" width="48%" alt="托盘菜单" /> <img src="docs/screenshots/osd-zh-CN.png" width="48%" alt="OSD" /> |
+| <img src="docs/screenshots/theme.png" width="100%" alt="浅色主题" /> | <img src="docs/screenshots/tray-zh-Hans.png" width="48%" alt="托盘菜单" /> <img src="docs/screenshots/osd-zh-Hans.png" width="48%" alt="OSD" /> |
 
 ## 目录
 
@@ -66,8 +66,7 @@ Clevo Open Control 是一款适用于 Clevo 笔记本的开源控制面板，使
    固件工具可以保留。
 2. 从 [GitHub Releases](https://github.com/1582130940/ClevoOpenControl/releases/latest) 下载最新安装包并运行。
    安装程序要求至少存在 `ACPI\CLV0001` 或 `ACPI\CLV0002` 之一；在 DCHU 之前的 AMI/Insyde 机型上，也可能通过旧版 `CLEVO_GET` WMI 接口（`ACPI\PNP0C14\0_0`）识别；没有上述接口的更老蓝天机型，在没有 ACPI 桥设备时会按蓝天 PCI 子系统厂商 ID（`0x1558`）识别。都未检测到或设备枚举失败时，安装会停止并回滚已复制的文件。
-   缺少 .NET 11 Runtime 时，安装程序会从 Microsoft 官方
-   下载并安装；若失败，会显示官方下载链接，以便手动安装运行时后重新运行安装程序。
+   安装包已内置 .NET 11 自包含运行时，无需另外安装 .NET。需要无人值守安装时，可在管理员命令行运行安装包并加上 `/quiet` 或 `/silent`。
 3. 安装助手会为每个检测到的 ACPI 桥安装缺失的驱动，或更新较旧的驱动。已正常绑定且版本相同或更高时跳过。
    只有 AcpiBridge1（`ACPI\CLV0002`）需要 `CCDCHUService`。该服务使用原厂驱动包；COC 和 Probe 则使用各自的
    `DCHU\InsydeDCHU.dll`（支持 `SetDCHU_DataEx`）。旧版 `CLEVO_GET` 平台和更老的旧 EC 平台会跳过 AcpiBridge 与 DCHU 步骤，仅检查并按需安装 PawnIO。
@@ -225,9 +224,9 @@ Windows 11 及暴露 ComputeAccelerator 计数器的 NPU 驱动；HAGS 与独显
 自动检查 GitHub Releases（每 24 小时一次），可在“设置 → 更新”中修改间隔或立即手动检查；关于页面也提供手动检查与
 打开发布页的入口。
 
-从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。安装程序会在
-安装驱动前检查 Clevo Insyde ACPI 桥硬件。缺少 .NET 11 Runtime 时，安装程序会从 Microsoft 官方下载并安装，失败时
-显示官方下载链接；随后调用安装助手完成组件检查与驱动修复。正式安装的版本将设置、趋势历史与日志保存在
+从 GitHub Releases 下载最新安装包。请先卸载原版 Control Center 与 Fn hotkeys and OSD，再运行安装包。安装包内置
+.NET 11 自包含运行时，会在安装驱动前检查 Clevo Insyde ACPI 桥硬件，随后调用安装助手完成组件检查与驱动修复。
+正式安装的版本将设置、趋势历史与日志保存在
 `%LOCALAPPDATA%\ClevoOpenControl`，本地编译运行则保存在可执行文件旁；覆盖安装会保留正式安装的数据并移除旧版遗留的程序文件，卸载时会移除已安装文件、安装标记以及 LocalAppData 中的数据。
 
 ## 编译
@@ -283,7 +282,7 @@ scripts\                      环境与构建脚本
 
 界面与安装助手共用 `ClevoOpenControl/Assets/Lang/` 下的语言资源，语言列表由 `languages.json` 声明。资源格式、
 本地化接口与新增语言的步骤见 [docs/TRANSLATION.md](docs/TRANSLATION.md)。README 翻译：
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)。
+[English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)。
 
 ## 致谢
 

@@ -13,7 +13,7 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | `DCHU\InsydeDCHU.dll` | OEM Insyde, unmodified | Newer package-capable DCHU API (includes `SetDCHU_DataEx`) loaded privately by the app |
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry, read-only AMD Zen CPU telemetry and legacy Clevo EC access |
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Optional GPU sensor enhancement fallback for readings not reported by NVIDIA/Windows (unmodified NuGet dependency) |
-| .NET 11 Runtime | MIT | Runtime; downloaded from Microsoft by FluentSetup when missing |
+| .NET 11 Runtime | MIT | Self-contained runtime bundled in the application payload |
 | Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
 | windows-sys 0.101.0 (compiled into `coc_native.dll`) | MIT / Apache-2.0 | Win32 process power/priority, working-set trim, idle time and AC power status bindings |
 
