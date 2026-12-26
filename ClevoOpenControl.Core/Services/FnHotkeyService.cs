@@ -19,7 +19,8 @@ public sealed class FnHotkeyEventArgs : EventArgs
 /// and falls back to the classic Windows "OutLog" event log written by PowerBIOSServer_Out.
 /// The OutLog record is one string "Arg001^&lt;i32&gt;"; the low byte is the event code and the
 /// upper bits are data (arithmetic shift). BIOS event delivery is enabled through DCHU 0x46
-/// at startup, after reconnect and after resume. No PowerShell, WMI subscription or log writes.
+/// at startup, after reconnect, after resume and every 60 s while the ACPI listener stays
+/// attached (other EC commands can clear it). No PowerShell, WMI subscription or log writes.
 /// </summary>
 public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
 {
@@ -101,6 +102,7 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
                 value => DchuProtocol.WriteAppByte(1, 12, value));
             int failures = 0;
             long retry = 0;
+            long reenableAt = 0;
             while (!token.IsCancellationRequested)
             {
                 try
@@ -119,9 +121,21 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
                     if (connection.EnableFailed) StatusText += " (BIOS enable failed)";
                     if (source is null)
                     {
+                        reenableAt = 0;
                         token.WaitHandle.WaitOne(FnHotkeyConnection.BackoffMs(failures));
                         continue;
                     }
+                    if (source.IsDirect)
+                    {
+                        long now = Environment.TickCount64;
+                        if (reenableAt == 0) reenableAt = now + FnHotkeyConnection.ReenableIntervalMs;
+                        else if (now >= reenableAt)
+                        {
+                            connection.Reenable();
+                            reenableAt = now + FnHotkeyConnection.ReenableIntervalMs;
+                        }
+                    }
+                    else reenableAt = 0;
                     int timeout = source.IsDirect ? 30000 : (int)Math.Clamp(retry - Environment.TickCount64, 1, 2000);
                     if (source.Pump(token, timeout, raw =>
                     {

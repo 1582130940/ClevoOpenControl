@@ -52,6 +52,16 @@ internal static class LegacyWmiRules
         return low == 6 ? raw : low;
     }
 
+    // BIOS feature 82 (0x52) fallback when package 13 has no keyboard type: bit 22 is a
+    // three-zone RGB keyboard, bit 30 is a white-only keyboard. The three-zone bit wins.
+    internal static int KeyboardTypeFromBiosFeatures(uint flags) =>
+        (flags & 0x00400000u) != 0 ? 2 : (flags & 0x40000000u) != 0 ? 1 : 0;
+
+    // BIOS feature 122 (0x7A) bit 14 marks white-only keyboards with five brightness steps;
+    // other white-only keyboards have off, half and full.
+    internal static int WhiteBrightnessStepCount(uint flags122) =>
+        (flags122 & 0x00004000u) != 0 ? 5 : 2;
+
     internal static bool SupportsFanSpeed(uint flags) => (flags & 0x00000001u) != 0;
     internal static bool SupportsCustomFan(uint flags) => (flags & 0x00000010u) != 0;
     internal static bool FanLess(uint flags) => (flags & 0x00008000u) != 0;

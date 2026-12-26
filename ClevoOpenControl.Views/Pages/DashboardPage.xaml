@@ -79,14 +79,14 @@
                             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="GpuClockValue" Style="{StaticResource MetricValueStyle}" />
                             <TextBlock Grid.Row="3" x:Name="GpuMemClockLabel" Style="{StaticResource MetricLabelStyle}" />
                             <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GpuMemClockValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
-                            <TextBlock Grid.Row="4" x:Name="GpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="GpuFanValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="5" x:Name="GpuFan2Label" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="GpuFan2Value" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="6" x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="GpuPowerValue" Style="{StaticResource MetricValueStyle}" />
-                            <TextBlock Grid.Row="7" x:Name="GpuVramLabel" Style="{StaticResource MetricLabelStyle}" />
-                            <TextBlock Grid.Row="7" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
+                            <TextBlock Grid.Row="4" x:Name="GpuVramLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="GpuVramValue" Style="{StaticResource MetricValueStyle}" TextAlignment="Right" TextWrapping="Wrap" />
+                            <TextBlock Grid.Row="5" x:Name="GpuFanLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="GpuFanValue" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="6" x:Name="GpuFan2Label" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="GpuFan2Value" Style="{StaticResource MetricValueStyle}" />
+                            <TextBlock Grid.Row="7" x:Name="GpuPowerLabel" Style="{StaticResource MetricLabelStyle}" />
+                            <TextBlock Grid.Row="7" Grid.Column="1" x:Name="GpuPowerValue" Style="{StaticResource MetricValueStyle}" />
                         </Grid>
                     </StackPanel>
                 </Border>

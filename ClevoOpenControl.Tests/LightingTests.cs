@@ -14,6 +14,7 @@ internal static class LightingTests
         MissingDataKeepsFallbacks();
         ZoneLayoutsAreDistinct();
         WhiteAndBarOnlyReads();
+        PerKeyFnHighlightSet();
         LightBarColorCommands();
         WritesAreScopedToSuccessfulOperations();
         Check(DchuProtocol.LoadedPath is null, "Lighting tests must not load a DCHU transport");
@@ -196,6 +197,18 @@ internal static class LightingTests
         page[108] = 0;
         HardwareService.ReadLightingPages(state, caps, null, true, n => n == 2 ? page : NoRead(n));
         Check(state.Brightness == 5 && state.LightBarColor == 0xFF0000, "A bar-only snapshot must not overwrite keyboard fields");
+    }
+
+    private static void PerKeyFnHighlightSet()
+    {
+        var cells = PerKeyHidService.FnHighlightCells;
+        Check(cells.Count == 19 && cells.Distinct().Count() == cells.Count &&
+              cells.All(cell => PerKeyHidService.IsFnHighlightLed((cell >> 5) * 20 + (cell & 0x1F))),
+            "Fn highlight cells must map to distinct row-major LED indices");
+        Check(PerKeyHidService.IsFnHighlightLed(1) && PerKeyHidService.IsFnHighlightLed(12) &&
+              PerKeyHidService.IsFnHighlightLed(102) && !PerKeyHidService.IsFnHighlightLed(81) &&
+              !PerKeyHidService.IsFnHighlightLed(100),
+            "Fn highlight must use the 829x Fn key set, including the left Fn key");
     }
 
     // A read-only Scan picker is a UI policy, not a change to the firmware plan.

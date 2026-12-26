@@ -36,6 +36,7 @@ public partial class App : Application
     private bool _forceShow;
     private DateTime _lastModeCycleUtc = DateTime.MinValue;
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
+    private DateTime _lastFanHotkeyUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
     private TrayMenuWindow? _trayMenu;
@@ -653,7 +654,8 @@ public partial class App : Application
                         AppServices.Shell?.OnPowerModeChangedExternally(mode);
                         break;
                     }
-                case 133: // F11: airplane mode
+                case 133:
+                case 134: // F11: airplane mode (0x85/0x86 rfkill events)
                     {
                         if (AppServices.Hardware.Capabilities.AirplaneHotkeyDisabled) break;
                         // Firmware may also deliver the airplane key to Windows, which toggles the radio
@@ -678,8 +680,7 @@ public partial class App : Application
                         AppServices.Shell?.RefreshSystemState();
                         break;
                     }
-                case 252:
-                case 253: // F9: touchpad toggle
+                case 93: // F9: touchpad toggle (0x5D on newer ECs)
                     {
                         if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
                         _lastTouchpadUtc = DateTime.UtcNow;
@@ -691,6 +692,71 @@ public partial class App : Application
                             AppServices.Osd.Show(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !enabled);
                             AppServices.Shell?.RefreshSystemState();
                         }
+                        break;
+                    }
+                case 252:
+                case 253: // F9: explicit touchpad off/on (0xFC/0xFD on older ECs)
+                    {
+                        if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
+                        _lastTouchpadUtc = DateTime.UtcNow;
+                        bool enabled = e.Code == 253;
+                        bool ok = await Task.Run(() => AppServices.Hardware.SetTouchpad(enabled));
+                        if (!ok) AppEnvironment.Log($"Fn F9: touchpad set failed (enabled={enabled})");
+                        if (ok)
+                        {
+                            AppServices.Osd.Show(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], OsdGlyphs.Touchpad, !enabled);
+                            AppServices.Shell?.RefreshSystemState();
+                        }
+                        break;
+                    }
+                case 246:
+                case 247: // camera off/on
+                    {
+                        if (!AppServices.Hardware.Capabilities.HasCameraControl)
+                        {
+                            AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
+                            break;
+                        }
+                        bool enabled = e.Code == 247;
+                        bool ok = await Task.Run(() => AppServices.Hardware.SetCamera(enabled));
+                        if (!ok)
+                        {
+                            AppEnvironment.Log($"Fn camera {e.Code}: set failed");
+                            break;
+                        }
+                        AppServices.Osd.Show(loc["Osd.Camera"], loc[enabled ? "Osd.CameraOn" : "Osd.CameraOff"], OsdGlyphs.Camera, !enabled);
+                        AppServices.Shell?.RefreshSystemState();
+                        break;
+                    }
+                case 143:
+                case 112: // fan maximum / automatic
+                    {
+                        if (!AppServices.Hardware.Capabilities.HasFanControl)
+                        {
+                            AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
+                            break;
+                        }
+                        if (_suspended) return;
+                        if ((DateTime.UtcNow - _lastFanHotkeyUtc).TotalMilliseconds < 1500) return;
+                        _lastFanHotkeyUtc = DateTime.UtcNow;
+                        FanMode target = e.Code == 143 ? FanMode.Max : FanMode.Auto;
+                        FanModeResult result = FanModeResult.Rejected;
+                        bool ok = await Task.Run(() =>
+                        {
+                            if (!AppServices.Hardware.TryGetPowerMode(out var power)) return false;
+                            result = AppServices.ChangeFanMode(power, target);
+                            return result is FanModeResult.Applied or FanModeResult.HandedBack or
+                                FanModeResult.SoftwareControl or FanModeResult.Unconfirmed;
+                        });
+                        if (!ok)
+                        {
+                            AppEnvironment.Log($"Fn fan key {e.Code}: {result}");
+                            break;
+                        }
+                        if (result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl)
+                            AppServices.Osd.Show(loc["Controls.FanMode"], loc[$"FanMode.{target}"], OsdGlyphs.FanMode);
+                        UiThread.Post(() => _mainWindow?.RefreshFanSelection());
+                        AppServices.Shell?.RefreshSystemState();
                         break;
                     }
                 case 38: // F6: system mute; send the media key so Windows shows its own OSD
@@ -722,13 +788,37 @@ public partial class App : Application
                         if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
                         break;
                     }
+                case 63:
+                case 159: // keyboard backlight toggle
+                    {
+                        int level = 0;
+                        bool notSaved = false;
+                        bool ok = await Task.Run(() => AppServices.Hardware.TryToggleKeyboardBrightness(out level, out notSaved));
+                        if (notSaved) AppServices.Osd.Show(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], OsdGlyphs.Lighting);
+                        if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
+                        break;
+                    }
+                case 138: // keyboard backlight brightness cycle (firmware already updated the level)
+                    {
+                        int level = 0;
+                        bool notSaved = false;
+                        bool ok = await Task.Run(() => AppServices.Hardware.SyncKeyboardBrightness(out level, out notSaved));
+                        if (notSaved) AppServices.Osd.Show(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], OsdGlyphs.Lighting);
+                        if (ok) AppServices.Osd.Show(loc["Osd.KeyboardLight"], $"{level}", OsdGlyphs.Lighting);
+                        break;
+                    }
                 case 78: // F1: brightness down
                 case 79: // F2: brightness up
                     // Windows already applies the brightness and shows its own OSD; just mirror the value.
                     AppServices.Shell?.RefreshSystemState();
                     break;
+                case 131: // light key opens the control panel
                 case 149: // open main window
                     ShowMainWindow();
+                    break;
+                case 215:
+                case 250:
+                case 251: // driver noise without an action
                     break;
                 default:
                     AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");

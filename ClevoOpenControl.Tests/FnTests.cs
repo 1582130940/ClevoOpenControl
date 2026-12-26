@@ -27,6 +27,14 @@ internal static class FnTests
         if (HardwareService.ApplyFnBrightness(2, _ => false, _ => throw new Exception(), out notSaved) || notSaved)
             throw new Exception("A rejected Fn write was treated as a preference failure");
 
+        var toggleSettings = new SettingsService();
+        using var toggleHardware = new HardwareService(toggleSettings);
+        toggleHardware.InitializeAsync().GetAwaiter().GetResult();
+        if (!toggleHardware.TryToggleKeyboardBrightness(out int offLevel, out bool toggleSaved) || offLevel != 0 || toggleSaved ||
+            !toggleHardware.TryToggleKeyboardBrightness(out int onLevel, out _) || onLevel <= 0 ||
+            !toggleHardware.SyncKeyboardBrightness(out int syncedLevel, out _) || syncedLevel != onLevel)
+            throw new Exception("Keyboard backlight toggle or sync failed");
+
         foreach (bool failEnable in new[] { true, false })
         {
             int armed = 0, ready = 0;
@@ -41,6 +49,13 @@ internal static class FnTests
         for (int i = 0; i < 10; i++) unavailable.TryAttach(new Source(true, true), default);
         if (attempts != 3 || !unavailable.TryAttach(new Source(false, true), default))
             throw new Exception("Unbounded enable retries or loss of the event log fallback");
+        int reenables = 0;
+        using var rearm = new FnHotkeyConnection(() => { reenables++; return true; }, _ => true);
+        if (!rearm.TryAttach(new Source(true, true), default) || reenables != 1 || !rearm.Reenable() || reenables != 2)
+            throw new Exception("Fn event re-enable failed");
+        using var rearmLog = new FnHotkeyConnection(() => { reenables++; return true; }, _ => true);
+        if (!rearmLog.TryAttach(new Source(false, true), default) || rearmLog.Reenable() || reenables != 3)
+            throw new Exception("Fn event re-enable ran without a direct listener");
         int enables = 0;
         var changes = new List<byte>();
         using var session = new FnHotkeyConnection(() => ++enables > 0, value => { changes.Add(value); return true; });

@@ -60,7 +60,9 @@ An accepted command is not a measurement. After resume, the cache alone cannot a
 reapplying a changed power mode; it must match a command accepted in this session.
 
 Buffer 13 byte 15 selects the keyboard type. Type 1 uses `0x27`/`0x3D` for brightness only;
-on legacy `CLEVO_GET` platforms the same type uses `GetWhiteLedKB`/`SetWhiteLedKB` (0–5).
+on legacy `CLEVO_GET` platforms the same type uses `GetWhiteLedKB`/`SetWhiteLedKB` (0–5, or
+0–2 when BIOS feature `0x7A` bit `0x4000` is clear; BIOS feature `0x52` supplies a keyboard
+type fallback when package 13 has no type).
 Legacy types 6/22/38 (one zone) and 2 (three zones) use command 103 with a Clevo WMI fallback
 (`SetKBLED` 103 when only `CLEVO_GET` is available).
 Types 7/23 require package 44 and use 4–6 zones. Per-key RGB and the light bar have separate

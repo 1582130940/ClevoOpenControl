@@ -563,6 +563,12 @@ public sealed partial class HardwareService
             return false;
         }
         if (!enabled) return hid.TrySend(9, 0, 0, 0, 0);
+        if (state.Effect == KeyboardEffect.Fn)
+        {
+            bool fnOk = hid.ApplyFnHighlight(state.FnColor, brightness, speedIndex, enabled: true);
+            if (!fnOk) AppEnvironment.Log($"Per-key Fn highlight failed: brightness={brightness}, speed={state.Speed}");
+            return fnOk;
+        }
 
         bool ok = true;
         switch (state.Effect)
@@ -586,9 +592,6 @@ public sealed partial class HardwareService
                 break;
             case KeyboardEffect.Snake:
                 ok = hid.TrySend(0, 11, 0, 0, 0);
-                break;
-            case KeyboardEffect.Fn:
-                ok = hid.TrySend(0, 12, 0, 0, 0);
                 break;
             default:
                 ok = hid.TrySend(0, 12, 0, 0, 0);

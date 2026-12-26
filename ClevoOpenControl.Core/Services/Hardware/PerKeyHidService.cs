@@ -26,6 +26,18 @@ public sealed class PerKeyHidService : IDisposable
     private const int InvalidHandleValue = -1;
     private static readonly IntPtr InvalidHandle = new(InvalidHandleValue);
 
+    // OpenRGB ClevoKeyboardController (ITE 829x) Fn Highlight key set, in (row << 5) | col LED IDs.
+    private static readonly int[] FnHighlightCellIds =
+        [0x01, 0x02, 0x03, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
+         0x21, 0x23, 0x31, 0x32, 0x33, 0x53, 0x73, 0xA2];
+    private static readonly HashSet<int> FnHighlightIndices = FnHighlightCellIds
+        .Select(cell => (cell >> 5) * 20 + (cell & 0x1F)).ToHashSet();
+
+    internal static IReadOnlyList<int> FnHighlightCells => FnHighlightCellIds;
+
+    /// <summary>True when a row-major 120-LED matrix index belongs to the 829x Fn Highlight set.</summary>
+    public static bool IsFnHighlightLed(int ledIndex) => FnHighlightIndices.Contains(ledIndex);
+
     private IntPtr _handle;
 
     private PerKeyHidService(IntPtr handle)
@@ -179,6 +191,28 @@ public sealed class PerKeyHidService : IDisposable
                 if (!TrySend(1, cell, (byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)))
                     return false;
             }
+        }
+        byte level = enabled ? (byte)LightingRulesNative.PerKeyBrightnessRaw(brightness) : (byte)0;
+        return TrySend(9, level, enabled ? (byte)speedIndex : (byte)0, 0, 0);
+    }
+
+    /// <summary>
+    /// Applies the 829x Fn Highlight: clear the current effect, light only the Fn key set
+    /// in the selected color, then set brightness and speed.
+    /// </summary>
+    public bool ApplyFnHighlight(int rgb, int brightness, int speedIndex, bool enabled)
+    {
+        brightness = Math.Clamp(brightness, 0, 4);
+        speedIndex = Math.Clamp(speedIndex, 0, 2);
+        if (enabled)
+        {
+            if (!TrySend(0, 12, 0, 0, 0)) return false;
+            Thread.Sleep(100);
+            byte r = (byte)((rgb >> 16) & 0xFF);
+            byte g = (byte)((rgb >> 8) & 0xFF);
+            byte b = (byte)(rgb & 0xFF);
+            foreach (int cell in FnHighlightCellIds)
+                if (!TrySend(1, (byte)cell, r, g, b)) return false;
         }
         byte level = enabled ? (byte)LightingRulesNative.PerKeyBrightnessRaw(brightness) : (byte)0;
         return TrySend(9, level, enabled ? (byte)speedIndex : (byte)0, 0, 0);

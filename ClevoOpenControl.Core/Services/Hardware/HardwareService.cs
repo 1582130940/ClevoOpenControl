@@ -443,6 +443,8 @@ public sealed partial class HardwareService : IDisposable
         byte[]? cap = dchuRaw.Item5;
         bool usesCachedCapabilityPage = dchuRaw.Item6;
         bool legacyWmi = hasClevoWmi && !hasDchu;
+        uint legacyFlags82 = 0;
+        bool legacyHas82 = false;
         uint legacyFlags122 = 0;
         bool legacyHas122 = false;
         bool legacySystemControl = false;
@@ -454,11 +456,13 @@ public sealed partial class HardwareService : IDisposable
             if (ClevoWmiService.TryReadLegacyBuffer(13, out var w13)) { buf13 = w13; hasFanInfo = true; }
             if (ClevoWmiService.TryReadLegacyBuffer(12, out var w12)) buf12 = w12;
             else if (ClevoWmiService.TryReadFanTelemetry(out var wfan, out _, out _)) buf12 = wfan;
+            if (ClevoWmiService.TryReadLegacyFeature(82, out var f82)) { legacyFlags82 = f82; legacyHas82 = true; }
             if (ClevoWmiService.TryReadLegacyFeature(122, out var f122)) { legacyFlags122 = f122; legacyHas122 = true; }
             if (ClevoWmiService.TryReadLegacyFeature(56, out var count) && count is >= 1 and <= 4)
                 legacyReportedCount = (int)count;
             AppEnvironment.Log($"Legacy CLEVO_GET WMI platform: package13={hasFanInfo}, " +
-                               $"fanCount={legacyReportedCount?.ToString() ?? "n/a"}, flags122=0x{legacyFlags122:X8}");
+                               $"fanCount={legacyReportedCount?.ToString() ?? "n/a"}, " +
+                               $"flags82=0x{legacyFlags82:X8}, flags122=0x{legacyFlags122:X8}");
         }
         // Oldest Clevo platforms have no CLV0001/CLV0002 ACPI devices, no DCHU and no CLEVO_GET.
         // Keep the platform gated on the PCI subsystem signature so other OEMs never touch the EC.
@@ -525,6 +529,8 @@ public sealed partial class HardwareService : IDisposable
         bool packages = hasDchu && DchuProtocol.HasPackageChannel;
         int rawKbType = hasDchu && hasFanInfo ? buf13[15]
             : legacyWmi && hasFanInfo ? LegacyWmiRules.DecodeKeyboardType(buf13[15]) : 0;
+        if (legacyWmi && rawKbType == 0 && legacyHas82)
+            rawKbType = LegacyWmiRules.KeyboardTypeFromBiosFeatures(legacyFlags82);
         _legacyKbType = rawKbType;
         bool perKeyCustom = !legacyWmi && (rawKbType is 3 or 19 or 35 or 51 or 243) && PerKeyHidService.IsPresent();
         var backend = CapabilityRules.Keyboard(rawKbType, hasDchu, packages, perKeyCustom, legacyWmi);
@@ -537,7 +543,8 @@ public sealed partial class HardwareService : IDisposable
             multiZoneCount = (bits & 0x20) != 0 ? 6 : (bits & 0x08) != 0 ? 5 : 4;
         }
         int keyboardBrightnessMax = legacyWmi && backend == KeyboardBackend.WhiteOnly
-            ? 5 : CapabilityRules.BrightnessSteps(backend, wmi122);
+            ? (legacyHas122 ? LegacyWmiRules.WhiteBrightnessStepCount(legacyFlags122) : 5)
+            : CapabilityRules.BrightnessSteps(backend, wmi122);
         bool timerSupported = !legacyWmi && backend is not (KeyboardBackend.None or KeyboardBackend.WhiteOnly) &&
             DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 4, out var timer) && CapabilityRules.HasTimer(backend, timer);
         bool lightBar = hasDchu && LightBarService.IsHardwarePresent();

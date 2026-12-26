@@ -148,5 +148,21 @@ internal static class FanSchedulerTests
         sample.GpuTemperatureC = null;
         if (sleeping.Evaluate(sample, false, 1000) is not null)
             throw new Exception("An awake GPU with no temperature cannot receive a guessed duty");
+
+        // A present awake GPU without a usable temperature must hold its fan at full duty
+        // rather than falling back to a low curve or releasing control.
+        var guarded = FanSchedulerRules.Create(Layout(3), curves, null)!;
+        sample = Sample();
+        sample.GpuTemperatureC = null;
+        Expect(guarded.Evaluate(sample, false, 0, guardMissingGpu: true), 20, 100);
+        sample.GpuTemperatureC = 37;
+        Expect(guarded.Evaluate(sample, false, 1000, guardMissingGpu: true), 20, 24);
+        sample.CpuTemperatureC = null;
+        if (guarded.Evaluate(sample, false, 2000, guardMissingGpu: true) is not null)
+            throw new Exception("A missing CPU reading must still stop the schedule");
+        sample.CpuTemperatureC = 30;
+        sample.GpuTemperatureC = null;
+        var sleepingGuard = FanSchedulerRules.Create(Layout(3), curves, null)!;
+        Expect(sleepingGuard.Evaluate(sample, true, 0, guardMissingGpu: true), 20, 20);
     }
 }

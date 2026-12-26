@@ -156,12 +156,14 @@ public sealed class FanController : IDisposable
         status.CpuTemperatureC = cpu;
         bool sleeping = false;
         bool singleActive = false;
+        bool guardMissingGpu = false;
         if (caps.HasDiscreteGpu && (_layout.ManualMask & 6) != 0)
         {
             var states = _hardware.DiscreteGpu.CoolingStates().ToArray();
             if (!FanSchedulerRules.TrySleepState(states, out sleeping))
                 return StopWithError("ambiguous GPU power states");
             singleActive = states is [GpuPowerState.Active];
+            guardMissingGpu = !sleeping;
         }
         if (singleActive && caps.HasNvidiaGpu && (_layout.ManualMask & 2) != 0 &&
             FanSchedulerRules.Temperature(status.GpuTemperatureC) is null &&
@@ -179,7 +181,7 @@ public sealed class FanController : IDisposable
         // firmware curve already has its own independent 121/14 offset.
         var settings = _settings.Current;
         int offset = _software && caps.HasFanOffsetControl && settings.FanOffsetEnabled ? settings.FanOffsetPercent : 0;
-        var duties = rules.Evaluate(status, sleeping, started, offset);
+        var duties = rules.Evaluate(status, sleeping, started, offset, guardMissingGpu);
         if (duties is null) return MissingSampleLocked(rules);
         LastCpuTemperatureC = cpu;
         LastGpuTemperatureC = sleeping ? null : FanSchedulerRules.Temperature(

@@ -15,6 +15,7 @@ internal sealed class FnHotkeyConnection(Func<bool> enable, Func<byte, bool> set
     private int _enableAttempts;
     private int _readyAttempts;
     private const int RetryLimit = 3;
+    internal const int ReenableIntervalMs = 60_000;
     internal IFnHotkeySource? Source { get; private set; }
     internal bool EnableFailed => _enabled == false;
 
@@ -69,6 +70,15 @@ internal sealed class FnHotkeyConnection(Func<bool> enable, Func<byte, bool> set
             if (source?.IsDirect == true) setReady(0);
         }
         finally { source?.Dispose(); }
+    }
+
+    // Some EC commands clear the firmware event enable without dropping the ACPI handle,
+    // so the direct listener renews it periodically. The log fallback never writes.
+    internal bool Reenable()
+    {
+        if (Source?.IsDirect != true) return false;
+        _enabled = enable();
+        return _enabled == true;
     }
 
     internal static int BackoffMs(int failures) => Math.Min(30_000, 1_000 << Math.Clamp(failures, 0, 5));

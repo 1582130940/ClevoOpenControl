@@ -1,3 +1,12 @@
+## 0.0.7.5
+- Changelog window uses a fixed width with equal left and right margins and automatic text wrapping.
+- Moved the GPU memory usage row below the memory clock row on the dashboard.
+- When software fan control is active and a discrete GPU has no readable temperature, its fan channels stay at 100% until the reading returns.
+- Completed the per-key Fn highlight effect using the 829x Fn key set, and synced the keyboard preview to highlight the same keys.
+- Added Fn touchpad toggle (0x5D) and keyboard backlight toggle/brightness-cycle event handling.
+- Added Fn camera, fan maximum/automatic, older airplane, panel-key and touchpad on/off events; touchpad on/off events set the requested state, and Fn event delivery is renewed every 60 s while the ACPI listener is active.
+- Legacy CLEVO_GET keyboard detection now falls back to BIOS feature flags 0x52/0x7A and honors the white-only five-step brightness flag.
+
 ## 0.0.7.4
 - Unified capability-gated controls behind an `IFeature<T>` contract with constructor-injected services, and switched parsing regular expressions to source-generated implementations.
 - Added caller member and line information to diagnostic log entries; Fn hotkey listening now starts with its first subscriber and stops with the last one.

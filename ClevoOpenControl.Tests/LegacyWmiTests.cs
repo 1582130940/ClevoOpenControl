@@ -33,6 +33,13 @@ internal static class LegacyWmiTests
             LegacyWmiRules.DecodeKeyboardType(0x02) != 2 ||
             LegacyWmiRules.DecodeKeyboardType(0x01) != 1)
             throw new Exception("Legacy keyboard type decoding changed");
+        if (LegacyWmiRules.KeyboardTypeFromBiosFeatures(0x40000000u) != 1 ||
+            LegacyWmiRules.KeyboardTypeFromBiosFeatures(0x00400000u) != 2 ||
+            LegacyWmiRules.KeyboardTypeFromBiosFeatures(0x40400000u) != 2 ||
+            LegacyWmiRules.KeyboardTypeFromBiosFeatures(0) != 0 ||
+            LegacyWmiRules.WhiteBrightnessStepCount(0x4000u) != 5 ||
+            LegacyWmiRules.WhiteBrightnessStepCount(0x8000u) != 2)
+            throw new Exception("Legacy BIOS keyboard feature fallback changed");
 
         uint flags = 0x00000001u | 0x00000010u;
         if (!LegacyWmiRules.SupportsFanSpeed(flags) || !LegacyWmiRules.SupportsCustomFan(flags) ||

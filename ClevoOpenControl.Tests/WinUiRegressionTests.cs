@@ -184,6 +184,8 @@ internal static class WinUiRegressionTests
         Check(xaml.Contains("x:Name=\"WinPowerDcCombo\" Grid.Column=\"2\" Grid.Row=\"1\"", StringComparison.Ordinal) &&
               xaml.Contains("TextTrimming=\"CharacterEllipsis\"", StringComparison.Ordinal) &&
               xaml.Contains("x:Name=\"GpuNameText\" Style=\"{StaticResource CaptionTextStyle}\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\" MaxLines=\"1\"", StringComparison.Ordinal) &&
+              xaml.Contains("Grid.Row=\"3\" x:Name=\"GpuMemClockLabel\"", StringComparison.Ordinal) &&
+              xaml.Contains("Grid.Row=\"4\" x:Name=\"GpuVramLabel\"", StringComparison.Ordinal) &&
               xaml.Contains("ToolTipService.ToolTip=\"{x:Bind Display}\"", StringComparison.Ordinal) &&
               code.Contains("Grid.SetColumnSpan(WinPowerAcCombo, cap.HasBattery ? 1 : 3)", StringComparison.Ordinal) &&
               code.Contains("_gpuActivityDotBrush = dotBrush", StringComparison.Ordinal) &&
@@ -437,6 +439,8 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.UI", "Controls", "CardHeaderControl.cs").Contains("ThemeService.ThemeApplied += OnThemeApplied;", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.UI", "Controls", "VectorIcon.cs").Contains("ThemeService.ThemeApplied += OnThemeApplied;", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.Views", "Windows", "ChangelogWindow.xaml").Contains("DividerStrokeColorDefaultBrush", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Windows", "ChangelogWindow.xaml").Contains("Margin=\"20,2,20,24\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Windows", "ChangelogWindow.xaml.cs").Contains("resizable: false", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml").Contains("NavItemSelectedBackgroundBrush", StringComparison.Ordinal),
             "Dialogs must be centered with synchronous SetWindowPos and fit to client size; theme-following controls must subscribe to ThemeService.ThemeApplied and the changelog footer must be separated.");
 

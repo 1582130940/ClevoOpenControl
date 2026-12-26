@@ -34,6 +34,17 @@ internal sealed class FanSchedulerRules
             _current = Guard(_current, hottest);
             return (int)Math.Round(_current);
         }
+
+        // A present GPU without a usable temperature must not keep a low duty. Bypass the
+        // filter, curve and slew limit until a real reading returns.
+        internal int ForceFull()
+        {
+            _smoothed = null;
+            _anchor = null;
+            _slope = 0;
+            _target = _current = 100;
+            return 100;
+        }
     }
 
     private FanSchedulerRules(Channel[] channels)
@@ -95,7 +106,8 @@ internal sealed class FanSchedulerRules
             Math.Max(FanCurve.MinDutyPercent, FanControlMathNative.ThermalGuard(duty, hottest));
 
     /// <summary>Missing readings never become zero. The caller can hold, but not renew, the last good output.</summary>
-    internal int[]? Evaluate(FanStatus status, bool gpuSleeping, long sampleMs, int softwareOffset = 0)
+    internal int[]? Evaluate(FanStatus status, bool gpuSleeping, long sampleMs, int softwareOffset = 0,
+        bool guardMissingGpu = false)
     {
         double? cpu = Temperature(status.CpuTemperatureC);
         double? gpu = gpuSleeping ? null : Temperature(status.GpuTemperatureC);
@@ -108,6 +120,9 @@ internal sealed class FanSchedulerRules
         foreach (var channel in _channels)
         {
             if (sensors[channel.Slot].HasValue) continue;
+            // An awake GPU with no usable reading is still cooled; only an absent or
+            // intentionally sleeping GPU falls back to the CPU curve.
+            if (guardMissingGpu && channel.Slot is 1 or 2) continue;
             // Never hold low duties during the grace period if another sensor is already hot.
             if (hottest >= 86) _lastSampleMs = null;
             return null;
@@ -118,7 +133,9 @@ internal sealed class FanSchedulerRules
         for (int i = 0; i < _channels.Length; i++)
         {
             var channel = _channels[i];
-            int target = channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
+            bool unverifiedGpu = guardMissingGpu && channel.Slot is 1 or 2 && !sensors[channel.Slot].HasValue;
+            int target = unverifiedGpu ? channel.ForceFull()
+                : channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
             duties[i] = Math.Min(100, target + Math.Clamp(softwareOffset, 0, 100));
         }
         _lastSampleMs = sampleMs;

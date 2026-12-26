@@ -14,8 +14,8 @@ public partial class ChangelogWindow : Window
     public ChangelogWindow()
     {
         InitializeComponent();
-        WindowHelper.Configure(this, 624, 541, 520, 395,
-            resizable: true, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
+        WindowHelper.Configure(this, 624, 541,
+            resizable: false, showInTaskbar: true, showMinimize: false, center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         Title = DialogTitleBar.Title = AppServices.Loc["Changelog.Title"];
         CloseButton.Content = AppServices.Loc["Common.OK"];
         RenderDocument();

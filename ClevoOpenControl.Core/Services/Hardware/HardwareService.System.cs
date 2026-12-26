@@ -78,8 +78,14 @@ public sealed partial class HardwareService
     public bool ReadTouchpad()
     {
         if (AppEnvironment.IsSafeMode) return _mockTouchpad;
-        if (ReadTouchpadRegistry(out var enabled)) return enabled;
-        if (DchuProtocol.TryReadAppLinear(266, 1, out var d)) return d[0] == 1;
+        return TryReadTouchpad(out bool enabled) && enabled;
+    }
+
+    private static bool TryReadTouchpad(out bool enabled)
+    {
+        if (ReadTouchpadRegistry(out enabled)) return true;
+        if (DchuProtocol.TryReadAppLinear(266, 1, out var d)) { enabled = d[0] == 1; return true; }
+        enabled = false;
         return false;
     }
 
@@ -92,26 +98,30 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockTouchpad = enabled; return true; }
         if (!Capabilities.HasTouchpadControl) return false;
-        if (!SendTouchpadToggle()) return false;
-        bool verified = false;
-        bool registryAvailable = false;
-        for (int i = 0; i < 40; i++)
+        // The Windows shortcut toggles, so only send it when the current state differs.
+        if (!TryReadTouchpad(out bool currentTouchpad) || currentTouchpad != enabled)
         {
-            if (ReadTouchpadRegistry(out var current))
+            if (!SendTouchpadToggle()) return false;
+            bool verified = false;
+            bool registryAvailable = false;
+            for (int i = 0; i < 40; i++)
             {
-                registryAvailable = true;
-                if (current == enabled) { verified = true; break; }
+                if (ReadTouchpadRegistry(out var current))
+                {
+                    registryAvailable = true;
+                    if (current == enabled) { verified = true; break; }
+                }
+                else if (i >= 3)
+                {
+                    // Without the PrecisionTouchPad status key there is nothing to read back; the
+                    // system hotkey was accepted, so treat the toggle as applied instead of leaving
+                    // the UI and OSD without feedback.
+                    break;
+                }
+                Thread.Sleep(50);
             }
-            else if (i >= 3)
-            {
-                // Without the PrecisionTouchPad status key there is nothing to read back; the
-                // system hotkey was accepted, so treat the toggle as applied instead of leaving
-                // the UI and OSD without feedback.
-                break;
-            }
-            Thread.Sleep(50);
+            if (registryAvailable && !verified) return false;
         }
-        if (registryAvailable && !verified) return false;
         // Persist the Clevo preference byte; the Windows registry is only read, never written.
         DchuProtocol.WriteAppLinearByte(266, enabled ? (byte)1 : (byte)0);
         return true;
@@ -310,6 +320,57 @@ public sealed partial class HardwareService
         brightness = Math.Clamp(state.Brightness + delta, 0, max);
         if (state.Brightness == brightness && state.Enabled == (brightness > 0)) return true;
         return ApplyFnBrightness(brightness, SetKeyboardBrightnessCore, _settings.Update, out preferenceNotSaved);
+    }
+
+    /// <summary>Toggles the keyboard backlight between off and its last or maximum level.</summary>
+    public bool TryToggleKeyboardBrightness(out int brightness, out bool preferenceNotSaved)
+    {
+        lock (_hardwareWriteGate) { return TryToggleKeyboardBrightnessCore(out brightness, out preferenceNotSaved); }
+    }
+
+    private bool TryToggleKeyboardBrightnessCore(out int brightness, out bool preferenceNotSaved)
+    {
+        preferenceNotSaved = false;
+        brightness = 0;
+        if (!Capabilities.HasKeyboardLed) return false;
+        int max = Math.Clamp(Capabilities.KeyboardBrightnessMax, 1, 5);
+        if (AppEnvironment.IsSafeMode)
+        {
+            _mockKeyboard.Enabled = !_mockKeyboard.Enabled;
+            _mockKeyboard.Brightness = _mockKeyboard.Enabled ? Math.Max(1, _mockKeyboard.Brightness) : 0;
+            brightness = _mockKeyboard.Brightness;
+            return true;
+        }
+        var state = ReadKeyboardState();
+        bool turningOff = state.Enabled && state.Brightness > 0;
+        brightness = turningOff ? 0 : Math.Clamp(_settings.Current.LastLitKeyboard?.Brightness ?? max, 1, max);
+        return ApplyFnBrightness(brightness, SetKeyboardBrightnessCore, _settings.Update, out preferenceNotSaved);
+    }
+
+    /// <summary>Reads back a firmware-driven keyboard brightness change without writing again.</summary>
+    public bool SyncKeyboardBrightness(out int brightness, out bool preferenceNotSaved)
+    {
+        lock (_hardwareWriteGate) { return SyncKeyboardBrightnessCore(out brightness, out preferenceNotSaved); }
+    }
+
+    private bool SyncKeyboardBrightnessCore(out int brightness, out bool preferenceNotSaved)
+    {
+        preferenceNotSaved = false;
+        brightness = 0;
+        if (!Capabilities.HasKeyboardLed) return false;
+        if (AppEnvironment.IsSafeMode) { brightness = _mockKeyboard.Brightness; return true; }
+        var state = ReadKeyboardState();
+        int level = state.Brightness;
+        brightness = level;
+        bool enabled = state.Enabled && level > 0;
+        var saved = _settings.Current.Keyboard;
+        if (saved.Brightness == level && saved.Enabled == enabled) return true;
+        preferenceNotSaved = !_settings.Update(s =>
+        {
+            s.Keyboard.Brightness = level;
+            s.Keyboard.Enabled = enabled;
+        });
+        return true;
     }
 
     internal static bool ApplyFnBrightness(int value, Func<int, bool> write, Func<Action<AppSettings>, bool> update,

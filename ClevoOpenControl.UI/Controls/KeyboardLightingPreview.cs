@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 using Windows.Foundation;
 using Windows.UI;
 
@@ -681,7 +682,7 @@ public sealed class KeyboardLightingPreview : Grid
                 }
             case KeyboardEffect.Fn:
                 {
-                    bool isFn = index == 81;
+                    bool isFn = PerKeyHidService.IsFnHighlightLed(index);
                     intensity = isFn ? bright : bright * 0.12;
                     return isFn ? baseColor : Color.FromArgb(255, 0x55, 0x5B, 0x66);
                 }
