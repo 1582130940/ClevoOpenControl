@@ -391,7 +391,8 @@ language. README translations: [English](README.md) · [简体中文](README.zh-
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — fallback sensors for CPU,
   GPU, memory, motherboard and storage readings.
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — official monochrome Regular outlines
-  and fills for the single `VectorIcon` renderer used by the sidebar, tray, title bar, cards, OSD and Setup Helper.
+  and fills for the single `VectorIcon` renderer used by the sidebar, tray, title bar, cards, OSD and Setup Helper;
+  color SVG assets render through Microsoft's `SvgImageSource`.
 - **[THRM](https://github.com/TIANLI0/THRM)** — trend chart interaction and history persistence reference.
 
 The complete upstream review list, attribution timeline, Control Center 3.0 reference and Rust migration plan are in [docs/UPSTREAMS.md](docs/UPSTREAMS.md), [docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) and [docs/RUST_PLAN.md](docs/RUST_PLAN.md).

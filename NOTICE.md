@@ -14,7 +14,8 @@ The following third-party components are used or bundled:
   MIT License. Retained line icons for GPU, fan and wind symbols in `VectorIcon`.
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — MIT License. Monochrome Regular
   outline and fill glyphs rendered by the single `VectorIcon` table for the sidebar, tray, title bar, cards, OSD and
-  Setup Helper; only the OSD lock-key letter glyphs are original paths in the same table.
+  Setup Helper; only the OSD lock-key letter glyphs are original paths in the same table. Color SVG assets are
+  rendered unchanged through Microsoft's `SvgImageSource`.
 - **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.

@@ -299,7 +299,7 @@ scripts\                      環境與建置腳本
   EcoQoS 思路參考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 處理器核心不休眠、HAGS 開關與藍光濾鏡重新套用思路參考。
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — CPU、GPU、記憶體、主機板與硬碟的備援感測器。
-- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 統一 `VectorIcon` 渲染器（側邊欄、系統匣、標題列、卡片、OSD 與安裝助手）使用的官方單色 Regular 輪廓與填滿。
+- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 統一 `VectorIcon` 渲染器（側邊欄、系統匣、標題列、卡片、OSD 與安裝助手）使用的官方單色 Regular 輪廓與填滿；彩色 SVG 資源透過微軟 `SvgImageSource` 原樣顯示。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趨勢圖互動與歷史記錄持久化策略參考。
 
 完整的上游參考清單、歸屬時間線、Control Center 3.0 參考與 Rust 遷移規劃見 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 與 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。

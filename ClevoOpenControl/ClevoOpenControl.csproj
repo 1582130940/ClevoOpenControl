@@ -48,6 +48,7 @@
     <None Update="Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" Link="PawnIO\COPYING.txt" />
     <Content Include="Assets\**\*" Exclude="Assets\Lang\*.json;Assets\Changelog\*.md;Assets\PawnIO\IntelPCHThermal.bin;Assets\PawnIO\IntelOOBMSM.bin;Assets\PawnIO\IntelMSR.bin;Assets\PawnIO\AMDFamily17.bin;Assets\PawnIO\SmbusI801.bin;Assets\PawnIO\LpcACPIEC.bin;Assets\PawnIO\COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\ClevoOpenControl.UI\Assets\logo.png" Link="Assets\logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\ClevoOpenControl.UI\Assets\Icons\*.svg" Link="Assets\Icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\ClevoOpenControl.Views\Assets\Donate\*.png" Link="Assets\Donate\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="..\scripts\winui-publish.targets" />

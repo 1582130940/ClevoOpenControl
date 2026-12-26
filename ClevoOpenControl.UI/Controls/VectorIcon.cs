@@ -2,6 +2,7 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using ClevoOpenControl.Services;
 using Microsoft.UI.Xaml.Shapes;
 
@@ -105,10 +106,12 @@ public enum VectorIconKind
 }
 
 /// <summary>
-/// The single monochrome icon renderer for the application. Every glyph comes from one
-/// normalized path table and renders on a fixed artboard (24 units for Lucide line glyphs,
-/// 16 or 20 units for Fluent System Icons Regular outlines) that scales to the control's
-/// 15–24 px display size, keeping optical size, padding and alignment consistent.
+/// The single icon renderer for the application. Monochrome glyphs come from one normalized
+/// path table and render on a fixed artboard (24 units for Lucide line glyphs, 14–20 units
+/// for Fluent System Icons outlines) that scales to the control's display size. Colored SVG
+/// assets use Microsoft's SVG path: <see cref="SvgImageSource"/> displayed by an
+/// <see cref="Image"/>, which supports secure static mode and keeps the artwork's own
+/// colors; <see cref="Foreground"/> only tints the path glyphs.
 /// </summary>
 public sealed class VectorIcon : Grid
 {
@@ -133,6 +136,20 @@ public sealed class VectorIcon : Grid
         VerticalAlignment = VerticalAlignment.Top,
     };
 
+    // SvgImageSource decodes at the size assigned by layout when RasterizePixelWidth/Height
+    // stay NaN, preserving the SVG aspect ratio and matching the control's explicit size.
+    private readonly Image _svgImage = new()
+    {
+        Stretch = Stretch.Uniform,
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        Visibility = Visibility.Collapsed,
+    };
+
+    private SvgImageSource? _svgSource;
+    private string? _svgKey;
+
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(
         nameof(Kind), typeof(VectorIconKind), typeof(VectorIcon),
         new PropertyMetadata(VectorIconKind.None, OnKindChanged));
@@ -142,12 +159,22 @@ public sealed class VectorIcon : Grid
         new PropertyMetadata(null, OnForegroundChanged));
 
     /// <summary>
-    /// When true, the glyph ink is scaled optically to fill the control's artboard so icons
-    /// with different artboard padding share the same visible size (used by the OSD badges).
+    /// When true, the path glyph ink is scaled optically to fill the control's artboard so
+    /// icons with different artboard padding share the same visible size (used by the OSD
+    /// badges). SVG images keep their own viewBox padding.
     /// </summary>
     public static readonly DependencyProperty FitInkProperty = DependencyProperty.Register(
         nameof(FitInk), typeof(bool), typeof(VectorIcon),
         new PropertyMetadata(false, OnFitInkChanged));
+
+    /// <summary>
+    /// Optional SVG asset URI, for example <c>ms-appx:///Assets/Icons/name.svg</c> or a path
+    /// relative to the app package root. When set it takes precedence over <see cref="Kind"/>
+    /// and renders through <see cref="SvgImageSource"/>; the SVG keeps its original colors.
+    /// </summary>
+    public static readonly DependencyProperty SvgSourceProperty = DependencyProperty.Register(
+        nameof(SvgSource), typeof(string), typeof(VectorIcon),
+        new PropertyMetadata(null, OnSvgSourceChanged));
 
     public VectorIcon()
     {
@@ -157,6 +184,7 @@ public sealed class VectorIcon : Grid
         _canvas.Children.Add(_path);
         _viewbox.Child = _canvas;
         Children.Add(_viewbox);
+        Children.Add(_svgImage);
         Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
@@ -187,6 +215,12 @@ public sealed class VectorIcon : Grid
         set => SetValue(FitInkProperty, value);
     }
 
+    public string? SvgSource
+    {
+        get => (string?)GetValue(SvgSourceProperty);
+        set => SetValue(SvgSourceProperty, value);
+    }
+
     private static void OnKindChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((VectorIcon)d).ApplyKind();
 
@@ -194,6 +228,9 @@ public sealed class VectorIcon : Grid
         ((VectorIcon)d).ApplyForeground();
 
     private static void OnFitInkChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((VectorIcon)d).ApplyKind();
+
+    private static void OnSvgSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((VectorIcon)d).ApplyKind();
 
     private void OnThemeApplied(object? sender, EventArgs e)
@@ -207,10 +244,19 @@ public sealed class VectorIcon : Grid
         // WinUI does not allow one Geometry instance to be assigned to multiple Path.Data
         // properties, so every icon parses its own geometry instead of sharing a static cache.
         _path.Data = null;
-        if (VectorIconData.Get(Kind) is not { } glyph) return;
-        Geometry? geometry = IconPathParser.Parse(glyph.Data, nonzero: glyph.Filled);
+        IconGlyph? glyph = VectorIconData.Get(Kind);
+        string? svgSource = string.IsNullOrWhiteSpace(SvgSource) ? glyph?.SvgSource : SvgSource;
+        if (!string.IsNullOrWhiteSpace(svgSource))
+        {
+            ApplySvg(svgSource);
+            return;
+        }
+        ClearSvg();
+        _viewbox.Visibility = Visibility.Visible;
+        if (glyph is not { } glyphInfo) return;
+        Geometry? geometry = IconPathParser.Parse(glyphInfo.Data, nonzero: glyphInfo.Filled);
         if (geometry is null) return;
-        double size = glyph.ViewBox;
+        double size = glyphInfo.ViewBox;
         if (FitInk)
         {
             // Fluent artboards carry different padding per glyph (16, 20 and 24 units), so
@@ -223,7 +269,7 @@ public sealed class VectorIcon : Grid
                 if (bounds.Width > 0 && bounds.Height > 0)
                 {
                     // Stroke glyphs use a 2-unit pen on a 24-unit artboard; bounds exclude the stroke.
-                    double strokePad = glyph.Filled ? 0 : 1;
+                    double strokePad = glyphInfo.Filled ? 0 : 1;
                     double width = bounds.Width + strokePad * 2;
                     double height = bounds.Height + strokePad * 2;
                     double scale = Math.Min(size / width, size / height);
@@ -245,7 +291,7 @@ public sealed class VectorIcon : Grid
         _path.Data = geometry;
         _path.Width = _canvas.Width = size;
         _path.Height = _canvas.Height = size;
-        if (glyph.Filled)
+        if (glyphInfo.Filled)
         {
             _path.Stretch = Stretch.None;
             _path.Fill = Foreground ?? ThemeResources.PrimaryText(this);
@@ -262,6 +308,59 @@ public sealed class VectorIcon : Grid
             _path.StrokeLineJoin = PenLineJoin.Round;
             _path.Stroke = Foreground ?? ThemeResources.PrimaryText(this);
         }
+    }
+
+    private void ApplySvg(string source)
+    {
+        if (!string.Equals(_svgKey, source, StringComparison.Ordinal)) ClearSvg();
+        _viewbox.Visibility = Visibility.Collapsed;
+        _svgImage.Visibility = Visibility.Visible;
+        if (string.Equals(_svgKey, source, StringComparison.Ordinal)) return;
+        _svgKey = source;
+        Uri? uri = ResolveSvgUri(source);
+        if (uri is null)
+        {
+            AppEnvironment.LogOnce($"svg-icon:{source}", $"Invalid SVG icon source: {source}");
+            return;
+        }
+        try
+        {
+            // Attach OpenFailed before UriSource starts the asynchronous decode.
+            var svg = new SvgImageSource();
+            svg.OpenFailed += OnSvgOpenFailed;
+            svg.UriSource = uri;
+            _svgSource = svg;
+            _svgImage.Source = svg;
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.LogOnce($"svg-icon:{source}", $"SVG icon source failed: {source}", ex);
+        }
+    }
+
+    private void ClearSvg()
+    {
+        _svgKey = null;
+        if (_svgSource is not null)
+        {
+            _svgSource.OpenFailed -= OnSvgOpenFailed;
+            _svgSource = null;
+        }
+        _svgImage.Source = null;
+        _svgImage.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnSvgOpenFailed(SvgImageSource sender, SvgImageSourceFailedEventArgs args) =>
+        AppEnvironment.LogOnce($"svg-icon:{_svgKey}", $"SVG icon open failed: {_svgKey} ({args.Status})");
+
+    private static Uri? ResolveSvgUri(string source)
+    {
+        string value = source.Trim();
+        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? absolute))
+            return absolute.Scheme is "ms-appx" or "ms-appdata" ? absolute : null;
+        string relative = value.Replace('\\', '/').TrimStart('/');
+        return relative.Length > 0 && Uri.TryCreate("ms-appx:///" + relative, UriKind.Absolute, out Uri? appRelative)
+            ? appRelative : null;
     }
 
     private void ApplyForeground()

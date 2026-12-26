@@ -72,6 +72,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.7.6 | Flat animated lighting previews, WinUI motion, Fluent light-theme polish and GPU power plausibility guard |
 | 0.0.7.7 | Panel EDID details, extended CPU/GPU/disk temperatures, RAPL power domains, ME firmware and light-bar preview alignment |
 | 0.0.8.0 | Unified Fluent icon table and alignment, shared UI timers/cadence/motion/ranges/layout limits, runtime efficiency and trim policy, JSON/log/atomic/ZIP storage, DCHU/Win32 constants, process capture and Rust power-rule parity, contextual hardware feature contracts, telemetry caching/background LHM fallback, profile migration, lock keys, OSD focus and Efficiency mode |
+| 0.0.8.1 | SvgImageSource-based SVG icon rendering for official Fluent color assets alongside the monochrome path table |
 
 ## Repository groups
 
