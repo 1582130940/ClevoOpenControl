@@ -133,15 +133,35 @@ public sealed class LightBarPreview : Grid
         Unloaded += OnUnloaded;
     }
 
+    private const double SegmentHeightRatio = 0.6016; // original 18 / 29.92 segment artwork
+
+    // Use the same frame padding that KeyboardLightingPreview applies to its keycaps.
+    private static (double InsetX, double InsetY, double Gap) FrameMetrics(double width)
+    {
+        double w = Math.Max(1, width);
+        double padX = Math.Max(6, w * 0.022);
+        double keyboardHeight = w * PerKeyLayout.Height / PerKeyLayout.Width + 12;
+        double padY = Math.Max(5, keyboardHeight * 0.038);
+        double scale = Math.Min(Math.Max(0, w - padX * 2) / PerKeyLayout.Width,
+            Math.Max(0, keyboardHeight - padY * 2) / PerKeyLayout.Height);
+        return (padX + 4.433 * scale, padY + 3.334 * scale, Math.Max(2, w * 0.0095));
+    }
+
     /// <summary>Compact natural height for a given preview width, including top/bottom breathing room.</summary>
-    public static double NaturalHeight(double width) => Math.Clamp(width * 34.0 / 404.0 + 16.0, 44, 64);
+    public static double NaturalHeight(double width)
+    {
+        double w = Math.Max(120, width);
+        var (insetX, insetY, gap) = FrameMetrics(w);
+        double segmentWidth = Math.Max(6, (w - insetX * 2 - (SegmentCount - 1) * gap) / SegmentCount);
+        return Math.Max(28, segmentWidth * SegmentHeightRatio + insetY * 2);
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsInfinity(availableSize.Width) ? 404 : Math.Max(40, availableSize.Width);
         double natural = NaturalHeight(width);
         double height = double.IsInfinity(availableSize.Height) ? natural : Math.Min(availableSize.Height, natural);
-        var desired = new Size(width, Math.Max(40, height));
+        var desired = new Size(width, Math.Max(28, height));
         base.MeasureOverride(desired);
         return desired;
     }
@@ -209,19 +229,21 @@ public sealed class LightBarPreview : Grid
 
     private void LayoutGeometry(double w, double h)
     {
-        // Fit the 404x34 artwork to the available area, preserving its aspect ratio.
-        double scale = Math.Min(w / 404.0, h / 34.0);
-        double artW = 400 * scale, artH = 28 * scale;
-        double ox = (w - artW) / 2, oy = (h - artH) / 2;
-        Rect R(double x, double y, double rw, double rh) => new(ox + x * scale, oy + y * scale, rw * scale, rh * scale);
-        double segmentRadius = 6 * scale;
-        double trackRadius = segmentRadius + 4 * scale;
-        Place(_track, R(0.5, 1, 399, 26), trackRadius, trackRadius);
+        var (insetX, insetY, gap) = FrameMetrics(w);
+        // The outer track uses the same nested frame radius as the keyboard deck.
+        double trackRadius = Math.Clamp(h * 0.04, 4, 8);
+        Place(_track, new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), trackRadius, trackRadius);
 
-        const double gap = 3.0;
-        double segWidth = (392.0 - (SegmentCount - 1) * gap) / SegmentCount;
+        double segmentWidth = Math.Max(4, (w - insetX * 2 - (SegmentCount - 1) * gap) / SegmentCount);
+        double segmentHeight = Math.Min(segmentWidth * SegmentHeightRatio, Math.Max(4, h - insetY * 2));
+        segmentHeight = Math.Max(4, segmentHeight);
+        double segmentRadius = segmentHeight * 0.212;
+        double y = Math.Max(0, (h - segmentHeight) / 2);
         for (int i = 0; i < SegmentCount; i++)
-            Place(_segments[i], R(4 + i * (segWidth + gap), 5, segWidth, 18), segmentRadius, segmentRadius);
+        {
+            double x = insetX + i * (segmentWidth + gap);
+            Place(_segments[i], new Rect(x, y, segmentWidth, segmentHeight), segmentRadius, segmentRadius);
+        }
     }
 
     private void Render(double time)
@@ -232,7 +254,7 @@ public sealed class LightBarPreview : Grid
             _themeResolved = true;
         }
         bool dark = _darkTheme;
-        Color trackFill = dark ? Color.FromArgb(255, 20, 23, 28) : Color.FromArgb(255, 228, 233, 240);
+        Color trackFill = dark ? Color.FromArgb(255, 20, 23, 28) : Color.FromArgb(255, 233, 237, 243);
         Color trackStroke = dark ? Color.FromArgb(255, 44, 50, 60) : Color.FromArgb(255, 208, 216, 227);
         Color emptySegment = dark ? Color.FromArgb(255, 35, 40, 49) : Color.FromArgb(255, 211, 218, 228);
         if (trackFill != _lastTrackFill)

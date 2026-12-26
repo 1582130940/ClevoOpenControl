@@ -269,6 +269,7 @@ public partial class LightingPage : UserControl
         {
             if (child is UIElement element) element.IsHitTestVisible = enabled;
             if (child is Control control) control.IsEnabled = enabled;
+            if (child is InlineColorPicker picker) picker.SetEnabledVisual(enabled);
             SetDescendantsEnabled(child, enabled);
         }
     }

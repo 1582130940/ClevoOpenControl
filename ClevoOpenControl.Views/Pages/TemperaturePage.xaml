@@ -26,8 +26,14 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <TextBlock x:Name="CpuPackageLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="CpuPackageValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                                <TextBlock x:Name="CpuMaxCoreTempLabel" x:FieldModifier="internal" Grid.Row="1" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                <TextBlock x:Name="CpuMaxCoreTempValue" x:FieldModifier="internal" Grid.Row="1" Grid.Column="1" Style="{StaticResource MetricValueStyle}" Visibility="Collapsed" />
                             </Grid>
                             <Grid x:Name="CpuCorePanel" x:FieldModifier="internal" />
                         </StackPanel>
@@ -75,6 +81,11 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="GpuCoreTempLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                 <TextBlock x:Name="GpuCoreTempValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
+                            </Grid>
+                            <Grid x:Name="GpuHotspotTempRow" x:FieldModifier="internal" Visibility="Collapsed" Style="{StaticResource MetricRowStyle}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GpuHotspotTempLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="GpuHotspotTempValue" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource MetricValueStyle}" />
                             </Grid>
                             <Grid x:Name="GpuMemoryTempRow" x:FieldModifier="internal" Visibility="Collapsed" Style="{StaticResource MetricRowStyle}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

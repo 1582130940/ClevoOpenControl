@@ -15,7 +15,7 @@ public partial class TemperaturePage : UserControl
     private (bool Cpu, bool Gpu, bool CpuFan, bool GpuFan)? _trendChannels;
     private readonly List<TrendSeries> _trendSeries = [];
     private int _corePairs = 2;
-    private readonly List<TextBlock> _coreValues = [];
+    private readonly List<(int CoreIndex, TextBlock Value)> _coreValues = [];
     private readonly List<TextBlock> _memoryValues = [];
     private readonly List<TextBlock> _diskValues = [];
 
@@ -163,15 +163,19 @@ public partial class TemperaturePage : UserControl
 
     // No devices and one device with a blank locator/model need different fallback labels.
     private static string BuildSignature(TelemetrySnapshot s) =>
-        $"{s.CpuCoreTemperaturesC.Count}#{s.MemoryModules.Count}#{s.Disks.Count}#" +
-        $"{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#{string.Join("|", s.Disks.Select(d => d.Model))}";
+        $"{string.Concat(s.CpuCoreTemperaturesC.Select(t => HasReading(t) ? '1' : '0'))}#{s.MemoryModules.Count}#{s.Disks.Count}#" +
+        $"{string.Join("|", s.MemoryModules.Select(m => m.Locator))}#" +
+        $"{string.Join("|", s.Disks.Select(d => $"{d.Model}:{HasReading(d.Temperature2C)}"))}";
+
+    private static int ValidCoreCount(TelemetrySnapshot s) => s.CpuCoreTemperaturesC.Count(HasReading);
 
     private void CpuCard_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         // Wider cards use more core pairs per row, shrinking the CPU card height in maximized
         // windows and letting the masonry panel balance the remaining cards.
-        if (_snapshot.CpuCoreTemperaturesC.Count == 0) return;
-        int wanted = ChooseCorePairs(e.NewSize.Width, _snapshot.CpuCoreTemperaturesC.Count);
+        int coreCount = ValidCoreCount(_snapshot);
+        if (coreCount == 0) return;
+        int wanted = ChooseCorePairs(e.NewSize.Width, coreCount);
         if (wanted == _corePairs) return;
         _rowSignature = string.Empty;
         RebuildRows(_snapshot);
@@ -205,7 +209,10 @@ public partial class TemperaturePage : UserControl
         CpuCorePanel.Children.Clear();
         CpuCorePanel.RowDefinitions.Clear();
         _coreValues.Clear();
-        int coreCount = s.CpuCoreTemperaturesC.Count;
+        var coreIndices = new List<int>();
+        for (int i = 0; i < s.CpuCoreTemperaturesC.Count; i++)
+            if (HasReading(s.CpuCoreTemperaturesC[i])) coreIndices.Add(i);
+        int coreCount = coreIndices.Count;
         double cardWidth = CpuCard.ActualWidth > 0 ? CpuCard.ActualWidth : 460;
         _corePairs = ChooseCorePairs(cardWidth, coreCount);
         // The package row and every core row share the same column grid: one label/value pair
@@ -216,14 +223,15 @@ public partial class TemperaturePage : UserControl
         int coreRows = coreCount == 0 ? 0 : (coreCount + _corePairs - 1) / _corePairs;
         for (int r = 0; r < coreRows; r++)
             CpuCorePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 26 });
-        for (int i = 0; i < coreCount; i++)
+        for (int position = 0; position < coreCount; position++)
         {
-            int row = i / _corePairs;
-            int pair = i % _corePairs;
+            int coreIndex = coreIndices[position];
+            int row = position / _corePairs;
+            int pair = position % _corePairs;
             int col = pair * 3;
             var label = new TextBlock
             {
-                Text = string.Format(loc["Temperature.Core"], i + 1),
+                Text = string.Format(loc["Temperature.Core"], coreIndex + 1),
                 Style = ThemeResources.Style("MetricLabelStyle"),
                 TextWrapping = TextWrapping.Wrap,
             };
@@ -234,8 +242,9 @@ public partial class TemperaturePage : UserControl
             Grid.SetColumn(value, col + 1);
             CpuCorePanel.Children.Add(label);
             CpuCorePanel.Children.Add(value);
-            _coreValues.Add(value);
+            _coreValues.Add((coreIndex, value));
         }
+        CpuCorePanel.Visibility = VisibleIf(coreCount > 0);
 
         MemoryRowsPanel.Children.Clear();
         _memoryValues.Clear();
@@ -246,7 +255,7 @@ public partial class TemperaturePage : UserControl
                 var module = s.MemoryModules[i];
                 string labelText = string.IsNullOrWhiteSpace(module.Locator)
                     ? string.Format(loc["Temperature.MemoryModule"], i + 1)
-                    : module.Locator;
+                    : MemoryModuleLabels.Friendly(module.Locator);
                 AddTemperatureRow(MemoryRowsPanel, _memoryValues, labelText);
             }
         }
@@ -330,14 +339,20 @@ public partial class TemperaturePage : UserControl
     {
         var loc = AppServices.Loc;
         var caps = AppServices.Hardware.Capabilities;
-        bool hasGpu = caps.HasDiscreteGpu || caps.HasIntegratedGpu;
         bool paused = caps.HasDiscreteGpu && s.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
-        // GPU sensor enhancement can provide live values even when the initial probe could not.
-        bool gpuTemp = hasGpu && (caps.HasGpuTemperature || HasReading(s.GpuTemperatureC));
-        bool vramTemp = caps.HasDiscreteGpu && !paused && HasReading(s.GpuMemoryTemperatureC);
-        CpuCard.Visibility = VisibleIf(caps.HasCpuTemperature);
-        GpuCard.Visibility = VisibleIf(gpuTemp || vramTemp || paused);
-        GpuCoreTempRow.Visibility = VisibleIf(gpuTemp || paused);
+        // Show only rows backed by an actual reading; missing GPU sensors stay hidden.
+        bool gpuCore = !paused && HasReading(s.GpuTemperatureC);
+        bool gpuHotspot = !paused && HasReading(s.GpuHotspotTemperatureC);
+        bool vramTemp = !paused && HasReading(s.GpuMemoryTemperatureC);
+        bool hasGpuTemps = gpuCore || gpuHotspot || vramTemp;
+        bool hasGpu = caps.HasDiscreteGpu || caps.HasIntegratedGpu || hasGpuTemps;
+        bool gpuTemp = hasGpu && (caps.HasGpuTemperature || gpuCore);
+        bool cpuPackage = HasReading(s.CpuTemperatureC);
+        bool hasCores = _coreValues.Count > 0;
+        CpuCard.Visibility = VisibleIf(caps.HasCpuTemperature && (cpuPackage || hasCores));
+        GpuCard.Visibility = VisibleIf(hasGpuTemps || paused);
+        GpuCoreTempRow.Visibility = VisibleIf(gpuCore);
+        GpuHotspotTempRow.Visibility = VisibleIf(gpuHotspot);
         GpuMemoryTempRow.Visibility = VisibleIf(vramTemp);
         MemoryCard.Visibility = VisibleIf(caps.HasMemoryTemperature);
         StorageCard.Visibility = VisibleIf(caps.HasDiskTemperature);
@@ -349,24 +364,43 @@ public partial class TemperaturePage : UserControl
             hasGpu && caps.HasFanControl && caps.HasGpuFan);
 
         CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
+        double? maxCore = null;
         for (int i = 0; i < _coreValues.Count; i++)
         {
-            double? temp = i < s.CpuCoreTemperaturesC.Count ? s.CpuCoreTemperaturesC[i] : null;
-            _coreValues[i].Text = FormatTemp(temp, loc);
+            var slot = _coreValues[i];
+            double? temp = slot.CoreIndex < s.CpuCoreTemperaturesC.Count ? s.CpuCoreTemperaturesC[slot.CoreIndex] : null;
+            slot.Value.Text = FormatTemp(temp, loc);
+            if (HasReading(temp)) maxCore = maxCore.HasValue ? Math.Max(maxCore.Value, temp!.Value) : temp;
         }
+        CpuPackageLabel.Visibility = CpuPackageValue.Visibility = VisibleIf(cpuPackage);
+        CpuMaxCoreTempLabel.Visibility = CpuMaxCoreTempValue.Visibility = VisibleIf(maxCore.HasValue);
+        CpuPackageGrid.Visibility = VisibleIf(cpuPackage || maxCore.HasValue);
+        CpuMaxCoreTempValue.Text = FormatTemp(maxCore, loc);
 
-        GpuCoreTempValue.Text = FormatTemp(paused ? null : s.GpuTemperatureC, loc);
+        GpuCoreTempValue.Text = FormatTemp(gpuCore ? s.GpuTemperatureC : null, loc);
+        GpuHotspotTempValue.Text = FormatTemp(gpuHotspot ? s.GpuHotspotTemperatureC : null, loc);
         GpuMemoryTempValue.Text = FormatTemp(vramTemp ? s.GpuMemoryTemperatureC : null, loc);
 
         // The fallback row describes the aggregate, never a specific DIMM or disk.
         for (int i = 0; i < _memoryValues.Count; i++)
             _memoryValues[i].Text = FormatTemp(s.MemoryModules.Count == 0 ? s.MemoryTemperatureC : s.MemoryModules[i].TemperatureC, loc);
         for (int i = 0; i < _diskValues.Count; i++)
-            _diskValues[i].Text = FormatTemp(s.Disks.Count == 0 ? s.DiskTemperatureC : s.Disks[i].TemperatureC, loc);
+        {
+            if (s.Disks.Count == 0)
+            {
+                _diskValues[i].Text = FormatTemp(s.DiskTemperatureC, loc);
+                ToolTipService.SetToolTip(_diskValues[i], null);
+                continue;
+            }
+            var disk = s.Disks[i];
+            _diskValues[i].Text = FormatDiskTemp(disk, loc);
+            bool dual = HasReading(disk.TemperatureC) && HasReading(disk.Temperature2C);
+            ToolTipService.SetToolTip(_diskValues[i], dual ? loc["Temperature.DiskDualTempTip"] : null);
+        }
 
         BoardTempValue.Text = FormatTemp(s.PchTemperatureC, loc);
         var missingReasons = DiagnosticsService.GetSensorUnavailableReasons(caps, s);
-        if (!hasGpu || gpuTemp || vramTemp || paused) missingReasons.Remove(loc["Sensor.Reason.Gpu"]);
+        if (!hasGpu || hasGpuTemps || paused) missingReasons.Remove(loc["Sensor.Reason.Gpu"]);
         SensorHintBar.Title = loc["Sensor.Hint.Title"];
         SensorHintBar.Message = string.Join(loc["Common.ListSeparator"], missingReasons);
         SensorHintBar.IsOpen = missingReasons.Count > 0;
@@ -397,6 +431,13 @@ public partial class TemperaturePage : UserControl
         return $"{temp.Value:0.#} °C";
     }
 
+    private static string FormatDiskTemp(DiskTelemetry disk, LocalizationService loc)
+    {
+        if (disk.TemperatureC is double primary && disk.Temperature2C is double secondary)
+            return $"{primary:0.#} / {secondary:0.#} °C";
+        return FormatTemp(disk.TemperatureC ?? disk.Temperature2C, loc);
+    }
+
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
@@ -405,8 +446,10 @@ public partial class TemperaturePage : UserControl
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         CpuTitle.Text = loc["Temperature.CPU"];
         CpuPackageLabel.Text = loc["Temperature.Package"];
+        CpuMaxCoreTempLabel.Text = loc["Temperature.MaxCore"];
         GpuTitle.Text = loc["Temperature.GPU"];
         GpuCoreTempLabel.Text = loc["Temperature.GpuCore"];
+        GpuHotspotTempLabel.Text = loc["Temperature.GpuHotspot"];
         GpuMemoryTempLabel.Text = loc["Temperature.GpuMemory"];
         MemoryTitle.Text = loc["Temperature.Memory"];
         StorageTitle.Text = loc["Temperature.Storage"];

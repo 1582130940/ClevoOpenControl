@@ -434,6 +434,16 @@ public sealed partial class OsHardwareProvider : IDisposable
         }
         catch { }
         info.DchuDll = DchuProtocol.LoadedPath ?? string.Empty;
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\Intel_ME", "SELECT FWVersion FROM ME_System");
+            foreach (ManagementObject obj in WmiQuery.Objects(searcher))
+            {
+                string version = obj["FWVersion"]?.ToString()?.Trim() ?? string.Empty;
+                if (version.Length > 0) { info.MeFirmware = version; break; }
+            }
+        }
+        catch { }
         return info;
     }
 
@@ -609,7 +619,7 @@ public sealed partial class OsHardwareProvider : IDisposable
     private double? _diskTempCached;
     private readonly object _diskTempGate = new();
     private List<DiskTelemetry>? _diskListCached;
-    private Dictionary<int, double?> _diskTemps = new();
+    private Dictionary<int, (double? Primary, double? Secondary)> _diskTemps = new();
 
     public double? GetDiskTemperatureC()
     {
@@ -633,12 +643,13 @@ public sealed partial class OsHardwareProvider : IDisposable
                 Model = d.Model,
                 Interface = d.Interface,
                 SizeGb = d.SizeGb,
-                TemperatureC = _diskTemps.TryGetValue(d.Index, out var temp) ? temp : null,
+                TemperatureC = _diskTemps.TryGetValue(d.Index, out var temp) ? temp.Primary : null,
+                Temperature2C = _diskTemps.TryGetValue(d.Index, out var second) ? second.Secondary : null,
             }).ToList();
         }
     }
 
-    private List<DiskTelemetry> GetDiskListCached(Dictionary<int, double?> temperatures)
+    private List<DiskTelemetry> GetDiskListCached(Dictionary<int, (double? Primary, double? Secondary)> temperatures)
     {
         if (_diskListCached is { Count: > 0 }) return _diskListCached;
         var list = new List<DiskTelemetry>();
@@ -670,8 +681,8 @@ public sealed partial class OsHardwareProvider : IDisposable
             // WMI unavailable: keep NVMe drives that answer the SMART log page directly.
             for (int drive = 0; drive < 16; drive++)
             {
-                if (!TryReadNvmeTemperatureC(drive, out var temperature)) continue;
-                temperatures[drive] = temperature;
+                if (!TryReadNvmeTemperatures(drive, out var temperature, out var second)) continue;
+                temperatures[drive] = (temperature, second);
                 list.Add(new DiskTelemetry { Index = drive, Model = $"Disk {drive}", Interface = "NVMe" });
             }
         }
@@ -685,12 +696,12 @@ public sealed partial class OsHardwareProvider : IDisposable
         {
             if (AppEnvironment.IsSafeMode || Environment.TickCount64 < _nextDiskTempCheckMs) return;
             _nextDiskTempCheckMs = Environment.TickCount64 + 15_000;
-            var temps = new Dictionary<int, double?>();
+            var temps = new Dictionary<int, (double? Primary, double? Secondary)>();
             var disks = GetDiskListCached(temps);
             // 1. Native NVMe SMART/health log page per PhysicalDrive index, once per refresh.
             foreach (var disk in disks)
-                if (!temps.ContainsKey(disk.Index) && TryReadNvmeTemperatureC(disk.Index, out var nvmeTemp))
-                    temps[disk.Index] = nvmeTemp;
+                if (!temps.ContainsKey(disk.Index) && TryReadNvmeTemperatures(disk.Index, out var nvmeTemp, out var nvmeSecond))
+                    temps[disk.Index] = (nvmeTemp, nvmeSecond);
 
             // 2. Modern storage reliability counter keyed by disk number.
             if (disks.Any(d => !temps.ContainsKey(d.Index)))
@@ -705,7 +716,7 @@ public sealed partial class OsHardwareProvider : IDisposable
                             .Replace("PhysicalDrive", string.Empty, StringComparison.OrdinalIgnoreCase);
                         if (!int.TryParse(id, out int index) || temps.ContainsKey(index) || !disks.Any(d => d.Index == index)) continue;
                         if (obj["Temperature"] is not null && TryToDouble(obj["Temperature"], out var t) && t > 0 && t < 100)
-                            temps[index] = t;
+                            temps[index] = (t, null);
                     }
                 }
                 catch { }
@@ -735,20 +746,26 @@ public sealed partial class OsHardwareProvider : IDisposable
                     if (legacyTemps.Count == disks.Count && disks.Count > 0)
                     {
                         for (int i = 0; i < disks.Count; i++)
-                            if (!temps.ContainsKey(disks[i].Index)) temps[disks[i].Index] = legacyTemps[i];
+                            if (!temps.ContainsKey(disks[i].Index)) temps[disks[i].Index] = (legacyTemps[i], null);
                     }
                     else if (legacyTemps.Count == 1 && disks.Count == 1 && !temps.ContainsKey(disks[0].Index))
                     {
-                        temps[disks[0].Index] = legacyTemps[0];
+                        temps[disks[0].Index] = (legacyTemps[0], null);
                     }
                 }
                 catch { }
             }
 
             foreach (var disk in disks)
-                if (!temps.ContainsKey(disk.Index)) temps[disk.Index] = null;
+                if (!temps.ContainsKey(disk.Index)) temps[disk.Index] = (null, null);
             _diskTemps = temps;
-            _diskTempCached = temps.Values.Max();
+            _diskTempCached = temps.Values
+                .SelectMany(v => new[] { v.Primary, v.Secondary })
+                .Where(v => v.HasValue)
+                .Select(v => v!.Value)
+                .DefaultIfEmpty()
+                .Max();
+            if (!temps.Values.Any(v => v.Primary.HasValue || v.Secondary.HasValue)) _diskTempCached = null;
             if (!_diskTempCached.HasValue) _nextDiskTempCheckMs = Environment.TickCount64 + 60_000;
         }
     }
@@ -759,10 +776,11 @@ public sealed partial class OsHardwareProvider : IDisposable
     private const uint NvmeDataTypeLogPage = 2;
     private const uint NvmeLogPageHealthInfo = 0x02;
 
-    /// <summary>Reads the NVMe composite temperature (SMART/health log page bytes 1-2, Kelvin).</summary>
-    private static bool TryReadNvmeTemperatureC(int drive, out double temperatureC)
+    /// <summary>Reads the NVMe composite and second temperature sensors from the SMART/health log page.</summary>
+    private static bool TryReadNvmeTemperatures(int drive, out double temperatureC, out double? secondC)
     {
         temperatureC = 0;
+        secondC = null;
         IntPtr handle = InvalidHandle;
         try
         {
@@ -791,11 +809,12 @@ public sealed partial class OsHardwareProvider : IDisposable
 
             uint dataOffset = ReadUInt32(output, 8 + 16);
             int start = 8 + (int)dataOffset;
-            if (dataOffset is < 40 or > 552 || start + 2 >= output.Length) return false;
-            int kelvin = output[start + 1] | (output[start + 2] << 8);
-            if (kelvin is < 250 or > 400) return false;
-            temperatureC = kelvin - 273.15;
-            return temperatureC is > -10 and < 125;
+            if (dataOffset is < 40 or > 552 || start + 7 >= output.Length) return false;
+            if (!NvmeHealthParser.TryReadTemperatures(output.AsSpan(start, output.Length - start),
+                    out var primary, out var second)) return false;
+            temperatureC = primary;
+            secondC = second;
+            return true;
         }
         catch { return false; }
         finally

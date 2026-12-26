@@ -50,7 +50,7 @@ public static class DisplayModeService
     internal sealed record DisplayPath(DisplayId Target, DisplayId? Source, bool Active, bool Present,
         bool Embedded, DisplayModeOption? Signal = null);
     internal sealed record InternalDisplay(string GdiDeviceName, string FriendlyName,
-        DisplayModeOption? Signal = null, DisplayModeOption? PreferredMode = null);
+        DisplayModeOption? Signal = null, DisplayModeOption? PreferredMode = null, string DevicePath = "");
 
     public static DisplayModeSnapshot GetSnapshot()
     {
@@ -167,7 +167,10 @@ public static class DisplayModeService
         }
     }
 
-    private static InternalDisplay? FindInternalDisplay(bool activeOnly)
+    internal static DisplayModeSnapshot ReadSnapshotFor(InternalDisplay display) =>
+        ReadSnapshot(display, ReadCurrentMode, EnumerateModes);
+
+    internal static InternalDisplay? FindInternalDisplay(bool activeOnly)
     {
         uint flags = activeOnly ? QdcOnlyActivePaths : QdcAllPaths;
         for (int attempt = 0; attempt < 4; attempt++)
@@ -208,7 +211,8 @@ public static class DisplayModeService
             if ((name.flags & FriendlyNameForced) != 0 || !DisplayRulesNative.IsInternalTarget(name.outputTechnology, 0))
                 return null;
             string friendly = PanelName(name.monitorFriendlyDeviceName, name.monitorDevicePath);
-            if (!activeOnly) return new(string.Empty, friendly, PreferredMode: ReadPreferredMode(panel.Target));
+            string monitorPath = name.monitorDevicePath?.Trim('\0', ' ') ?? string.Empty;
+            if (!activeOnly) return new(string.Empty, friendly, PreferredMode: ReadPreferredMode(panel.Target), DevicePath: monitorPath);
 
             string device = string.Empty;
             if (panel.Source is { } sourceId)
@@ -220,7 +224,7 @@ public static class DisplayModeService
                 if (DisplayConfigGetSourceName(ref source) == 0)
                     device = (source.viewGdiDeviceName ?? string.Empty).Trim('\0', ' ');
             }
-            return new(device, friendly, panel.Signal);
+            return new(device, friendly, panel.Signal, DevicePath: monitorPath);
         }
         return null;
     }

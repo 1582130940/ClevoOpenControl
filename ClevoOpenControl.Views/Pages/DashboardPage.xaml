@@ -382,11 +382,15 @@
                                             <TextBlock x:Name="DisplayModeTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0"
                                                        VerticalAlignment="Center" TextWrapping="Wrap" />
                                         </Grid>
-                                        <Border x:Name="DisplayModelPill" Grid.Column="1" Style="{StaticResource PillStyle}"
-                                                Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <Button x:Name="DisplayModelPill" Grid.Column="1" Padding="8,3" Margin="8,0,0,0"
+                                                MinWidth="0" MinHeight="0" VerticalAlignment="Center" Visibility="Collapsed"
+                                                Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                                                CornerRadius="{ThemeResource ControlCornerRadius}"
+                                                Click="DisplayModelPill_Click">
                                             <TextBlock x:Name="DisplayModelText" Style="{StaticResource CaptionTextStyle}"
                                                        TextTrimming="CharacterEllipsis" MaxWidth="130" />
-                                        </Border>
+                                        </Button>
                                     </Grid>
                                     <TextBlock x:Name="DisplayModeDesc" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                                     <Grid x:Name="DisplayModeGrid">

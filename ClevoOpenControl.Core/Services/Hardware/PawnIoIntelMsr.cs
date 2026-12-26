@@ -4,10 +4,14 @@ using System.Runtime.InteropServices;
 
 namespace ClevoOpenControl.Services.Hardware;
 
+/// <summary>Power domains exposed by Intel RAPL; unsupported domains stay null.</summary>
+public readonly record struct CpuRapPowerSample(double? PackageW, double? IaW, double? GtW, double? DramW);
+
 /// <summary>
 /// Read-only CPU thermal and RAPL package power telemetry through the signed PawnIO IntelMSR module.
 /// Uses MSR_IA32_PACKAGE_THERM_STATUS (0x1B1), MSR_IA32_THERM_STATUS (0x19C), MSR_IA32_TEMPERATURE_TARGET (0x1A2),
-/// MSR_RAPL_POWER_UNIT (0x606), MSR_PKG_POWER_LIMIT (0x610), MSR_PKG_ENERGY_STATUS (0x611) and MSR_VR_CURRENT_CONFIG (0x601) for PL4.
+/// MSR_RAPL_POWER_UNIT (0x606), MSR_PKG_POWER_LIMIT (0x610), MSR_PKG_ENERGY_STATUS (0x611),
+/// PP0/PP1/DRAM energy counters (0x639/0x641/0x619) and MSR_VR_CURRENT_CONFIG (0x601) for PL4.
 /// </summary>
 public sealed class PawnIoIntelMsr : IDisposable
 {
@@ -18,9 +22,25 @@ public sealed class PawnIoIntelMsr : IDisposable
     private const uint MsrRapPowerUnit = 0x606;
     private const uint MsrPkgPowerLimit = 0x610;
     private const uint MsrPkgEnergyStatus = 0x611;
+    private const uint MsrPp0EnergyStatus = 0x639;
+    private const uint MsrPp1EnergyStatus = 0x641;
+    private const uint MsrDramEnergyStatus = 0x619;
     private const uint MsrVrCurrentConfig = 0x601;
     private const uint MsrTurboRatioLimit = 0x1AD;
     private const uint MsrSecondaryTurboRatioLimit = 0x650;
+
+    private sealed class EnergyDomain
+    {
+        public bool Unsupported;
+        public bool HasSample;
+        public double LastEnergyJ;
+        public double LastSeconds;
+        public double LastWatts;
+    }
+
+    private readonly EnergyDomain _pp0 = new();
+    private readonly EnergyDomain _pp1 = new();
+    private readonly EnergyDomain _dram = new();
 
     private readonly object _gate = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -432,6 +452,61 @@ public sealed class PawnIoIntelMsr : IDisposable
             watts = w;
             return true;
         }
+    }
+
+    /// <summary>
+    /// Reads package and RAPL domain power counters in one pass. Domains not implemented
+    /// by the CPU return null; the 32-bit energy counters are averaged over the poll interval.
+    /// </summary>
+    public bool TryReadPowerDomains(out CpuRapPowerSample sample)
+    {
+        sample = default;
+        if (AppEnvironment.IsSafeMode) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            if (_device is null) return false;
+            double? package = TryReadPackagePower(out var packageW) ? packageW : null;
+            if (!_hasEnergyUnit) return false;
+            double unit = _energyUnit;
+            double now = _clock.Elapsed.TotalSeconds;
+            double? ia = ReadDomainPowerLocked(_pp0, MsrPp0EnergyStatus, unit, now);
+            double? gt = ReadDomainPowerLocked(_pp1, MsrPp1EnergyStatus, unit, now);
+            double? dram = ReadDomainPowerLocked(_dram, MsrDramEnergyStatus, unit, now);
+            sample = new CpuRapPowerSample(package, ia, gt, dram);
+            return package.HasValue || ia.HasValue || gt.HasValue || dram.HasValue;
+        }
+    }
+
+    private double? ReadDomainPowerLocked(EnergyDomain domain, uint msr, double unit, double now)
+    {
+        if (domain.Unsupported) return null;
+        if (!TryReadMsrLocked(msr, out var raw))
+        {
+            domain.Unsupported = true;
+            return null;
+        }
+        uint counter = (uint)(raw & 0xFFFFFFFF);
+        if (counter == 0 && !domain.HasSample) return null;
+        double energy = counter * unit;
+        if (!domain.HasSample)
+        {
+            domain.HasSample = true;
+            domain.LastEnergyJ = energy;
+            domain.LastSeconds = now;
+            return null;
+        }
+        double dt = now - domain.LastSeconds;
+        if (dt < 0.2) return domain.LastWatts > 0 ? domain.LastWatts : null;
+        double de = energy - domain.LastEnergyJ;
+        if (de < 0) de += Math.Pow(2, 32) * unit;
+        domain.LastEnergyJ = energy;
+        domain.LastSeconds = now;
+        if (!double.IsFinite(de) || de < 0) return null;
+        double watts = de / dt;
+        if (!double.IsFinite(watts) || watts is < 0 or >= 500) return null;
+        domain.LastWatts = watts;
+        return watts;
     }
 
     public void Dispose()

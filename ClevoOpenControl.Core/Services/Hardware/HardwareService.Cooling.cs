@@ -1163,6 +1163,24 @@ public sealed partial class HardwareService
         return false;
     }
 
+    /// <summary>Reads the CPU package power and any available RAPL domain channels in one sample.</summary>
+    public bool TryReadCpuPowerDomains(out CpuRapPowerSample sample)
+    {
+        sample = default;
+        if (AppEnvironment.IsSafeMode)
+        {
+            sample = new CpuRapPowerSample(42, 32.4, 4.8, 2.4);
+            return true;
+        }
+        if (CpuIdentity.IsIntel) return Msr.TryReadPowerDomains(out sample);
+        if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuPower(out var watts))
+        {
+            sample = new CpuRapPowerSample(watts, null, null, null);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Reads only confirmed curve slots. An unconfirmed protocol never triggers table I/O.</summary>
     public Dictionary<int, FanCurve>? ReadFanCurves()
     {

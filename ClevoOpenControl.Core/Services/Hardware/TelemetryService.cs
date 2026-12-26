@@ -359,11 +359,13 @@ public sealed class TelemetryService : IDisposable
                     used.Add(index);
                     var lhm = entries[index].Sample;
                     reading.TemperatureC ??= lhm.CoreTempC;
+                    reading.HotspotTemperatureC ??= lhm.HotspotTempC;
                     reading.ClockMhz ??= lhm.CoreClockMhz;
                     reading.UsagePercent ??= lhm.UsagePercent;
                     if (gpu.IsDiscrete)
                     {
                         reading.MemoryTemperatureC ??= lhm.MemoryTempC;
+                        reading.AuxPowerW ??= lhm.AuxPowerW;
                         if (!reading.MemoryClockMhz.HasValue && lhm.MemoryClockMhz.HasValue)
                         {
                             if (gpu.Vendor == GpuVendor.Nvidia)
@@ -386,7 +388,10 @@ public sealed class TelemetryService : IDisposable
         // Reject physically implausible power samples (for example the 593 W NVML wake
         // artefact on laptop GPUs) while keeping real 250-260 W sustained readings.
         for (int i = 0; i < gpus.Count; i++)
+        {
             readings[i].PowerW = NormalizeGpuPowerW(readings[i].PowerW, gpus[i].Name);
+            readings[i].AuxPowerW = NormalizeGpuPowerW(readings[i].AuxPowerW, gpus[i].Name);
+        }
 
         if (primaryReading is null || primaryReading.IsSleeping) return;
         snap.GpuName = primaryReading.Name;
@@ -395,8 +400,10 @@ public sealed class TelemetryService : IDisposable
         snap.GpuMemoryClockMhz = primaryReading.MemoryClockMhz;
         snap.GpuMemoryClockEffectiveMhz = primaryReading.MemoryClockEffectiveMhz;
         snap.GpuTemperatureC = primaryReading.TemperatureC;
+        snap.GpuHotspotTemperatureC = primaryReading.HotspotTemperatureC;
         snap.GpuMemoryTemperatureC = primaryReading.MemoryTemperatureC;
         snap.GpuPowerW = primaryReading.PowerW;
+        snap.GpuAuxPowerW = primaryReading.AuxPowerW;
         snap.GpuMemoryUsedMb = primaryReading.MemoryUsedMb;
         snap.GpuMemoryTotalMb = primaryReading.MemoryTotalMb;
     }
@@ -412,13 +419,21 @@ public sealed class TelemetryService : IDisposable
 
     private static bool NeedsLhm(GpuTelemetryReading reading) =>
         !reading.TemperatureC.HasValue || !reading.ClockMhz.HasValue || !reading.UsagePercent.HasValue ||
-        (reading.IsDiscrete && (!reading.MemoryTemperatureC.HasValue || !reading.MemoryClockMhz.HasValue ||
-            !reading.PowerW.HasValue || !reading.MemoryUsedMb.HasValue || !reading.MemoryTotalMb.HasValue));
+        (reading.IsDiscrete && (!reading.HotspotTemperatureC.HasValue || !reading.MemoryTemperatureC.HasValue ||
+            !reading.MemoryClockMhz.HasValue || !reading.PowerW.HasValue || !reading.AuxPowerW.HasValue ||
+            !reading.MemoryUsedMb.HasValue || !reading.MemoryTotalMb.HasValue));
 
     /// <summary>Polls EC/PawnIO/MSR sensors and returns per-DIMM memory temperature readings.</summary>
     private List<MemoryTemperatureReading> PollHardware(TelemetrySnapshot snap, HardwareCapabilities caps)
     {
         PollFastSensors(snap, caps);
+        if (caps.HasCpuPower && _hardware.TryReadCpuPowerDomains(out var cpuPower))
+        {
+            snap.CpuPowerW = cpuPower.PackageW ?? snap.CpuPowerW;
+            snap.CpuIAPowerW = cpuPower.IaW;
+            snap.CpuGtPowerW = cpuPower.GtW;
+            snap.CpuDramPowerW = cpuPower.DramW;
+        }
         if (caps.HasCpuTemperature && _hardware.TryReadCpuCoreTemperatures(out var coreTemps))
             snap.CpuCoreTemperaturesC = coreTemps.Select(t => double.IsNaN(t) ? (double?)null : t).ToList();
         snap.CpuVoltageV = _hardware.TryReadCpuVoltage(out var cpuVolts) ? cpuVolts : null;
@@ -502,6 +517,9 @@ public sealed class TelemetryService : IDisposable
         if (caps.HasCpuPower && caps.HasPawnIo && caps.CpuVendor is CpuVendor.Intel or CpuVendor.Amd)
         {
             snap.CpuPowerW = 42;
+            snap.CpuIAPowerW = 32.4;
+            snap.CpuGtPowerW = 4.8;
+            snap.CpuDramPowerW = 2.4;
             snap.CpuVoltageV = 1.235;
         }
         if (intelSensors && caps.HasPchTemperature)
@@ -520,8 +538,16 @@ public sealed class TelemetryService : IDisposable
             snap.GpuClockMhz = 2100;
             snap.GpuMemoryClockMhz = 1750;
             if (caps.HasNvidiaGpu) snap.GpuMemoryClockEffectiveMhz = 28002;
-            if (caps.HasGpuTemperature) snap.GpuMemoryTemperatureC = 58;
-            if (caps.HasGpuPower) snap.GpuPowerW = 28;
+            if (caps.HasGpuTemperature)
+            {
+                snap.GpuHotspotTemperatureC = 51;
+                snap.GpuMemoryTemperatureC = 58;
+            }
+            if (caps.HasGpuPower)
+            {
+                snap.GpuPowerW = 28;
+                snap.GpuAuxPowerW = 22.9;
+            }
             snap.GpuMemoryUsedMb = 1536;
             snap.GpuMemoryTotalMb = 24576;
         }
@@ -540,8 +566,10 @@ public sealed class TelemetryService : IDisposable
                 MemoryClockMhz = 1750,
                 MemoryClockEffectiveMhz = caps.HasNvidiaGpu ? 28002 : null,
                 TemperatureC = caps.HasGpuTemperature ? 46 : null,
+                HotspotTemperatureC = caps.HasGpuTemperature ? 51 : null,
                 MemoryTemperatureC = caps.HasGpuTemperature ? 58 : null,
                 PowerW = caps.HasGpuPower ? 28 : null,
+                AuxPowerW = caps.HasGpuPower ? 22.9 : null,
                 MemoryUsedMb = 1536,
                 MemoryTotalMb = 24576,
             });
@@ -584,8 +612,8 @@ public sealed class TelemetryService : IDisposable
         snap.DiskTotalGb = 1000;
         snap.Disks =
         [
-            new DiskTelemetry { Index = 1, Model = "NVMe SSD 1 (safe mode)", Interface = "NVMe", SizeGb = 1024, TemperatureC = caps.HasDiskTemperature ? 39 : null },
-            new DiskTelemetry { Index = 2, Model = "NVMe SSD 2 (safe mode)", Interface = "NVMe", SizeGb = 2048, TemperatureC = caps.HasDiskTemperature ? 36 : null },
+            new DiskTelemetry { Index = 1, Model = "NVMe SSD 1 (safe mode)", Interface = "NVMe", SizeGb = 1024, TemperatureC = caps.HasDiskTemperature ? 39 : null, Temperature2C = caps.HasDiskTemperature ? 31 : null },
+            new DiskTelemetry { Index = 2, Model = "NVMe SSD 2 (safe mode)", Interface = "NVMe", SizeGb = 2048, TemperatureC = caps.HasDiskTemperature ? 36 : null, Temperature2C = caps.HasDiskTemperature ? 29 : null },
         ];
         snap.DiskTemperatureC = snap.Disks.Max(d => d.TemperatureC);
     }

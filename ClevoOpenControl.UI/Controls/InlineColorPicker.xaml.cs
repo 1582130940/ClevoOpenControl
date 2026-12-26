@@ -27,6 +27,7 @@ public partial class InlineColorPicker : UserControl
     ];
 
     private bool _updating;
+    private bool _visualEnabled = true;
     private readonly HashSet<TextBox> _invalidFields = new();
 
     public event EventHandler? ColorChanged;
@@ -46,21 +47,33 @@ public partial class InlineColorPicker : UserControl
         Unloaded += OnUnloaded;
     }
 
+    /// <summary>
+    /// Explicitly applies the interactive state from the owner panel. Relying on IsEnabledChanged
+    /// alone can miss inherited changes when the picker is built inside a disabled panel.
+    /// </summary>
+    public void SetEnabledVisual(bool enabled)
+    {
+        _visualEnabled = enabled;
+        UpdateDisabledVisual();
+    }
+
     private void UpdateDisabledVisual()
     {
-        double opacity = IsEnabled ? 1 : 0.4;
+        bool enabled = IsEnabled && _visualEnabled;
+        double opacity = enabled ? 1 : 0.4;
         Spectrum.Opacity = opacity;
         HueBar.Opacity = opacity;
         PreviewSwatch.Opacity = opacity;
         RLabel.Opacity = GLabel.Opacity = BLabel.Opacity = HexLabel.Opacity = opacity;
-        Spectrum.IsHitTestVisible = IsEnabled;
-        HueBar.IsHitTestVisible = IsEnabled;
+        Spectrum.IsHitTestVisible = enabled;
+        HueBar.IsHitTestVisible = enabled;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ThemeService.ThemeApplied -= OnThemeApplied;
         ThemeService.ThemeApplied += OnThemeApplied;
+        UpdateDisabledVisual();
         RefreshValidationBrushes();
     }
 

@@ -69,6 +69,7 @@ Local proprietary references (reviewed for protocol compatibility; not redistrib
 | 0.0.7.2 | One-shot fan dust cleaning, PCIe ASPM control and airplane hotkey handling |
 | 0.0.7.5 | Per-key Fn highlight LED set, Fn camera/fan/airplane/touchpad events, periodic Fn-event renewal and legacy BIOS keyboard feature flags |
 | 0.0.7.6 | Flat animated lighting previews, WinUI motion, Fluent light-theme polish and GPU power plausibility guard |
+| 0.0.7.7 | Panel EDID details, extended CPU/GPU/disk temperatures, RAPL power domains, ME firmware and light-bar preview alignment |
 
 ## Repository groups
 

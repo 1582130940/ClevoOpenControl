@@ -1,3 +1,10 @@
+## 0.0.7.7
+- Click the display model pill to view EDID details: model, ID, size, manufacture date, resolution, pixel density, gamma, DPMS and input.
+- System information includes Intel ME firmware below EC firmware; memory temperature rows use unique DIMM A1/B1 labels.
+- Temperature shows all readable CPU cores and max core, GPU hotspot/VRAM when reported, and dual NVMe controller/NAND temperatures; unavailable GPU rows stay hidden.
+- Live power shows CPU package, IA, GT and DRAM domains plus GPU and 12VHPWR when available, four per row; total now uses CPU package + GPU.
+- The light-bar preview matches the keyboard preview frame spacing and radius, and disabled color pickers grey out immediately.
+
 ## 0.0.7.6
 - Flat keyboard and light-bar previews with compact light-bar sizing and smooth effect animation.
 - Subtle WinUI page, navigation, switch and button motion that respects Windows reduced-motion settings.

@@ -203,6 +203,9 @@ public sealed class TelemetrySnapshot
     public int? SystemFanRpm { get; set; }
     public double? CpuTemperatureC { get; set; }
     public double? CpuPowerW { get; set; }
+    public double? CpuIAPowerW { get; set; }
+    public double? CpuGtPowerW { get; set; }
+    public double? CpuDramPowerW { get; set; }
     public double? CpuVoltageV { get; set; }
     public List<double?> CpuCoreTemperaturesC { get; set; } = [];
 
@@ -214,8 +217,10 @@ public sealed class TelemetrySnapshot
     public double? GpuMemoryClockEffectiveMhz { get; set; }
     public int? GpuFanRpm { get; set; }
     public double? GpuTemperatureC { get; set; }
+    public double? GpuHotspotTemperatureC { get; set; }
     public double? GpuMemoryTemperatureC { get; set; }
     public double? GpuPowerW { get; set; }
+    public double? GpuAuxPowerW { get; set; }
     public double? GpuMemoryUsedMb { get; set; }
     public double? GpuMemoryTotalMb { get; set; }
     /// <summary>Second GPU fan RPM when the EC exposes both GPU fan channels (physical Fan 2 and Fan 3).</summary>
@@ -267,6 +272,8 @@ public sealed class DiskTelemetry
     public string Interface { get; set; } = string.Empty;
     public double? SizeGb { get; set; }
     public double? TemperatureC { get; set; }
+    /// <summary>Second NVMe temperature sensor (usually NAND) when the drive reports it.</summary>
+    public double? Temperature2C { get; set; }
 }
 
 public sealed class FanStatus
@@ -376,8 +383,10 @@ public sealed class GpuTelemetryReading
     public double? MemoryClockMhz { get; set; }
     public double? MemoryClockEffectiveMhz { get; set; }
     public double? TemperatureC { get; set; }
+    public double? HotspotTemperatureC { get; set; }
     public double? MemoryTemperatureC { get; set; }
     public double? PowerW { get; set; }
+    public double? AuxPowerW { get; set; }
     public double? MemoryUsedMb { get; set; }
     public double? MemoryTotalMb { get; set; }
     public bool IsSleeping => PowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
@@ -524,6 +533,7 @@ public sealed class SystemInfoSnapshot
     public string BiosVersion { get; set; } = string.Empty;
     public string BiosDate { get; set; } = string.Empty;
     public string EcFirmware { get; set; } = string.Empty;
+    public string MeFirmware { get; set; } = string.Empty;
     public string SerialNumber { get; set; } = string.Empty;
     public string Uuid { get; set; } = string.Empty;
     public string BoardManufacturer { get; set; } = string.Empty;

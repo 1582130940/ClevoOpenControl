@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -63,6 +64,7 @@ public partial class DashboardPage : UserControl
     private FanMode? _displayedFan;
     private GpuSwitchInfo? _gpuInfo;
     private string? _selectedGpuId;
+    private SystemInfoWindow? _displayInfoWindow;
     private readonly DispatcherTimer _lockTimer;
     private readonly DispatcherTimer _blueTimer;
     private readonly DispatcherTimer _brightnessTimer;
@@ -672,7 +674,11 @@ public partial class DashboardPage : UserControl
             DisplayRefreshCombo.IsEnabled = canApply;
             string displayName = snapshot.DisplayName.Trim();
             DisplayModelText.Text = displayName;
-            ToolTipService.SetToolTip(DisplayModelText, displayName.Length > 0 ? displayName : null);
+            string displayTip = AppServices.Loc["DisplayInfo.Tooltip"];
+            ToolTipService.SetToolTip(DisplayModelPill,
+                displayName.Length > 0 ? $"{displayTip} · {displayName}" : displayTip);
+            AutomationProperties.SetName(DisplayModelPill,
+                displayName.Length > 0 ? $"{displayTip}: {displayName}" : displayTip);
             DisplayModelPill.Visibility = displayName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             DisplayModeApplyButton.IsEnabled = false;
             if (!canApply)
@@ -707,6 +713,89 @@ public partial class DashboardPage : UserControl
         {
             _displayModeLoading = previous;
         }
+    }
+
+    private async void DisplayModelPill_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_displayInfoWindow is { IsClosed: false } existing)
+            {
+                try { if (WindowHelper.IsShown(existing)) existing.Activate(); } catch { }
+                return;
+            }
+            var info = await Task.Run(DisplayInfoService.GetDisplayInfo);
+            var loc = AppServices.Loc;
+            var entries = new List<(string Label, string Value)>();
+            void Add(string key, string? value)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) entries.Add((loc[key], value!.Trim()));
+            }
+            Add("DisplayInfo.Name", info.DisplayName);
+            Add("DisplayInfo.Id", info.DisplayId);
+            Add("DisplayInfo.Model", info.Model);
+            Add("DisplayInfo.Type", DisplayTypeText(info));
+            Add("DisplayInfo.Manufacture", info is { ManufactureWeek: int week, ManufactureYear: int year }
+                ? string.Format(loc["DisplayInfo.ManufactureFormat"], week, year) : null);
+            Add("DisplayInfo.Serial", string.IsNullOrWhiteSpace(info.Serial) ? loc["DisplayInfo.None"] : info.Serial);
+            Add("DisplayInfo.Size", DisplaySizeText(info));
+            Add("DisplayInfo.Aspect", info.AspectRatio);
+            Add("DisplayInfo.Resolution", info.PreferredWidth > 0 && info.PreferredHeight > 0
+                ? $"{info.PreferredWidth} × {info.PreferredHeight}" : null);
+            Add("DisplayInfo.PixelDensity", info.PixelDensity is double ppi
+                ? $"{ppi.ToString("0", CultureInfo.InvariantCulture)} ppi" : null);
+            Add("DisplayInfo.Gamma", info.Gamma is double gamma
+                ? gamma.ToString("0.00", CultureInfo.InvariantCulture) : null);
+            Add("DisplayInfo.Dpms", DisplayDpmsText(info, loc));
+            Add("DisplayInfo.Input", DisplayInputText(info, loc));
+            Add("DisplayInfo.Edid", info.EdidVersion);
+            if (entries.Count == 0) return;
+            var dialog = new SystemInfoWindow();
+            _displayInfoWindow = dialog;
+            dialog.Closed += (_, _) => { if (ReferenceEquals(_displayInfoWindow, dialog)) _displayInfoWindow = null; };
+            dialog.LoadDetails(loc["DisplayInfo.Title"], entries);
+            await dialog.ShowForOwnerAsync(WindowHelper.FindWindow(this));
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Display info window failed", ex);
+        }
+    }
+
+    private static string? DisplayTypeText(DisplayDetailInfo info)
+    {
+        if (!info.HasData) return null;
+        if (info.DiagonalInch is double diagonal && diagonal > 0)
+            return $"{diagonal.ToString("0.0", CultureInfo.InvariantCulture)}\" LCD";
+        return "LCD";
+    }
+
+    private static string? DisplaySizeText(DisplayDetailInfo info)
+    {
+        if (info.WidthMm <= 0 || info.HeightMm <= 0) return null;
+        string size = $"{info.WidthMm} mm × {info.HeightMm} mm";
+        if (info.DiagonalInch is double diagonal && diagonal > 0)
+            size += $" ({diagonal.ToString("0.0", CultureInfo.InvariantCulture)}\")";
+        return size;
+    }
+
+    private static string? DisplayDpmsText(DisplayDetailInfo info, LocalizationService loc)
+    {
+        if (!info.HasData) return null;
+        var modes = new List<string>();
+        if (info.DpmsStandby) modes.Add(loc["DisplayInfo.Dpms.Standby"]);
+        if (info.DpmsSuspend) modes.Add(loc["DisplayInfo.Dpms.Suspend"]);
+        if (info.DpmsOff) modes.Add(loc["DisplayInfo.Dpms.Off"]);
+        return modes.Count == 0 ? loc["DisplayInfo.None"] : string.Join(" · ", modes);
+    }
+
+    private static string? DisplayInputText(DisplayDetailInfo info, LocalizationService loc)
+    {
+        if (info.DigitalInput is not bool digital) return null;
+        var parts = new List<string> { loc[digital ? "DisplayInfo.Digital" : "DisplayInfo.Analog"] };
+        if (info.InputInterface.Length > 0) parts.Add(info.InputInterface);
+        if (info.BitsPerChannel is int bits) parts.Add($"{bits} bpc");
+        return string.Join(" · ", parts);
     }
 
     private void PopulateRefreshOptions(DisplayResolutionOption resolution, int preferredRate)

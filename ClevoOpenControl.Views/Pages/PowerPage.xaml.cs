@@ -50,6 +50,26 @@ public partial class PowerPage : UserControl
     private int _gpuRequest;
     private int _lastGpuPowerState = (int)GpuPowerState.Unknown;
 
+    private sealed class LivePowerTile
+    {
+        public required StackPanel Root { get; init; }
+        public required TextBlock Label { get; init; }
+        public required TextBlock Value { get; init; }
+    }
+
+    private static readonly (string Key, string LabelKey)[] LivePowerKeys =
+    [
+        ("pkg", "Power.PkgPower"),
+        ("ia", "Power.CpuIaPower"),
+        ("gt", "Power.CpuGtPower"),
+        ("dram", "Power.CpuDramPower"),
+        ("gpu", "Power.GpuPower"),
+        ("aux", "Power.GpuAuxPower"),
+        ("total", "Power.TotalPower"),
+    ];
+
+    private readonly Dictionary<string, LivePowerTile> _livePowerTiles = new();
+
     public PowerPage()
     {
         InitializeComponent();
@@ -224,9 +244,6 @@ public partial class PowerPage : UserControl
         PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || (caps.HasPowerReadings && hasChannels));
         PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
         LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings && hasChannels);
-        PkgPowerRow.Visibility = VisibleIf(cpu);
-        GpuPowerRow.Visibility = VisibleIf(gpu);
-        TotalPowerRow.Visibility = VisibleIf(cpu && gpu);
         PowerTrendCpuItem.Visibility = VisibleIf(cpu);
         PowerTrendGpuItem.Visibility = VisibleIf(gpu);
         var series = TrendUi.PowerSeries(AppServices.Loc);
@@ -514,11 +531,62 @@ public partial class PowerPage : UserControl
 
     internal void ShowLivePower(TelemetrySnapshot? sample, double? cpuFallback = null)
     {
+        EnsureLivePowerTiles();
         double? cpu = sample?.CpuPowerW ?? cpuFallback;
-        double? gpu = sample?.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled ? null : sample?.GpuPowerW;
-        PkgPowerValue.Text = FormatWatts(cpu);
-        GpuPowerValue.Text = FormatWatts(gpu);
-        TotalPowerValue.Text = FormatWatts(cpu >= 0 && gpu >= 0 ? cpu + gpu : null);
+        bool gpuAsleep = sample?.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+        double? gpu = gpuAsleep ? null : sample?.GpuPowerW;
+        SetLivePowerTile("pkg", cpu);
+        SetLivePowerTile("ia", sample?.CpuIAPowerW);
+        SetLivePowerTile("gt", sample?.CpuGtPowerW);
+        SetLivePowerTile("dram", sample?.CpuDramPowerW);
+        SetLivePowerTile("gpu", gpu);
+        SetLivePowerTile("aux", gpuAsleep ? null : sample?.GpuAuxPowerW);
+        double? total = cpu.HasValue && gpu.HasValue ? cpu.Value + gpu.Value : null;
+        SetLivePowerTile("total", total);
+    }
+
+    private void EnsureLivePowerTiles()
+    {
+        if (_livePowerTiles.Count > 0) return;
+        var loc = AppServices.Loc;
+        foreach (var (key, labelKey) in LivePowerKeys)
+        {
+            var root = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
+            var label = new TextBlock
+            {
+                Text = loc[labelKey],
+                Style = Resources.ContainsKey("PowerLabel") ? Resources["PowerLabel"] as Style : null,
+            };
+            var value = new TextBlock
+            {
+                Style = Resources.ContainsKey("PowerValue") ? Resources["PowerValue"] as Style : null,
+            };
+            root.Children.Add(label);
+            root.Children.Add(value);
+            LivePowerGrid.Children.Add(root);
+            _livePowerTiles[key] = new LivePowerTile { Root = root, Label = label, Value = value };
+        }
+    }
+
+    private void UpdateLivePowerTileLabels()
+    {
+        EnsureLivePowerTiles();
+        var loc = AppServices.Loc;
+        foreach (var (key, labelKey) in LivePowerKeys)
+            if (_livePowerTiles.TryGetValue(key, out var tile)) tile.Label.Text = loc[labelKey];
+    }
+
+    private void SetLivePowerTile(string key, double? watts)
+    {
+        if (!_livePowerTiles.TryGetValue(key, out var tile)) return;
+        bool show = watts is double w && double.IsFinite(w) && w >= 0;
+        if (!show)
+        {
+            tile.Root.Visibility = Visibility.Collapsed;
+            return;
+        }
+        tile.Value.Text = FormatWatts(watts);
+        tile.Root.Visibility = Visibility.Visible;
     }
 
     private static string FormatWatts(double? watts) => watts is double w && double.IsFinite(w) && w >= 0
@@ -952,10 +1020,8 @@ public partial class PowerPage : UserControl
         ToolTipService.SetToolTip(LivePl4Row, loc["Power.Pl4Tip"]);
         LivePl2TimeLabel.Text = loc["Power.LivePl2Time"];
         ToolTipService.SetToolTip(LivePl2TimeRow, loc["Power.Pl2TimeFixedTip"]);
-        PkgPowerLabel.Text = loc["Power.PkgPower"];
         LivePowerSectionTitle.Text = loc["Power.LivePowerSection"];
-        GpuPowerLabel.Text = loc["Power.GpuPower"];
-        TotalPowerLabel.Text = loc["Power.TotalPower"];
+        UpdateLivePowerTileLabels();
         PlSourceLabel.Text = loc["Power.PlSource"];
         Pl1Label.Text = loc["Power.LivePl1"] + " (W)";
         Pl2Label.Text = loc["Power.LivePl2"] + " (W)";

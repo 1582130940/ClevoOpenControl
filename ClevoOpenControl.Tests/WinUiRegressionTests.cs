@@ -38,6 +38,7 @@ internal static class WinUiRegressionTests
         LightingPreviewGeometryAndLightThemeFollowFluent();
         NavigationAndGpuManagementFollowFluent();
         MotionFollowsWinUiGuidelines();
+        TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
     }
 
@@ -356,11 +357,14 @@ internal static class WinUiRegressionTests
               keyboard.Contains("_deck.CornerRadius = new CornerRadius(corner);", StringComparison.Ordinal) &&
               keyboard.Contains("Math.Clamp(h * 0.04, 4, 8)", StringComparison.Ordinal) &&
               !keyboard.Contains("_deck.RadiusX", StringComparison.Ordinal) &&
-              lightBar.Contains("double segmentRadius = 6 * scale;", StringComparison.Ordinal) &&
-              lightBar.Contains("double trackRadius = segmentRadius + 4 * scale;", StringComparison.Ordinal) &&
-              lightBar.Contains("Place(_track, R(0.5, 1, 399, 26), trackRadius, trackRadius);", StringComparison.Ordinal) &&
+              lightBar.Contains("private static (double InsetX, double InsetY, double Gap) FrameMetrics(double width)", StringComparison.Ordinal) &&
+              lightBar.Contains("return (padX + 4.433 * scale, padY + 3.334 * scale, Math.Max(2, w * 0.0095));", StringComparison.Ordinal) &&
+              lightBar.Contains("double trackRadius = Math.Clamp(h * 0.04, 4, 8);", StringComparison.Ordinal) &&
+              lightBar.Contains("Place(_track, new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), trackRadius, trackRadius);", StringComparison.Ordinal) &&
+              lightBar.Contains("double segmentRadius = segmentHeight * 0.212;", StringComparison.Ordinal) &&
+              lightBar.Contains("Color.FromArgb(255, 233, 237, 243)", StringComparison.Ordinal) &&
               !lightBar.Contains("13 * scale", StringComparison.Ordinal),
-            "Keyboard deck must render a clean rounded border, and the light-bar track must wrap segments with a concentric radius.");
+            "The light-bar preview must use the keyboard preview frame metrics, deck radius and colors.");
         string lightingXaml = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml");
         string lightingCode = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
         Check(lightBar.Contains("public static double NaturalHeight(double width)", StringComparison.Ordinal) &&
@@ -398,13 +402,16 @@ internal static class WinUiRegressionTests
         string picker = Read("ClevoOpenControl.UI", "Controls", "InlineColorPicker.xaml.cs");
         string lighting = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs");
         Check(picker.Contains("IsEnabledChanged += (_, _) => UpdateDisabledVisual();", StringComparison.Ordinal) &&
+              picker.Contains("public void SetEnabledVisual(bool enabled)", StringComparison.Ordinal) &&
+              picker.Contains("bool enabled = IsEnabled && _visualEnabled;", StringComparison.Ordinal) &&
               picker.Contains("Spectrum.Opacity = opacity;", StringComparison.Ordinal) &&
               picker.Contains("HueBar.Opacity = opacity;", StringComparison.Ordinal) &&
               picker.Contains("PreviewSwatch.Opacity = opacity;", StringComparison.Ordinal) &&
-              picker.Contains("Spectrum.IsHitTestVisible = IsEnabled;", StringComparison.Ordinal) &&
+              picker.Contains("Spectrum.IsHitTestVisible = enabled;", StringComparison.Ordinal) &&
+              lighting.Contains("if (child is InlineColorPicker picker) picker.SetEnabledVisual(enabled);", StringComparison.Ordinal) &&
               lighting.Contains("SetPaletteEnabled(LightBarPalettePanel, colors.BarColor, dim: false);", StringComparison.Ordinal) &&
               lighting.Contains("LightBarColorPreview.Opacity = colors.BarColor ? 1 : 0.4;", StringComparison.Ordinal),
-            "Disabled color pickers and light-bar palettes must dim their custom-drawn controls consistently.");
+            "Disabled color pickers must be explicitly dimmed by the palette traversal and stay non-interactive.");
 
         foreach (string language in new[] { "zh-Hans", "zh-Hant" })
         {
@@ -492,6 +499,70 @@ internal static class WinUiRegressionTests
         string nav = Block(app, "<Style x:Key=\"NavItemStyle\"");
         Check(nav.Contains("<VisualTransition GeneratedDuration=\"0:0:0.12\" />", StringComparison.Ordinal),
             "Navigation item selection must ease its indicator instead of snapping.");
+    }
+
+    private static void TelemetryDetailsAndDisplayInfoAreWired()
+    {
+        string dashboardXaml = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
+        string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
+        Check(dashboardXaml.Contains("<Button x:Name=\"DisplayModelPill\"", StringComparison.Ordinal) &&
+              dashboardXaml.Contains("Click=\"DisplayModelPill_Click\"", StringComparison.Ordinal) &&
+              dashboard.Contains("DisplayInfoService.GetDisplayInfo", StringComparison.Ordinal) &&
+              dashboard.Contains("dialog.LoadDetails(loc[\"DisplayInfo.Title\"], entries)", StringComparison.Ordinal) &&
+              dashboard.Contains("DisplayDpmsText(info, loc)", StringComparison.Ordinal) &&
+              dashboard.Contains("DisplaySizeText(info)", StringComparison.Ordinal) &&
+              dashboard.Contains("DisplayInfo.Tooltip", StringComparison.Ordinal),
+            "The internal display model pill must be clickable and open an EDID details dialog.");
+
+        string systemInfo = Read("ClevoOpenControl.Views", "Windows", "SystemInfoWindow.xaml.cs");
+        string osProvider = Read("ClevoOpenControl.Core", "Services", "Hardware", "OsHardwareProvider.cs");
+        Check(systemInfo.Contains("Add(\"SysInfo.MeFirmware\", info.MeFirmware);", StringComparison.Ordinal) &&
+              systemInfo.IndexOf("SysInfo.EcFirmware", StringComparison.Ordinal) <
+              systemInfo.IndexOf("SysInfo.MeFirmware", StringComparison.Ordinal) &&
+              systemInfo.Contains("public void LoadDetails(", StringComparison.Ordinal) &&
+              osProvider.Contains("@\"root\\Intel_ME\"", StringComparison.Ordinal) &&
+              osProvider.Contains("SELECT FWVersion FROM ME_System", StringComparison.Ordinal),
+            "System information must show ME firmware below EC firmware and support reusable detail rows.");
+
+        string tempXaml = Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml");
+        string tempCode = Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml.cs");
+        Check(tempXaml.Contains("x:Name=\"CpuMaxCoreTempLabel\"", StringComparison.Ordinal) &&
+              tempXaml.Contains("x:Name=\"GpuHotspotTempRow\"", StringComparison.Ordinal) &&
+              tempCode.Contains("MemoryModuleLabels.Friendly(module.Locator)", StringComparison.Ordinal) &&
+              tempCode.Contains("FormatDiskTemp(disk, loc)", StringComparison.Ordinal) &&
+              tempCode.Contains("GpuHotspotTempRow.Visibility = VisibleIf(gpuHotspot)", StringComparison.Ordinal) &&
+              tempCode.Contains("GpuCoreTempRow.Visibility = VisibleIf(gpuCore)", StringComparison.Ordinal) &&
+              !tempCode.Contains("GpuCoreTempRow.Visibility = VisibleIf(gpuTemp || paused)", StringComparison.Ordinal) &&
+              tempCode.Contains("CpuMaxCoreTempValue.Text = FormatTemp(maxCore, loc);", StringComparison.Ordinal),
+            "Temperature page must show readable CPU cores, GPU hotspot and dual disk temperatures while hiding unavailable GPU rows.");
+
+        string powerXaml = Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml");
+        string powerCode = Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml.cs");
+        Check(powerXaml.Contains("x:Name=\"LivePowerGrid\"", StringComparison.Ordinal) &&
+              !powerXaml.Contains("x:Name=\"PkgPowerRow\"", StringComparison.Ordinal) &&
+              powerCode.Contains("LivePowerKeys", StringComparison.Ordinal) &&
+              powerXaml.Contains("MaxColumns=\"4\"", StringComparison.Ordinal) &&
+              powerCode.Contains("SetLivePowerTile(\"ia\", sample?.CpuIAPowerW)", StringComparison.Ordinal) &&
+              powerCode.Contains("SetLivePowerTile(\"dram\", sample?.CpuDramPowerW)", StringComparison.Ordinal) &&
+              powerCode.Contains("SetLivePowerTile(\"aux\", gpuAsleep ? null : sample?.GpuAuxPowerW)", StringComparison.Ordinal) &&
+              powerCode.Contains("double? total = cpu.HasValue && gpu.HasValue ? cpu.Value + gpu.Value : null;", StringComparison.Ordinal),
+            "Live power must render up to four tiles per row and include RAPL domains, GPU 12VHPWR and package+GPU total.");
+        foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
+        {
+            string json = Read("ClevoOpenControl", "Assets", "Lang", language + ".json");
+            Check(json.Contains("\"Power.CpuIaPower\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Power.CpuGtPower\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Power.CpuDramPower\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Power.GpuAuxPower\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Temperature.MaxCore\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Temperature.GpuHotspot\"", StringComparison.Ordinal) &&
+                  json.Contains("\"Temperature.DiskDualTempTip\"", StringComparison.Ordinal) &&
+                  json.Contains("\"DisplayInfo.Title\"", StringComparison.Ordinal) &&
+                  json.Contains("\"DisplayInfo.Dpms\"", StringComparison.Ordinal) &&
+                  json.Contains("\"SysInfo.MeFirmware\"", StringComparison.Ordinal) &&
+                  !json.Contains("\"Power.TotalPower\": \"CPU + GPU\"", StringComparison.Ordinal),
+                $"{language} must include the new display, telemetry and power labels.");
+        }
     }
 
     private static void AdditionalControlContracts()

@@ -74,20 +74,8 @@
                                     <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
                                     <TextBlock x:Name="LivePowerSectionTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <controls:UniformGrid Rows="1">
-                                    <StackPanel x:Name="PkgPowerRow">
-                                        <TextBlock x:Name="PkgPowerLabel" Style="{StaticResource PowerLabel}" />
-                                        <TextBlock x:Name="PkgPowerValue" Style="{StaticResource PowerValue}" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="GpuPowerRow">
-                                        <TextBlock x:Name="GpuPowerLabel" Style="{StaticResource PowerLabel}" />
-                                        <TextBlock x:Name="GpuPowerValue" Style="{StaticResource PowerValue}" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="TotalPowerRow">
-                                        <TextBlock x:Name="TotalPowerLabel" Style="{StaticResource PowerLabel}" />
-                                        <TextBlock x:Name="TotalPowerValue" Style="{StaticResource PowerValue}" />
-                                    </StackPanel>
-                                </controls:UniformGrid>
+                                <controls:AdaptiveCardPanel x:Name="LivePowerGrid" x:FieldModifier="internal" MaxColumns="4" MinColumnWidth="130"
+                                                            Spacing="12" StretchRows="True" Margin="0,0,0,-8" />
                             </StackPanel>
                         </Border>
                         <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">

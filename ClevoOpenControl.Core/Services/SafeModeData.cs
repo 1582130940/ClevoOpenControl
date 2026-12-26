@@ -55,6 +55,7 @@ public static class SafeModeData
         BiosVersion = "1.00.00",
         BiosDate = "2024-01-01",
         EcFirmware = "1.00.00",
+        MeFirmware = "19.0.11.2289",
         SerialNumber = "SAFE-MODE",
         Uuid = "SAFE-MODE",
         BoardManufacturer = BoardVendor,

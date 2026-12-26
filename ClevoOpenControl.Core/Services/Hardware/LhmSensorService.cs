@@ -5,18 +5,21 @@ namespace ClevoOpenControl.Services.Hardware;
 public sealed class LhmGpuSample
 {
     public double? CoreTempC { get; init; }
+    public double? HotspotTempC { get; init; }
     public double? MemoryTempC { get; init; }
     public double? CoreVoltageV { get; init; }
     public double? CoreClockMhz { get; init; }
     public double? MemoryClockMhz { get; init; }
     public double? PowerW { get; init; }
+    public double? AuxPowerW { get; init; }
     public double? UsagePercent { get; init; }
     public double? MemoryUsedMb { get; init; }
     public double? MemoryTotalMb { get; init; }
 
     // Count recognized readings, not merely the presence of a Clock/SmallData sensor.
-    internal bool HasTelemetry => CoreTempC.HasValue || MemoryTempC.HasValue || CoreClockMhz.HasValue ||
-        MemoryClockMhz.HasValue || PowerW.HasValue || UsagePercent.HasValue || MemoryUsedMb.HasValue || MemoryTotalMb.HasValue;
+    internal bool HasTelemetry => CoreTempC.HasValue || HotspotTempC.HasValue || MemoryTempC.HasValue ||
+        CoreClockMhz.HasValue || MemoryClockMhz.HasValue || PowerW.HasValue || AuxPowerW.HasValue ||
+        UsagePercent.HasValue || MemoryUsedMb.HasValue || MemoryTotalMb.HasValue;
 }
 
 public sealed record LhmGpuEntry(string Name, HardwareType Type, LhmGpuSample Sample);
@@ -160,8 +163,8 @@ public sealed class LhmSensorService : IDisposable
 
     private static LhmGpuSample ReadGpuSample(IHardware gpu)
     {
-        double? coreTemp = null, memoryTemp = null, voltage = null, coreClock = null, memoryClock = null;
-        double? power = null, usage = null, memUsed = null, memTotal = null;
+        double? coreTemp = null, hotspotTemp = null, memoryTemp = null, voltage = null, coreClock = null, memoryClock = null;
+        double? power = null, auxPower = null, usage = null, memUsed = null, memTotal = null;
         int powerRank = int.MaxValue;
         foreach (var sensor in gpu.Sensors)
         {
@@ -170,13 +173,16 @@ public sealed class LhmSensorService : IDisposable
             {
                 case SensorType.Temperature when value is > 0 and < 150:
                     if (sensor.Name.Contains("Memory Junction", StringComparison.OrdinalIgnoreCase) ||
-                        sensor.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase))
-                        memoryTemp = value;
+                        sensor.Name.Contains("VRAM", StringComparison.OrdinalIgnoreCase) ||
+                        sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
+                        memoryTemp ??= value;
+                    else if (sensor.Name.Contains("Hot Spot", StringComparison.OrdinalIgnoreCase) ||
+                             sensor.Name.Contains("Hotspot", StringComparison.OrdinalIgnoreCase) ||
+                             sensor.Name.Contains("Junction", StringComparison.OrdinalIgnoreCase))
+                        hotspotTemp ??= value;
                     else if (sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) ||
                              sensor.Name.Equals("GPU", StringComparison.OrdinalIgnoreCase))
                         coreTemp ??= value;
-                    else if (sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
-                        memoryTemp ??= value;
                     break;
                 case SensorType.Voltage when value > 0:
                     voltage ??= value;
@@ -191,6 +197,11 @@ public sealed class LhmSensorService : IDisposable
                         usage ??= value;
                     break;
                 case SensorType.Power:
+                    if (IsAuxPowerSensor(sensor.Name))
+                    {
+                        auxPower ??= value;
+                        break;
+                    }
                     int rank = PowerSensorRank(sensor.Name);
                     if (rank < powerRank)
                     {
@@ -207,16 +218,24 @@ public sealed class LhmSensorService : IDisposable
         return new LhmGpuSample
         {
             CoreTempC = coreTemp,
+            HotspotTempC = hotspotTemp,
             MemoryTempC = memoryTemp,
             CoreVoltageV = voltage,
             CoreClockMhz = coreClock,
             MemoryClockMhz = memoryClock,
             PowerW = power,
+            AuxPowerW = auxPower,
             UsagePercent = usage,
             MemoryUsedMb = memUsed,
             MemoryTotalMb = memTotal,
         };
     }
+
+    private static bool IsAuxPowerSensor(string name) =>
+        name.Contains("12VHPWR", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("12V HPWR", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("12V-2x6", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("12V-2X6", StringComparison.OrdinalIgnoreCase);
 
     private static bool PreferEntry(LhmGpuEntry candidate, LhmGpuEntry current)
     {

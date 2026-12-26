@@ -82,6 +82,7 @@ public partial class SystemInfoWindow : Window
         if (Meaningful(info.BiosDate)) biosParts.Add($"({info.BiosDate.Trim()})");
         Add("SysInfo.Bios", string.Join(" ", biosParts));
         Add("SysInfo.EcFirmware", info.EcFirmware);
+        Add("SysInfo.MeFirmware", info.MeFirmware);
 
         string serial = Clean(info.SerialNumber);
         string boardSerial = Clean(info.BoardSerial);
@@ -105,7 +106,18 @@ public partial class SystemInfoWindow : Window
 
         Add("SysInfo.Os", FormatOsVersion(info, loc));
         Add("SysInfo.Acpi", info.AcpiBridges);
+        RenderEntries(entries);
+    }
 
+    /// <summary>Loads pre-built localized rows (used by the display information dialog).</summary>
+    public void LoadDetails(string title, IReadOnlyList<(string Label, string Value)> entries)
+    {
+        Title = DialogTitleBar.Title = title;
+        RenderEntries(entries);
+    }
+
+    private void RenderEntries(IReadOnlyList<(string Label, string Value)> entries)
+    {
         // WinUI has no SharedSizeGroup, so measure the widest label first and use one fixed
         // label column for every row. Otherwise each value starts at a different x position.
         double labelWidth = Math.Ceiling(MeasureLabelWidth(entries));
