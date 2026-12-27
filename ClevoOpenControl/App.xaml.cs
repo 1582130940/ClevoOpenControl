@@ -42,6 +42,7 @@ public partial class App : Application
     private DateTime _lastFanHotkeyUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
     private MainWindow? _mainWindow;
+    private ShellWindowState? _shellWindowState;
     private TrayMenuWindow? _trayMenu;
     private AppRuntimeController? _runtime;
     private readonly object _suspendStateGate = new();
@@ -181,6 +182,11 @@ public partial class App : Application
             return;
         }
         SetupInstanceEvents();
+        ShellProcess.ResetUiReady();
+        // A manual launch while the background shell is active should bring up the window;
+        // the shell exits as soon as this process reports UiReady after startup.
+        if (!_forceShow && !AppEnvironment.IsAutoStartLaunch && ShellProcess.IsShellRunning())
+            _forceShow = true;
 
         AppEnvironment.EnsureDirectories();
         CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir);
@@ -191,9 +197,18 @@ public partial class App : Application
 
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
+        // The background shell already probed this same hardware session. Reusing its snapshot
+        // avoids repeating the WMI/DCHU/PawnIO/NVML probe while the window is opening; a
+        // cold start, safe mode or a missing/stale snapshot still runs the full probe.
+        bool reuseCapabilities = !AppEnvironment.IsSafeMode &&
+            (args.Any(a => a.Equals(ShellProcess.ReuseCapabilitiesSwitch, StringComparison.OrdinalIgnoreCase)) ||
+             ShellProcess.IsShellRunning());
+        if (ShellProcess.LoadWindowState() is { } savedWindow)
+            _shellWindowState = new ShellWindowState(savedWindow.Tag, savedWindow.Maximized,
+                new Windows.Foundation.Rect(savedWindow.X, savedWindow.Y, savedWindow.Width, savedWindow.Height));
         UiFontService.EnsureInstalled();
         // A cleared installer checkbox must not be overridden by the defaults in a new profile.
-        if (!AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
+        if (!reuseCapabilities && !AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
         {
             bool? registered = await Task.Run(() => AutoStartService.TryReadEnabled(out var value) ? (bool?)value : null);
             if (registered is bool enabled && settings.AutoStart != enabled)
@@ -244,7 +259,11 @@ public partial class App : Application
             settings = AppServices.Settings.Current;
         }
 
-        await AppServices.Hardware.InitializeAsync();
+        bool capabilitiesReused = reuseCapabilities && AppServices.Hardware.TryLoadCapabilitySnapshot();
+        if (capabilitiesReused)
+            AppEnvironment.Log("Hardware capabilities reused from runtime snapshot");
+        else
+            await AppServices.Hardware.InitializeAsync();
         bool replayProfile = false;
         bool noCcSettingsToImport = false;
         bool initializeFans = false;
@@ -281,11 +300,14 @@ public partial class App : Application
             }
             if (supportedHardware && settings.CcShieldEnabled)
             {
-                var shield = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-                if (shield.Errors.Count > 0) AppEnvironment.Log("CC shield: " + string.Join("; ", shield.Errors));
+                if (!capabilitiesReused)
+                {
+                    var shield = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+                    if (shield.Errors.Count > 0) AppEnvironment.Log("CC shield: " + string.Join("; ", shield.Errors));
+                }
                 AppServices.CcGuard.Start();
             }
-            else if (!settings.CcShieldEnabled)
+            else if (!settings.CcShieldEnabled && !capabilitiesReused)
             {
                 // Only entries with an intact journal and unchanged identity can be restored.
                 var restored = await Task.Run(AppServices.CcCleanup.RestoreShieldHooks);
@@ -322,12 +344,14 @@ public partial class App : Application
                 hardwareReport.HadPreviousSnapshot, settings.CcConfigImported || noCcSettingsToImport, settings, caps);
             await ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
-        if (AppServices.Hardware.Capabilities.HasPcieAspmControl)
+        // These are one-time startup writes already applied by the previous UI process (and
+        // kept in sync on power-mode changes); a handoff back into the UI does not repeat them.
+        if (!capabilitiesReused && AppServices.Hardware.Capabilities.HasPcieAspmControl)
         {
             await Task.Run(AppServices.Hardware.ApplyPcieAspmOnStartup);
             if (_exitRequested) return;
         }
-        if (AppServices.Hardware.Capabilities.HasAirplaneHotkeyCheck)
+        if (!capabilitiesReused && AppServices.Hardware.Capabilities.HasAirplaneHotkeyCheck)
         {
             await Task.Run(AppServices.Hardware.ApplyAirplaneHotkeySetting);
             if (_exitRequested) return;
@@ -429,7 +453,7 @@ public partial class App : Application
 
         if (shouldShow)
         {
-            EnsureMainWindow().ShowFromTray(resetPlacement: firstRun || versionChanged);
+            EnsureMainWindow().ShowFromTray(resetPlacement: firstRun || versionChanged, state: _shellWindowState);
             _runtime.UpdateActivity();
         }
         else
@@ -442,7 +466,7 @@ public partial class App : Application
         if (_pendingShowRequest)
         {
             _pendingShowRequest = false;
-            if (!shouldShow) EnsureMainWindow().ShowFromTray();
+            if (!shouldShow) EnsureMainWindow().ShowFromTray(state: _shellWindowState);
         }
 
         // Show the built-in changelog once after the application version changes (skipped on first install
@@ -462,6 +486,10 @@ public partial class App : Application
                 catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
         }
+
+        if (!shouldShow && !AppEnvironment.IsSafeMode && HandOffToShell())
+            return;
+        ShellProcess.SignalUiReady();
 
         if (AppEnvironment.IsSafeMode && args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
             ShowTrayMenu(520, 520);
@@ -484,6 +512,7 @@ public partial class App : Application
             {
                 _mainWindow = null;
                 if (ReferenceEquals(AppServices.Shell, window)) AppServices.Shell = null;
+                _runtime?.UpdateActivity();
             }
         };
         window.AppWindow.Changed += (_, e) =>
@@ -828,10 +857,79 @@ public partial class App : Application
             // paints or initializes pages under background EcoQoS throttling.
             if (_runtime is not null) _runtime.RestoreForeground();
             else ProcessPowerService.SetBackgroundMode(false);
-            EnsureMainWindow().ShowFromTray();
+            if (_mainWindow is { IsClosed: false } existing) existing.ShowFromTray();
+            else EnsureMainWindow().ShowFromTray(state: _shellWindowState);
             _runtime?.UpdateActivity();
         }
         catch (Exception ex) { AppEnvironment.Log("Show main window failed", ex); }
+    }
+
+    /// <summary>
+    /// Close-to-tray path: save the shell window state, destroy the main window and its page
+    /// visual trees, start the headless background shell and exit this WinUI process so the
+    /// resident memory drops to the shell and core service. Reopening starts a fresh UI
+    /// process from the saved state. If the shell cannot start, the UI stays in the tray as
+    /// a fallback with its window already released.
+    /// </summary>
+    public void MinimizeMainWindowToTray(MainWindow window)
+    {
+        if (_exitRequested) return;
+        _shellWindowState = window.CaptureShellState();
+        if (_shellWindowState is not null)
+        {
+            var bounds = _shellWindowState.Bounds;
+            ShellProcess.SaveWindowState(new SavedShellWindowState(_shellWindowState.Tag, _shellWindowState.Maximized,
+                bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        }
+        window.CloseToTray();
+        GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+        if (!AppEnvironment.IsSafeMode && HandOffToShell())
+            return;
+        _runtime?.UpdateActivity();
+        _runtime?.ScheduleWorkingSetTrim();
+        try { AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]); } catch { }
+    }
+
+    /// <summary>
+    /// Ensures the lightweight shell is running and then exits the WinUI process without
+    /// stopping the core service or restoring firmware fan control. The shell takes over the
+    /// tray, OSD, hotkeys, background telemetry and fan scheduler; reopening the window starts
+    /// this process again and the shell exits after the UI reports ready.
+    /// </summary>
+    private bool HandOffToShell()
+    {
+        if (AppEnvironment.IsSafeMode) return false;
+        if (!ShellProcess.TryStartShell(TimeSpan.FromSeconds(10)))
+        {
+            AppEnvironment.Log("Background shell unavailable; keeping the UI process in the tray");
+            return false;
+        }
+        try { _runtime?.Dispose(); } catch { }
+        AppServices.Runtime = null;
+        _runtime = null;
+        try { AppServices.Tray?.Dispose(); } catch { }
+        AppServices.Tray = null;
+        try { AppServices.TrayStatus?.Dispose(); } catch { }
+        AppServices.TrayStatus = null;
+        try { AppServices.Osd?.Dispose(); } catch { }
+        AppServices.Osd = null!;
+        try { AppServices.FnHotkeys.Dispose(); } catch { }
+        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: false); } catch { }
+        try { AppServices.Trends.Save(); } catch { }
+        try { AppServices.Settings.SettingsChanged -= OnSettingsChanged; } catch { }
+        try { SystemEventService.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
+        try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try { _exitWait?.Unregister(null); } catch { }
+        try { _showWait?.Unregister(null); } catch { }
+        try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
+        _mutex?.Dispose();
+        try { _exitedEvent?.Set(); } catch { }
+        try { _exitRequestEvent?.Dispose(); } catch { }
+        try { _showRequestEvent?.Dispose(); } catch { }
+        try { _exitedEvent?.Dispose(); } catch { }
+        // Do not call CoreServiceClient.Shutdown: the shell keeps using the resident core service.
+        Environment.Exit(0);
+        return true;
     }
 
     private void ShowTrayMenu(int screenX, int screenY)
@@ -908,6 +1006,7 @@ public partial class App : Application
         try { AppServices.TrayStatus?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
+        ShellProcess.DeleteWindowState();
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
         try { CoreServiceClient.Shutdown(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }

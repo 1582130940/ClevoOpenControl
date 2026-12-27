@@ -79,6 +79,7 @@ public partial class MainWindow : Window, IShellWindow
     private bool _placementRestored;
     public bool IsClosed { get; private set; }
     private bool _lastMaximized;
+    private Rect? _lastBounds;
     private bool _fittedOnLoad;
     private Size? _autoFitSize;
     private double _preferredHeight = 720;
@@ -104,6 +105,7 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.SetMinSize(this, _minWidth, _minHeight);
         WindowHelper.Resize(this, Math.Min(DefaultWidth, maxWidth), Math.Min(DefaultHeight, maxHeight));
         WindowHelper.CenterOnScreen(this);
+        _lastBounds = WindowHelper.GetOuterBounds(this);
 
         _ccWatchTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.CcWatchMs), RefreshCcWarningState);
         Closed += (_, _) =>
@@ -139,6 +141,11 @@ public partial class MainWindow : Window, IShellWindow
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
+        if (args.DidPositionChange || args.DidSizeChange)
+        {
+            if (!WindowHelper.IsMinimized(this) && !WindowHelper.IsMaximized(this))
+                _lastBounds = WindowHelper.GetOuterBounds(this);
+        }
         if (!args.DidVisibilityChange && !args.DidPresenterChange) return;
         if (!WindowHelper.IsMinimized(this)) _lastMaximized = WindowHelper.IsMaximized(this);
         if (args.DidPresenterChange && !WindowHelper.IsMinimized(this))
@@ -168,8 +175,7 @@ public partial class MainWindow : Window, IShellWindow
         }
         if (AppServices.Settings.Current.CloseToTray)
         {
-            WindowHelper.Hide(this);
-            AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]);
+            (Application.Current as App)?.MinimizeMainWindowToTray(this);
             return;
         }
         (Application.Current as App)?.RequestExit();
@@ -498,6 +504,7 @@ public partial class MainWindow : Window, IShellWindow
 
     private void Navigate(string tag)
     {
+        if (FindNavItem(tag) is null) tag = "dashboard";
         bool hadPage = PageHost.Content is not null;
         int previousIndex = NavIndex(_currentTag);
         int nextIndex = NavIndex(tag);
@@ -578,12 +585,32 @@ public partial class MainWindow : Window, IShellWindow
         });
     }
 
-    public void ShowFromTray(bool resetPlacement = false)
+    public void ShowFromTray(bool resetPlacement = false, ShellWindowState? state = null)
     {
         if (IsClosed) return;
         if (AppServices.Runtime is { } runtime) runtime.RestoreForeground();
         else ProcessPowerService.SetBackgroundMode(false);
         if (!_initialized) Initialize();
+        if (state is not null && !resetPlacement)
+        {
+            // The window was destroyed when closing to the tray; restore the saved page,
+            // placement and maximized state on the fresh window.
+            _placementRestored = true;
+            _lastMaximized = state.Maximized;
+            if (state.Bounds.Width > 1 && state.Bounds.Height > 1)
+            {
+                _lastBounds = state.Bounds;
+                WindowHelper.SetOuterBounds(this, state.Bounds);
+            }
+            if (!string.IsNullOrEmpty(state.Tag) && !string.Equals(state.Tag, _currentTag, StringComparison.Ordinal))
+            {
+                Navigate(state.Tag);
+                UpdateNavItemForegrounds();
+            }
+            WindowHelper.Show(this);
+            if (_lastMaximized) WindowHelper.SetMaximized(this, true);
+            return;
+        }
         bool reset = resetPlacement || !_placementRestored;
         if (reset)
         {
@@ -593,6 +620,41 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.Show(this);
         if (!reset)
             WindowHelper.SetMaximized(this, _lastMaximized);
+    }
+
+    /// <summary>Captures the shell's lightweight view state before the window is released.</summary>
+    internal ShellWindowState CaptureShellState()
+    {
+        bool maximized = _lastMaximized || WindowHelper.IsMaximized(this);
+        Rect bounds = _lastBounds ?? WindowHelper.GetOuterBounds(this);
+        if (!maximized && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this))
+            bounds = WindowHelper.GetOuterBounds(this);
+        return new ShellWindowState(_currentTag, maximized, bounds);
+    }
+
+    /// <summary>
+    /// Releases the page visual trees and destroys the window. The caller normally hands off
+    /// to the headless background shell and exits this process; fallback keeps the UI tray
+    /// shell resident. Reopening recreates the window from the saved state.
+    /// </summary>
+    internal void CloseToTray()
+    {
+        if (IsClosed) return;
+        _reallyClose = true;
+        // Dropping the references lets WinUI release the page trees, charts and data grids
+        // before the closed window is collected.
+        PageHost.Content = null;
+        _dashboardPage = null;
+        _coolingPage = null;
+        _powerPage = null;
+        _lightingPage = null;
+        _temperaturePage = null;
+        _batteryPage = null;
+        _miscPage = null;
+        _settingsPage = null;
+        _aboutPage = null;
+        _pendingLanguagePages.Clear();
+        Close();
     }
 
     private static double MaxWindowHeight(Rect workArea) => Math.Max(240, workArea.Height - 24);

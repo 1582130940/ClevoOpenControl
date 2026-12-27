@@ -784,6 +784,44 @@ public static class WindowHelper
         catch { return new Size(0, 0); }
     }
 
+    /// <summary>Outer window rectangle in DIPs, including the non-client frame.</summary>
+    public static Rect GetOuterBounds(Window window)
+    {
+        try
+        {
+            IntPtr hwnd = GetHwnd(window);
+            if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var rect))
+            {
+                double scale = Math.Max(0.01, GetScale(window));
+                return new Rect(rect.Left / scale, rect.Top / scale,
+                    Math.Max(1, rect.Right - rect.Left) / scale, Math.Max(1, rect.Bottom - rect.Top) / scale);
+            }
+            var size = GetSize(window);
+            return new Rect(0, 0, size.Width, size.Height);
+        }
+        catch { return new Rect(0, 0, 0, 0); }
+    }
+
+    /// <summary>Restores an outer window rectangle in DIPs before the window is shown again.</summary>
+    public static void SetOuterBounds(Window window, Rect bounds)
+    {
+        if (!IsWindowAlive(window) || bounds.Width <= 1 || bounds.Height <= 1) return;
+        try
+        {
+            double scale = Math.Max(0.01, GetScale(window));
+            int x = (int)Math.Round(bounds.X * scale);
+            int y = (int)Math.Round(bounds.Y * scale);
+            int width = (int)Math.Round(bounds.Width * scale);
+            int height = (int)Math.Round(bounds.Height * scale);
+            IntPtr hwnd = GetHwnd(window);
+            if (hwnd != IntPtr.Zero)
+                SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height, SwpNoZOrder | SwpNoActivate);
+            else
+                window.AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
+        }
+        catch { }
+    }
+
     /// <summary>Height of the non-client window frame in DIPs (outer window height minus client height).</summary>
     public static double GetFrameHeight(Window window)
     {
