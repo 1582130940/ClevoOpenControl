@@ -1,3 +1,7 @@
+## 0.0.9.1
+- Added the lightweight background shell (`--shell`) for tray, OSD, lock-key and Fn hotkey actions while the main window is closed.
+- Preserved active page, window bounds and maximized state across closing to tray and reopening.
+
 ## 0.0.9.0
 - Moved hardware transports, settings, fan telemetry and scheduling, tray telemetry, system events and Fn hotkey listening into the resident Rust core service (`coc-core-service.exe`).
 - Kept the in-process fallback for safe mode and diagnostics while UI, tray, OSD and hotkey actions remain in the window process.
