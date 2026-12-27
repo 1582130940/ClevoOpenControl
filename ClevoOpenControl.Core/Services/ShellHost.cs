@@ -42,11 +42,8 @@ public sealed class ShellHost : IDisposable
     private PowerMode? _powerModeBeforeSuspend;
     private FanMode? _fanModeBeforeSuspend;
     private bool _fanControllerWasActiveBeforeSuspend;
-    private bool? _lastAirplaneState;
-    private DateTime _lastModeCycleUtc = DateTime.MinValue;
-    private DateTime _lastTouchpadUtc = DateTime.MinValue;
-    private DateTime _lastFanHotkeyUtc = DateTime.MinValue;
-    private int _pendingCustom = -1;
+    private FanModeService? _fanModes;
+    private FnHotkeyActionService? _fnActions;
     private readonly object _trayGate = new();
     private TelemetrySnapshot? _traySnapshot;
     private PowerMode? _trayPower;
@@ -143,6 +140,14 @@ public sealed class ShellHost : IDisposable
         _fan = new FanController(_hardware, _settings);
         _fan.ActiveChanged += (_, _) => { RefreshTrayStatus(force: true); };
         _hardware.FanAutoRestoreStateChanged += (_, _) => { RefreshTrayStatus(force: true); };
+        _fan.AdoptRemoteSchedule();
+        _fanModes = new FanModeService(_hardware, _settings, _fan);
+        _fnActions = new FnHotkeyActionService(_hardware, _fanModes, _settings,
+            (title, subtitle, glyph, disabled) => _ui.ShowOsd(title, subtitle, ShellGlyphFor(glyph), disabled),
+            () => RefreshTrayStatus(force: true),
+            _ => RefreshTrayStatus(force: true),
+            OpenUi,
+            () => _suspended);
 
         if (!AppEnvironment.IsSafeMode && caps.HasFanControl)
         {
@@ -157,14 +162,13 @@ public sealed class ShellHost : IDisposable
             }
         }
 
-        _lastAirplaneState = AppEnvironment.IsSafeMode ? false : _hardware.ReadAirplaneMode();
         SystemEventService.EnsureStarted();
         SystemEventService.PowerModeChanged += OnSystemPowerModeChanged;
         SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         _settings.SettingsChanged += OnSettingsChanged;
         ApplySavedBlueLight();
-        _fnHotkeys.HotkeyReceived += OnFnHotkey;
+        _fnHotkeys.HotkeyReceived += (_, e) => _ = _fnActions?.HandleAsync(e);
 
         if (!AppEnvironment.IsSafeMode)
         {
@@ -357,108 +361,24 @@ public sealed class ShellHost : IDisposable
     {
         lock (_suspendGate)
         {
-            var hw = _hardware;
             if (_exitRequested || _suspended) return false;
-            if (initializeFans)
-            {
-                return ConfirmCooling(() =>
-                {
-                    if (!hw.TryGetPowerMode(out var profile) || !hw.ClearFanEnhancements()) return false;
-                    var result = hw.ChangeFanMode(profile, FanMode.Auto);
-                    return result is (FanModeResult.Applied or FanModeResult.HandedBack) &&
-                        !hw.HasManualFanOverride && !hw.FanAutoRestorePending;
-                });
-            }
-            if (!hw.TryReadLiveFanMode(out var mode))
-            {
-                if (!sameHardware || !AppEnvironment.IsInstalledCopy || !hw.FanLayout.CanSchedule ||
-                    !hw.TryGetPowerMode(out var current) || !hw.CanResumeSoftwareCurve(current)) return false;
-                return _fan!.TryResumeSoftwareCurve(current,
-                    () => TryGetFanCurvesForMode(current, out var curves) ? curves : null) &&
-                    hw.HasManualFanOverride && !hw.FanAutoRestorePending;
-            }
-            if (mode != FanMode.Custom) return ConfirmCooling(() => hw.SetFanMode(mode) && !hw.FanAutoRestorePending);
-            if (hw.FanLayout.IsIncomplete || !hw.TryGetPowerMode(out var power) ||
-                !ApplyCustomFanCurvesForMode(power)) return false;
-            if (!hw.FanLayout.CanSchedule || !_settings.Current.ActiveFanControl)
-                return ConfirmCooling(hw.RestoreFirmwareFanAuto);
-            return TrySyncFanController(mode) && hw.HasManualFanOverride && !hw.FanAutoRestorePending;
+            return _fanModes!.TryStartCooling(initializeFans, sameHardware, ConfirmCooling,
+                ShellProcess.LoadWindowState() is not null);
         }
     }
 
-    private FanModeResult ChangeFanModeSimple(PowerMode expectedPower, FanMode requested)
+    private static ShellOsdGlyph ShellGlyphFor(FnNotificationGlyph glyph) => glyph switch
     {
-        var hw = _hardware;
-        if (!hw.TryGetPowerMode(out var power) || power != expectedPower) return FanModeResult.ProfileChanged;
-        if (!HardwareService.IsFanModeAllowed(power, requested)) return FanModeResult.Rejected;
-        if (_fan is { IsActive: true } controller && !controller.TryDeactivate()) return FanModeResult.RestorePending;
-        if (!hw.ClearFanEnhancements()) return FanModeResult.Rejected;
-        var result = hw.ChangeFanMode(power, requested);
-        if (result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.Unconfirmed)
-            Volatile.Write(ref _pendingCustom, -1);
-        if (hw.FanAutoRestorePending) result = FanModeResult.RestorePending;
-        AppEnvironment.Log($"Shell fan change: power={expectedPower}, requested={requested}, result={result}, active={_fan?.IsActive == true}, manual={hw.HasManualFanOverride}");
-        return result;
-    }
-
-    private Dictionary<int, FanCurve> GetFanCurvesForMode(AppSettings settings, PowerMode powerMode) =>
-        settings.SnapshotFanCurves(powerMode, _hardware.FanLayout);
-
-    private bool CanUseFanProfile(PowerMode mode)
-    {
-        var layout = _hardware.FanLayout;
-        return layout.CurveMask != 0 && _settings.Read(s => s.MissingFanCurves(mode, layout) == 0);
-    }
-
-    private bool TryGetFanCurvesForMode(PowerMode mode, out Dictionary<int, FanCurve> curves)
-    {
-        var layout = _hardware.FanLayout;
-        curves = _settings.Read(s => GetFanCurvesForMode(s, mode));
-        if (curves.Count == 0) return false;
-        if (!layout.IsLegacy) return true;
-        var live = _hardware.ReadFanCurves();
-        foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
-        {
-            if (live is null || !live.TryGetValue(slot, out var current) || !curves.TryGetValue(slot, out var saved))
-            {
-                curves.Clear();
-                return false;
-            }
-            curves[slot] = saved.WithLegacyEndpoints(current) ?? current;
-        }
-        return true;
-    }
-
-    private bool TrySyncFanController(FanMode fanMode)
-    {
-        if (fanMode != FanMode.Custom) Volatile.Write(ref _pendingCustom, -1);
-        if (AppEnvironment.IsSafeMode) return true;
-        var controller = _fan;
-        if (fanMode != FanMode.Custom || !_hardware.FanLayout.CanSchedule || !_settings.Current.ActiveFanControl)
-            return controller?.TryDeactivate() != false;
-        if (controller is null) return false;
-        if (_hardware.TryGetPowerMode(out var power) && _hardware.TryReadLiveFanMode(out var liveMode) &&
-            liveMode == FanMode.Custom && TryGetFanCurvesForMode(power, out var curves))
-            return controller.TryActivate(curves, power);
-        if (!controller.TryDeactivate()) AppEnvironment.Log("Shell failed to release fan control after an unreadable mode or curve");
-        return false;
-    }
-
-    private bool ApplyCustomFanCurvesForMode(PowerMode mode)
-    {
-        if (!_hardware.TryGetPowerMode(out var power) || power != mode ||
-            !_hardware.TryReadLiveFanMode(out var fanMode) || fanMode != FanMode.Custom) return false;
-        if (!CanUseFanProfile(mode)) return false;
-        if (_hardware.FanLayout.IsSoftwareOnly) return true;
-        if (TryGetFanCurvesForMode(mode, out var curves) && _hardware.TryWriteFanCurves(curves, out _, mode))
-        {
-            Volatile.Write(ref _pendingCustom, -1);
-            return true;
-        }
-        Volatile.Write(ref _pendingCustom, (int)mode);
-        AppEnvironment.Log($"Shell fan curve apply failed for power mode {mode}");
-        return false;
-    }
+        FnNotificationGlyph.Power => ShellOsdGlyph.Power,
+        FnNotificationGlyph.Fan => ShellOsdGlyph.PulseSquare,
+        FnNotificationGlyph.Lighting => ShellOsdGlyph.Color,
+        FnNotificationGlyph.Lock => ShellOsdGlyph.Lock,
+        FnNotificationGlyph.Touchpad => ShellOsdGlyph.Touchpad,
+        FnNotificationGlyph.Camera => ShellOsdGlyph.Camera,
+        FnNotificationGlyph.Brightness => ShellOsdGlyph.Brightness,
+        FnNotificationGlyph.Info => ShellOsdGlyph.Info,
+        _ => ShellOsdGlyph.None,
+    };
 
     private async Task ApplyModeFromTrayAsync(PowerMode mode)
     {
@@ -469,7 +389,7 @@ public sealed class ShellHost : IDisposable
             ok = await Task.Run(() => hardware.Capabilities.CanSwitchPowerMode &&
                 hardware.GetAvailablePowerModes().Contains(mode) &&
                 _fan?.TryDeactivate() != false &&
-                hardware.SetPowerModeWithLinkedFan(mode, out var fan) && TrySyncFanController(fan));
+                hardware.SetPowerModeWithLinkedFan(mode, out var fan) && _fanModes!.TrySyncFanController(fan));
         }
         catch (Exception ex) { AppEnvironment.Log("Shell tray power mode change failed", ex); }
         if (!ok || _exitRequested) return;
@@ -477,191 +397,6 @@ public sealed class ShellHost : IDisposable
         _ui.ShowOsd(LocalizationService.Instance["Controls.PowerMode"],
             LocalizationService.Instance[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], ShellOsdGlyph.Power, false);
         RefreshTrayStatus(force: true);
-    }
-
-    private void OnFnHotkey(object? sender, FnHotkeyEventArgs e)
-    {
-        if (_exitRequested) return;
-        _ = HandleFnHotkeyAsync(e);
-    }
-
-    private ShellOsdGlyph GlyphFor(string key) => key switch
-    {
-        "Power" => ShellOsdGlyph.Power,
-        "Fan" => ShellOsdGlyph.PulseSquare,
-        "Lighting" => ShellOsdGlyph.Color,
-        "Lock" => ShellOsdGlyph.Lock,
-        "Touchpad" => ShellOsdGlyph.Touchpad,
-        "Camera" => ShellOsdGlyph.Camera,
-        "Info" => ShellOsdGlyph.Info,
-        "Brightness" => ShellOsdGlyph.Brightness,
-        _ => ShellOsdGlyph.None,
-    };
-
-    private void ShowOsd(string title, string subtitle, string glyph, bool disabled = false) =>
-        _ui.ShowOsd(title, subtitle, GlyphFor(glyph), disabled);
-
-    private async Task HandleFnHotkeyAsync(FnHotkeyEventArgs e)
-    {
-        var loc = LocalizationService.Instance;
-        try
-        {
-            switch (e.Code)
-            {
-                case 89: // F3 performance cycle
-                {
-                    if ((DateTime.UtcNow - _lastModeCycleUtc).TotalSeconds < 3.0) return;
-                    _lastModeCycleUtc = DateTime.UtcNow;
-                    PowerMode mode = default;
-                    bool ok = await Task.Run(() => _hardware.Capabilities.CanSwitchPowerMode &&
-                        _fan?.TryDeactivate() != false &&
-                        _hardware.CyclePowerMode(out mode) &&
-                        _hardware.TryGetPowerMode(out var actual) && actual == mode);
-                    if (!ok)
-                    {
-                        AppEnvironment.Log("Fn F3: power mode change was not confirmed");
-                        return;
-                    }
-                    Volatile.Write(ref _pendingCustom, -1);
-                    bool saved = _settings.Update(s => s.LastPowerMode = mode);
-                    ShowOsd(loc["Controls.PowerMode"], loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], "Power");
-                    RefreshTrayStatus(force: true);
-                    break;
-                }
-                case 133:
-                case 134: // F11 airplane mode
-                {
-                    if (_hardware.Capabilities.AirplaneHotkeyDisabled) break;
-                    bool before = _lastAirplaneState ?? _hardware.ReadAirplaneMode();
-                    await Task.Delay(TelemetryCadence.HotkeyAirplaneSettleMs);
-                    bool enabled;
-                    bool current = _hardware.ReadAirplaneMode();
-                    if (current != before)
-                    {
-                        enabled = current;
-                    }
-                    else
-                    {
-                        bool toggled = false;
-                        bool ok = await Task.Run(() => _hardware.ToggleAirplaneMode(out toggled));
-                        if (!ok) break;
-                        enabled = toggled;
-                    }
-                    _lastAirplaneState = enabled;
-                    break;
-                }
-                case 93: // F9 touchpad
-                {
-                    if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
-                    _lastTouchpadUtc = DateTime.UtcNow;
-                    bool enabled = false;
-                    bool ok = await Task.Run(() => _hardware.ToggleTouchpad(out enabled));
-                    if (ok) ShowOsd(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], "Touchpad", !enabled);
-                    else AppEnvironment.Log($"Fn F9: touchpad toggle failed (enabled={enabled})");
-                    break;
-                }
-                case 252:
-                case 253: // explicit touchpad off/on
-                {
-                    if ((DateTime.UtcNow - _lastTouchpadUtc).TotalMilliseconds < 350) return;
-                    _lastTouchpadUtc = DateTime.UtcNow;
-                    bool enabled = e.Code == 253;
-                    bool ok = await Task.Run(() => _hardware.SetTouchpad(enabled));
-                    if (ok) ShowOsd(loc["Osd.Touchpad"], loc[enabled ? "Osd.TouchpadOn" : "Osd.TouchpadOff"], "Touchpad", !enabled);
-                    else AppEnvironment.Log($"Fn F9: touchpad set failed (enabled={enabled})");
-                    break;
-                }
-                case 246:
-                case 247: // camera off/on
-                {
-                    if (!_hardware.Capabilities.HasCameraControl) break;
-                    bool enabled = e.Code == 247;
-                    bool ok = await Task.Run(() => _hardware.SetCamera(enabled));
-                    if (!ok) { AppEnvironment.Log($"Fn camera {e.Code}: set failed"); break; }
-                    ShowOsd(loc["Osd.Camera"], loc[enabled ? "Osd.CameraOn" : "Osd.CameraOff"], "Camera", !enabled);
-                    break;
-                }
-                case 143:
-                case 112: // fan maximum / automatic
-                {
-                    if (!_hardware.Capabilities.HasFanControl || _suspended) break;
-                    if ((DateTime.UtcNow - _lastFanHotkeyUtc).TotalMilliseconds < 1500) return;
-                    _lastFanHotkeyUtc = DateTime.UtcNow;
-                    FanMode target = e.Code == 143 ? FanMode.Max : FanMode.Auto;
-                    FanModeResult result = FanModeResult.Rejected;
-                    bool ok = await Task.Run(() =>
-                    {
-                        if (!_hardware.TryGetPowerMode(out var power)) return false;
-                        result = ChangeFanModeSimple(power, target);
-                        return result is FanModeResult.Applied or FanModeResult.HandedBack or
-                            FanModeResult.SoftwareControl or FanModeResult.Unconfirmed;
-                    });
-                    if (!ok) { AppEnvironment.Log($"Fn fan key {e.Code}: {result}"); break; }
-                    if (result is FanModeResult.Applied or FanModeResult.HandedBack or FanModeResult.SoftwareControl)
-                        ShowOsd(loc["Controls.FanMode"], loc[$"FanMode.{target}"], "Fan");
-                    RefreshTrayStatus(force: true);
-                    break;
-                }
-                case 38: // F6 mute
-                    _hardware.SendMediaKey(0xAD);
-                    break;
-                case 37: // Fn lock
-                {
-                    var (winLock, swap, fnLock) = _hardware.ReadKeyboardSettings();
-                    bool target = !fnLock;
-                    bool ok = await Task.Run(() => _hardware.WriteKeyboardSettings(winLock, swap, target));
-                    if (ok) ShowOsd(loc["Osd.FnLock"], loc[target ? "Osd.Locked" : "Osd.Unlocked"], "Lock", !target);
-                    break;
-                }
-                case 32:
-                case 129:
-                case 33:
-                case 130:
-                {
-                    int delta = e.Code is 32 or 129 ? -1 : 1;
-                    int level = 0;
-                    bool notSaved = false;
-                    bool ok = await Task.Run(() => _hardware.TryAdjustKeyboardBrightness(delta, out level, out notSaved));
-                    if (notSaved) ShowOsd(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], "Lighting");
-                    if (ok) ShowOsd(loc["Osd.KeyboardLight"], $"{level}", "Lighting");
-                    break;
-                }
-                case 63:
-                case 159:
-                {
-                    int level = 0;
-                    bool notSaved = false;
-                    bool ok = await Task.Run(() => _hardware.TryToggleKeyboardBrightness(out level, out notSaved));
-                    if (notSaved) ShowOsd(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], "Lighting");
-                    if (ok) ShowOsd(loc["Osd.KeyboardLight"], $"{level}", "Lighting");
-                    break;
-                }
-                case 138:
-                {
-                    int level = 0;
-                    bool notSaved = false;
-                    bool ok = await Task.Run(() => _hardware.SyncKeyboardBrightness(out level, out notSaved));
-                    if (notSaved) ShowOsd(loc["Osd.KeyboardLight"], loc["Common.PreferenceNotSaved"], "Lighting");
-                    if (ok) ShowOsd(loc["Osd.KeyboardLight"], $"{level}", "Lighting");
-                    break;
-                }
-                case 78:
-                case 79:
-                    break;
-                case 131:
-                case 149:
-                    OpenUi();
-                    break;
-                case 215:
-                case 250:
-                case 251:
-                    break;
-                default:
-                    AppEnvironment.LogOnce($"shell-fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
-                    break;
-            }
-        }
-        catch (Exception ex) { AppEnvironment.Log($"Shell Fn hotkey {e.Code} failed", ex); }
     }
 
     private void OnSystemPowerModeChanged(object? sender, bool resume)
@@ -749,18 +484,18 @@ public sealed class ShellHost : IDisposable
         {
             if (hw.TryGetPowerMode(out var softwarePower) && hw.CanResumeSoftwareCurve(softwarePower) && _fan is { } controller)
                 controller.TryResumeSoftwareCurve(softwarePower,
-                    () => TryGetFanCurvesForMode(softwarePower, out var curves) ? curves : null);
+                    () => _fanModes!.TryGetFanCurvesForMode(softwarePower, out var curves) ? curves : null);
             return;
         }
         if (savedFan is not FanMode fan) return;
         if (fan == FanMode.Custom)
         {
-            if (savedPower is not PowerMode profile || !CanUseFanProfile(profile) ||
+            if (savedPower is not PowerMode profile || !_fanModes!.CanUseFanProfile(profile) ||
                 !hw.TryGetPowerMode(out var actual) || actual != profile) return;
             bool reset = currentFan != FanMode.Custom;
             if (reset && !hw.SetFanMode(FanMode.Custom)) return;
-            if ((reset && !ApplyCustomFanCurvesForMode(profile)) ||
-                ((reset || wasActive) && !TrySyncFanController(fan)))
+            if ((reset && !_fanModes!.ApplyCustomFanCurvesForMode(profile)) ||
+                ((reset || wasActive) && !_fanModes.TrySyncFanController(fan)))
             {
                 AppEnvironment.Log("Shell custom cooling restore failed after resume");
                 hw.RestoreFirmwareFanAutoIfCustom();

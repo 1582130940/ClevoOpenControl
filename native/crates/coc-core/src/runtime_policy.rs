@@ -40,14 +40,17 @@ pub fn should_throttle(
     efficiency_enabled && !safe_mode && !window_visible && !fan_work_active
 }
 
+/// Active cooling keeps normal scheduling (no EcoQoS throttle), but a hidden window still
+/// releases its working set: fan pages fault back in as the scheduler touches them while the
+/// destroyed UI pages stay out of memory.
 pub fn should_trim_after_background(
     window_visible: bool,
     efficiency_enabled: bool,
-    fan_work_active: bool,
+    _fan_work_active: bool,
     telemetry_idle: bool,
     safe_mode: bool,
 ) -> bool {
-    efficiency_enabled && !safe_mode && !window_visible && !fan_work_active && telemetry_idle
+    efficiency_enabled && !safe_mode && !window_visible && telemetry_idle
 }
 
 pub fn should_trim_idle(input: &RuntimePolicyInput) -> bool {
@@ -55,7 +58,6 @@ pub fn should_trim_idle(input: &RuntimePolicyInput) -> bool {
     input.efficiency_enabled
         && !input.safe_mode
         && input.startup_complete
-        && !input.fan_work_active
         && input.telemetry_idle
         && app_inactive
         && input.idle_time_ms >= IDLE_TRIM_DELAY_MS
@@ -111,14 +113,20 @@ mod tests {
     }
 
     #[test]
-    fn active_fan_or_visible_window_blocks_background_work() {
+    fn active_fan_keeps_normal_scheduling_but_hidden_window_still_trims() {
         let fan = evaluate(&input(false, true, true, true, false));
         assert!(!fan.background_throttle);
-        assert!(!fan.trim_after_background);
-        assert!(!fan.trim_idle);
+        assert!(fan.pause_telemetry);
+        assert!(fan.trim_after_background);
+        assert!(fan.trim_idle);
         let visible = evaluate(&input(true, true, false, true, true));
         assert!(!visible.background_throttle);
         assert!(!visible.pause_telemetry);
+        assert!(!visible.trim_after_background);
+        let busy = evaluate(&input(false, true, true, false, false));
+        assert!(!busy.background_throttle);
+        assert!(!busy.trim_after_background);
+        assert!(!busy.trim_idle);
     }
 
     #[test]

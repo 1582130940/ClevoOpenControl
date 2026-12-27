@@ -38,27 +38,32 @@ public static class RuntimePolicy
     public static bool ShouldThrottle(bool windowVisible, bool efficiencyEnabled, bool fanWorkActive, bool safeMode) =>
         efficiencyEnabled && !safeMode && !windowVisible && !fanWorkActive;
 
-    /// <summary>Trim once after entering background when idle and no cooling work is pending.</summary>
+    /// <summary>
+    /// Trim once after entering background when idle. Active cooling keeps normal scheduling
+    /// (no EcoQoS throttle) but must not pin the destroyed window's pages in memory.
+    /// </summary>
     public static bool ShouldTrimAfterBackground(bool windowVisible, bool efficiencyEnabled, bool fanWorkActive,
         bool telemetryIdle, bool safeMode) =>
-        efficiencyEnabled && !safeMode && !windowVisible && !fanWorkActive && telemetryIdle;
+        efficiencyEnabled && !safeMode && !windowVisible && telemetryIdle;
 
-    /// <summary>Periodic idle trim honouring the idle delay, trim interval, visibility and cooling state.</summary>
+    /// <summary>Periodic idle trim honouring the idle delay, trim interval, visibility and telemetry state.</summary>
     public static bool ShouldTrimIdle(bool efficiencyEnabled, bool safeMode, bool startupComplete, bool fanWorkActive,
         bool telemetryIdle, bool appInactive, TimeSpan idleTime, TimeSpan sinceLastTrim) =>
-        efficiencyEnabled && !safeMode && startupComplete && !fanWorkActive && telemetryIdle && appInactive &&
+        efficiencyEnabled && !safeMode && startupComplete && telemetryIdle && appInactive &&
         idleTime >= IdleTrimDelay && sinceLastTrim >= IdleTrimInterval;
 
     public static RuntimePolicyPlan Evaluate(RuntimePolicyInput input)
     {
         bool background = ShouldThrottle(input.WindowVisible, input.EfficiencyEnabled, input.FanWorkActive, input.SafeMode);
+        bool trimAfterBackground = ShouldTrimAfterBackground(input.WindowVisible, input.EfficiencyEnabled,
+            input.FanWorkActive, input.TelemetryIdle, input.SafeMode);
         bool appInactive = !input.WindowVisible || !input.AppForeground;
         bool trimIdle = ShouldTrimIdle(input.EfficiencyEnabled, input.SafeMode, input.StartupComplete,
             input.FanWorkActive, input.TelemetryIdle, appInactive, input.IdleTime, input.SinceLastTrim);
         return new RuntimePolicyPlan(
             BackgroundThrottle: background,
             PauseTelemetry: !input.WindowVisible,
-            TrimAfterBackground: background && input.TelemetryIdle,
+            TrimAfterBackground: trimAfterBackground,
             TrimIdle: trimIdle);
     }
 }
