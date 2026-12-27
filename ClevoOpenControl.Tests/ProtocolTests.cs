@@ -41,5 +41,24 @@ internal static class ProtocolTests
             DchuProtocolRulesNative.ValidateSetData(19, [2, 0, 0, 0], 4) ||
             DchuProtocolRulesNative.ValidateSetData(19, [1, 0, 0, 1], 4))
             throw new Exception("Airplane hotkey command allow-list changed");
+        if (!DchuProtocolRulesNative.ValidateSetData(0x69, [0x0F, 0, 0, 0], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(0x69, [0x0F, 0, 0, 1], 4))
+            throw new Exception("Manual fan release command allow-list changed");
+        var ecVersion = new byte[256];
+        ecVersion[0] = 1;
+        ecVersion[1] = 1;
+        ecVersion[6] = 222;
+        var turboProbe = new byte[256];
+        turboProbe[1] = 11;
+        turboProbe[6] = 192;
+        var rawEcWrite = new byte[256];
+        rawEcWrite[0] = 1;
+        rawEcWrite[1] = 2;
+        rawEcWrite[6] = 0xC1;
+        if (!DchuProtocolRulesNative.ValidatePackageInput(1, ecVersion) ||
+            !DchuProtocolRulesNative.ValidatePackageInput(1, turboProbe) ||
+            DchuProtocolRulesNative.ValidatePackageInput(1, rawEcWrite) ||
+            DchuProtocolRulesNative.ValidatePackageInput(1, null))
+            throw new Exception("Package 1 raw EC allow-list changed");
     }
 }

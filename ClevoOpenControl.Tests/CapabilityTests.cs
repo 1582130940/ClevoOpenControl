@@ -52,6 +52,13 @@ internal static class CapabilityTests
             CapabilityRules.HasTimer(KeyboardBackend.MultiZone, [1, 0, 60, 0]) ||
             !CapabilityRules.HasTimer(KeyboardBackend.LegacySingleZone, [0, 0, 0, 30]))
             throw new Exception("Timer support must not come from an empty page or invalid duration");
+        if (new HardwareCapabilities().HasCoolingControls ||
+            !new HardwareCapabilities { HasFanControl = true }.HasCoolingControls ||
+            !new HardwareCapabilities { HasNoiselessMode = true }.HasCoolingControls ||
+            !new HardwareCapabilities { HasTurboFanSwitch = true }.HasCoolingControls ||
+            !new HardwareCapabilities { HasFanOffsetControl = true }.HasCoolingControls ||
+            !new HardwareCapabilities { HasAntiDustFan = true }.HasCoolingControls)
+            throw new Exception("Cooling navigation must follow every capability that the Cooling page can render");
         var caps = new HardwareCapabilities { HasFanControl = true, FanChannelMask = 9 };
         if (new FanLayout(caps) is not { ManualMask: 9, FirmwareMask: 0, IsSoftwareOnly: true })
             throw new Exception("Manual cooling was lost when tables were missing");

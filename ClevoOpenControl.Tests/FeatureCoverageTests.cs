@@ -211,6 +211,7 @@ internal static class FeatureCoverageTests
         if (english is not { Count: > 0 })
             throw new Exception("English language table is missing");
         var changelogHeadings = new HashSet<string>(StringComparer.Ordinal);
+        string[]? expectedChangelogOrder = null;
         foreach (var language in catalog.Languages)
         {
             string jsonPath = Path.Combine(langDir, language.FileName);
@@ -225,6 +226,16 @@ internal static class FeatureCoverageTests
             if (string.IsNullOrWhiteSpace(changelog) || !heading.StartsWith("## ", StringComparison.Ordinal))
                 throw new Exception($"Changelog {language.ChangelogFile} must start with a version heading");
             changelogHeadings.Add(heading);
+            string[] order = changelog.Split('\n')
+                .Where(line => line.StartsWith("## ", StringComparison.Ordinal))
+                .Select(line => line.Trim())
+                .ToArray();
+            if (order.Length < 6 || !order.Contains("## 0.0.8.1", StringComparer.Ordinal) ||
+                order[^1] != "## 0.0.0.1")
+                throw new Exception($"Changelog {language.ChangelogFile} must retain the full release history");
+            if (expectedChangelogOrder is null) expectedChangelogOrder = order;
+            else if (!expectedChangelogOrder.SequenceEqual(order, StringComparer.Ordinal))
+                throw new Exception("Changelog translations must list the same releases in the same order");
         }
         if (changelogHeadings.Count != 1)
             throw new Exception("All changelog translations must describe the same released version");

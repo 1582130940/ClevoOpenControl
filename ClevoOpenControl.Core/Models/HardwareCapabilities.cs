@@ -97,6 +97,9 @@ public sealed class HardwareCapabilities
     public bool HasAntiDustFan { get; set; }
     public bool HasTurboFanSwitch { get; set; }
     public bool HasFanOffsetControl { get; set; }
+    /// <summary>Any capability that makes the Cooling page and navigation entry meaningful.</summary>
+    public bool HasCoolingControls =>
+        HasFanControl || HasNoiselessMode || HasTurboFanSwitch || HasFanOffsetControl || HasAntiDustFan;
     /// <summary>
     /// Compatibility fallback: firmware lacks the 10-point table capability bit and exposes the
     /// classic 4-point DCHU command 13/14 fan table instead.

@@ -2,7 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/TIANLI0/FluentSetup/latest/shared/schemas/fluentsetup.project.schema.json",
   "schemaVersion": 1,
   "variables": {
-    "PawnIOVersion": "2.2.0.0",
     "PayloadDir": "../publish/app",
     "SetupDir": "../installer/dist"
   },
@@ -11,7 +10,7 @@
     "name": "Clevo Open Control",
     "publisher": "Clevo Open Control",
     "version": "$(Version)",
-    "description": "Independent open-source control panel for Clevo laptops with AcpiBridge.",
+    "description": "Independent open-source control panel for Clevo laptops.",
     "website": "https://github.com/1582130940/ClevoOpenControl",
     "supportUrl": "https://github.com/1582130940/ClevoOpenControl/issues",
     "releaseNotesUrl": "https://github.com/1582130940/ClevoOpenControl/releases",
@@ -97,9 +96,9 @@
       ],
       "onFailure": "fail",
       "name": {
-        "en-US": "Verify Clevo Insyde ACPI hardware",
-        "zh-CN": "检查 Clevo Insyde ACPI 硬件",
-        "zh-TW": "檢查 Clevo Insyde ACPI 硬體"
+        "en-US": "Verify Clevo platform hardware",
+        "zh-CN": "检查 Clevo 平台硬件",
+        "zh-TW": "檢查 Clevo 平台硬體"
       }
     },
     {

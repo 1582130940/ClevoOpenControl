@@ -86,7 +86,16 @@ public sealed class SettingsService
         catch (Exception ex)
         {
             AppEnvironment.Log("Failed to load settings; automatic curve replay disabled", ex);
-            try { File.Copy(AppEnvironment.SettingsFile, AppEnvironment.SettingsFile + ".broken", true); } catch { }
+            try
+            {
+                // Guard against symlinks/junctions before writing from an elevated process.
+                string broken = AppEnvironment.SettingsFile + ".broken";
+                if (File.Exists(AppEnvironment.SettingsFile) &&
+                    !AppEnvironment.IsReparsePointOrParent(AppEnvironment.SettingsFile) &&
+                    !AppEnvironment.IsReparsePoint(broken))
+                    File.Copy(AppEnvironment.SettingsFile, broken, true);
+            }
+            catch { }
             return UnavailableProfile();
         }
     }

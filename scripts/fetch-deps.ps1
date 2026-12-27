@@ -5,8 +5,8 @@ param(
     [string]$PawnIoUrl = "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe",
     [string]$PawnIoVersion = "2.2.0.0",
     [string]$PawnIoSha256 = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032",
-    [string]$AcpiBridgeSource = "G:\Model\Clevo X58xWNx\Driver\Clevo AcpiBridge1 7.0.67.0",
-    [string]$AcpiBridgeLegacySource = "G:\Model\Clevo X58xWNx\Driver\Insyde Acpi Bridge 1.0.0.9",
+    [string]$AcpiBridgeSource = "",
+    [string]$AcpiBridgeLegacySource = "",
     [string]$DchuSource = "C:\Program Files (x86)\ControlCenter\DCHU\InsydeDCHU.dll",
     [string]$OutputDir = "$PSScriptRoot\..\drivers"
 )
@@ -30,7 +30,7 @@ Write-Host "PawnIO $PawnIoVersion ready ($hash)"
 
 # Clevo Insyde AcpiBridge driver packages (refresh the copies committed under drivers/ from local OEM packages).
 # ACPI\CLV0002 -> AcpiBridge1 (newer Insyde DCHU bridge)
-if (Test-Path $AcpiBridgeSource) {
+if (-not [string]::IsNullOrWhiteSpace($AcpiBridgeSource) -and (Test-Path $AcpiBridgeSource)) {
     $driverOut = Join-Path $OutputDir "AcpiBridge1"
     New-Item -ItemType Directory -Force -Path $driverOut | Out-Null
     foreach ($name in @("AcpiBridge1.Inf", "AcpiBridge1.Sys", "AcpiBridge1.cat", "InsydeDCHU.dll", "DCHUService.exe", "WakePanelUp_Hook.exe")) {
@@ -38,12 +38,12 @@ if (Test-Path $AcpiBridgeSource) {
         if (Test-Path $src) { Copy-Item $src $driverOut -Force }
     }
     Write-Host "Copied AcpiBridge1 driver package (ACPI\CLV0002) from $AcpiBridgeSource"
-} else {
+} elseif (-not [string]::IsNullOrWhiteSpace($AcpiBridgeSource)) {
     Write-Warning "AcpiBridge1 source not found: $AcpiBridgeSource (CLV0002 driver payload skipped)"
 }
 
-# ACPI\CLV0001 -> older Insyde AcpiBridge package (still present on machines such as X58xWNx)
-if (Test-Path $AcpiBridgeLegacySource) {
+# ACPI\CLV0001 -> older Insyde AcpiBridge package
+if (-not [string]::IsNullOrWhiteSpace($AcpiBridgeLegacySource) -and (Test-Path $AcpiBridgeLegacySource)) {
     $driverOut = Join-Path $OutputDir "AcpiBridge"
     New-Item -ItemType Directory -Force -Path $driverOut | Out-Null
     foreach ($name in @("AcpiBridge.Inf", "AcpiBridge.Sys", "acpibridge.cat")) {
@@ -51,7 +51,7 @@ if (Test-Path $AcpiBridgeLegacySource) {
         if (Test-Path $src) { Copy-Item $src $driverOut -Force }
     }
     Write-Host "Copied AcpiBridge driver package (ACPI\CLV0001) from $AcpiBridgeLegacySource"
-} else {
+} elseif (-not [string]::IsNullOrWhiteSpace($AcpiBridgeLegacySource)) {
     Write-Warning "AcpiBridge legacy source not found: $AcpiBridgeLegacySource (CLV0001 driver payload skipped)"
 }
 

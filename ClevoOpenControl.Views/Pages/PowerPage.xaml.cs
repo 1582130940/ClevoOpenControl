@@ -88,7 +88,9 @@ public partial class PowerPage : UserControl
         PowerTrendChart.ZoomChanged += (_, _) => PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;
         Loaded += (_, _) =>
         {
+            AppServices.Trends.Updated -= OnTrendsUpdated;
             AppServices.Trends.Updated += OnTrendsUpdated;
+            AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
             AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
             _lastGpuPowerState = (int)(AppServices.Telemetry?.Current.GpuPowerState ?? GpuPowerState.Unknown);
             ReloadAll();

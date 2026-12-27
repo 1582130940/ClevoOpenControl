@@ -137,8 +137,13 @@ public partial class DashboardPage : UserControl
         }
         Loaded += (_, _) =>
         {
+            AppServices.Hardware.FullDutyStatusChanged -= OnFanStatusChanged;
             AppServices.Hardware.FullDutyStatusChanged += OnFanStatusChanged;
-            if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanStatusChanged;
+            if (AppServices.FanController is { } controller)
+            {
+                controller.ActiveChanged -= OnFanStatusChanged;
+                controller.ActiveChanged += OnFanStatusChanged;
+            }
             _window = WindowHelper.FindWindow(this);
             _windowActive = _window is not null && WindowHelper.IsShown(_window);
             if (_window is not null)

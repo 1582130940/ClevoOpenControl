@@ -208,7 +208,7 @@ public partial class MainWindow : Window, IShellWindow
     {
         var caps = AppServices.Hardware.Capabilities;
         UpdateModelDisplay(caps.Model);
-        NavCooling.Visibility = (caps.HasFanControl || caps.HasNoiselessMode) ? Visibility.Visible : Visibility.Collapsed;
+        NavCooling.Visibility = caps.HasCoolingControls ? Visibility.Visible : Visibility.Collapsed;
         NavPower.Visibility = (caps.HasPowerControls || caps.HasPowerReadings || WindowsGraphicsSettingsService.IsSupported || caps.HasCoreUnparkControl)
             ? Visibility.Visible : Visibility.Collapsed;
         NavLighting.Visibility = (caps.HasKeyboardLed || caps.HasLightBar) ? Visibility.Visible : Visibility.Collapsed;

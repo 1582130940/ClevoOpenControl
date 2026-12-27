@@ -120,9 +120,10 @@ public sealed class OsdService : IDisposable
 
     private void ShowCore(string title, string subtitle, VectorIconKind glyph, bool disabled, bool requireEnabled)
     {
+        if (_disposed) return;
         UiThread.Post(() =>
         {
-            if (requireEnabled && !_enabled) return;
+            if (_disposed || (requireEnabled && !_enabled)) return;
             ApplicationResourceLoader.EnsureLoaded();
             _window ??= new OsdWindow();
             _window.OpacityPercent = _opacityPercent;

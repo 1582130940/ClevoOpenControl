@@ -868,14 +868,4 @@ public sealed partial class HardwareService : IDisposable
         int temp = FanTelemetryNative.PlausibleTemp(value);
         return temp < 0 ? null : temp;
     }
-
-    private static string? ReadCcRegistry(string subKey, string value)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(subKey);
-            return key?.GetValue(value)?.ToString();
-        }
-        catch { return null; }
-    }
 }

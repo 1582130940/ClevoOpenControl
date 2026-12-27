@@ -19,8 +19,9 @@ public sealed partial class CcCleanupService
     [
         "CLEVOCO.FnhotkeysandOSD", "CLEVOCO.ControlCenter", "CLEVOCO.ControlCenter3.0",
         "CLEVOCO.ControlCenter4.0", "CLEVOCO.CC30", "CLEVOCO.CC40", "CLEVOCO.FanSpeedSetting",
-        "CLEVOCO.LEDKeyboardSetting", "CLEVOCO.BatteryPackUtility", "CLEVOCO.BatteryUtility",
-        "CLEVOCO.Flexikey", "CLEVOCO.EnergySave", "CLEVOCO.GPUOverclocking",
+        "CLEVOCO.504814C03D814", "CLEVOCO.LEDKeyboardSetting", "CLEVOCO.BatteryPackUtility",
+        "CLEVOCO.BatteryUtility", "CLEVOCO.Flexikey", "CLEVOCO.EnergySave",
+        "CLEVOCO.EnergySaveUtility", "CLEVOCO.GPUOverclocking",
         "CLEVOCO.CPUOverclocking", "Clevo.ControlCenter", "ControlCenter",
     ];
 

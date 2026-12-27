@@ -34,9 +34,16 @@ $env:DOTNET_ROOT = $localDotnetRoot
 $env:PATH = "$localDotnetRoot;$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 $env:DOTNET_NOLOGO = "1"
+$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
 $env:DOTNET_CLI_HOME = Join-Path $toolsRoot "dotnet-home"
 New-Item -ItemType Directory -Force -Path $env:DOTNET_CLI_HOME | Out-Null
 $env:NUGET_PACKAGES = Join-Path $toolsRoot "nuget"
+# Do not leave MSBuild worker nodes or Roslyn compiler servers behind after the build.
+$env:MSBUILDDISABLENODEREUSE = "1"
+$env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = "1"
+# Keep FluentSetup's compressed stream cache inside the portable tools folder instead of
+# letting it grow under %LOCALAPPDATA%\FluentSetup across builds.
+$env:FLUENTSETUP_CACHE = Join-Path $toolsRoot "fluentsetup-cache"
 
 function Get-ShortHash {
     try {
@@ -85,14 +92,14 @@ try {
     & $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
         -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
         -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
-        -p:DebugType=None -p:DebugSymbols=false
+        -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -nodeReuse:false
     if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
     if (-not $SkipHelper) {
         & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
             -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
             -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
-            -p:DebugType=None -p:DebugSymbols=false
+            -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -nodeReuse:false
         if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
     }
 
@@ -122,8 +129,11 @@ try {
     # MUI satellites for every Windows language and they dominate the payload size.
     $keepCultures = @('en', 'en-us', 'zh-cn', 'zh-tw', 'zh-hans', 'zh-hant')
     Get-ChildItem -LiteralPath $appPublish -Recurse -Directory | Where-Object {
-        $_.Name -match '^[A-Za-z]{2,3}(-[A-Za-z0-9]+)*$' -and
-        $keepCultures -notcontains $_.Name.ToLowerInvariant()
+        if ($keepCultures -contains $_.Name.ToLowerInvariant()) { return $false }
+        try {
+            [void][System.Globalization.CultureInfo]::GetCultureInfo($_.Name)
+            return $true
+        } catch { return $false }
     } | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
         if (Test-Path -LiteralPath $_.FullName) { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
     }
@@ -164,7 +174,7 @@ try {
             '-D', "SetupDir=../publish/$stageName/dist")
         & $dotnet $fsDll validate $project @defines
         if ($LASTEXITCODE -ne 0) { throw "Installer project validation failed" }
-        & $dotnet $fsDll build $project @defines -D "PawnIOVersion=2.2.0.0"
+        & $dotnet $fsDll build $project @defines
         if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
         $setupExe = Join-Path $stage "dist/ClevoOpenControl-$version-Setup.exe"
         if (-not (Test-Path $setupExe)) { throw "Installer output not found: $setupExe" }
@@ -206,5 +216,40 @@ try {
         Write-Host 'To build an installer, run .\scripts\build.ps1 -Installer'
     }
 } finally {
+    try { & $dotnet build-server shutdown 2>$null | Out-Null } catch { }
     Remove-Item -LiteralPath $stage -Recurse -Force
+    # Keep .tools caches bounded. Some tools ignore the portable env vars (or never evict
+    # old entries), so remove duplicate caches and prune the FluentSetup stream cache.
+    $duplicateNuget = Join-Path $env:DOTNET_CLI_HOME ".nuget"
+    if (Test-Path -LiteralPath $duplicateNuget) {
+        Remove-Item -LiteralPath $duplicateNuget -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $fsCache = Join-Path $toolsRoot "fluentsetup-cache"
+    if (Test-Path -LiteralPath $fsCache) {
+        try {
+            $cutoff = (Get-Date).AddDays(-14)
+            Get-ChildItem -LiteralPath $fsCache -Recurse -File -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -lt $cutoff } |
+                Remove-Item -Force -ErrorAction SilentlyContinue
+            $files = @(Get-ChildItem -LiteralPath $fsCache -Recurse -File -Force -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending)
+            [long]$limit = 256MB
+            [long]$total = 0
+            foreach ($file in $files) { $total += $file.Length }
+            if ($total -gt $limit) {
+                [long]$kept = 0
+                foreach ($file in $files) {
+                    if ($kept + $file.Length -le $limit) { $kept += $file.Length; continue }
+                    Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+                }
+            }
+            Get-ChildItem -LiteralPath $fsCache -Directory -Recurse -Force -ErrorAction SilentlyContinue |
+                Sort-Object { $_.FullName.Length } -Descending |
+                ForEach-Object {
+                    if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue)) {
+                        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                    }
+                }
+        } catch { }
+    }
 }

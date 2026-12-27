@@ -20,9 +20,14 @@ internal static class CleanupTests
     internal static void Run()
     {
         if (CleanupRulesNative.IsCcTreePath(Other) ||
+            CleanupRulesNative.IsCcTreePath(Pf + @"\OtherVendor\DeviceControl.exe") ||
+            CleanupRulesNative.IsCcTreePath(Pf + @"\Hotkey\Hotkey.exe") ||
             CleanupRulesNative.IsControlCenterEntry("Example Control Center", "Example Inc") ||
             CleanupRulesNative.IsControlCenterProductName("Example Control Center") ||
-            !CleanupRulesNative.IsCcTreePath(Owned))
+            !CleanupRulesNative.IsCcTreePath(Owned) ||
+            !CleanupRulesNative.IsCcTreePath(Classic + @"\PowerBiosServer.exe") ||
+            !CleanupRulesNative.IsCcTreePath(Pf + @"\WindowsApps\CLEVOCO.504814C03D814_1.0.44.0_x64__6h6z29zh29qx0\FanSpeedSetting.exe") ||
+            !CleanupRulesNative.IsCcTreePath(Pf + @"\WindowsApps\CLEVOCO.EnergySaveUtility_1.0.44.0_x64__6h6z29zh29qx0\EnergySave.exe"))
             throw new Exception("CC candidate checks failed");
         if (Cleanup.CommandExecutable($"\"{Other}\" \"{Owned}\"") != Other)
             throw new Exception("Arguments changed the startup executable");
@@ -171,5 +176,11 @@ internal static class CleanupTests
             !success.RemovedAppxFamilies.SetEquals(new[] { "CLEVOCO.ControlCenter_6h6z29zh29qx0" }) ||
             Finish(Appx(complete), failCleanup: true) != "C" || Finish(Appx(complete), failRetire: true) != "CR")
             throw new Exception("Incorrect uninstall/retirement/configuration transaction ordering");
+        const string fanPkg = "CLEVOCO.504814C03D814_1.0.44.0_x64__6h6z29zh29qx0";
+        const string esPkg = "CLEVOCO.EnergySaveUtility_1.0.44.0_x64__6h6z29zh29qx0";
+        var extra = Appx($"REMOVED|{fanPkg}|{Pf}\\WindowsApps\\{fanPkg}\nREMOVED|{esPkg}|{Pf}\\WindowsApps\\{esPkg}\nCC_QUERY_COMPLETE|2");
+        if (Finish(extra) != "CRD" || extra.ConfirmedUninstalls != 2 ||
+            !extra.RemovedAppxFamilies.SetEquals(new[] { "CLEVOCO.504814C03D814_6h6z29zh29qx0", "CLEVOCO.EnergySaveUtility_6h6z29zh29qx0" }))
+            throw new Exception("Real CC 3.0 UWP package IDs were not recognized");
     }
 }

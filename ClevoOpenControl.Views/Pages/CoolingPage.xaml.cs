@@ -66,10 +66,17 @@ public partial class CoolingPage : UserControl
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
             ThemeService.ThemeApplied += OnThemeApplied;
+            AppServices.Hardware.FanAutoRestoreStateChanged -= OnFanRestoreStateChanged;
             AppServices.Hardware.FanAutoRestoreStateChanged += OnFanRestoreStateChanged;
+            AppServices.Hardware.FullDutyStatusChanged -= OnFullDutyChanged;
             AppServices.Hardware.FullDutyStatusChanged += OnFullDutyChanged;
+            AppServices.Hardware.AntiDustStateChanged -= OnAntiDustStateChanged;
             AppServices.Hardware.AntiDustStateChanged += OnAntiDustStateChanged;
-            if (AppServices.FanController is { } controller) controller.ActiveChanged += OnFanRestoreStateChanged;
+            if (AppServices.FanController is { } controller)
+            {
+                controller.ActiveChanged -= OnFanRestoreStateChanged;
+                controller.ActiveChanged += OnFanRestoreStateChanged;
+            }
             UpdateRestoreWarning();
             _initialized = true;
             ReloadAll();
@@ -107,6 +114,13 @@ public partial class CoolingPage : UserControl
         if (!IsLoaded) return;
         UpdateRestoreWarning();
         if (_loading) return;
+        // Re-read the live mode after the scheduler stops so the next Custom selection
+        // is validated against hardware state instead of a stale saved selection.
+        if (!_curveDirty)
+        {
+            ReloadAll();
+            return;
+        }
         bool running = AppServices.FanController?.IsActive == true;
         SetToggle(ActiveFanToggle, running && _fanMode == FanMode.Custom);
         if (_softwareRunning && !running)
@@ -176,8 +190,7 @@ public partial class CoolingPage : UserControl
         {
             if (revision != _revision) return;
             var cap = AppServices.Hardware.Capabilities;
-            bool hasCooling = cap.HasFanControl || cap.HasNoiselessMode || cap.HasTurboFanSwitch ||
-                cap.HasFanOffsetControl || cap.HasAntiDustFan;
+            bool hasCooling = cap.HasCoolingControls;
             CoolingPanel.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
             UpdateRestoreWarning();
