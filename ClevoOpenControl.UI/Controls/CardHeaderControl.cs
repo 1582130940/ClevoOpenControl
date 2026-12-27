@@ -33,10 +33,9 @@ public sealed class CardHeaderControl : Grid
     private readonly TextBlock _title = new()
     {
         FontSize = 14,
-        FontWeight = FontWeights.SemiBold,
+        FontWeight = FontWeights.Medium,
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
-        RenderTransform = new TranslateTransform { Y = -1 },
     };
 
     private readonly TextBlock _subtitle = new()
@@ -57,6 +56,7 @@ public sealed class CardHeaderControl : Grid
 
     public CardHeaderControl()
     {
+        OpticalText.SetCenter(_title, true);
         VerticalAlignment = VerticalAlignment.Center;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

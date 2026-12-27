@@ -63,6 +63,7 @@ public static class FluentDialog
                     CloseButtonText = AppServices.Loc["Common.OK"],
                     DefaultButton = ContentDialogButton.Close,
                 };
+                ApplyDialogFont(dialog);
                 await dialog.ShowAsync();
             }
             finally { DialogGate.Release(); }
@@ -106,6 +107,7 @@ public static class FluentDialog
                     IsSecondaryButtonEnabled = canSecondary,
                     DefaultButton = ContentDialogButton.Primary,
                 };
+                ApplyDialogFont(dialog);
                 var result = await dialog.ShowAsync();
                 return result == ContentDialogResult.Primary;
             }
@@ -118,10 +120,23 @@ public static class FluentDialog
         }
     }
 
+    private static void ApplyDialogFont(ContentDialog dialog)
+    {
+        dialog.FontFamily = UiFontService.Current;
+        if (ThemeResources.TryResource("DialogButtonStyle", out Style style))
+        {
+            var localized = UiFontService.LocalizeStyle(style);
+            dialog.PrimaryButtonStyle = localized;
+            dialog.SecondaryButtonStyle = localized;
+            dialog.CloseButtonStyle = localized;
+        }
+    }
+
     private static TextBlock CreateContent(string message) => new()
     {
         Text = message,
         TextWrapping = TextWrapping.Wrap,
+        FontFamily = UiFontService.Current,
         FontSize = 13,
         LineHeight = 20,
         Margin = new Thickness(0, 0, 0, 2),

@@ -89,7 +89,7 @@
                                                           VerticalAlignment="Center" Margin="0,0,8,0"
                                                           AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}" />
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
+                                                    <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="13" FontWeight="Medium"
                                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                                TextTrimming="CharacterEllipsis"
                                                                ToolTipService.ToolTip="{x:Bind DisplayName, Mode=OneWay}" />
@@ -98,7 +98,7 @@
                                                                ToolTipService.ToolTip="{x:Bind DetailText, Mode=OneWay}" />
                                                 </StackPanel>
                                                 <TextBlock Grid.Column="2" Text="{x:Bind UsageText, Mode=OneWay}" Style="{StaticResource MetricLabelStyle}"
-                                                           FontWeight="SemiBold" TextAlignment="Right" MinWidth="52"
+                                                           FontWeight="Medium" TextAlignment="Right" MinWidth="52"
                                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                            VerticalAlignment="Center" Margin="12,0,0,0"
                                                            ToolTipService.ToolTip="{x:Bind UsageText, Mode=OneWay}" />

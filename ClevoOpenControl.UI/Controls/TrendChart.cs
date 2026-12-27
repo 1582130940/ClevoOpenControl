@@ -668,8 +668,7 @@ public sealed class TrendChart : Grid
         return best?.Timestamp;
     }
 
-    private FontFamily ResolveFontFamily() =>
-        ThemeResources.TryResource("AppFontFamily", out FontFamily family) ? family : new FontFamily("Segoe UI");
+    private FontFamily ResolveFontFamily() => UiFontService.Current;
 
     private static bool ContainsPoint(Rect rect, Point point) =>
         point.X >= rect.X && point.X <= rect.X + rect.Width &&

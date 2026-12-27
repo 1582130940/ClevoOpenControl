@@ -92,7 +92,7 @@ public static class ThemeResources
         Brush(element, "ControlFillColorDefaultBrush",
             IsDark(element) ? Color.FromArgb(255, 0x2D, 0x2D, 0x2D) : Color.FromArgb(255, 0xFB, 0xFB, 0xFB));
 
-    public static Style? Style(string key) => TryResource(key, out Style style) ? style : null;
+    public static Style? Style(string key) => TryResource(key, out Style style) ? UiFontService.LocalizeStyle(style) : null;
 
     public static bool TryResource<T>(string key, out T value)
     {

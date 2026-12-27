@@ -252,7 +252,8 @@
     <x:Double x:Key="SliderHorizontalThumbHeight">18</x:Double>
     <Thickness x:Key="SliderBorderThemeThickness">0</Thickness>
 
-    <FontFamily x:Key="AppFontFamily">Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text</FontFamily>
+    <FontFamily x:Key="AppFontFamily">ms-appx:///Assets/Fonts/SourceHanSansCN-VF.ttf#Source Han Sans CN VF, ms-appx:///Assets/Fonts/SourceHanSansTW-VF.ttf#Source Han Sans TW VF, Microsoft YaHei UI, Segoe UI</FontFamily>
+    <FontFamily x:Key="AppFontFamilyZhHant">ms-appx:///Assets/Fonts/SourceHanSansTW-VF.ttf#Source Han Sans TW VF, ms-appx:///Assets/Fonts/SourceHanSansCN-VF.ttf#Source Han Sans CN VF, Microsoft YaHei UI, Segoe UI</FontFamily>
     <FontFamily x:Key="AppMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
 
     <Style TargetType="TextBlock">
@@ -300,6 +301,7 @@
     </Style>
 
     <Style TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+        <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="PrimaryButtonStyle" Value="{StaticResource DialogButtonStyle}" />
         <Setter Property="SecondaryButtonStyle" Value="{StaticResource DialogButtonStyle}" />
         <Setter Property="CloseButtonStyle" Value="{StaticResource DialogButtonStyle}" />
@@ -457,7 +459,7 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
                                             </Grid.RowDefinitions>
-                                            <ContentControl x:Name="Title" Margin="{ThemeResource ContentDialogTitleMargin}" Content="{TemplateBinding Title}" ContentTemplate="{TemplateBinding TitleTemplate}" FontSize="20" FontFamily="{StaticResource AppFontFamily}" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Left" VerticalAlignment="Top" IsTabStop="False">
+                                            <ContentControl x:Name="Title" Margin="{ThemeResource ContentDialogTitleMargin}" Content="{TemplateBinding Title}" ContentTemplate="{TemplateBinding TitleTemplate}" FontSize="20" FontFamily="{TemplateBinding FontFamily}" FontWeight="Medium" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Left" VerticalAlignment="Top" IsTabStop="False">
                                                 <ContentControl.Template>
                                                     <ControlTemplate TargetType="ContentControl">
                                                         <ContentPresenter Content="{TemplateBinding Content}"
@@ -471,7 +473,7 @@
                                                     </ControlTemplate>
                                                 </ContentControl.Template>
                                             </ContentControl>
-                                            <ContentPresenter x:Name="Content" ContentTemplate="{TemplateBinding ContentTemplate}" Content="{TemplateBinding Content}" FontSize="13" FontFamily="{StaticResource AppFontFamily}" Foreground="{TemplateBinding Foreground}" Grid.Row="1" TextWrapping="Wrap" />
+                                            <ContentPresenter x:Name="Content" ContentTemplate="{TemplateBinding ContentTemplate}" Content="{TemplateBinding Content}" FontSize="13" FontFamily="{TemplateBinding FontFamily}" Foreground="{TemplateBinding Foreground}" Grid.Row="1" TextWrapping="Wrap" />
                                         </Grid>
                                     </ScrollViewer>
                                     <Grid x:Name="CommandSpace" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" XYFocusKeyboardNavigation="Enabled" Padding="{ThemeResource ContentDialogPadding}" Background="{TemplateBinding Background}">
@@ -1133,29 +1135,19 @@
     <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,8" />
-        <!-- YaHei CJK ink sits ~1 DIP below the line-box centre at 14 px; lift the
-             painted text so headings share the visual centre line of row controls. -->
-        <Setter Property="RenderTransform">
-            <Setter.Value>
-                <TranslateTransform Y="-1" />
-            </Setter.Value>
-        </Setter>
+        <Setter Property="controls:OpticalText.Center" Value="True" />
     </Style>
 
     <Style x:Key="SubSectionTitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,6" />
-        <Setter Property="RenderTransform">
-            <Setter.Value>
-                <TranslateTransform Y="-0.5" />
-            </Setter.Value>
-        </Setter>
+        <Setter Property="controls:OpticalText.Center" Value="True" />
     </Style>
 
     <Style x:Key="SubtleTextStyle" TargetType="TextBlock">
@@ -1198,7 +1190,7 @@
     <Style x:Key="MetricValueStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -1208,7 +1200,7 @@
     <Style x:Key="MetricValueLargeStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="22" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
@@ -1263,7 +1255,7 @@
     <Style x:Key="CardTitleIconStyle" TargetType="controls:VectorIcon">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
-        <Setter Property="Margin" Value="0,1,8,0" />
+        <Setter Property="Margin" Value="0,0,8,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
@@ -1273,7 +1265,7 @@
     <Style x:Key="ButtonIconStyle" TargetType="controls:VectorIcon">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
-        <Setter Property="Margin" Value="0,1.5,6,0" />
+        <Setter Property="Margin" Value="0,0,6,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
@@ -1329,7 +1321,7 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                                          Margin="0,0,0,2"
+                                          controls:OpticalText.Center="True"
                                           HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Content="{TemplateBinding Content}"

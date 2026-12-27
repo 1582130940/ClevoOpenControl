@@ -201,7 +201,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <controls:VectorIcon x:Name="ComponentsStatusGlyph" x:FieldModifier="internal" Kind="CircleCheck" Width="16" Height="16"
-                                                 VerticalAlignment="Top" Margin="0,1.5,8,0" />
+                                                 VerticalAlignment="Top" />
                             <StackPanel Grid.Column="1">
                                 <TextBlock x:Name="ComponentsStatusLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" />
                                 <TextBlock x:Name="ComponentsStatusText" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}"

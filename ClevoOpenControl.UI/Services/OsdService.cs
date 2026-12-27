@@ -398,7 +398,7 @@ public sealed class OsdWindow : Window
         _title = new TextBlock
         {
             FontSize = 14,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            FontWeight = Microsoft.UI.Text.FontWeights.Medium,
             Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = OsdLayout.TextMaxWidthDip,

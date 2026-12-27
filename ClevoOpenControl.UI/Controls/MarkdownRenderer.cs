@@ -88,7 +88,7 @@ public static class MarkdownRenderer
                 var p = new Paragraph
                 {
                     FontSize = level <= 1 ? 16 : level == 2 ? 14 : 13,
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = FontWeights.Medium,
                     Margin = new Thickness(0, level <= 1 ? 2 : 10, 0, 4),
                     TextAlignment = TextAlignment.Left,
                 };
@@ -224,7 +224,7 @@ public static class MarkdownRenderer
                 paragraph.Inlines.Add(new Run
                 {
                     Text = match.Groups["bold"].Value,
-                    FontWeight = FontWeights.SemiBold,
+                    FontWeight = FontWeights.Medium,
                     Foreground = primary,
                 });
             }
@@ -266,8 +266,5 @@ public static class MarkdownRenderer
         if (pos < text.Length) paragraph.Inlines.Add(new Run { Text = text[pos..], Foreground = primary });
     }
 
-    private static FontFamily ResolveFont() =>
-        ThemeResources.TryResource("AppFontFamily", out FontFamily font)
-            ? font
-            : new FontFamily("Segoe UI, Microsoft YaHei UI, Segoe UI Variable Text");
+    private static FontFamily ResolveFont() => UiFontService.Current;
 }

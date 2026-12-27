@@ -267,9 +267,15 @@ public partial class MainWindow : Window, IShellWindow
         }
         ApplyPageLanguage(visiblePage);
         if (visiblePage is not null) _pendingLanguagePages.Remove(visiblePage);
+        UiFontService.ApplyToWindow(this);
         if (_initialized && visiblePage is DashboardPage && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this))
             DispatcherQueue.TryEnqueue(() => ApplyPreferredHeight(force: true));
         RefreshUpdateBannerText();
+    }
+
+    private static void OnPageFontLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is DependencyObject page) UiFontService.ApplyToTree(page);
     }
 
     private static void ApplyPageLanguage(FrameworkElement? page)
@@ -509,11 +515,18 @@ public partial class MainWindow : Window, IShellWindow
             _ => Dashboard,
         };
         PageHost.Content = page;
+        UiFontService.ApplyToTree(page);
+        page.Loaded -= OnPageFontLoaded;
+        page.Loaded += OnPageFontLoaded;
         if (hadPage) _pageTransition.Play(page, nextIndex < previousIndex ? -1 : 1);
         else _pageTransition.Reset(page);
         if (page.FindName("PageScroll") is ScrollViewer pageScroll)
             pageScroll.ChangeView(null, 0d, null, true);
-        if (_pendingLanguagePages.Remove(page)) ApplyPageLanguage(page);
+        if (_pendingLanguagePages.Remove(page))
+        {
+            ApplyPageLanguage(page);
+            UiFontService.ApplyToTree(page);
+        }
         switch (page)
         {
             case DashboardPage p: p.OnNavigatedTo(); break;

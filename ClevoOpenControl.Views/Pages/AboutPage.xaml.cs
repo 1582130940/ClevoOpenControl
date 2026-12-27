@@ -172,6 +172,7 @@ public partial class AboutPage : UserControl
         AboutTitle.Text = loc["App.Name"];
         AboutSubtitle.Text = loc["About.Tagline"];
         ProjectDescText.Text = loc["About.ProjectDesc"];
+        FontNoticeText.Text = loc["About.FontNotice"];
         VersionLabel.Text = loc["Settings.Version"];
         GitHubButtonText.Text = loc["About.RepositoryButton"];
         IssuesButtonText.Text = loc["About.IssuesButton"];

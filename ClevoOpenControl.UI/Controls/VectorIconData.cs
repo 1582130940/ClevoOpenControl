@@ -8,13 +8,17 @@ namespace ClevoOpenControl.Controls;
 // the only retained Lucide stroke glyphs (Gpu, Fan, Wind) are scaled to 0.9 about the
 // artboard center so their ink matches Fluent 24-unit regular icons, and render with a
 // 1.5-unit pen (Fluent regular weight) instead of Lucide's 2-unit pen. The OSD lock-key
-// letters keep their original geometry, normalized the same way.
+// letters keep their original geometry, normalized the same way. Colored Fluent icons
+// are referenced as SVG assets with IconGlyph.Svg and rendered by SvgImageSource.
 
-/// <summary>One monochrome icon source: a 24-unit stroke glyph or a Fluent fill glyph on its native viewBox.</summary>
-internal readonly record struct IconGlyph(string Data, double ViewBox, bool Filled)
+/// <summary>One icon source: a stroke/fill path glyph, or a colored SVG asset path.</summary>
+internal readonly record struct IconGlyph(string Data, double ViewBox, bool Filled, string? SvgSource = null)
 {
     internal static IconGlyph Stroke(string data) => new(data, 24, false);
     internal static IconGlyph Fill(string data, double viewBox) => new(data, viewBox, true);
+    /// <summary>Colored SVG asset (for example ms-appx:///Assets/Icons/name.svg); Foreground is ignored.</summary>
+    internal static IconGlyph Svg(string source) => new(string.Empty, 24, true, source);
+    internal bool IsSvg => !string.IsNullOrWhiteSpace(SvgSource);
 }
 
 internal static class VectorIconData

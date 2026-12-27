@@ -29,7 +29,7 @@
                         <controls:VectorIcon Kind="Warning" Style="{StaticResource NoticeIconStyle}" />
                     </Border>
                     <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                        <TextBlock x:Name="HeadingText" FontSize="18" FontWeight="Medium" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                         <TextBlock x:Name="SubtitleText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                     </StackPanel>

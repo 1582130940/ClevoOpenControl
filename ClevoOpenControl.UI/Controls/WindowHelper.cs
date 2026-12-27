@@ -409,13 +409,21 @@ public static class WindowHelper
         window.Closed += OnWindowClosed;
         if (window.Content is FrameworkElement root)
         {
+            UiFontService.EnsureInstalled();
             void Remember(object? sender, RoutedEventArgs e)
             {
                 root.Loaded -= Remember;
                 if (root.XamlRoot is { } xamlRoot) RootMap[xamlRoot] = new WeakReference<Window>(window);
             }
+            void ApplyFont(object? sender, RoutedEventArgs e)
+            {
+                root.Loaded -= ApplyFont;
+                UiFontService.ApplyToTree(root);
+            }
             if (root.IsLoaded && root.XamlRoot is { } ready) RootMap[ready] = new WeakReference<Window>(window);
             else root.Loaded += Remember;
+            if (root.IsLoaded) UiFontService.ApplyToTree(root);
+            else root.Loaded += ApplyFont;
         }
     }
 

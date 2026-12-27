@@ -26,14 +26,14 @@
             <TitleBar.LeftHeader>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0" Spacing="6">
                     <Image Source="ms-appx:///Assets/logo.png" Width="18" Height="18" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="SemiBold"
+                    <TextBlock x:Name="TitleAppName" Text="Clevo Open Control" FontSize="13" FontWeight="Medium"
                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
-                               LineHeight="20" LineStackingStrategy="BlockLineHeight" />
+                               controls:OpticalText.Center="True" />
                     <TextBlock x:Name="TitleAltName" Text="Clevo Control Center" FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                               LineHeight="20" LineStackingStrategy="BlockLineHeight" />
+                               controls:OpticalText.Center="True" />
                     <TextBlock x:Name="TitleVersion" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               VerticalAlignment="Center" LineHeight="20" LineStackingStrategy="BlockLineHeight" />
+                               VerticalAlignment="Center" controls:OpticalText.Center="True" />
                 </StackPanel>
             </TitleBar.LeftHeader>
             <TitleBar.RightHeader>
@@ -48,7 +48,8 @@
                             CornerRadius="{ThemeResource ControlCornerRadius}"
                             Click="ModelPill_Click">
                         <TextBlock x:Name="ModelText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                                   VerticalAlignment="Center" controls:OpticalText.Center="True"
+                                   MaxWidth="220" TextTrimming="CharacterEllipsis" />
                     </Button>
                     <Button x:Name="ThemeButton" Style="{StaticResource ThemeGlyphButtonStyle}" Click="ThemeButton_Click">
                         <controls:VectorIcon x:Name="ThemeIcon" Kind="ThemeSystem" Width="16" Height="16" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
@@ -135,7 +136,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource MetricLabelStyle}" FontWeight="SemiBold"
+                            <TextBlock x:Name="UpdateBannerTitle" Style="{StaticResource MetricLabelStyle}" FontWeight="Medium"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <TextBlock x:Name="UpdateBannerMessage" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
                         </StackPanel>

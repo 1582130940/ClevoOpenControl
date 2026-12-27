@@ -1659,7 +1659,7 @@ public partial class DashboardPage : UserControl
         if (VolumeValue is null || MuteToggle is null) return;
         bool muted = MuteToggle.IsOn;
         VolumeValue.Text = muted ? AppServices.Loc["Osd.Muted"] : $"{value:0}%";
-        VolumeValue.FontWeight = muted ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
+        VolumeValue.FontWeight = muted ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.Medium;
     }
 
     private bool IsSliderDragging(Slider slider) =>

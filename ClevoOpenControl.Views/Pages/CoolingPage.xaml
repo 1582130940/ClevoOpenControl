@@ -107,11 +107,11 @@
                                                          IsReadOnly="{x:Bind IsReadOnly, Mode=OneWay}"
                                                          Text="{x:Bind Duty, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                                 <Grid Grid.Column="5" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind EffectiveDuty, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"
+                                                    <TextBlock Text="{x:Bind EffectiveDuty, Mode=OneWay}" FontSize="15" FontWeight="Medium"
                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                                Visibility="{x:Bind OffsetActive, Mode=OneWay, Converter={StaticResource InvBoolToVis}}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{x:Bind EffectiveDuty, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"
+                                                    <TextBlock Text="{x:Bind EffectiveDuty, Mode=OneWay}" FontSize="15" FontWeight="Medium"
                                                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                                                Visibility="{x:Bind OffsetActive, Mode=OneWay, Converter={StaticResource BoolToVis}}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" />

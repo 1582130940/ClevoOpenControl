@@ -190,6 +190,7 @@ public partial class App : Application
 
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
+        UiFontService.EnsureInstalled();
         // A cleared installer checkbox must not be overridden by the defaults in a new profile.
         if (!AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
         {

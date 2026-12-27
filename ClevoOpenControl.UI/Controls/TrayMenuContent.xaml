@@ -42,7 +42,7 @@
                        HorizontalAlignment="Left" VerticalAlignment="Center" />
                 <TextBlock x:Name="HeaderTitle" Grid.Column="1" Grid.ColumnSpan="2"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                           FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                           FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="HeaderModel" Grid.Row="1" Grid.Column="1"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            FontSize="11" TextTrimming="CharacterEllipsis" />
