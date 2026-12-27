@@ -46,6 +46,7 @@ internal static class WinUiRegressionTests
         MotionFollowsWinUiGuidelines();
         TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
+        BackgroundShellContracts();
         IconAssetsUseFluentOutlines();
         IconSvgSupport();
         BundledFontContracts();
@@ -356,6 +357,60 @@ internal static class WinUiRegressionTests
               Read("native", "crates", "coc-core-service", "src", "dchu.rs").Contains("LoadLibraryW", StringComparison.Ordinal) &&
               Read("native", "crates", "coc-core-service", "src", "pawnio.rs").Contains("IOCTL_LOAD_BINARY", StringComparison.Ordinal),
             "The Rust COC Core Service must own DCHU/fan telemetry and PawnIO transport, ship with the payload and be closed by the installer.");
+    }
+
+    private static void BackgroundShellContracts()
+    {
+        string program = Read("ClevoOpenControl", "Program.cs");
+        string app = Read("ClevoOpenControl", "App.xaml.cs");
+        string process = Read("ClevoOpenControl.Core", "Services", "ShellProcess.cs");
+        string host = Read("ClevoOpenControl.Core", "Services", "ShellHost.cs");
+        string ui = Read("ClevoOpenControl.Core", "Services", "ShellUi.cs");
+        string osd = Read("ClevoOpenControl.Core", "Services", "ShellOsd.cs");
+        Check(program.Contains("ShellProcess.ShellSwitch", StringComparison.Ordinal) &&
+              program.Contains("ShellHost.Run(args)", StringComparison.Ordinal) &&
+              program.Contains("[MethodImpl(MethodImplOptions.NoInlining)]", StringComparison.Ordinal) &&
+              program.Contains("private static int RunUi()", StringComparison.Ordinal),
+            "The application entry point must route --shell to the headless ShellHost before any WinUI method is JIT-compiled.");
+        Check(process.Contains("ReuseCapabilitiesSwitch = \"--reuse-capabilities\"", StringComparison.Ordinal) &&
+              app.Contains("TryLoadCapabilitySnapshot()", StringComparison.Ordinal) &&
+              host.Contains("TryLoadCapabilitySnapshot()", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Snapshot.cs").Contains("SaveCapabilitySnapshot()", StringComparison.Ordinal),
+            "UI and shell handoffs must reuse the capability probe snapshot instead of repeating the full startup probe.");
+        Check(app.Contains("private bool HandOffToShell()", StringComparison.Ordinal) &&
+              app.Contains("ShellProcess.TryStartShell(TimeSpan.FromSeconds(10))", StringComparison.Ordinal) &&
+              app.Contains("ShellProcess.SaveWindowState(new SavedShellWindowState(", StringComparison.Ordinal) &&
+              app.Contains("ShellProcess.SignalUiReady()", StringComparison.Ordinal) &&
+              app.Contains("Environment.Exit(0);", StringComparison.Ordinal),
+            "Closing to the tray or starting minimized must persist window state, start the shell, wait for it and exit the WinUI process without stopping the core service.");
+        Check(process.Contains("public const string ShellSwitch = \"--shell\";", StringComparison.Ordinal) &&
+              process.Contains("ShellReadyEventName", StringComparison.Ordinal) &&
+              process.Contains("UiReadyEventName", StringComparison.Ordinal) &&
+              process.Contains("public static bool TryStartShell(TimeSpan timeout)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("if (FindNavItem(tag) is null) tag = \"dashboard\";", StringComparison.Ordinal),
+            "ShellProcess must define the headless switch, ready handshake events and shell launch, and restored page tags must be validated.");
+        Check(host.Contains("private void HandOffToUi()", StringComparison.Ordinal) &&
+              host.Contains("_fnHotkeys.HotkeyReceived += OnFnHotkey;", StringComparison.Ordinal) &&
+              host.Contains("private bool TryStartCooling(bool initializeFans, bool sameHardware)", StringComparison.Ordinal) &&
+              host.Contains("private async Task HandleFnHotkeyAsync(FnHotkeyEventArgs e)", StringComparison.Ordinal) &&
+              host.Contains("private void PollCoreTray()", StringComparison.Ordinal) &&
+              host.Contains("CoreTrayStatus.TryRead(_hardware", StringComparison.Ordinal) &&
+              host.Contains("TrayStatusFormatter.BuildStatus(power, fan, snapshot)", StringComparison.Ordinal) &&
+              host.Contains("private static string TrayTitle", StringComparison.Ordinal) &&
+              !host.Contains("new TelemetryService(", StringComparison.Ordinal),
+            "The background shell must poll core tray telemetry instead of running TelemetryService, and reuse the hosted fan scheduler and shared tooltip formatter.");
+        Check(ui.Contains("Shell_NotifyIconW", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "ShellNative.cs").Contains("DllImport(\"shell32.dll\", CharSet = CharSet.Unicode)] internal static extern bool Shell_NotifyIconW", StringComparison.Ordinal) &&
+              ui.Contains("TrackPopupMenuEx", StringComparison.Ordinal) &&
+              ui.Contains("SetWindowsHookExW", StringComparison.Ordinal) &&
+              osd.Contains("UpdateLayeredWindow", StringComparison.Ordinal) &&
+              osd.Contains("RenderCard(", StringComparison.Ordinal) &&
+              osd.Contains("ShellSvgPath.BuildFit(", StringComparison.Ordinal),
+            "The shell must host the native tray icon/menu, lock-key hook and per-pixel-alpha OSD.");
+        foreach (string source in new[] { host, ui, osd })
+            Check(!source.Contains("Microsoft.UI", StringComparison.Ordinal) &&
+                  !source.Contains("Windows.UI.Xaml", StringComparison.Ordinal),
+                "Headless shell sources must not reference WinUI or the Windows.UI XAML runtime.");
     }
 
     private static void SwatchTemplatePreservesBackground()
