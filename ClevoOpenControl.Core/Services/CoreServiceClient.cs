@@ -37,6 +37,9 @@ public sealed class CoreSystemEventArgs : EventArgs
 public static class CoreServiceClient
 {
     public const int ProtocolVersion = 3;
+    // The UI process launches this executable as a direct child process. Task Manager
+    // aggregates the child under the UI application while the UI process owns a visible
+    // window (the main window or the hidden process-group anchor).
     private const string CoreServiceExe = "coc-core-service.exe";
     private const string TokenFileName = "core-service.token";
     private const int WatchdogIntervalMs = 15_000;
@@ -68,10 +71,17 @@ public static class CoreServiceClient
     private static int _eventGeneration;
     private static bool _hotkeySubscribed;
     private static bool _eventStreamWanted;
+    private static volatile bool _eventStreamConnected;
+    private static int _connectionGeneration;
+    private static int _serverPid;
 
     public static bool IsActive => _active;
     /// <summary>True once this UI process has connected to the core service in this run.</summary>
     public static bool EverActive => _everActive;
+    /// <summary>Monotonic counter incremented each time the client attaches to a new core service instance.</summary>
+    internal static int ConnectionGeneration => Volatile.Read(ref _connectionGeneration);
+    /// <summary>True while the subscribed core event stream pipe is connected.</summary>
+    public static bool EventStreamConnected => _eventStreamConnected;
     /// <summary>Fn hotkey events pushed by the core service event stream.</summary>
     public static event EventHandler<FnHotkeyEventArgs>? FnHotkeyReceived;
     /// <summary>System power, display, preference and session notifications from the core service.</summary>
@@ -195,17 +205,30 @@ public static class CoreServiceClient
     }
 
     /// <summary>Asks the core service to shut down and releases the pipe.</summary>
-    public static void Shutdown()
+    public static void Shutdown(bool releaseFan = true)
     {
         lock (Gate)
         {
             _watchdogEnabled = false;
             StopWatchdogLocked();
-            if (!_active && _serviceProcess is null && _pipe is null) return;
+            if (!AppEnvironment.IsSafeMode && _pipeName.Length > 0 && _token.Length > 0 &&
+                !_shutdownRequested && (!_active || _pipe is null))
+            {
+                if (ConnectExistingLocked(_pipeName, TimeSpan.FromMilliseconds(300)) && HandshakeLocked())
+                    _active = true;
+                else
+                    ClosePipeLocked();
+            }
+            if (!_active && _serviceProcess is null && _pipe is null)
+            {
+                _shutdownRequested = false;
+                return;
+            }
             if (_active && !_shutdownRequested)
             {
                 _shutdownRequested = true;
-                TryRequestLocked("shutdown", Array.Empty<string>(), out _, out _, out _);
+                var args = releaseFan ? Array.Empty<string>() : new[] { "0" };
+                TryRequestLocked("shutdown", args, out _, out _, out _);
             }
             _hotkeySubscribed = false;
             _eventStreamWanted = false;
@@ -307,9 +330,35 @@ public static class CoreServiceClient
             byte[] random = RandomNumberGenerator.GetBytes(32);
             string token = Convert.ToBase64String(random).TrimEnd('=').Replace('+', '-').Replace('/', '_');
             string temp = tokenFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temp, token, new UTF8Encoding(false));
-            File.Move(temp, tokenFile, true);
-            return token;
+            try
+            {
+                File.WriteAllText(temp, token, new UTF8Encoding(false));
+                try
+                {
+                    File.Move(temp, tokenFile, overwrite: false);
+                    return token;
+                }
+                catch (IOException)
+                {
+                    // Another process may have published a token first; reuse its file.
+                    try
+                    {
+                        var info = new FileInfo(tokenFile);
+                        if (info.Exists && info.Length is > 0 and <= 1024)
+                        {
+                            string existing = File.ReadAllText(tokenFile, Encoding.UTF8).Trim();
+                            if (IsValidToken(existing)) return existing;
+                        }
+                    }
+                    catch { }
+                    File.Move(temp, tokenFile, true);
+                    return token;
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
         }
         catch (Exception ex)
         {
@@ -333,9 +382,16 @@ public static class CoreServiceClient
             LastError = "core service credentials are not initialized";
             return false;
         }
+        if (_serviceProcess is { HasExited: false })
+        {
+            // Never replace a live process handle with a duplicate that will lose the
+            // single-instance mutex race. The watchdog keeps retrying the existing pipe.
+            LastError = "core service process is alive but not accepting connections";
+            return false;
+        }
+        if (_serviceProcess is { HasExited: true }) CloseProcessLocked(kill: false);
         try
         {
-            if (_serviceProcess is { HasExited: true }) CloseProcessLocked(kill: false);
             var logFile = string.IsNullOrWhiteSpace(_logDirectory) ? string.Empty : Path.Combine(_logDirectory, "core-service.log");
             var start = new ProcessStartInfo
             {
@@ -406,17 +462,20 @@ public static class CoreServiceClient
 
     private static bool ConnectExistingLocked(string pipeName, TimeSpan timeout)
     {
+        NamedPipeClientStream? pipe = null;
         try
         {
-            var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
             pipe.Connect((int)Math.Max(1, timeout.TotalMilliseconds));
             _pipe = pipe;
-            _reader = new StreamReader(pipe, new UTF8Encoding(false, true), false, 64 * 1024, leaveOpen: true);
-            _writer = new StreamWriter(pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true) { AutoFlush = true };
+            pipe = null;
+            _reader = new StreamReader(_pipe, new UTF8Encoding(false, true), false, 64 * 1024, leaveOpen: true);
+            _writer = new StreamWriter(_pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true) { AutoFlush = true };
             return true;
         }
         catch (Exception ex)
         {
+            try { pipe?.Dispose(); } catch { }
             LastError = ex.Message;
             ClosePipeLocked();
             return false;
@@ -440,6 +499,12 @@ public static class CoreServiceClient
             LastError = "core service protocol mismatch";
             ClosePipeLocked();
             return false;
+        }
+        int serverPid = fields.Length >= 2 && int.TryParse(fields[1], out int parsedPid) ? parsedPid : 0;
+        if (serverPid <= 0 || serverPid != _serverPid)
+        {
+            _serverPid = serverPid;
+            Interlocked.Increment(ref _connectionGeneration);
         }
         return true;
     }
@@ -557,14 +622,15 @@ public static class CoreServiceClient
     // ------------------------------------------------------------------
     // CPU temperature
     // ------------------------------------------------------------------
-    internal static bool TryGetCpuTemperature(int vendor, string cpuName, out double temperatureC)
+    internal static bool TryGetCpuTemperature(int vendor, string cpuName, out double temperatureC,
+        bool directSupported = true)
     {
         temperatureC = 0;
         if (!_active) return false;
         lock (Gate)
         {
             if (!TryRequestLocked("cpu.temp",
-                    new[] { vendor.ToString(), EncodeText(cpuName ?? string.Empty) },
+                    new[] { vendor.ToString(), EncodeText(cpuName ?? string.Empty), Bool(directSupported) },
                     out var fields, out _, out _) ||
                 fields.Length < 2 || fields[0] != "1" || !long.TryParse(fields[1], out long milli))
                 return false;
@@ -694,6 +760,15 @@ public static class CoreServiceClient
         }
     }
 
+    internal static void RememberHotkeySubscription()
+    {
+        lock (Gate)
+        {
+            _hotkeySubscribed = true;
+            _eventStreamWanted = true;
+        }
+    }
+
     internal static void StopHotkeySubscription()
     {
         lock (Gate)
@@ -773,6 +848,7 @@ public static class CoreServiceClient
                 _eventPipe = pipe;
                 _eventReader = reader;
                 _eventWriter = writer;
+                _eventStreamConnected = true;
             }
             while (true)
             {
@@ -811,6 +887,7 @@ public static class CoreServiceClient
                     _eventPipe = null;
                     _eventReader = null;
                     _eventWriter = null;
+                    _eventStreamConnected = false;
                 }
             }
         }
@@ -824,6 +901,7 @@ public static class CoreServiceClient
         _eventWriter = null;
         _eventReader = null;
         _eventPipe = null;
+        _eventStreamConnected = false;
     }
 
     private static string EncodeText(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
@@ -847,16 +925,20 @@ public static class CoreServiceClient
     // ------------------------------------------------------------------
     // Settings document ownership
     // ------------------------------------------------------------------
-    internal static bool TryLoadSettings(out FileReadStatus status, out string json)
+    internal static bool TryLoadSettings(out FileReadStatus status, out string json) =>
+        TryLoadSettings(out status, out json, out _);
+
+    internal static bool TryLoadSettings(out FileReadStatus status, out string json, out long generation)
     {
         status = FileReadStatus.Failed;
         json = string.Empty;
+        generation = 0;
         if (!_active) return false;
         lock (Gate)
         {
             if (!TryRequestLocked("settings.get", Array.Empty<string>(), out var fields, out _, out _))
                 return false;
-            if (fields.Length < 3) return false;
+            if (fields.Length < 3 || !long.TryParse(fields[0], out generation)) return false;
             switch (fields[1])
             {
                 case "ok":
@@ -884,6 +966,28 @@ public static class CoreServiceClient
         {
             return TryRequestLocked("settings.put", new[] { Convert.ToBase64String(Encoding.UTF8.GetBytes(json)) },
                 out _, out _, out _);
+        }
+    }
+
+    internal static bool TrySaveSettings(string json, long expectedGeneration, out long generation, out bool conflict)
+    {
+        conflict = false;
+        generation = expectedGeneration;
+        if (!_active) return false;
+        lock (Gate)
+        {
+            if (!TryRequestLocked("settings.put",
+                    new[]
+                    {
+                        Convert.ToBase64String(Encoding.UTF8.GetBytes(json)),
+                        expectedGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                    out var fields, out var errorCode, out _))
+            {
+                conflict = errorCode == "conflict";
+                return false;
+            }
+            return fields.Length >= 1 && long.TryParse(fields[0], out generation);
         }
     }
 
@@ -1041,9 +1145,13 @@ public static class CoreServiceClient
         }
     }
 
-    internal static bool TryPawnIoLoad(string moduleFileName, out int session, out string error)
+    internal static bool TryPawnIoLoad(string moduleFileName, out int session, out string error) =>
+        TryPawnIoLoad(moduleFileName, out session, out _, out error);
+
+    internal static bool TryPawnIoLoad(string moduleFileName, out int session, out int generation, out string error)
     {
         session = 0;
+        generation = 0;
         error = string.Empty;
         if (!_active) { error = "core service is not connected"; return false; }
         lock (Gate)
@@ -1058,6 +1166,7 @@ public static class CoreServiceClient
                 error = "malformed PawnIO load response";
                 return false;
             }
+            generation = Volatile.Read(ref _connectionGeneration);
             return true;
         }
     }

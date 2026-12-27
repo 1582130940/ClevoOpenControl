@@ -93,27 +93,34 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
             _coreMode = true;
             CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
             CoreServiceClient.FnHotkeyReceived += OnCoreHotkey;
-            if (!CoreServiceClient.StartHotkeySubscription())
+            if (CoreServiceClient.StartHotkeySubscription())
             {
-                CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
-                _coreMode = false;
-                return false;
+                // The core listener persists across client attach/detach and restarts itself on
+                // resume; restarting it here would drop events while the other process still runs.
+                IsRunning = true;
+                StatusText = "Core service";
+                if (CoreServiceClient.TryGetHotkeyStatus(out bool running, out string status))
+                {
+                    IsRunning = running;
+                    if (!string.IsNullOrWhiteSpace(status)) StatusText = status;
+                }
+                return true;
             }
-            CoreServiceClient.RestartHotkeys();
-            IsRunning = true;
-            StatusText = "Core service";
-            if (CoreServiceClient.TryGetHotkeyStatus(out bool running, out string status))
-            {
-                IsRunning = running;
-                if (!string.IsNullOrWhiteSpace(status)) StatusText = status;
-            }
-            return true;
+            CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
+            _coreMode = false;
+            if (!CoreServiceClient.EverActive) return false;
         }
         if (CoreServiceClient.EverActive)
         {
+            // Keep the listener armed across a transient core-service disconnect so the
+            // watchdog automatically sends hotkeys.start and opens the event stream on reconnect.
+            _coreMode = true;
+            CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
+            CoreServiceClient.FnHotkeyReceived += OnCoreHotkey;
+            CoreServiceClient.RememberHotkeySubscription();
             IsRunning = false;
-            StatusText = "Core service unavailable";
-            return false;
+            StatusText = "Core service reconnecting";
+            return true;
         }
         _coreMode = false;
         try { return StartThread(); }

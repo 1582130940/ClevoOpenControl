@@ -23,11 +23,21 @@ internal sealed class PawnIoDevice : IDisposable
     private const int InvalidHandleValue = -1;
 
     private static readonly IntPtr InvalidHandle = new(InvalidHandleValue);
+    private readonly object _remoteGate = new();
     private IntPtr _handle = InvalidHandle;
+    private string? _remoteModule;
     private int _remoteSession = -1;
+    private int _remoteGeneration;
+    private bool _disposed;
 
     private PawnIoDevice(IntPtr handle) => _handle = handle;
-    private PawnIoDevice(int remoteSession) => _remoteSession = remoteSession;
+
+    private PawnIoDevice(string moduleFileName, int remoteSession, int generation)
+    {
+        _remoteModule = moduleFileName;
+        _remoteSession = remoteSession;
+        _remoteGeneration = generation;
+    }
 
     /// <summary>Opens PawnIO, loads the named signed module from the app's PawnIO folder.</summary>
     public static PawnIoDevice? TryLoadModule(string moduleFileName, out string error)
@@ -41,8 +51,8 @@ internal sealed class PawnIoDevice : IDisposable
         }
         if (CoreServiceClient.IsActive)
         {
-            if (!CoreServiceClient.TryPawnIoLoad(moduleFileName, out int session, out error)) return null;
-            return new PawnIoDevice(session);
+            if (!CoreServiceClient.TryPawnIoLoad(moduleFileName, out int session, out int generation, out error)) return null;
+            return new PawnIoDevice(moduleFileName, session, generation);
         }
         if (CoreServiceClient.EverActive)
         {
@@ -133,15 +143,32 @@ internal sealed class PawnIoDevice : IDisposable
     public bool TryExecute(string name, ulong[]? input, int outputLength, out ulong[] output)
     {
         output = new ulong[Math.Max(0, outputLength)];
-        if (_remoteSession < 0 && (_handle == IntPtr.Zero || _handle == InvalidHandle)) return false;
+        if (_remoteModule is null && (_handle == IntPtr.Zero || _handle == InvalidHandle)) return false;
         // Bound the marshalled payload so an accidental or corrupted call cannot overflow the IOCTL buffer.
         if (string.IsNullOrEmpty(name) || name.Length > 31) return false;
         if (input is not null && input.Length > 32) return false;
         if (outputLength is < 0 or > 64) return false;
         if (!name.All(c => c is >= (char)0x20 and <= (char)0x7E)) return false;
-        if (_remoteSession >= 0)
+        if (_remoteModule is not null)
         {
-            if (CoreServiceClient.TryPawnIoExecute(_remoteSession, name, input, outputLength, out var remoteOutput))
+            int session;
+            lock (_remoteGate)
+            {
+                if (_disposed) return false;
+                // Reload the module only when the client attached to a new core service
+                // instance; same-process pipe reconnects keep the existing session valid.
+                int currentGeneration = CoreServiceClient.ConnectionGeneration;
+                if (_remoteSession < 0 || _remoteGeneration != currentGeneration)
+                {
+                    if (!CoreServiceClient.IsActive ||
+                        !CoreServiceClient.TryPawnIoLoad(_remoteModule, out int reloaded, out int loadedGeneration, out _))
+                        return false;
+                    _remoteSession = reloaded;
+                    _remoteGeneration = loadedGeneration;
+                }
+                session = _remoteSession;
+            }
+            if (CoreServiceClient.TryPawnIoExecute(session, name, input, outputLength, out var remoteOutput))
             {
                 output = remoteOutput;
                 return true;
@@ -184,11 +211,21 @@ internal sealed class PawnIoDevice : IDisposable
 
     public void Dispose()
     {
-        if (_remoteSession >= 0)
+        if (_remoteModule is not null)
         {
-            int session = _remoteSession;
-            _remoteSession = -1;
-            try { CoreServiceClient.PawnIoClose(session); } catch { }
+            int session = -1;
+            bool sameGeneration = false;
+            lock (_remoteGate)
+            {
+                _disposed = true;
+                session = _remoteSession;
+                sameGeneration = _remoteGeneration == CoreServiceClient.ConnectionGeneration;
+                _remoteSession = -1;
+            }
+            // Only close the session if the same core service instance is still attached;
+            // a restarted service reuses session numbers from 1 for unrelated modules.
+            if (session >= 0 && sameGeneration)
+                try { CoreServiceClient.PawnIoClose(session); } catch { }
             return;
         }
         if (_handle != IntPtr.Zero && _handle != InvalidHandle)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services.Hardware;
@@ -16,6 +17,9 @@ public enum FnNotificationGlyph
     Fan,
     Lighting,
     Lock,
+    CapsLock,
+    NumLock,
+    ScrollLock,
     Touchpad,
     Camera,
     Brightness,
@@ -23,10 +27,8 @@ public enum FnNotificationGlyph
 }
 
 /// <summary>
-/// Fn hotkey action policy shared by the WinUI process and the headless background shell.
-/// Both callers supply notification and window callbacks so the same hardware sequence,
-/// debounce rules and localization are used regardless of which process owns the keyboard
-/// event stream subscription.
+/// Fn hotkey action policy used by the UI. The caller supplies notification and window
+/// callbacks so the hardware sequence, debounce rules and localization stay in one place.
 /// </summary>
 public sealed class FnHotkeyActionService
 {
@@ -42,6 +44,7 @@ public sealed class FnHotkeyActionService
     private DateTime _lastTouchpadUtc = DateTime.MinValue;
     private DateTime _lastFanHotkeyUtc = DateTime.MinValue;
     private bool? _lastAirplaneState;
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public FnHotkeyActionService(HardwareService hardware, FanModeService fan, SettingsService settings,
         Action<string, string, FnNotificationGlyph, bool> notify,
@@ -65,6 +68,14 @@ public sealed class FnHotkeyActionService
 
     public async Task HandleAsync(FnHotkeyEventArgs e)
     {
+        await _gate.WaitAsync();
+        try { await HandleCoreAsync(e); }
+        finally { _gate.Release(); }
+    }
+
+    private async Task HandleCoreAsync(FnHotkeyEventArgs e)
+    {
+        if (_isSuspended()) return;
         var loc = LocalizationService.Instance;
         try
         {
@@ -256,6 +267,24 @@ public sealed class FnHotkeyActionService
                 case 131: // light key opens the control panel
                 case 149: // open main window
                     _openWindow();
+                    break;
+                case 199: // Num Lock off
+                    Show(loc["Osd.NumLock"], loc["Osd.Off"], FnNotificationGlyph.NumLock);
+                    break;
+                case 200: // Num Lock on
+                    Show(loc["Osd.NumLock"], loc["Osd.On"], FnNotificationGlyph.NumLock);
+                    break;
+                case 201: // Caps Lock off
+                    Show(loc["Osd.CapsLock"], loc["Osd.Off"], FnNotificationGlyph.CapsLock);
+                    break;
+                case 202: // Caps Lock on
+                    Show(loc["Osd.CapsLock"], loc["Osd.On"], FnNotificationGlyph.CapsLock);
+                    break;
+                case 203: // Scroll Lock off
+                    Show(loc["Osd.ScrollLock"], loc["Osd.Off"], FnNotificationGlyph.ScrollLock);
+                    break;
+                case 204: // Scroll Lock on
+                    Show(loc["Osd.ScrollLock"], loc["Osd.On"], FnNotificationGlyph.ScrollLock);
                     break;
                 case 215:
                 case 250:

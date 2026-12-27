@@ -51,28 +51,39 @@ public sealed class SettingsService
     ];
 
     private readonly object _gate = new();
+    private readonly bool _readOnly;
     private volatile AppSettings _current;
+    private long _generation;
 
     public event EventHandler? SettingsChanged;
 
-    public SettingsService()
+    public SettingsService(bool readOnly = false)
     {
+        _readOnly = readOnly;
         _current = AppEnvironment.IsSafeMode ? new AppSettings() : Load();
     }
 
     public AppSettings Current => _current;
 
-    private static AppSettings Load()
+    private AppSettings Load()
     {
         try
         {
             if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode &&
-                CoreServiceClient.TryLoadSettings(out var remoteStatus, out string remoteJson))
+                CoreServiceClient.TryLoadSettings(out var remoteStatus, out string remoteJson, out long generation))
             {
+                _generation = generation;
                 switch (remoteStatus)
                 {
                     case FileReadStatus.Ok:
-                        return ParseAndPersist(remoteJson, WriteSettings);
+                        if (_readOnly) return ParseProfile(remoteJson, out _);
+                        try { return ParseAndPersist(remoteJson, WriteSettings); }
+                        catch (SettingsConflictException)
+                        {
+                            AppEnvironment.Log("Settings migration conflicted with another writer; reloading current settings");
+                            if (ReloadFromCoreLocked()) return _current;
+                            return ParseProfile(remoteJson, out _);
+                        }
                     case FileReadStatus.Missing:
                         return new AppSettings();
                     case FileReadStatus.Unsafe:
@@ -85,11 +96,12 @@ public sealed class SettingsService
                         throw new IOException("settings read failed in core service");
                 }
             }
+            _generation = 0;
             var status = AppFile.TryReadText(AppEnvironment.SettingsFile, out string json, MaxSettingsBytes, checkReparse: true);
             switch (status)
             {
                 case FileReadStatus.Ok:
-                    return ParseAndPersist(json, WriteSettings);
+                    return _readOnly ? ParseProfile(json, out _) : ParseAndPersist(json, WriteSettings);
                 case FileReadStatus.Missing:
                     return new AppSettings();
                 case FileReadStatus.Unsafe:
@@ -105,16 +117,19 @@ public sealed class SettingsService
         catch (Exception ex)
         {
             AppEnvironment.Log("Failed to load settings; automatic curve replay disabled", ex);
-            try
+            if (!_readOnly)
             {
-                // Guard against symlinks/junctions before writing from an elevated process.
-                string broken = AppEnvironment.SettingsFile + ".broken";
-                if (File.Exists(AppEnvironment.SettingsFile) &&
-                    !AppEnvironment.IsReparsePointOrParent(AppEnvironment.SettingsFile) &&
-                    !AppEnvironment.IsReparsePoint(broken))
-                    File.Copy(AppEnvironment.SettingsFile, broken, true);
+                try
+                {
+                    // Guard against symlinks/junctions before writing from an elevated process.
+                    string broken = AppEnvironment.SettingsFile + ".broken";
+                    if (File.Exists(AppEnvironment.SettingsFile) &&
+                        !AppEnvironment.IsReparsePointOrParent(AppEnvironment.SettingsFile) &&
+                        !AppEnvironment.IsReparsePoint(broken))
+                        File.Copy(AppEnvironment.SettingsFile, broken, true);
+                }
+                catch { }
             }
-            catch { }
             return UnavailableProfile();
         }
     }
@@ -525,7 +540,18 @@ public sealed class SettingsService
     public bool Save()
     {
         if (AppEnvironment.IsSafeMode) return true;
-        lock (_gate) { if (!TryPersist(_current, WriteSettings)) return false; }
+        lock (_gate)
+        {
+            try
+            {
+                if (!TryPersist(_current, WriteSettings)) return false;
+            }
+            catch (SettingsConflictException)
+            {
+                AppEnvironment.Log("Settings save conflicted with another writer");
+                return false;
+            }
+        }
         NotifyChanged();
         return true;
     }
@@ -540,16 +566,52 @@ public sealed class SettingsService
         }
     }
 
-    private static void WriteSettings(string json)
+    private sealed class SettingsConflictException : IOException
     {
-        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode)
+    }
+
+    private void WriteSettings(string json)
+    {
+        if (!AppEnvironment.IsSafeMode && (CoreServiceClient.IsActive || CoreServiceClient.EverActive))
         {
-            if (!CoreServiceClient.TrySaveSettings(json))
-                throw new IOException("core service settings write failed");
+            if (!CoreServiceClient.IsActive)
+                throw new IOException("core service settings owner is disconnected");
+            if (!CoreServiceClient.TrySaveSettings(json, _generation, out long generation, out bool conflict))
+                throw conflict
+                    ? new SettingsConflictException()
+                    : new IOException("core service settings write failed");
+            _generation = generation;
             return;
         }
         AppEnvironment.EnsureDirectories();
         AppEnvironment.WriteAllTextAtomic(AppEnvironment.SettingsFile, json);
+    }
+
+    private bool ReloadFromCoreLocked()
+    {
+        if (!CoreServiceClient.IsActive || AppEnvironment.IsSafeMode) return false;
+        try
+        {
+            if (!CoreServiceClient.TryLoadSettings(out var status, out string json, out long generation))
+                return false;
+            _generation = generation;
+            switch (status)
+            {
+                case FileReadStatus.Ok:
+                    _current = ParseProfile(json, out _);
+                    return true;
+                case FileReadStatus.Missing:
+                    _current = new AppSettings();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Failed to reload settings after a write conflict", ex);
+            return false;
+        }
     }
 
     private static bool TryPersist(AppSettings settings, Action<string> write)
@@ -562,6 +624,10 @@ public sealed class SettingsService
             write(json);
             return true;
         }
+        catch (SettingsConflictException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             if (!AppEnvironment.IsSafeMode) AppEnvironment.Log("Failed to save settings", ex);
@@ -573,15 +639,42 @@ public sealed class SettingsService
     public bool TryCommit(Func<AppSettings, bool> prepare)
     {
         if (AppEnvironment.IsSafeMode) return false;
-        return TryCommit(prepare, WriteSettings);
+        return TryCommitWithConflictRetry(prepare);
+    }
+
+    private static AppSettings CloneSettings(AppSettings settings) =>
+        JsonSerializer.Deserialize<AppSettings>(
+            JsonSerializer.SerializeToUtf8Bytes(settings, JsonOptions), JsonOptions)!;
+
+    private bool TryCommitWithConflictRetry(Func<AppSettings, bool> prepare)
+    {
+        int conflicts = 0;
+        while (true)
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    var candidate = CloneSettings(_current);
+                    if (!prepare(candidate) || !TryPersist(candidate, WriteSettings)) return false;
+                    _current = candidate;
+                }
+                catch (SettingsConflictException)
+                {
+                    if (conflicts++ >= 1 || !ReloadFromCoreLocked()) return false;
+                    continue;
+                }
+            }
+            NotifyChanged();
+            return true;
+        }
     }
 
     internal bool TryCommit(Func<AppSettings, bool> prepare, Action<string> write)
     {
         lock (_gate)
         {
-            var candidate = JsonSerializer.Deserialize<AppSettings>(
-                JsonSerializer.SerializeToUtf8Bytes(_current, JsonOptions), JsonOptions)!;
+            var candidate = CloneSettings(_current);
             if (!prepare(candidate) || !TryPersist(candidate, write)) return false;
             _current = candidate;
         }
@@ -596,7 +689,25 @@ public sealed class SettingsService
             lock (_gate) _current = settings;
             return true;
         }
-        return Replace(settings, WriteSettings);
+        int conflicts = 0;
+        while (true)
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    if (!TryPersist(settings, WriteSettings)) return false;
+                    _current = settings;
+                }
+                catch (SettingsConflictException)
+                {
+                    if (conflicts++ >= 1 || !ReloadFromCoreLocked()) return false;
+                    continue;
+                }
+            }
+            NotifyChanged();
+            return true;
+        }
     }
 
     internal bool Replace(AppSettings settings, Action<string> write)
@@ -618,7 +729,7 @@ public sealed class SettingsService
             lock (_gate) mutate(_current);
             return true;
         }
-        return TryCommit(s => { mutate(s); return true; }, WriteSettings);
+        return TryCommitWithConflictRetry(s => { mutate(s); return true; });
     }
 
     /// <summary>Reads a consistent settings value under the save lock (for background snapshots).</summary>

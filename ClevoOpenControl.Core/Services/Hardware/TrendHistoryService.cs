@@ -231,7 +231,8 @@ public sealed class TrendHistoryService
             lock (_gate)
             {
                 if (!_unsaved && !forceCompact) return;
-                compact = forceCompact || _needCompact || _points.Count == 0 ||
+                compact = forceCompact || _needCompact || _points.Count == 0 || _fileRecords == 0 ||
+                          !CanAppendHistoryFile(_historyPath) ||
                           _fileRecords + _pendingRecords > CompactionLimitLocked();
                 retentionMinutes = _retentionMinutes;
                 if (compact)
@@ -309,6 +310,18 @@ public sealed class TrendHistoryService
             }
             AppEnvironment.Log("Trend history save failed", ex);
         }
+    }
+
+    /// <summary>True when the existing file can safely receive appended records.</summary>
+    internal static bool CanAppendHistoryFile(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || AppEnvironment.IsReparsePointOrParent(path)) return false;
+            var info = new FileInfo(path);
+            return info.Exists && info.Length >= TrendCodec.HistoryHeaderSize;
+        }
+        catch { return false; }
     }
 
     private void AppendToFile(byte[] data)

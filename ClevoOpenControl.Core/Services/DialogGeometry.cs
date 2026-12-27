@@ -42,4 +42,38 @@ public static class DialogGeometry
         return (Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - dialog.Width)),
                 Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - dialog.Height)));
     }
+
+    /// <summary>
+    /// Converts a saved logical DIP rectangle into physical pixels on <paramref name="targetWork"/>.
+    /// The origin is probed with <paramref name="sourceScale"/>, while width and height are always
+    /// scaled by <paramref name="targetScale"/> so switching from a high-DPI internal panel to a
+    /// lower-DPI external display (or vice versa) never inflates or shrinks the window.
+    /// </summary>
+    public static (int X, int Y, int Width, int Height) RestoreBoundsPixels(
+        double dipX, double dipY, double dipWidth, double dipHeight,
+        double sourceScale, double targetScale, Rectangle targetWork)
+    {
+        double src = Math.Max(0.01, sourceScale);
+        double dst = Math.Max(0.01, targetScale);
+        int workW = Math.Max(1, targetWork.Width);
+        int workH = Math.Max(1, targetWork.Height);
+        int width = Math.Min(Math.Max(1, (int)Math.Round(dipWidth * dst)), workW);
+        int height = Math.Min(Math.Max(1, (int)Math.Round(dipHeight * dst)), workH);
+        int origX = (int)Math.Round(dipX * src);
+        int origY = (int)Math.Round(dipY * src);
+        int origW = Math.Max(1, (int)Math.Round(dipWidth * src));
+        int origH = Math.Max(1, (int)Math.Round(dipHeight * src));
+        var origRect = new Rectangle(origX, origY, origW, origH);
+        // If the previous monitor is gone and the saved rect no longer intersects the target
+        // work area, center cleanly instead of pinning the window to a screen edge.
+        if (!origRect.IntersectsWith(targetWork))
+        {
+            int cx = targetWork.Left + Math.Max(0, (workW - width) / 2);
+            int cy = targetWork.Top + Math.Max(0, (workH - height) / 2);
+            return (cx, cy, width, height);
+        }
+        int x = Math.Clamp(origX, targetWork.Left, Math.Max(targetWork.Left, targetWork.Right - width));
+        int y = Math.Clamp(origY, targetWork.Top, Math.Max(targetWork.Top, targetWork.Bottom - height));
+        return (x, y, width, height);
+    }
 }

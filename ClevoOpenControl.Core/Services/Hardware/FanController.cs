@@ -13,6 +13,8 @@ public sealed class FanController : IDisposable
 {
     // HardwareService already makes up to three transport attempts per release call.
     private const int MaxReleaseCalls = 3;
+    private const int MaxFeedbackMisses = 3;
+    private const int ReassertIntervalMs = 5_000;
     private readonly HardwareService _hardware;
     private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
@@ -28,6 +30,7 @@ public sealed class FanController : IDisposable
     private bool _software;
     private int _missedDutyChecks;
     private int[]? _lastWritten;
+    private long _lastApplyMs;
     private bool _releaseNeeded;
     private int _releaseCalls;
     private volatile bool _active;
@@ -101,6 +104,7 @@ public sealed class FanController : IDisposable
             _power = power;
             _software = software;
             _missedDutyChecks = 0;
+            _lastApplyMs = 0;
             if (!_layout.CanSchedule || !_hardware.ScheduleStillSelected(power, _generation, software))
                 return StopWithError("no complete layout or valid Custom session");
             var live = _layout.IsLegacy ? _hardware.ReadFanCurves() : null;
@@ -124,8 +128,8 @@ public sealed class FanController : IDisposable
     }
 
     /// <summary>
-    /// Adopts a schedule that is already running in the core service after a UI/shell
-    /// handoff, so this process knows the core owns the C1 override and polls its status.
+    /// Adopts a schedule that is already running in the core service (for example after a
+    /// UI process restart), so this process knows the core owns the C1 override and polls it.
     /// </summary>
     public bool AdoptRemoteSchedule()
     {
@@ -167,9 +171,11 @@ public sealed class FanController : IDisposable
             }
             if (!CoreServiceClient.TryGetFanScheduleStatus(out var status) || !status.Active)
             {
-                CoreServiceClient.TryStopFanSchedule(true, out _, out _);
-                _hardware.ReleaseCoreScheduleState();
-                AppEnvironment.Log("Core fan schedule did not stay active");
+                bool stopped = CoreServiceClient.TryStopFanSchedule(true, out bool released, out _);
+                if (stopped && released) _hardware.ReleaseCoreScheduleState();
+                else _hardware.MarkCoreReleasePending();
+                AppEnvironment.Log("Core fan schedule did not stay active" +
+                    (stopped && released ? string.Empty : "; firmware auto restore pending"));
                 return false;
             }
             _remoteActive = true;
@@ -240,8 +246,10 @@ public sealed class FanController : IDisposable
                     .Append(curve.Points[i].Duty.ToString(CultureInfo.InvariantCulture));
             }
         }
+        bool cpuDirectSupported = CpuIdentity.IsIntel || CpuIdentity.SupportsAmdFamily17Module;
         flags = (layout.IsLegacy ? 1 : 0) | (layout.IsSoftwareOnly ? 2 : 0) |
-                (caps.HasDiscreteGpu ? 4 : 0) | (caps.HasNvidiaGpu ? 8 : 0) | (caps.HasPawnIo ? 16 : 0);
+                (caps.HasDiscreteGpu ? 4 : 0) | (caps.HasNvidiaGpu ? 8 : 0) | (caps.HasPawnIo ? 16 : 0) |
+                (cpuDirectSupported ? 32 : 0);
         var settings = _settings.Current;
         offset = software && caps.HasFanOffsetControl && settings.FanOffsetEnabled
             ? SettingRanges.FanOffsetPercent.Clamp(settings.FanOffsetPercent) : 0;
@@ -346,7 +354,7 @@ public sealed class FanController : IDisposable
         var rules = _rules!;
         long started = Environment.TickCount64;
         if (!initial && !rules.HasFreshSample(started)) return StopWithError("previous sample expired");
-        if (!_hardware.TryGetFanStatus(out var status, allowWmi: !_software)) return MissingSampleLocked(rules);
+        if (!_hardware.TryGetFanStatus(out var status, allowWmi: !_software, fresh: true)) return MissingSampleLocked(rules);
 
         // Keep the hotter CPU reading when a direct processor sensor is available. EC package 12
         // supplies all four temperatures, including GPU2 and SYS, without waking a sleeping GPU.
@@ -389,13 +397,55 @@ public sealed class FanController : IDisposable
         LastGpuTemperatureC = sleeping ? null : FanSchedulerRules.Temperature(
             (_layout.ManualMask & 6) == 4 ? status.Gpu2TemperatureC : status.GpuTemperatureC);
 
+        bool targetChanged = _lastWritten is null || !duties.AsSpan().SequenceEqual(_lastWritten);
         if (_software && _lastWritten is not null)
         {
-            // A stale target must not keep a lost C1 override alive indefinitely.
-            _missedDutyChecks = FanDutyFeedback.Matches(_layout.ManualMask, _lastWritten, status) ? 0 : _missedDutyChecks + 1;
-            if (_missedDutyChecks >= 2) return StopWithError("software fan duty no longer matches feedback");
+            // Check every tick against the previously written duties. A moving target must
+            // not hide a lost C1 override: a mismatch is re-asserted before giving up control.
+            if (FanDutyFeedback.Matches(_layout.ManualMask, _lastWritten, status))
+                _missedDutyChecks = 0;
+            else
+            {
+                _missedDutyChecks++;
+                AppEnvironment.Log($"Fan software duty mismatch: target={string.Join(",", _lastWritten)}, " +
+                    $"actual={status.Fan1Duty},{status.Fan2Duty},{status.Fan3Duty},{status.Fan4Duty}, missed={_missedDutyChecks}");
+                if (_missedDutyChecks > MaxFeedbackMisses)
+                    return StopWithError("software fan duty no longer matches feedback");
+                if (!targetChanged)
+                {
+                    if (!CanRun(initial && enabling) || !ScheduleMatchesHardware() ||
+                        !FanSchedulerRules.IsFresh(started, Environment.TickCount64))
+                        return StopWithError("write cancelled or sample expired");
+                    _releaseNeeded = true;
+                    _releaseCalls = 0;
+                    if (!_hardware.ApplyScheduledFanDuties(_lastWritten, _layout.ManualMask, _generation, _power,
+                            _software, initial: false))
+                        return StopWithError("scheduled duty re-assert rejected");
+                    _lastApplyMs = Environment.TickCount64;
+                    CurrentDuty = _lastWritten.Max();
+                    AppEnvironment.Log($"Fan duty re-asserted: target={string.Join(",", _lastWritten)}, attempt={_missedDutyChecks}");
+                    return true;
+                }
+            }
         }
-        if (_lastWritten is not null && duties.AsSpan().SequenceEqual(_lastWritten)) return true;
+        if (!targetChanged)
+        {
+            // Refresh the C1 override even when the target is unchanged: some ECs silently
+            // return to their own curve after a period without manual duty packets.
+            if (_software && _lastApplyMs > 0 && now - _lastApplyMs >= ReassertIntervalMs)
+            {
+                if (!CanRun(initial && enabling) || !ScheduleMatchesHardware() ||
+                    !FanSchedulerRules.IsFresh(started, Environment.TickCount64))
+                    return StopWithError("write cancelled or sample expired");
+                _releaseNeeded = true;
+                _releaseCalls = 0;
+                if (!_hardware.ApplyScheduledFanDuties(duties, _layout.ManualMask, _generation, _power,
+                        _software, initial: false))
+                    return StopWithError("scheduled duty refresh rejected");
+                _lastApplyMs = Environment.TickCount64;
+            }
+            return true;
+        }
         if (!CanRun(initial && enabling) || !FanSchedulerRules.IsFresh(started, Environment.TickCount64))
             return StopWithError("write cancelled or sample expired");
         _releaseNeeded = true;
@@ -405,6 +455,7 @@ public sealed class FanController : IDisposable
         if (!CanRun(initial && enabling) || !ScheduleMatchesHardware() || !rules.HasFreshSample(Environment.TickCount64))
             return StopWithError("write superseded or sample expired");
         _lastWritten = duties;
+        _lastApplyMs = Environment.TickCount64;
         CurrentDuty = duties.Max();
         return true;
     }
@@ -432,36 +483,48 @@ public sealed class FanController : IDisposable
     /// <summary>False on timeout or an unconfirmed firmware release. A late tick cannot resume writing.</summary>
     public bool TryDeactivate()
     {
-        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode && (_remoteUsed || _remoteActive))
+        if (!AppEnvironment.IsSafeMode)
         {
-            if (!_gate.Wait(1500)) return false;
-            bool wasActive = _remoteActive;
-            try
+            bool coreOwned = _remoteUsed || _remoteActive;
+            if (!coreOwned && CoreServiceClient.IsActive &&
+                CoreServiceClient.TryGetFanScheduleStatus(out var coreStatus))
+                coreOwned = coreStatus.Active || coreStatus.ReleasePending;
+            if (coreOwned)
             {
-                if (!CoreServiceClient.TryStopFanSchedule(true, out bool released, out string error))
+                if (!CoreServiceClient.IsActive)
                 {
-                    AppEnvironment.Log("Core fan schedule stop failed: " + error);
+                    AppEnvironment.Log("Core fan schedule stop unavailable: core service disconnected");
                     return false;
                 }
-                _remoteActive = false;
-                if (released)
+                if (!_gate.Wait(1500)) return false;
+                bool wasActive = _remoteActive || coreOwned;
+                try
                 {
-                    _remoteUsed = false;
-                    StopRemotePollingLocked();
-                    _hardware.ReleaseCoreScheduleState();
+                    if (!CoreServiceClient.TryStopFanSchedule(true, out bool released, out string error))
+                    {
+                        AppEnvironment.Log("Core fan schedule stop failed: " + error);
+                        return false;
+                    }
+                    _remoteActive = false;
+                    if (released)
+                    {
+                        _remoteUsed = false;
+                        StopRemotePollingLocked();
+                        _hardware.ReleaseCoreScheduleState();
+                    }
+                    else
+                    {
+                        _hardware.MarkCoreReleasePending();
+                        AppEnvironment.Log("Core fan firmware auto restore still pending");
+                    }
+                    CurrentDuty = -1;
+                    return released;
                 }
-                else
+                finally
                 {
-                    _hardware.MarkCoreReleasePending();
-                    AppEnvironment.Log("Core fan firmware auto restore still pending");
+                    _gate.Release();
+                    if (wasActive) NotifyActiveChanged();
                 }
-                CurrentDuty = -1;
-                return released;
-            }
-            finally
-            {
-                _gate.Release();
-                if (wasActive) NotifyActiveChanged();
             }
         }
         _stopRequested = true;
@@ -477,6 +540,7 @@ public sealed class FanController : IDisposable
         _stopRequested = false;
         _rules = null;
         _lastWritten = null;
+        _lastApplyMs = 0;
         CurrentDuty = -1;
         LastCpuTemperatureC = LastGpuTemperatureC = null;
         int disposed = Volatile.Read(ref _disposed);
@@ -529,9 +593,13 @@ public sealed class FanController : IDisposable
     public void Dispose(bool restoreFirmwareAuto)
     {
         if (Interlocked.CompareExchange(ref _disposed, restoreFirmwareAuto ? 1 : 2, 0) != 0) return;
-        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode && (_remoteUsed || _remoteActive))
+        bool coreScheduleActive = false;
+        if (!AppEnvironment.IsSafeMode && CoreServiceClient.IsActive &&
+            CoreServiceClient.TryGetFanScheduleStatus(out var coreStatus))
+            coreScheduleActive = coreStatus.Active || coreStatus.ReleasePending;
+        if (!AppEnvironment.IsSafeMode && CoreServiceClient.IsActive && (_remoteUsed || _remoteActive || coreScheduleActive))
         {
-            bool wasActive = _remoteActive;
+            bool wasActive = _remoteActive || coreScheduleActive;
             if (!restoreFirmwareAuto)
             {
                 // UI/shell handoff: the core service owns the schedule and keeps it running
@@ -564,7 +632,7 @@ public sealed class FanController : IDisposable
                         _hardware.MarkCoreReleasePending();
                         AppEnvironment.Log("Core fan schedule disposal: firmware release pending");
                     }
-                    else if (restoreFirmwareAuto)
+                    else
                         _hardware.ReleaseCoreScheduleState();
                     _remoteActive = false;
                     _remoteUsed = !released;

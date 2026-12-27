@@ -8,9 +8,9 @@ using ClevoOpenControl.Services.Hardware;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Shared fan-mode, custom-curve and software-scheduler policy used by both the WinUI
-/// process and the headless background shell. Hardware I/O and the hosted scheduler stay
-/// behind HardwareService/FanController, which route through the core service when active.
+/// Shared fan-mode, custom-curve and software-scheduler policy used by the UI. Hardware I/O
+/// and the hosted scheduler stay behind HardwareService/FanController, which route through
+/// the core service when active.
 /// </summary>
 public sealed class FanModeService
 {
@@ -205,8 +205,8 @@ public sealed class FanModeService
         (saved == FanMode.Max || (saved == FanMode.MaxQ && caps.HasFanTurbo));
 
     /// <summary>
-    /// Launch/resume fan control after startup or resume. Shared by UI and shell; the caller
-    /// supplies the hardware-takeover confirmation wrapper so fan handoff semantics stay equal.
+    /// Launch/resume fan control after startup or resume. The caller supplies the
+    /// hardware-takeover confirmation wrapper.
     /// </summary>
     public bool TryStartCooling(bool initializeFans, bool sameHardware, Func<Func<bool>, bool> confirmCooling,
         bool resumeHandoffOverride = false)
@@ -235,7 +235,7 @@ public sealed class FanModeService
                     () => TryGetFanCurvesForMode(current, out var curves) ? curves : null) == true &&
                     hw.HasManualFanOverride && !hw.FanAutoRestorePending;
             // The Max/MaxQ C1 fallback is raised by the client process rather than the core
-            // scheduler, so adopt it again after a handoff to keep ownership and exit release.
+            // scheduler, so adopt it again after a restart to keep ownership and exit release.
             var saved = _settings.Current.FanModeByPowerMode.Get(current);
             if (resumeHandoffOverride && !AppEnvironment.IsSafeMode &&
                 CanResumeFullDutyOverride(saved, hw.Capabilities, layout) &&

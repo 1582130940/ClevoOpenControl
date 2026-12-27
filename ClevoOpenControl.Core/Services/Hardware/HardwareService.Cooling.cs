@@ -1279,7 +1279,8 @@ public sealed partial class HardwareService
             // The core service owns the PawnIO thermal modules, caching and decoding.
             bool directSupported = CpuIdentity.IsIntel || CpuIdentity.SupportsAmdFamily17Module;
             if (directSupported &&
-                CoreServiceClient.TryGetCpuTemperature((int)CpuIdentity.Vendor, CpuIdentity.Name, out temperatureC))
+                CoreServiceClient.TryGetCpuTemperature((int)CpuIdentity.Vendor, CpuIdentity.Name, out temperatureC,
+                    directSupported))
                 return true;
         }
         else if (!CoreServiceClient.EverActive)

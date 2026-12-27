@@ -48,7 +48,7 @@ public static partial class DchuProtocol
                 _setData = RemoteSetData;
                 _setDataEx = hasPackage ? RemoteSetDataEx : null;
                 _remoteLoaded = true;
-                _loadedPath = string.IsNullOrWhiteSpace(path) ? "coc-core-service" : path;
+                _loadedPath = string.IsNullOrWhiteSpace(path) ? "core service" : path;
                 return true;
             }
             // Once the core service has owned DCHU in this UI process, a temporary pipe

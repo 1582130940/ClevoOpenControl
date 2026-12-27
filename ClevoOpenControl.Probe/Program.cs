@@ -29,7 +29,7 @@ internal static class Program
         bool json = args.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
         bool skipTelemetry = args.Any(a => a.Equals("--no-telemetry", StringComparison.OrdinalIgnoreCase));
 
-        var settings = new SettingsService();
+        var settings = new SettingsService(readOnly: true);
         using var hardware = new HardwareService(settings);
         await hardware.InitializeAsync();
         var caps = hardware.Capabilities;

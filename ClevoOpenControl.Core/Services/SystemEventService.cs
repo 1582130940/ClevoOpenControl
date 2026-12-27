@@ -24,6 +24,11 @@ public static class SystemEventService
     private const int PbtApmsuspend = 0x0004;
     private const int PbtApmresumesuspend = 0x0007;
     private const int PbtApmresumeautomatic = 0x0012;
+    // Hidden popup tool windows receive broadcast power/session messages (message-only
+    // windows do not) without appearing in the taskbar, Alt+Tab or task switchers.
+    private const int WsPopup = unchecked((int)0x80000000);
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExNoActivate = 0x08000000;
 
     private static readonly object Gate = new();
     private static bool _started;
@@ -84,8 +89,8 @@ public static class SystemEventService
             lpszClassName = className,
         };
         RegisterClassExW(ref wc);
-        _hwnd = CreateWindowExW(0, className, "ClevoOpenControl", 0, 0, 0, 0, 0,
-            IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
+        _hwnd = CreateWindowExW(WsExToolWindow | WsExNoActivate, className, string.Empty, WsPopup,
+            0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
         if (_hwnd == IntPtr.Zero) return;
         while (GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
         {
@@ -123,27 +128,29 @@ public static class SystemEventService
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
+    private static bool SuppressLocal => CoreServiceClient.IsActive && CoreServiceClient.EventStreamConnected;
+
     private static void RaisePowerModeChanged(bool resume, bool local)
     {
-        if (local && CoreServiceClient.IsActive) return;
+        if (local && SuppressLocal) return;
         try { PowerModeChanged?.Invoke(null, resume); } catch { }
     }
 
     private static void RaiseDisplaySettingsChanged(bool local)
     {
-        if (local && CoreServiceClient.IsActive) return;
+        if (local && SuppressLocal) return;
         try { DisplaySettingsChanged?.Invoke(null, EventArgs.Empty); } catch { }
     }
 
     private static void RaiseUserPreferenceChanged(bool local)
     {
-        if (local && CoreServiceClient.IsActive) return;
+        if (local && SuppressLocal) return;
         try { UserPreferenceChanged?.Invoke(null, EventArgs.Empty); } catch { }
     }
 
     private static void RaiseSessionEnding(bool local)
     {
-        if (local && CoreServiceClient.IsActive) return;
+        if (local && SuppressLocal) return;
         try { SessionEnding?.Invoke(null, EventArgs.Empty); } catch { }
     }
 
