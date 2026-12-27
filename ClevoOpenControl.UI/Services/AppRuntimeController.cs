@@ -79,6 +79,18 @@ public sealed class AppRuntimeController : IDisposable
         if (_backgroundTrimTimer is not null) _backgroundTrimTimer.Start();
     }
 
+    /// <summary>
+    /// Trims immediately after the main window is destroyed. Active cooling keeps normal
+    /// scheduling, so this deliberately does not wait for cooling work to stop: fan scheduler
+    /// pages fault back in on demand while the released window pages stay out of memory.
+    /// </summary>
+    public void TrimBackgroundNow()
+    {
+        if (_disposed || _isExiting() || AppEnvironment.IsSafeMode) return;
+        if (!AppServices.Settings.Current.EfficiencyMode) return;
+        TrimWorkingSetAsync();
+    }
+
     private void Tick()
     {
         if (Evaluate().TrimIdle) TrimWorkingSetAsync();
