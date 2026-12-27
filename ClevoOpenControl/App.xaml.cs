@@ -183,6 +183,7 @@ public partial class App : Application
         SetupInstanceEvents();
 
         AppEnvironment.EnsureDirectories();
+        CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir);
         AppServices.Trends.Load();
         AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
@@ -908,6 +909,7 @@ public partial class App : Application
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
+        try { CoreServiceClient.Shutdown(); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
@@ -1053,8 +1055,13 @@ public partial class App : Application
                 lock (_suspendStateGate)
                 {
                     if (_exitRequested || generation != _powerGeneration) return;
-                    try { AppServices.FnHotkeys.Restart(); }
-                    catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                    // The core service re-arms its hosted listener from its own power
+                    // broadcast; only the in-process fallback restarts here.
+                    if (!CoreServiceClient.IsActive)
+                    {
+                        try { AppServices.FnHotkeys.Restart(); }
+                        catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
+                    }
                     try { RestoreStateAfterResume(savedPower, accepted, savedFan, controllerWasActive); }
                     catch (Exception ex) { AppEnvironment.Log("Resume state restore failed", ex); }
                     UiThread.Post(() =>
@@ -1235,6 +1242,7 @@ public partial class App : Application
 
     private void Shutdown(int exitCode)
     {
+        try { CoreServiceClient.Shutdown(); } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
         try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }

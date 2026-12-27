@@ -11,8 +11,9 @@ namespace ClevoOpenControl.Services;
 /// <summary>
 /// Owns the application runtime state machine: foreground/background telemetry activity,
 /// Efficiency Mode throttling and working-set trimming. All timer creation and policy
-/// evaluation goes through <see cref="UiPeriodicTimer"/>, <see cref="UiOneShot"/> and
-/// <see cref="RuntimePolicy"/> so App.xaml.cs only wires window events.
+/// evaluation goes through <see cref="UiPeriodicTimer"/>, <see cref="UiOneShot"/>,
+/// <see cref="CoreServiceClient"/> and the local <see cref="RuntimePolicy"/> fallback so
+/// App.xaml.cs only wires window events.
 /// </summary>
 public sealed class AppRuntimeController : IDisposable
 {
@@ -88,7 +89,7 @@ public sealed class AppRuntimeController : IDisposable
         if (_disposed || _isExiting() || AppServices.Telemetry is null) return default;
         bool visible = _isWindowVisible();
         var settings = AppServices.Settings.Current;
-        var plan = RuntimePolicy.Evaluate(new RuntimePolicyInput(
+        var input = new RuntimePolicyInput(
             WindowVisible: visible,
             EfficiencyEnabled: settings.EfficiencyMode,
             FanWorkActive: _isFanWorkActive(),
@@ -97,7 +98,10 @@ public sealed class AppRuntimeController : IDisposable
             SafeMode: AppEnvironment.IsSafeMode,
             StartupComplete: _isStartupComplete(),
             IdleTime: LightingIdleState.GetIdleTime(),
-            SinceLastTrim: DateTime.UtcNow - _lastIdleTrimUtc));
+            SinceLastTrim: DateTime.UtcNow - _lastIdleTrimUtc);
+        var plan = CoreServiceClient.IsActive && CoreServiceClient.TryEvaluateRuntime(input, out var remotePlan)
+            ? remotePlan
+            : RuntimePolicy.Evaluate(input);
 
         if (!AppEnvironment.IsSafeMode && _lastBackgroundMode != plan.BackgroundThrottle)
         {
