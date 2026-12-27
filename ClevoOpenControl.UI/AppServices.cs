@@ -16,6 +16,7 @@ public static class AppServices
     public static HardwareFeatures Features { get; } = new(Hardware, Settings);
     private static TelemetryService? _telemetry;
     private static FanModeService? _fanModes;
+    private static FanController? _fanController;
     public static TrendHistoryService Trends { get; } = new();
     public static TelemetryService Telemetry
     {
@@ -26,8 +27,16 @@ public static class AppServices
             if (value is not null) Trends.Attach(value);
         }
     }
-    public static FanController FanController { get; set; } = null!;
-    public static FanModeService FanModes => _fanModes ??= new FanModeService(Hardware, Settings, FanController);
+    public static FanController FanController
+    {
+        get => _fanController!;
+        set
+        {
+            _fanController = value;
+            _fanModes = null;
+        }
+    }
+    public static FanModeService FanModes => _fanModes ??= new FanModeService(Hardware, Settings, _fanController);
     public static OsdService Osd { get; set; } = null!;
     public static FnHotkeyService FnHotkeys { get; } = new(() =>
         !AppEnvironment.IsSafeMode &&

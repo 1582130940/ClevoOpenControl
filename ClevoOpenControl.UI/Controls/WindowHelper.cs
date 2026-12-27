@@ -84,6 +84,8 @@ public static class WindowHelper
     private static readonly HashSet<IntPtr> LayeredHwnds = new();
     private static readonly HashSet<IntPtr> MinimizedHwnds = new();
     private static readonly Dictionary<XamlRoot, WeakReference<Window>> RootMap = new();
+    private static readonly Dictionary<Window, XamlRoot> WindowRoots = new();
+    private static readonly Dictionary<Window, IntPtr> WindowHandles = new();
 
     public static IntPtr GetHwnd(Window window)
     {
@@ -147,6 +149,7 @@ public static class WindowHelper
         catch { }
 
         IntPtr hwnd = GetHwnd(window);
+        if (hwnd != IntPtr.Zero) WindowHandles[window] = hwnd;
         if (hwnd != IntPtr.Zero)
         {
             if (!border)
@@ -413,14 +416,22 @@ public static class WindowHelper
             void Remember(object? sender, RoutedEventArgs e)
             {
                 root.Loaded -= Remember;
-                if (root.XamlRoot is { } xamlRoot) RootMap[xamlRoot] = new WeakReference<Window>(window);
+                if (root.XamlRoot is { } xamlRoot)
+                {
+                    RootMap[xamlRoot] = new WeakReference<Window>(window);
+                    WindowRoots[window] = xamlRoot;
+                }
             }
             void ApplyFont(object? sender, RoutedEventArgs e)
             {
                 root.Loaded -= ApplyFont;
                 UiFontService.ApplyToTree(root);
             }
-            if (root.IsLoaded && root.XamlRoot is { } ready) RootMap[ready] = new WeakReference<Window>(window);
+            if (root.IsLoaded && root.XamlRoot is { } ready)
+            {
+                RootMap[ready] = new WeakReference<Window>(window);
+                WindowRoots[window] = ready;
+            }
             else root.Loaded += Remember;
             if (root.IsLoaded) UiFontService.ApplyToTree(root);
             else root.Loaded += ApplyFont;
@@ -431,6 +442,7 @@ public static class WindowHelper
     {
         if (sender is not Window window) return;
         IntPtr hwnd = GetHwnd(window);
+        if (WindowHandles.Remove(window, out var savedHwnd) && hwnd == IntPtr.Zero) hwnd = savedHwnd;
         if (hwnd != IntPtr.Zero)
         {
             if (Subclasses.Remove(hwnd, out var proc)) RemoveWindowSubclass(hwnd, proc, 1);
@@ -442,6 +454,7 @@ public static class WindowHelper
             MinimizedHwnds.Remove(hwnd);
         }
         window.Activated -= OnCustomTitleBarActivated;
+        if (WindowRoots.Remove(window, out var savedRoot)) RootMap.Remove(savedRoot);
         if (window.Content is FrameworkElement root && root.XamlRoot is { } xamlRoot) RootMap.Remove(xamlRoot);
         for (int i = AllWindows.Count - 1; i >= 0; i--)
         {
@@ -480,7 +493,7 @@ public static class WindowHelper
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
         {
-            double scale = window is not null ? GetScale(window) : 1.0;
+            double scale = GetMonitorScale(monitor, window is not null ? GetScale(window) : 1.0);
             return new Rect(info.rcWork.Left / scale, info.rcWork.Top / scale,
                 (info.rcWork.Right - info.rcWork.Left) / scale, (info.rcWork.Bottom - info.rcWork.Top) / scale);
         }
@@ -492,19 +505,47 @@ public static class WindowHelper
         if (!IsWindowAlive(window)) return;
         try
         {
-            double scale = GetScale(window);
-            var appWindow = window.AppWindow;
-            var area = owner is not null && IsShown(owner) ? GetWorkArea(owner) : GetWorkArea(window);
-            double w = width ?? appWindow.Size.Width / scale;
-            double h = height ?? appWindow.Size.Height / scale;
-            double x = area.X + Math.Max(0, (area.Width - w) / 2);
-            double y = area.Y + Math.Max(0, (area.Height - h) / 2);
-            int px = (int)Math.Round(x * scale), py = (int)Math.Round(y * scale);
             IntPtr hwnd = GetHwnd(window);
+            IntPtr anchorHwnd = owner is not null && IsShown(owner) ? GetHwnd(owner) : hwnd;
+            IntPtr monitor = anchorHwnd != IntPtr.Zero
+                ? MonitorFromWindow(anchorHwnd, MonitorDefaultToNearest)
+                : MonitorFromPoint(new POINT(), MonitorDefaultToNearest);
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info))
+            {
+                // Compute placement in physical pixels using the target monitor's DPI so
+                // centering across monitors with different scales never shifts the window.
+                double targetScale = GetMonitorScale(monitor, GetScale(window));
+                int pixelW = width is double w
+                    ? Math.Max(1, (int)Math.Round(w * targetScale))
+                    : hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var wr)
+                        ? Math.Max(1, wr.Right - wr.Left)
+                        : Math.Max(1, window.AppWindow.Size.Width);
+                int pixelH = height is double h
+                    ? Math.Max(1, (int)Math.Round(h * targetScale))
+                    : hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var hr)
+                        ? Math.Max(1, hr.Bottom - hr.Top)
+                        : Math.Max(1, window.AppWindow.Size.Height);
+                int workW = Math.Max(1, info.rcWork.Right - info.rcWork.Left);
+                int workH = Math.Max(1, info.rcWork.Bottom - info.rcWork.Top);
+                int px = info.rcWork.Left + Math.Max(0, (workW - pixelW) / 2);
+                int py = info.rcWork.Top + Math.Max(0, (workH - pixelH) / 2);
+                if (hwnd != IntPtr.Zero)
+                    SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                else
+                    window.AppWindow.Move(new PointInt32(px, py));
+                return;
+            }
+            double scale = GetScale(window);
+            var area = GetWorkArea(window);
+            double dw = width ?? window.AppWindow.Size.Width / scale;
+            double dh = height ?? window.AppWindow.Size.Height / scale;
+            int fx = (int)Math.Round((area.X + Math.Max(0, (area.Width - dw) / 2)) * scale);
+            int fy = (int)Math.Round((area.Y + Math.Max(0, (area.Height - dh) / 2)) * scale);
             if (hwnd != IntPtr.Zero)
-                SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                SetWindowPos(hwnd, IntPtr.Zero, fx, fy, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
             else
-                appWindow.Move(new PointInt32(px, py));
+                window.AppWindow.Move(new PointInt32(fx, fy));
         }
         catch { }
     }
@@ -802,24 +843,79 @@ public static class WindowHelper
         catch { return new Rect(0, 0, 0, 0); }
     }
 
+    private const int MdtEffectiveDpi = 0;
+
     /// <summary>Restores an outer window rectangle in DIPs before the window is shown again.</summary>
-    public static void SetOuterBounds(Window window, Rect bounds)
+    public static void SetOuterBounds(Window window, Rect bounds, double sourceScale = 0)
     {
         if (!IsWindowAlive(window) || bounds.Width <= 1 || bounds.Height <= 1) return;
         try
         {
-            double scale = Math.Max(0.01, GetScale(window));
-            int x = (int)Math.Round(bounds.X * scale);
-            int y = (int)Math.Round(bounds.Y * scale);
-            int width = (int)Math.Round(bounds.Width * scale);
-            int height = (int)Math.Round(bounds.Height * scale);
+            double windowScale = Math.Max(0.01, GetScale(window));
+            double srcScale = sourceScale > 0.01 ? sourceScale : windowScale;
+            int probeX = (int)Math.Round(bounds.X * srcScale);
+            int probeY = (int)Math.Round(bounds.Y * srcScale);
+            int probeW = Math.Max(1, (int)Math.Round(bounds.Width * srcScale));
+            int probeH = Math.Max(1, (int)Math.Round(bounds.Height * srcScale));
+            var target = new RECT { Left = probeX, Top = probeY, Right = probeX + probeW, Bottom = probeY + probeH };
+            IntPtr monitor = MonitorFromRect(ref target, MonitorDefaultToNearest);
+            int x = probeX, y = probeY, width = probeW, height = probeH;
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    double targetScale = GetMonitorScale(monitor, windowScale);
+                    var work = new System.Drawing.Rectangle(
+                        info.rcWork.Left,
+                        info.rcWork.Top,
+                        Math.Max(1, info.rcWork.Right - info.rcWork.Left),
+                        Math.Max(1, info.rcWork.Bottom - info.rcWork.Top));
+                    (x, y, width, height) = DialogGeometry.RestoreBoundsPixels(
+                        bounds.X, bounds.Y, bounds.Width, bounds.Height, srcScale, targetScale, work);
+                }
+            }
             IntPtr hwnd = GetHwnd(window);
             if (hwnd != IntPtr.Zero)
+            {
                 SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height, SwpNoZOrder | SwpNoActivate);
+                // Moving across monitors can trigger WM_DPICHANGED inside SetWindowPos, causing
+                // WinUI's default handler to apply Windows' suggested rect; re-assert once if so.
+                if (GetWindowRect(hwnd, out var actual) &&
+                    (Math.Abs((actual.Right - actual.Left) - width) > 2 ||
+                     Math.Abs((actual.Bottom - actual.Top) - height) > 2))
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height, SwpNoZOrder | SwpNoActivate);
+                }
+            }
             else
+            {
                 window.AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
+            }
         }
         catch { }
+    }
+
+    /// <summary>Effective DPI scale of the monitor currently hosting <paramref name="window"/>.</summary>
+    public static double GetMonitorScale(Window window)
+    {
+        double fallback = GetScale(window);
+        IntPtr hwnd = GetHwnd(window);
+        if (hwnd == IntPtr.Zero) return fallback;
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        return GetMonitorScale(monitor, fallback);
+    }
+
+    private static double GetMonitorScale(IntPtr monitor, double fallback)
+    {
+        try
+        {
+            if (monitor != IntPtr.Zero &&
+                GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
+                return dpiX / 96.0;
+        }
+        catch { }
+        return Math.Max(0.01, fallback);
     }
 
     /// <summary>Height of the non-client window frame in DIPs (outer window height minus client height).</summary>
@@ -1198,6 +1294,7 @@ public static class WindowHelper
     }
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
@@ -1205,6 +1302,7 @@ public static class WindowHelper
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);

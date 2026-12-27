@@ -80,6 +80,11 @@ public partial class MainWindow : Window, IShellWindow
     public bool IsClosed { get; private set; }
     private bool _lastMaximized;
     private Rect? _lastBounds;
+    private double _lastScale = 1.0;
+    private bool _reconcilingDisplay;
+    private bool _displayReconcilePending;
+    private UiOneShot? _deferredDisplayReconcile;
+    private int _deferredDisplayRetries;
     private bool _fittedOnLoad;
     private Size? _autoFitSize;
     private double _preferredHeight = 720;
@@ -105,6 +110,7 @@ public partial class MainWindow : Window, IShellWindow
         WindowHelper.SetMinSize(this, _minWidth, _minHeight);
         WindowHelper.Resize(this, Math.Min(DefaultWidth, maxWidth), Math.Min(DefaultHeight, maxHeight));
         WindowHelper.CenterOnScreen(this);
+        _lastScale = WindowHelper.GetScale(this);
         _lastBounds = WindowHelper.GetOuterBounds(this);
 
         _ccWatchTimer = new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.CcWatchMs), RefreshCcWarningState);
@@ -112,22 +118,18 @@ public partial class MainWindow : Window, IShellWindow
         {
             IsClosed = true;
             _ccWatchTimer.Stop();
+            _deferredDisplayReconcile?.Stop();
             LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
-            SystemEventService.SessionEnding -= OnSessionEnding;
             ThemeService.ThemeApplied -= OnThemeApplied;
+            try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
             try { AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged; } catch { }
             try { AppServices.Telemetry.Updated -= OnTelemetryUpdated; } catch { }
             try { AppWindow.Changed -= OnAppWindowChanged; } catch { }
             try { AppWindow.Closing -= OnAppWindowClosing; } catch { }
         };
-        try
-        {
-            SystemEventService.EnsureStarted();
-            SystemEventService.SessionEnding += OnSessionEnding;
-        }
-        catch { }
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnAppWindowClosing;
+        SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
         ThemeService.ThemeApplied += OnThemeApplied;
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
@@ -136,15 +138,104 @@ public partial class MainWindow : Window, IShellWindow
 
     private void OnLanguageChanged(object? sender, EventArgs e) => ApplyLanguage();
 
-    private void OnSessionEnding(object? sender, EventArgs e) =>
-        UiThread.Post(() => (Application.Current as App)?.RequestExit());
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (IsClosed) return;
+        ScheduleDisplayReconcile();
+    }
+
+    private void ScheduleDisplayReconcile()
+    {
+        if (_displayReconcilePending || IsClosed) return;
+        _displayReconcilePending = true;
+        _deferredDisplayRetries = 0;
+        DispatcherQueue.TryEnqueue(ReconcileForDisplayChange);
+    }
+
+    /// <summary>
+    /// Preserves the window's logical DIP size when Windows migrates an open window across
+    /// displays with different DPIs (for example switching from a high-DPI internal panel to
+    /// an external monitor), preventing Windows from keeping the old physical pixel size.
+    /// </summary>
+    private void ReconcileForDisplayChange()
+    {
+        _displayReconcilePending = false;
+        if (IsClosed || !WindowHelper.IsWindowAlive(this)) return;
+        _reconcilingDisplay = true;
+        bool needDeferredFollowUp = false;
+        try
+        {
+            double windowScale = WindowHelper.GetScale(this);
+            double monitorScale = WindowHelper.GetMonitorScale(this);
+            // If DisplaySettingsChanged fired before WM_DPICHANGED updated GetDpiForWindow,
+            // wait briefly (up to 3 passes) so we reconcile once the window's DPI settles.
+            needDeferredFollowUp = Math.Abs(windowScale - monitorScale) > 0.01 && _deferredDisplayRetries < 3;
+            var workArea = WindowHelper.GetWorkArea(this);
+            double maxWidth = Math.Max(640, workArea.Width - 24);
+            double maxHeight = MaxWindowHeight(workArea);
+            _minWidth = Math.Min(1061, maxWidth);
+            _minHeight = Math.Min(582, maxHeight);
+            WindowHelper.SetMinSize(this, _minWidth, _minHeight);
+
+            if (!needDeferredFollowUp && !WindowHelper.IsMinimized(this) && !WindowHelper.IsMaximized(this) &&
+                _lastBounds is Rect saved && saved.Width > 1 && saved.Height > 1)
+            {
+                double targetWidth = Math.Clamp(saved.Width, _minWidth, maxWidth);
+                double targetHeight = Math.Clamp(saved.Height, _minHeight, maxHeight);
+                var current = WindowHelper.GetOuterBounds(this);
+                bool drifted = Math.Abs(current.Width - targetWidth) > 2 || Math.Abs(current.Height - targetHeight) > 2;
+                if (drifted)
+                {
+                    bool wasAutoFitted = _autoFitSize is Size fitted &&
+                        Math.Abs(saved.Width - fitted.Width) <= 2 && Math.Abs(saved.Height - fitted.Height) <= 2;
+                    WindowHelper.Resize(this, targetWidth, targetHeight);
+                    if (wasAutoFitted)
+                    {
+                        _autoFitSize = new Size(targetWidth, targetHeight);
+                        ApplyPreferredHeight(force: true);
+                    }
+                    CenterOnCurrentMonitor();
+                }
+                _lastBounds = WindowHelper.GetOuterBounds(this);
+                _lastScale = windowScale;
+            }
+            else if (!needDeferredFollowUp)
+            {
+                _lastScale = windowScale;
+            }
+        }
+        finally
+        {
+            _reconcilingDisplay = false;
+        }
+        if (needDeferredFollowUp)
+        {
+            _deferredDisplayRetries++;
+            _deferredDisplayReconcile?.Stop();
+            _deferredDisplayReconcile = new UiOneShot(TimeSpan.FromMilliseconds(150), ReconcileForDisplayChange);
+            _deferredDisplayReconcile.Start();
+        }
+    }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
-        if (args.DidPositionChange || args.DidSizeChange)
+        if ((args.DidPositionChange || args.DidSizeChange) && !_reconcilingDisplay)
         {
             if (!WindowHelper.IsMinimized(this) && !WindowHelper.IsMaximized(this))
-                _lastBounds = WindowHelper.GetOuterBounds(this);
+            {
+                double windowScale = WindowHelper.GetScale(this);
+                double monitorScale = WindowHelper.GetMonitorScale(this);
+                if (Math.Abs(windowScale - _lastScale) > 0.01 || Math.Abs(monitorScale - _lastScale) > 0.01)
+                {
+                    // Do not overwrite _lastBounds with an unscaled intermediate size while
+                    // moving to a different DPI; reconcile back to the saved DIP size instead.
+                    ScheduleDisplayReconcile();
+                }
+                else
+                {
+                    _lastBounds = WindowHelper.GetOuterBounds(this);
+                }
+            }
         }
         if (!args.DidVisibilityChange && !args.DidPresenterChange) return;
         if (!WindowHelper.IsMinimized(this)) _lastMaximized = WindowHelper.IsMaximized(this);
@@ -223,6 +314,12 @@ public partial class MainWindow : Window, IShellWindow
                                caps.HasDiscreteGpu || caps.HasIntegratedGpu || (caps.HasFanControl && (caps.HasCpuFan || caps.HasGpuFan));
         NavTemperature.Visibility = hasTemperatures ? Visibility.Visible : Visibility.Collapsed;
         NavBattery.Visibility = caps.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        if (_initialized && PageHost.Content is not null && FindNavItem(_currentTag) is null)
+        {
+            var dashboard = FindNavItem("dashboard");
+            if (dashboard is not null) NavList.SelectedItem = dashboard;
+            else Navigate("dashboard");
+        }
     }
 
     private void ApplyLanguage()
@@ -482,7 +579,8 @@ public partial class MainWindow : Window, IShellWindow
     private ListBoxItem? FindNavItem(string tag)
     {
         foreach (var entry in NavList.Items)
-            if (entry is ListBoxItem item && (string?)item.Tag == tag) return item;
+            if (entry is ListBoxItem item && (string?)item.Tag == tag && item.Visibility == Visibility.Visible)
+                return item;
         return null;
     }
 
@@ -597,17 +695,36 @@ public partial class MainWindow : Window, IShellWindow
             // placement and maximized state on the fresh window.
             _placementRestored = true;
             _lastMaximized = state.Maximized;
-            if (state.Bounds.Width > 1 && state.Bounds.Height > 1)
-            {
-                _lastBounds = state.Bounds;
-                WindowHelper.SetOuterBounds(this, state.Bounds);
-            }
+            bool placed = state.Bounds.Width > 1 && state.Bounds.Height > 1;
+            if (placed)
+                WindowHelper.SetOuterBounds(this, state.Bounds, state.Scale);
             if (!string.IsNullOrEmpty(state.Tag) && !string.Equals(state.Tag, _currentTag, StringComparison.Ordinal))
             {
                 Navigate(state.Tag);
                 UpdateNavItemForegrounds();
             }
             WindowHelper.Show(this);
+            _lastScale = WindowHelper.GetScale(this);
+            if (placed)
+            {
+                var workArea = WindowHelper.GetWorkArea(this);
+                double maxW = Math.Max(640, workArea.Width - 24);
+                double maxH = MaxWindowHeight(workArea);
+                _minWidth = Math.Min(1061, maxW);
+                _minHeight = Math.Min(582, maxH);
+                WindowHelper.SetMinSize(this, _minWidth, _minHeight);
+                if (!_lastMaximized)
+                {
+                    // Guard against a deferred WM_DPICHANGED fired when the hidden window first shows.
+                    double expectedW = Math.Clamp(state.Bounds.Width, _minWidth, maxW);
+                    double expectedH = Math.Clamp(state.Bounds.Height, _minHeight, maxH);
+                    var shown = WindowHelper.GetOuterBounds(this);
+                    if (Math.Abs(shown.Width - expectedW) > 2 || Math.Abs(shown.Height - expectedH) > 2)
+                        WindowHelper.SetOuterBounds(this, new Rect(state.Bounds.X, state.Bounds.Y, expectedW, expectedH), state.Scale);
+                }
+                _lastBounds = WindowHelper.GetOuterBounds(this);
+                _lastScale = WindowHelper.GetScale(this);
+            }
             if (_lastMaximized) WindowHelper.SetMaximized(this, true);
             return;
         }
@@ -622,20 +739,22 @@ public partial class MainWindow : Window, IShellWindow
             WindowHelper.SetMaximized(this, _lastMaximized);
     }
 
-    /// <summary>Captures the shell's lightweight view state before the window is released.</summary>
+    /// <summary>Captures the lightweight view state before the window is released.</summary>
     internal ShellWindowState CaptureShellState()
     {
         bool maximized = _lastMaximized || WindowHelper.IsMaximized(this);
         Rect bounds = _lastBounds ?? WindowHelper.GetOuterBounds(this);
         if (!maximized && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this))
             bounds = WindowHelper.GetOuterBounds(this);
-        return new ShellWindowState(_currentTag, maximized, bounds);
+        return new ShellWindowState(_currentTag, maximized, bounds,
+            !maximized && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this)
+                ? WindowHelper.GetScale(this)
+                : _lastScale);
     }
 
     /// <summary>
-    /// Releases the page visual trees and destroys the window. The caller normally hands off
-    /// to the headless background shell and exits this process; fallback keeps the UI tray
-    /// shell resident. Reopening recreates the window from the saved state.
+    /// Releases the page visual trees and destroys the window while the UI process stays
+    /// resident in the tray. Reopening recreates the window from the saved state.
     /// </summary>
     internal void CloseToTray()
     {
@@ -680,6 +799,8 @@ public partial class MainWindow : Window, IShellWindow
         _autoFitSize = new Size(width, height);
         WindowHelper.CenterOnScreen(this, null, width, height);
         if (WindowHelper.IsShown(this)) CenterOnCurrentMonitor();
+        _lastScale = WindowHelper.GetScale(this);
+        _lastBounds = WindowHelper.GetOuterBounds(this);
     }
 
     // -----------------------------------------------------------------

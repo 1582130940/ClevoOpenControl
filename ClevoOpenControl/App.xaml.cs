@@ -35,7 +35,6 @@ public partial class App : Application
     private volatile bool _pendingShowRequest;
     private bool _suspended;
     private PowerMode? _acceptedBeforeSuspend;
-    private bool _keepFanOnExit;
     private bool _forceShow;
     private FnHotkeyActionService? _fnActions;
     private MainWindow? _mainWindow;
@@ -179,14 +178,16 @@ public partial class App : Application
             return;
         }
         SetupInstanceEvents();
-        ShellProcess.ResetUiReady();
-        // A manual launch while the background shell is active should bring up the window;
-        // the shell exits as soon as this process reports UiReady after startup.
-        if (!_forceShow && !AppEnvironment.IsAutoStartLaunch && ShellProcess.IsShellRunning())
-            _forceShow = true;
 
         AppEnvironment.EnsureDirectories();
-        CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir);
+        // The UI process owns the visible application window and launches the real core
+        // service as its child; the zero-size anchor keeps Task Manager grouping the child
+        // under this application when the main window is closed to the tray.
+        if (!AppEnvironment.IsSafeMode)
+        {
+            ProcessGroupAnchor.Ensure();
+            CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir);
+        }
         AppServices.Trends.Load();
         AppEnvironment.Log($"Starting {AppEnvironment.AppName} {AppEnvironment.VersionDisplay} (safe={AppEnvironment.IsSafeMode}, local={!AppEnvironment.IsInstalledCopy}, autostart={AppEnvironment.IsAutoStartLaunch}, lang={AppServices.Loc.CurrentLanguage})");
 
@@ -194,18 +195,9 @@ public partial class App : Application
 
         var settings = AppServices.Settings.Current;
         AppServices.Loc.ApplyPreference(settings.Language);
-        // The background shell already probed this same hardware session. Reusing its snapshot
-        // avoids repeating the WMI/DCHU/PawnIO/NVML probe while the window is opening; a
-        // cold start, safe mode or a missing/stale snapshot still runs the full probe.
-        bool reuseCapabilities = !AppEnvironment.IsSafeMode &&
-            (args.Any(a => a.Equals(ShellProcess.ReuseCapabilitiesSwitch, StringComparison.OrdinalIgnoreCase)) ||
-             ShellProcess.IsShellRunning());
-        if (ShellProcess.LoadWindowState() is { } savedWindow)
-            _shellWindowState = new ShellWindowState(savedWindow.Tag, savedWindow.Maximized,
-                new Windows.Foundation.Rect(savedWindow.X, savedWindow.Y, savedWindow.Width, savedWindow.Height));
         UiFontService.EnsureInstalled();
         // A cleared installer checkbox must not be overridden by the defaults in a new profile.
-        if (!reuseCapabilities && !AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
+        if (!AppEnvironment.IsSafeMode && AppEnvironment.IsInstalledCopy)
         {
             bool? registered = await Task.Run(() => AutoStartService.TryReadEnabled(out var value) ? (bool?)value : null);
             if (registered is bool enabled && settings.AutoStart != enabled)
@@ -256,11 +248,7 @@ public partial class App : Application
             settings = AppServices.Settings.Current;
         }
 
-        bool capabilitiesReused = reuseCapabilities && AppServices.Hardware.TryLoadCapabilitySnapshot();
-        if (capabilitiesReused)
-            AppEnvironment.Log("Hardware capabilities reused from runtime snapshot");
-        else
-            await AppServices.Hardware.InitializeAsync();
+        await AppServices.Hardware.InitializeAsync();
         bool replayProfile = false;
         bool noCcSettingsToImport = false;
         bool initializeFans = false;
@@ -297,14 +285,11 @@ public partial class App : Application
             }
             if (supportedHardware && settings.CcShieldEnabled)
             {
-                if (!capabilitiesReused)
-                {
-                    var shield = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
-                    if (shield.Errors.Count > 0) AppEnvironment.Log("CC shield: " + string.Join("; ", shield.Errors));
-                }
+                var shield = await Task.Run(() => AppServices.CcCleanup.ApplyShield());
+                if (shield.Errors.Count > 0) AppEnvironment.Log("CC shield: " + string.Join("; ", shield.Errors));
                 AppServices.CcGuard.Start();
             }
-            else if (!settings.CcShieldEnabled && !capabilitiesReused)
+            else if (!settings.CcShieldEnabled)
             {
                 // Only entries with an intact journal and unchanged identity can be restored.
                 var restored = await Task.Run(AppServices.CcCleanup.RestoreShieldHooks);
@@ -341,14 +326,12 @@ public partial class App : Application
                 hardwareReport.HadPreviousSnapshot, settings.CcConfigImported || noCcSettingsToImport, settings, caps);
             await ShowHardwareNoticeIfNeeded(hardwareReport, previous, migration, replayProfile && capabilityChanged);
         }
-        // These are one-time startup writes already applied by the previous UI process (and
-        // kept in sync on power-mode changes); a handoff back into the UI does not repeat them.
-        if (!capabilitiesReused && AppServices.Hardware.Capabilities.HasPcieAspmControl)
+        if (AppServices.Hardware.Capabilities.HasPcieAspmControl)
         {
             await Task.Run(AppServices.Hardware.ApplyPcieAspmOnStartup);
             if (_exitRequested) return;
         }
-        if (!capabilitiesReused && AppServices.Hardware.Capabilities.HasAirplaneHotkeyCheck)
+        if (AppServices.Hardware.Capabilities.HasAirplaneHotkeyCheck)
         {
             await Task.Run(AppServices.Hardware.ApplyAirplaneHotkeySetting);
             if (_exitRequested) return;
@@ -406,6 +389,7 @@ public partial class App : Application
         SystemEventService.EnsureStarted();
         SystemEventService.PowerModeChanged += OnSystemPowerModeChanged;
         SystemEventService.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEventService.SessionEnding += OnSessionEnding;
         AppServices.Settings.SettingsChanged -= OnSettingsChanged;
         AppServices.Settings.SettingsChanged += OnSettingsChanged;
         ApplySavedBlueLight();
@@ -438,7 +422,11 @@ public partial class App : Application
         // and keep the dashboard in sync; brightness and volume keys are handled by Windows.
         _fnActions = new FnHotkeyActionService(AppServices.Hardware, AppServices.FanModes, AppServices.Settings,
             (title, subtitle, glyph, disabled) => AppServices.Osd.Show(title, subtitle, OsdGlyphFor(glyph), disabled),
-            () => AppServices.Shell?.RefreshSystemState(),
+            () => UiThread.Post(() =>
+            {
+                if (AppServices.Shell is MainWindow window) window.RefreshFanSelection();
+                AppServices.Shell?.RefreshSystemState();
+            }),
             mode => AppServices.Shell?.OnPowerModeChangedExternally(mode),
             ShowMainWindow,
             () => _suspended);
@@ -489,10 +477,6 @@ public partial class App : Application
                 catch (Exception ex) { AppEnvironment.Log("Changelog window failed", ex); }
             }
         }
-
-        if (!shouldShow && !AppEnvironment.IsSafeMode && HandOffToShell())
-            return;
-        ShellProcess.SignalUiReady();
 
         if (AppEnvironment.IsSafeMode && args.Any(a => a.Equals("--preview-tray", StringComparison.OrdinalIgnoreCase)))
             ShowTrayMenu(520, 520);
@@ -648,6 +632,9 @@ public partial class App : Application
         FnNotificationGlyph.Fan => OsdGlyphs.FanMode,
         FnNotificationGlyph.Lighting => OsdGlyphs.Lighting,
         FnNotificationGlyph.Lock => OsdGlyphs.Lock,
+        FnNotificationGlyph.CapsLock => OsdGlyphs.CapsLock,
+        FnNotificationGlyph.NumLock => OsdGlyphs.NumLock,
+        FnNotificationGlyph.ScrollLock => OsdGlyphs.ScrollLock,
         FnNotificationGlyph.Touchpad => OsdGlyphs.Touchpad,
         FnNotificationGlyph.Camera => OsdGlyphs.Camera,
         FnNotificationGlyph.Brightness => OsdGlyphs.Brightness,
@@ -677,72 +664,24 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Close-to-tray path: save the shell window state, destroy the main window and its page
-    /// visual trees, start the headless background shell and exit this WinUI process so the
-    /// resident memory drops to the shell and core service. Reopening starts a fresh UI
-    /// process from the saved state. If the shell cannot start, the UI stays in the tray as
-    /// a fallback with its window already released.
+    /// Close-to-tray path: save the window state, destroy the main window and its page visual
+    /// trees, and keep this process resident with the tray icon, OSD and hotkey listener.
+    /// Reopening recreates the window from the saved state without starting another process.
     /// </summary>
     public void MinimizeMainWindowToTray(MainWindow window)
     {
         if (_exitRequested) return;
         _shellWindowState = window.CaptureShellState();
-        if (_shellWindowState is not null)
-        {
-            var bounds = _shellWindowState.Bounds;
-            ShellProcess.SaveWindowState(new SavedShellWindowState(_shellWindowState.Tag, _shellWindowState.Maximized,
-                bounds.X, bounds.Y, bounds.Width, bounds.Height));
-        }
         window.CloseToTray();
+        // Drop the closed window immediately even if the WinUI Closed event is delivered
+        // asynchronously; reopening must always construct a fresh window.
+        if (ReferenceEquals(_mainWindow, window)) _mainWindow = null;
+        if (ReferenceEquals(AppServices.Shell, window)) AppServices.Shell = null;
         GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
-        if (!AppEnvironment.IsSafeMode && HandOffToShell())
-            return;
         _runtime?.UpdateActivity();
         _runtime?.TrimBackgroundNow();
         _runtime?.ScheduleWorkingSetTrim();
         try { AppServices.Tray?.ShowBalloon(AppServices.Loc["App.Name"], AppServices.Loc["Tray.Show"]); } catch { }
-    }
-
-    /// <summary>
-    /// Ensures the lightweight shell is running and then exits the WinUI process without
-    /// stopping the core service or restoring firmware fan control. The shell takes over the
-    /// tray, OSD, hotkeys, background telemetry and fan scheduler; reopening the window starts
-    /// this process again and the shell exits after the UI reports ready.
-    /// </summary>
-    private bool HandOffToShell()
-    {
-        if (AppEnvironment.IsSafeMode) return false;
-        if (!ShellProcess.TryStartShell(TimeSpan.FromSeconds(10)))
-        {
-            AppEnvironment.Log("Background shell unavailable; keeping the UI process in the tray");
-            return false;
-        }
-        try { _runtime?.Dispose(); } catch { }
-        AppServices.Runtime = null;
-        _runtime = null;
-        try { AppServices.Tray?.Dispose(); } catch { }
-        AppServices.Tray = null;
-        try { AppServices.TrayStatus?.Dispose(); } catch { }
-        AppServices.TrayStatus = null;
-        try { AppServices.Osd?.Dispose(); } catch { }
-        AppServices.Osd = null!;
-        try { AppServices.FnHotkeys.Dispose(); } catch { }
-        try { AppServices.FanController?.Dispose(restoreFirmwareAuto: false); } catch { }
-        try { AppServices.Trends.Save(); } catch { }
-        try { AppServices.Settings.SettingsChanged -= OnSettingsChanged; } catch { }
-        try { SystemEventService.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
-        try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
-        try { _exitWait?.Unregister(null); } catch { }
-        try { _showWait?.Unregister(null); } catch { }
-        try { if (_ownsMutex) _mutex?.ReleaseMutex(); } catch { }
-        _mutex?.Dispose();
-        try { _exitedEvent?.Set(); } catch { }
-        try { _exitRequestEvent?.Dispose(); } catch { }
-        try { _showRequestEvent?.Dispose(); } catch { }
-        try { _exitedEvent?.Dispose(); } catch { }
-        // Do not call CoreServiceClient.Shutdown: the shell keeps using the resident core service.
-        Environment.Exit(0);
-        return true;
     }
 
     private void ShowTrayMenu(int screenX, int screenY)
@@ -789,6 +728,9 @@ public partial class App : Application
 
     public void RequestExit() => ExitApplication();
 
+    private void OnSessionEnding(object? sender, EventArgs e) =>
+        UiThread.Post(() => ExitApplication());
+
     private void ExitApplication(bool keepFanControl = false)
     {
         if (_exitRequested) return;
@@ -797,6 +739,7 @@ public partial class App : Application
         try { AppServices.Runtime = null; } catch { }
         try { SystemEventService.PowerModeChanged -= OnSystemPowerModeChanged; } catch { }
         try { SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+        try { SystemEventService.SessionEnding -= OnSessionEnding; } catch { }
         try { AppServices.Settings.SettingsChanged -= OnSettingsChanged; } catch { }
         try { AppServices.UpdateScheduler.Dispose(); } catch { }
         try { AppServices.FnHotkeys.Dispose(); } catch { }
@@ -808,9 +751,10 @@ public partial class App : Application
             var hw = AppServices.Hardware;
             hw.FanAutoRestoreStateChanged -= OnFanActivityChanged;
             if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanActivityChanged;
+            bool coreScheduleActive = CoreServiceClient.IsActive &&
+                CoreServiceClient.TryGetFanScheduleStatus(out var coreFan) && coreFan.Active;
             keepFan = FanHandoffService.MayRetain(keepFanControl && !AppEnvironment.IsSafeMode,
-                hw.HasManualFanOverride, hw.FanAutoRestorePending, FanHandoffService.ScheduleRestore);
-            _keepFanOnExit = keepFan;
+                hw.HasManualFanOverride || coreScheduleActive, hw.FanAutoRestorePending, FanHandoffService.ScheduleRestore);
             try { AppServices.FanController?.Dispose(restoreFirmwareAuto: !keepFan); }
             catch (Exception ex) { AppEnvironment.Log("Fan scheduler disposal failed", ex); }
         }
@@ -819,9 +763,8 @@ public partial class App : Application
         try { AppServices.TrayStatus?.Dispose(); } catch { }
         try { AppServices.Tray?.Dispose(); } catch { }
         try { AppServices.Trends.Save(); } catch { }
-        ShellProcess.DeleteWindowState();
         DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped);
-        try { CoreServiceClient.Shutdown(); } catch { }
+        try { CoreServiceClient.Shutdown(releaseFan: !keepFan); } catch { }
         try { AppServices.Shell?.PrepareExit(); } catch { }
         try { _exitWait?.Unregister(null); } catch { }
         try { _showWait?.Unregister(null); } catch { }
@@ -887,8 +830,7 @@ public partial class App : Application
         lock (_suspendStateGate)
         {
             if (_exitRequested || _suspended) return false;
-            return AppServices.FanModes.TryStartCooling(initializeFans, sameHardware, ConfirmCooling,
-                _shellWindowState is not null);
+            return AppServices.FanModes.TryStartCooling(initializeFans, sameHardware, ConfirmCooling);
         }
     }
 
@@ -940,8 +882,8 @@ public partial class App : Application
                 lock (_suspendStateGate)
                 {
                     if (_exitRequested || generation != _powerGeneration) return;
-                    // The core service re-arms its hosted listener from its own power
-                    // broadcast; only the in-process fallback restarts here.
+                    // The core service re-arms its hosted Fn listener from its own power
+                    // broadcast; only restart the in-process fallback.
                     if (!CoreServiceClient.IsActive)
                     {
                         try { AppServices.FnHotkeys.Restart(); }
@@ -966,8 +908,15 @@ public partial class App : Application
         if (hw.FanAutoRestorePending && !hw.RestoreFirmwareFanAuto()) return;
         if (savedPower is PowerMode power && hw.Capabilities.HasPowerModes)
         {
-            if (!hw.TryGetPowerMode(out var current) || !hw.GetAvailablePowerModes().Contains(power)) return;
-            if (current != power)
+            if (!hw.TryGetPowerMode(out var current))
+            {
+                AppEnvironment.Log("Resume power mode read failed; continuing with fan state restore");
+            }
+            else if (!hw.GetAvailablePowerModes().Contains(power))
+            {
+                return;
+            }
+            else if (current != power)
             {
                 // A page-1 read selects the profile. Only a command accepted in this
                 // process can authorize changing power mode after resume.
@@ -1043,43 +992,45 @@ public partial class App : Application
             if (!EventWaitHandle.TryOpenExisting(ExitRequestEventName, out var request)) return true;
             using (request)
             {
-                EventWaitHandle? keepFanEvent = null;
-                if (keepFan)
-                {
-                    keepFanEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ExitKeepFanEventName, out _);
-                    keepFanEvent.Set();
-                }
-                try
-                {
-                    if (!EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited)) return false;
-                    using (exited) return request.Set() && exited.WaitOne(TimeSpan.FromSeconds(10));
-                }
-                finally { keepFanEvent?.Dispose(); }
+                using var keepFanEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ExitKeepFanEventName, out _);
+                if (keepFan) keepFanEvent.Set();
+                else keepFanEvent.Reset();
+                if (!EventWaitHandle.TryOpenExisting(ExitedEventName, out var exited)) return false;
+                using (exited) return request.Set() && exited.WaitOne(TimeSpan.FromSeconds(10));
             }
         }
         catch (Exception ex) { AppEnvironment.Log("Instance exit failed", ex); return false; }
+    }
+
+    private static bool TryReadKeepFanFlag()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(ExitKeepFanEventName, out var keepFanEvent))
+            {
+                using (keepFanEvent)
+                {
+                    bool value = keepFanEvent.WaitOne(0);
+                    if (value) keepFanEvent.Reset();
+                    return value;
+                }
+            }
+        }
+        catch { }
+        return false;
     }
 
     private void SetupInstanceEvents()
     {
         try
         {
+            _exitedEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitedEventName);
             _exitRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitRequestEventName);
             _showRequestEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowRequestEventName);
-            _exitedEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitedEventName);
             _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequestEvent, (_, timedOut) =>
             {
                 if (timedOut) return;
-                bool keepFan = false;
-                try
-                {
-                    if (EventWaitHandle.TryOpenExisting(ExitKeepFanEventName, out var keepFanEvent))
-                    {
-                        using (keepFanEvent) keepFan = keepFanEvent.WaitOne(0);
-                    }
-                }
-                catch { }
-                UiThread.Post(() => ExitApplication(keepFan));
+                UiThread.Post(() => ExitApplication(TryReadKeepFanFlag()));
             }, null, Timeout.Infinite, executeOnlyOnce: false);
             _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequestEvent, (_, timedOut) =>
             {

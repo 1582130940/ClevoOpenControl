@@ -314,6 +314,7 @@ public sealed class OsdWindow : Window
     private int _opacityPercent = SettingRanges.OsdOpacityPercent.Default;
     private byte _windowAlpha;
     private bool _shown;
+    private bool _closed;
     private bool _overlayVisible;
     private double _cardWidthDip = OsdLayout.InitialWidthDip, _cardHeightDip = OsdLayout.CardHeightDip;
     private (int X, int Y, int Width, int Height) _lastPlace;
@@ -463,6 +464,9 @@ public sealed class OsdWindow : Window
         catch { }
         Closed += (_, _) =>
         {
+            _closed = true;
+            _shown = false;
+            _renderVersion++;
             _fadeTimer.Stop();
             SystemEventService.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
@@ -495,14 +499,14 @@ public sealed class OsdWindow : Window
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
-        UiThread.Post(() => { if (_shown) _ = RenderCurrentAsync(); });
+        UiThread.Post(() => { if (!_closed && _shown) _ = RenderCurrentAsync(); });
 
     private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
         double scale = sender.RasterizationScale;
         if (Math.Abs(scale - _lastRasterizationScale) < 0.001) return;
         _lastRasterizationScale = scale;
-        if (_shown) UiThread.Post(() => { if (_shown) _ = RenderCurrentAsync(); });
+        if (!_closed && _shown) UiThread.Post(() => { if (!_closed && _shown) _ = RenderCurrentAsync(); });
     }
 
     private void OnFadeTick()
@@ -539,6 +543,7 @@ public sealed class OsdWindow : Window
 
     public void ShowContent(string title, string subtitle, VectorIconKind glyph, bool disabled = false)
     {
+        if (_closed) return;
         if (_opacityPercent <= 0)
         {
             HideImmediate();
@@ -560,7 +565,7 @@ public sealed class OsdWindow : Window
         int version = ++_renderVersion;
         try
         {
-            if (!_shown) return;
+            if (_closed || !_shown) return;
             MeasureCard();
             if (!TryComputePlacement(out var place)) return;
             // RenderAsync treats scaledWidth/Height as DIPs and multiplies them by the
@@ -568,14 +573,16 @@ public sealed class OsdWindow : Window
             // apply the DPI scale twice: the bitmap becomes scale times larger than the
             // overlay window and the card is clipped at the right and bottom. Convert the
             // target pixel rectangle back to the render host's DIP space first.
-            double hostScale = _card.XamlRoot?.RasterizationScale ?? _lastRasterizationScale;
+            double hostScale = _card.XamlRoot?.RasterizationScale ?? 0;
+            if (!(hostScale > 0.01)) hostScale = WindowHelper.GetScale(this);
+            if (!(hostScale > 0.01)) hostScale = _lastRasterizationScale;
             if (!(hostScale > 0.01)) hostScale = 1.0;
             int renderWidth = Math.Max(1, (int)Math.Round(place.Width / hostScale));
             int renderHeight = Math.Max(1, (int)Math.Round(place.Height / hostScale));
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(_card, renderWidth, renderHeight);
             var buffer = await bitmap.GetPixelsAsync();
-            if (version != _renderVersion || !_shown) return;
+            if (_closed || version != _renderVersion || !_shown) return;
             byte[] pixels = buffer.ToArray();
             int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
             if (width <= 0 || height <= 0 || !_overlay.SetBitmap(pixels, width, height)) return;
