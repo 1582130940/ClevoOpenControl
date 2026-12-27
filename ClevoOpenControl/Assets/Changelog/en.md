@@ -1,3 +1,7 @@
+## 0.0.9.2
+- Shared fan-mode and Fn hotkey action policies between the main window and background shell.
+- Kept active fan schedules running across handoff and trimmed hidden-window memory while cooling is active.
+
 ## 0.0.9.1
 - Added the lightweight background shell (`--shell`) for tray, OSD, lock-key and Fn hotkey actions while the main window is closed.
 - Preserved active page, window bounds and maximized state across closing to tray and reopening.
