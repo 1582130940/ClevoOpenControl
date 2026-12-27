@@ -15,6 +15,7 @@ use crate::State;
 
 pub const TRAY_FLAG_HAS_DISCRETE_GPU: i32 = 1;
 pub const TRAY_FLAG_HAS_NVIDIA_GPU: i32 = 2;
+pub const TRAY_FLAG_CPU_DIRECT_SUPPORTED: i32 = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TrayStatusData {
@@ -57,10 +58,11 @@ pub fn sample(state: &State, cpu_vendor: i32, cpu_name: &str, flags: i32) -> Tra
     out.power_mode = read_power_mode(state).unwrap_or(-1);
     out.fan_mode = read_fan_mode(state).unwrap_or(-1);
     if cpu_vendor == 1 || cpu_vendor == 2 {
-        if let Some(temp) = state.cpu_temp.sample(&state.pawnio, cpu_vendor, cpu_name) {
+        let direct_supported = flags & TRAY_FLAG_CPU_DIRECT_SUPPORTED != 0;
+        if let Some(temp) = state.cpu_temp.sample(&state.pawnio, cpu_vendor, cpu_name, direct_supported) {
             out.cpu_temp_c = Some(temp);
         }
-        if let Some(power) = state.cpu_temp.sample_power(&state.pawnio, cpu_vendor, cpu_name) {
+        if let Some(power) = state.cpu_temp.sample_power(&state.pawnio, cpu_vendor, cpu_name, direct_supported) {
             out.cpu_power_w = Some(power);
         }
     }
@@ -102,14 +104,13 @@ fn read_fan_mode(state: &State) -> Option<i32> {
             }
         }
     }
-    let (status, scratch) = state.dchu.read_settings(4, 5, 1).ok()?;
-    if status != 4096 || scratch.is_empty() {
-        return None;
+    // A verified software-only schedule is live Custom control even when the D7 bitmap is zero.
+    let schedule = state.fan_scheduler.status();
+    if schedule.active && schedule.software {
+        return Some(6);
     }
-    match scratch[0] {
-        0 | 1 | 2 | 5 | 6 => Some(scratch[0] as i32),
-        _ => None,
-    }
+    // Never fall back to the saved page-4 slot: the tray must not display a saved mode as verified.
+    None
 }
 
 /// Formats the IPC response fields. Temperatures and power use milli-units to avoid losing

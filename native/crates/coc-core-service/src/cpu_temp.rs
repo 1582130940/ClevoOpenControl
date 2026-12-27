@@ -60,7 +60,10 @@ impl CpuTempSampler {
         Self { state: Mutex::new(SamplerState::default()) }
     }
 
-    pub fn sample(&self, pawnio: &PawnIo, vendor: i32, cpu_name: &str) -> Option<f64> {
+    pub fn sample(&self, pawnio: &PawnIo, vendor: i32, cpu_name: &str, direct_supported: bool) -> Option<f64> {
+        if !direct_supported {
+            return None;
+        }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let now = Instant::now();
         if let Some(cached) = &state.cached {
@@ -90,7 +93,10 @@ impl CpuTempSampler {
 impl CpuTempSampler {
     /// Average CPU package power from the RAPL energy counter. Returns None while the first
     /// sample establishes a baseline, matching the managed IntelMSR/AMD power readers.
-    pub fn sample_power(&self, pawnio: &PawnIo, vendor: i32, cpu_name: &str) -> Option<f64> {
+    pub fn sample_power(&self, pawnio: &PawnIo, vendor: i32, cpu_name: &str, direct_supported: bool) -> Option<f64> {
+        if !direct_supported {
+            return None;
+        }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let now = Instant::now();
         if let Some((at, value)) = state.power_cached {

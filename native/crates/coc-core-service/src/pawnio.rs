@@ -63,7 +63,13 @@ impl PawnIo {
         if self.safe_mode {
             return false;
         }
-        open_device().is_some()
+        match open_device() {
+            Some(handle) => {
+                unsafe { CloseHandle(handle) };
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn load(&self, module_name: &str) -> Result<u32, String> {

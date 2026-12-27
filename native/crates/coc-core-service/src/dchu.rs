@@ -221,7 +221,10 @@ impl Dchu {
         if cmd != 4 || length != PACKET_SIZE as i32 || payload.len() != PACKET_SIZE {
             return Err("denied");
         }
-        if payload[0] == 0 || !coc_protocol::is_allowed_package(payload[0] as i32) {
+        if payload[0] == 0
+            || !coc_protocol::is_allowed_package(payload[0] as i32)
+            || !coc_protocol::validate_package_input(payload[0] as i32, Some(payload))
+        {
             return Err("denied");
         }
         if coc_protocol::is_mutating_package(payload[0] as i32) {

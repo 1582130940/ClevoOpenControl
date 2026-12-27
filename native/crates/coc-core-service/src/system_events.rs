@@ -26,6 +26,11 @@ use crate::State;
 const PBT_APMSUSPEND: u32 = 4;
 const PBT_APMRESUMESUSPEND: u32 = 7;
 const PBT_APMRESUMEAUTOMATIC: u32 = 18;
+// A hidden popup tool window still receives broadcast power/session messages (message-only
+// windows do not) without appearing in the taskbar, Alt+Tab or task switchers.
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
 
@@ -72,6 +77,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }
             WM_ENDSESSION => {
                 if wparam != 0 {
+                    state.fan.clear();
+                    state.nvml.invalidate();
+                    let released = state.fan_scheduler.stop(state, true);
+                    state.hotkeys.stop();
+                    state.log.write(&format!("session ending fan_released={}", released));
                     state.events.publish("event\tsystem\tsession\t1");
                 }
             }
@@ -85,7 +95,6 @@ fn run_message_loop() {
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
         let class_name = wide(&format!("ClevoOpenControl.CoreService.Events.{}", std::process::id()));
-        let window_name = wide("ClevoOpenControl Core Service Events");
         let class = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: 0,
@@ -105,10 +114,10 @@ fn run_message_loop() {
             return;
         }
         let hwnd = CreateWindowExW(
-            0,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name.as_ptr(),
-            window_name.as_ptr(),
-            0,
+            std::ptr::null(),
+            WS_POPUP,
             0,
             0,
             0,

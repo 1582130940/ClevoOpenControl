@@ -55,6 +55,9 @@ pub struct HotkeyService {
     started: AtomicBool,
     running: AtomicBool,
     restart: AtomicBool,
+    stop: AtomicBool,
+    stop_gate: Mutex<()>,
+    handle: Mutex<Option<thread::JoinHandle<()>>>,
     status: Mutex<String>,
 }
 
@@ -64,21 +67,40 @@ impl HotkeyService {
             started: AtomicBool::new(false),
             running: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            stop_gate: Mutex::new(()),
+            handle: Mutex::new(None),
             status: Mutex::new("Fn events unavailable".to_string()),
         }
     }
 
     pub fn start(self: &Arc<Self>, state: Arc<State>) {
-        if self.started.swap(true, Ordering::SeqCst) {
+        let mut slot = self.handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.stop.load(Ordering::Acquire) || self.started.swap(true, Ordering::SeqCst) {
             return;
         }
-        if thread::Builder::new()
+        match thread::Builder::new()
             .name("coc-core-service-hotkeys".to_string())
             .spawn(move || run_listener(state))
-            .is_err()
         {
-            self.started.store(false, Ordering::SeqCst);
+            Ok(join) => *slot = Some(join),
+            Err(_) => self.started.store(false, Ordering::SeqCst),
         }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        // Serialize concurrent stop() callers (e.g. WM_ENDSESSION + shutdown RPC) so none
+        // returns before run_listener finishes clearing firmware ready flag (1, 12).
+        let _stopping = self.stop_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let join = self.handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        if let Some(join) = join {
+            let _ = join.join();
+        }
+    }
+
+    pub fn stop_requested(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
     }
 
     pub fn request_restart(&self) {
@@ -112,8 +134,13 @@ fn run_listener(state: Arc<State>) {
     let mut retry_at = Instant::now();
     let mut reenable_at: Option<Instant> = None;
     loop {
+        if state.hotkeys.stop_requested() {
+            break;
+        }
         if state.hotkeys.restart.swap(false, Ordering::AcqRel) {
-            connection.disconnect(&state, false);
+            // An explicit restart (or resume) starts a fresh listener generation, so
+            // failed enable/ready attempts from the previous source must not stay sticky.
+            connection.disconnect(&state, true);
             failures = 0;
             retry_at = Instant::now();
             reenable_at = None;
@@ -146,7 +173,10 @@ fn run_listener(state: Arc<State>) {
         let Some(kind) = kind else {
             reenable_at = None;
             let deadline = Instant::now() + Duration::from_millis(backoff_ms(failures));
-            while Instant::now() < deadline && !state.hotkeys.restart_requested() {
+            while Instant::now() < deadline
+                && !state.hotkeys.restart_requested()
+                && !state.hotkeys.stop_requested()
+            {
                 thread::sleep(Duration::from_millis(100));
             }
             continue;
@@ -183,11 +213,16 @@ fn run_listener(state: Arc<State>) {
             }
             continue;
         }
+        if state.hotkeys.stop_requested() {
+            break;
+        }
         let bridge_lost = matches!(kind, SourceKind::Direct) && interface_paths().is_empty();
         connection.disconnect(&state, bridge_lost);
         state.hotkeys.set_status(false, "Fn events reconnecting");
         thread::sleep(Duration::from_millis(250));
     }
+    connection.disconnect(&state, true);
+    state.hotkeys.set_status(false, "Fn events stopped");
 }
 
 enum Source {
@@ -387,12 +422,16 @@ impl DirectSource {
 
     fn pump(&mut self, timeout_ms: u32, state: &State) -> bool {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        let mut last_poll = Instant::now();
         loop {
+            if state.hotkeys.stop_requested() {
+                return false;
+            }
             let remaining = deadline.saturating_duration_since(Instant::now()).as_millis();
             if remaining == 0 {
                 return true;
             }
-            let wait_ms = remaining.min(1_000) as u32;
+            let wait_ms = remaining.min(250) as u32;
             let wait = unsafe { WaitForSingleObject(self.event, wait_ms) };
             if wait == WAIT_OBJECT_0 {
                 unsafe { ResetEvent(self.event) };
@@ -418,9 +457,13 @@ impl DirectSource {
                 return true;
             }
             if wait == WAIT_TIMEOUT {
-                if state.hotkeys.restart_requested() {
+                if state.hotkeys.stop_requested() || state.hotkeys.restart_requested() {
                     return false;
                 }
+                if last_poll.elapsed() < Duration::from_millis(1_000) {
+                    continue;
+                }
+                last_poll = Instant::now();
                 if !interface_paths().iter().any(|path| path.eq_ignore_ascii_case(&self.path)) {
                     return false;
                 }
@@ -445,7 +488,6 @@ impl DirectSource {
 struct LogSource {
     handle: HANDLE,
     event: HANDLE,
-    notify: bool,
     cursor: u32,
     buffer: Vec<u8>,
 }
@@ -462,7 +504,7 @@ impl LogSource {
             unsafe { CloseEventLog(handle) };
             return None;
         }
-        let notify = unsafe { NotifyChangeEventLog(handle, event) != 0 };
+        let _ = unsafe { NotifyChangeEventLog(handle, event) };
         let Some((_, end)) = try_extent(handle) else {
             unsafe {
                 CloseHandle(event);
@@ -470,12 +512,18 @@ impl LogSource {
             }
             return None;
         };
-        Some(Self { handle, event, notify, cursor: end, buffer: vec![0u8; 65_536] })
+        Some(Self { handle, event, cursor: end, buffer: vec![0u8; 65_536] })
     }
 
     fn pump(&mut self, timeout_ms: u32, state: &State) -> bool {
-        let wait_ms = if self.notify { timeout_ms } else { timeout_ms.min(500) };
+        if state.hotkeys.stop_requested() {
+            return false;
+        }
+        let wait_ms = timeout_ms.min(250);
         let wait = unsafe { WaitForSingleObject(self.event, wait_ms) };
+        if state.hotkeys.stop_requested() {
+            return false;
+        }
         if wait == WAIT_OBJECT_0 {
             unsafe { ResetEvent(self.event) };
         }
@@ -511,7 +559,8 @@ impl LogSource {
                 continue;
             }
             let before = self.cursor;
-            parse_records(&self.buffer[..read as usize], &mut self.cursor, |raw| {
+            let read = (read as usize).min(self.buffer.len());
+            parse_records(&self.buffer[..read], &mut self.cursor, |raw| {
                 publish_hotkey(state, raw);
             });
             if self.cursor <= before {

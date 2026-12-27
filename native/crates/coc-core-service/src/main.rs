@@ -71,7 +71,9 @@ use protocol::{
 };
 use settings::{wide, ReadResult, SettingsStore, MAX_SETTINGS_BYTES};
 
-const MAX_PIPE_INSTANCES: u32 = 4;
+// The UI and shell roles each hold a command pipe and an event stream; leave room for
+// reconnect overlap and one pending listener instance.
+const MAX_PIPE_INSTANCES: u32 = 16;
 const MAX_HANDSHAKE_BYTES: usize = 1024;
 const MAX_ENCODED_DCHU_BYTES: usize = 512;
 const MAX_ENCODED_SETTINGS_BYTES: usize = 6_000_000;
@@ -318,6 +320,7 @@ fn spawn_idle_watchdog(state: Arc<State>, timeout_ms: u64) {
                 if unix_ms().saturating_sub(last) >= timeout_ms {
                     state.log.write("no UI client within idle timeout; exiting");
                     state.fan_scheduler.stop(&state, true);
+                    state.hotkeys.stop();
                     std::process::exit(0);
                 }
             }
@@ -511,12 +514,14 @@ fn serve_client(handle: HANDLE, state: Arc<State>) {
             let line = line.trim_end_matches('\r');
             let (response, next) = dispatch(line, &state, &mut authenticated);
             let output = format!("{}\n", format_response(response));
+            action = next;
             if !write_all(handle, output.as_bytes()) {
                 stop = true;
-                action = Action::Close;
+                if !matches!(action, Action::Exit) {
+                    action = Action::Close;
+                }
                 break;
             }
-            action = next;
             if let Action::EventStream(subscriber, receiver) = action {
                 stream_events(handle, &state, subscriber, receiver);
                 action = Action::Close;
@@ -648,6 +653,15 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
     if !*authenticated {
         return (err("auth", "authentication required"), Action::Close);
     }
+    if !args.is_empty()
+        && matches!(
+            op,
+            "ping" | "status" | "settings.get" | "dchu.info" | "pawnio.present" | "hotkeys.start"
+                | "hotkeys.status" | "hotkeys.restart" | "events.subscribe"
+        )
+    {
+        return (err("bad_request", format!("{} takes no arguments", op)), Action::Continue);
+    }
     match op {
         "ping" => (ok(vec![uptime_ms(state).to_string()]), Action::Continue),
         "status" => {
@@ -672,15 +686,19 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
         "settings.get" => (handle_settings_get(state), Action::Continue),
         "settings.put" => (handle_settings_put(args, state), Action::Continue),
         "cpu.temp" => {
-            if args.len() != 2 {
-                return bad("cpu.temp requires vendor and cpu name");
+            if args.len() != 3 {
+                return bad("cpu.temp requires vendor, cpu name and direct support flag");
             }
             let Ok(vendor) = parse_i32(args[0]) else { return bad("vendor"); };
             let Ok(cpu_name) = parse_b64_text(args[1]) else { return bad("cpu_name"); };
+            let Ok(direct_supported) = parse_bool(args[2]) else { return bad("direct_supported"); };
+            if !(0..=3).contains(&vendor) || cpu_name.len() > 256 {
+                return bad("cpu.temp field range");
+            }
             if state.hardware_disabled {
                 return (ok(vec!["0".to_string()]), Action::Continue);
             }
-            match state.cpu_temp.sample(&state.pawnio, vendor, &cpu_name) {
+            match state.cpu_temp.sample(&state.pawnio, vendor, &cpu_name, direct_supported) {
                 Some(temp) => {
                     let milli = (temp * 1000.0).round() as i64;
                     (ok(vec!["1".to_string(), milli.to_string()]), Action::Continue)
@@ -767,11 +785,19 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
                 return bad("dchu.write_settings arguments");
             };
             let Ok(payload) = b64_decode(args[3]) else { return bad("payload"); };
-            match state.dchu.write_settings(page, offset, length, &payload) {
-                Ok(status) => {
-                    if status == 1 { state.fan.clear(); }
-                    (ok(vec![status.to_string()]), Action::Continue)
-                }
+            let head = &payload[..payload.len().min(4)];
+            let result = state.dchu.write_settings(page, offset, length, &payload);
+            // A failed call may have partially changed firmware; clear after the write so
+            // concurrent telemetry reads cannot repopulate stale pre-write values.
+            state.fan.clear();
+            if page == 1 || page == 4 {
+                state.log.write(&format!(
+                    "dchu.write_settings page={} offset={} len={} head={:02X?} result={:?}",
+                    page, offset, length, head, result
+                ));
+            }
+            match result {
+                Ok(status) => (ok(vec![status.to_string()]), Action::Continue),
                 Err(code) => (err(code, "DCHU app write failed"), Action::Continue),
             }
         }
@@ -782,11 +808,17 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
             let Ok(cmd) = parse_i32(args[0]) else { return bad("cmd"); };
             let Ok(payload) = b64_decode(args[1]) else { return bad("payload"); };
             let Ok(length) = parse_i32(args[2]) else { return bad("length"); };
-            match state.dchu.set_data(cmd, &payload, length) {
-                Ok(status) => {
-                    if status > 0 { state.fan.clear(); }
-                    (ok(vec![status.to_string()]), Action::Continue)
-                }
+            let head = &payload[..payload.len().min(4)];
+            let result = state.dchu.set_data(cmd, &payload, length);
+            state.fan.clear();
+            if cmd == 121 || cmd == 0x69 {
+                state.log.write(&format!(
+                    "dchu.set_data cmd=0x{:X} len={} head={:02X?} result={:?}",
+                    cmd, length, head, result
+                ));
+            }
+            match result {
+                Ok(status) => (ok(vec![status.to_string()]), Action::Continue),
                 Err(code) => (err(code, "DCHU set data failed"), Action::Continue),
             }
         }
@@ -797,9 +829,20 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
             let Ok(cmd) = parse_i32(args[0]) else { return bad("cmd"); };
             let Ok(payload) = b64_decode(args[1]) else { return bad("payload"); };
             let Ok(length) = parse_i32(args[2]) else { return bad("length"); };
-            match state.dchu.set_data_ex(cmd, &payload, length) {
+            let mutating = payload.len() == 256 && coc_protocol::is_mutating_package(payload[0] as i32);
+            if mutating && (payload[0] == 41 || payload[0] == 43) {
+                state.log.write(&format!(
+                    "dchu.set_data_ex package={} head={:02X?}",
+                    payload[0],
+                    &payload[..payload.len().min(8)]
+                ));
+            }
+            let result = state.dchu.set_data_ex(cmd, &payload, length);
+            if mutating {
+                state.fan.clear();
+            }
+            match result {
                 Ok((status, scratch)) => {
-                    if status == 4 { state.fan.clear(); }
                     (ok(vec![status.to_string(), b64_encode(&scratch)]), Action::Continue)
                 }
                 Err(code) => (err(code, "DCHU package failed"), Action::Continue),
@@ -862,8 +905,16 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
                 Ok(config) => config,
                 Err(message) => return (err("bad_request", message), Action::Continue),
             };
+            let (start_mask, start_power, start_software, start_offset) =
+                (config.manual_mask, config.power_mode, config.software, config.offset);
             match state.fan_scheduler.start(state, config) {
-                Ok(()) => (ok(vec![]), Action::Continue),
+                Ok(()) => {
+                    state.log.write(&format!(
+                        "fan schedule started mask={} power={} software={} offset={}",
+                        start_mask, start_power, start_software, start_offset
+                    ));
+                    (ok(vec![]), Action::Continue)
+                }
                 Err(message) => {
                     state.log.write(&format!("fan schedule start rejected: {}", message));
                     (err("schedule", message), Action::Continue)
@@ -880,6 +931,9 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
             (ok(vec![bool_field(released)]), Action::Continue)
         }
         "fan.schedule.status" => {
+            if !args.is_empty() {
+                return bad("fan.schedule.status takes no arguments");
+            }
             let status = state.fan_scheduler.status();
             let milli = |value: Option<f64>| value
                 .map(|v| ((v * 1000.0).round() as i64).to_string())
@@ -907,7 +961,7 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
                 return bad("tray.status numeric field");
             };
             let Ok(cpu_name) = parse_b64_text(args[1]) else { return bad("cpu name"); };
-            if !(0..=3).contains(&vendor) || !(0..=3).contains(&flags) || cpu_name.len() > 256 {
+            if !(0..=3).contains(&vendor) || !(0..=7).contains(&flags) || cpu_name.len() > 256 {
                 return bad("tray.status field range");
             }
             let data = tray_status::sample(state, vendor, &cpu_name, flags);
@@ -934,8 +988,19 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
             (ok(vec![]), Action::EventStream(id, receiver))
         }
         "shutdown" => {
-            let released = state.fan_scheduler.stop(state, true);
-            state.log.write(&format!("shutdown release fan override released={}", released));
+            let release = if args.is_empty() {
+                true
+            } else if args.len() == 1 {
+                match parse_bool(args[0]) {
+                    Ok(value) => value,
+                    Err(_) => return bad("shutdown release flag"),
+                }
+            } else {
+                return bad("shutdown takes at most one release flag");
+            };
+            let released = state.fan_scheduler.stop(state, release);
+            state.hotkeys.stop();
+            state.log.write(&format!("shutdown release={} fan_released={}", release, released));
             (ok(vec![]), Action::Exit)
         }
         _ => (err("unknown", format!("unknown command {}", op)), Action::Continue),
@@ -979,13 +1044,8 @@ fn handle_runtime(args: &[&str], state: &State) -> Response {
         since_last_trim_ms: since_trim_ms,
     };
     let plan = runtime_policy::evaluate(&input);
-    let previous = state.background.swap(plan.background_throttle, Ordering::Relaxed);
-    if previous != plan.background_throttle && !state.safe_mode {
-        coc_win32::set_background(plan.background_throttle);
-    }
-    if plan.trim_idle && !state.safe_mode {
-        coc_win32::trim_working_set();
-    }
+    // Pure policy evaluation: each client applies the returned plan to its own process.
+    // The resident core must never throttle or trim itself because the UI is hidden.
     state.touch();
     ok(vec![
         bool_field(plan.background_throttle),
@@ -1007,9 +1067,17 @@ fn handle_settings_get(state: &State) -> Response {
 }
 
 fn handle_settings_put(args: &[&str], state: &State) -> Response {
-    if args.len() != 1 || args[0].len() > MAX_ENCODED_SETTINGS_BYTES {
-        return err("bad_request", "settings.put requires the encoded document");
+    if args.is_empty() || args.len() > 2 || args[0].len() > MAX_ENCODED_SETTINGS_BYTES {
+        return err("bad_request", "settings.put requires the encoded document and optional generation");
     }
+    let expected = if args.len() == 2 {
+        match args[1].parse::<u64>() {
+            Ok(value) => Some(value),
+            Err(_) => return err("bad_request", "invalid settings generation"),
+        }
+    } else {
+        None
+    };
     let Ok(data) = b64_decode(args[0]) else {
         return err("bad_request", "invalid settings encoding");
     };
@@ -1023,7 +1091,7 @@ fn handle_settings_put(args: &[&str], state: &State) -> Response {
     if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
         return err("format", "settings document must be a JSON object");
     }
-    match state.settings.write(&data) {
+    match state.settings.write_checked(&data, expected) {
         Ok(generation) => {
             state.log.write(&format!("settings saved generation={}", generation));
             ok(vec![generation.to_string()])

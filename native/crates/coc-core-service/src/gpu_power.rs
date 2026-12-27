@@ -99,15 +99,18 @@ impl GpuPowerMonitor {
     /// Consistent fan-scheduler view of every discrete adapter, matching
     /// FanSchedulerRules.TrySleepState and the single-active NVML fallback.
     pub fn fan_state(&self) -> FanGpuState {
-        let states = self.discrete_states();
-        let sleeping = states.iter().any(|s| *s == GPU_D3_SLEEP || *s == GPU_DISABLED);
-        let awake = states.iter().any(|s| *s == GPU_ACTIVE);
-        let unknown = states.iter().any(|s| *s == GPU_UNKNOWN);
-        FanGpuState {
-            sleeping: !sleeping || (!awake && !unknown),
-            single_active: states.len() == 1 && states[0] == GPU_ACTIVE,
-            ambiguous: sleeping && (awake || unknown),
-        }
+        classify_fan_state(&self.discrete_states())
+    }
+}
+
+fn classify_fan_state(states: &[i32]) -> FanGpuState {
+    let sleeping = states.iter().any(|s| *s == GPU_D3_SLEEP || *s == GPU_DISABLED);
+    let awake = states.iter().any(|s| *s == GPU_ACTIVE);
+    let unknown = states.iter().any(|s| *s == GPU_UNKNOWN);
+    FanGpuState {
+        sleeping,
+        single_active: states.len() == 1 && states[0] == GPU_ACTIVE,
+        ambiguous: sleeping && (awake || unknown),
     }
 }
 
@@ -285,5 +288,23 @@ mod tests {
         assert_eq!(decode(8, [0, 0, 0, 0, 4, 0, 0, 0]), GPU_D3_SLEEP);
         assert_eq!(decode(8, [0, 0, 0, 0, 1, 0, 0, 0]), GPU_ACTIVE);
         assert_eq!(decode(4, [0, 0, 0, 0, 4, 0, 0, 0]), GPU_ACTIVE);
+    }
+
+    #[test]
+    fn fan_state_preserves_awake_and_unknown_states() {
+        let active = classify_fan_state(&[GPU_ACTIVE]);
+        assert!(!active.sleeping && active.single_active && !active.ambiguous);
+        let unknown = classify_fan_state(&[GPU_UNKNOWN]);
+        assert!(!unknown.sleeping && !unknown.single_active && !unknown.ambiguous);
+        let empty = classify_fan_state(&[]);
+        assert!(!empty.sleeping && !empty.single_active && !empty.ambiguous);
+        let sleeping = classify_fan_state(&[GPU_D3_SLEEP]);
+        assert!(sleeping.sleeping && !sleeping.single_active && !sleeping.ambiguous);
+        let disabled = classify_fan_state(&[GPU_DISABLED]);
+        assert!(disabled.sleeping && !disabled.ambiguous);
+        let mixed = classify_fan_state(&[GPU_D3_SLEEP, GPU_ACTIVE]);
+        assert!(mixed.sleeping && mixed.ambiguous);
+        let mixed_unknown = classify_fan_state(&[GPU_D3_SLEEP, GPU_UNKNOWN]);
+        assert!(mixed_unknown.sleeping && mixed_unknown.ambiguous);
     }
 }

@@ -8,6 +8,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileAttributesW, MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, INVALID_FILE_ATTRIBUTES,
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
@@ -28,6 +29,7 @@ pub struct SettingsStore {
     safe_mode: bool,
     generation: AtomicU64,
     temp_counter: AtomicU64,
+    write_gate: Mutex<()>,
 }
 
 impl SettingsStore {
@@ -37,6 +39,7 @@ impl SettingsStore {
             safe_mode,
             generation: AtomicU64::new(1),
             temp_counter: AtomicU64::new(0),
+            write_gate: Mutex::new(()),
         };
         if !safe_mode {
             if let Some(path) = &store.path {
@@ -83,7 +86,13 @@ impl SettingsStore {
         }
     }
 
-    pub fn write(&self, data: &[u8]) -> Result<u64, &'static str> {
+    pub fn write_checked(&self, data: &[u8], expected_generation: Option<u64>) -> Result<u64, &'static str> {
+        let _gate = self.write_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(expected) = expected_generation {
+            if self.generation.load(Ordering::Relaxed) != expected {
+                return Err("conflict");
+            }
+        }
         if self.safe_mode {
             return Err("safe_mode");
         }

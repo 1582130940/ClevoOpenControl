@@ -29,6 +29,8 @@ use crate::State;
 
 const SAMPLE_LIFETIME_MS: u64 = 4000;
 const TICK_MS: u64 = 1000;
+const REASSERT_INTERVAL_MS: u64 = 5_000;
+const MAX_FEEDBACK_MISSES: u32 = 3;
 const DUTY_MIN: f64 = 20.0;
 const DUTY_MAX: f64 = 100.0;
 const FULL_DUTY_C: f64 = 90.0;
@@ -46,6 +48,7 @@ pub struct ScheduleConfig {
     pub has_discrete_gpu: bool,
     pub has_nvidia_gpu: bool,
     pub has_pawnio: bool,
+    pub cpu_direct_supported: bool,
     pub manual_mask: u32,
     pub power_mode: i32,
     pub software: bool,
@@ -230,9 +233,9 @@ struct Session {
     config: ScheduleConfig,
     rules: Rules,
     last_written: Option<Vec<i32>>,
+    last_apply_ms: u64,
     missed_checks: u32,
     release_needed: bool,
-    release_calls: u32,
     current_duty: f64,
     last_cpu: Option<f64>,
     last_gpu: Option<f64>,
@@ -247,7 +250,7 @@ struct Inner {
     last_cpu: Option<f64>,
     last_gpu: Option<f64>,
     error: String,
-    release_pending: bool,
+    pending_mask: u32,
 }
 
 pub struct FanScheduler {
@@ -268,7 +271,7 @@ impl FanScheduler {
                 last_cpu: None,
                 last_gpu: None,
                 error: String::new(),
-                release_pending: false,
+                pending_mask: 0,
             }),
         }
     }
@@ -283,7 +286,7 @@ impl FanScheduler {
         cpu_name: &str,
         curves_text: &str,
     ) -> Result<ScheduleConfig, String> {
-        if !(0..=31).contains(&layout_flags) {
+        if !(0..=63).contains(&layout_flags) {
             return Err("invalid layout flags".into());
         }
         if !(1..=15).contains(&manual_mask) {
@@ -349,6 +352,7 @@ impl FanScheduler {
             has_discrete_gpu: layout_flags & 4 != 0,
             has_nvidia_gpu: layout_flags & 8 != 0,
             has_pawnio: layout_flags & 16 != 0,
+            cpu_direct_supported: layout_flags & 32 != 0,
             manual_mask: manual_mask as u32,
             power_mode,
             software,
@@ -368,7 +372,7 @@ impl FanScheduler {
             last_cpu: inner.last_cpu,
             last_gpu: inner.last_gpu,
             error: inner.error.clone(),
-            release_pending: inner.release_pending,
+            release_pending: inner.pending_mask != 0,
             power_mode: session.map(|s| s.config.power_mode).unwrap_or(-1),
             software: session.map(|s| s.config.software).unwrap_or(false),
             manual_mask: session.map(|s| s.config.manual_mask).unwrap_or(0),
@@ -378,24 +382,30 @@ impl FanScheduler {
     pub fn start(self: &Arc<Self>, state: &Arc<State>, config: ScheduleConfig) -> Result<(), String> {
         let _control = self.control.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.stop_locked(state, true);
+        if self.status().release_pending {
+            let message = "firmware auto restore pending; refusing new fan schedule".to_string();
+            let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            inner.error = message.clone();
+            return Err(message);
+        }
         let rules = Rules::create(&config).ok_or_else(|| "invalid curves or missing EC endpoints".to_string())?;
         let mut session = Session {
             config,
             rules,
             last_written: None,
+            last_apply_ms: 0,
             missed_checks: 0,
             release_needed: false,
-            release_calls: 0,
             current_duty: -1.0,
             last_cpu: None,
             last_gpu: None,
         };
         if let Err(message) = evaluate_and_apply(state, &mut session, true) {
             if session.release_needed {
-                let released = restore_fan_auto(state, session.config.manual_mask);
+                let released = release_owned_fan_auto(state, session.config.manual_mask);
                 if !released {
                     let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    inner.release_pending = true;
+                    inner.pending_mask = session.config.manual_mask;
                     inner.error = format!("{}; firmware auto restore pending", message);
                     return Err(inner.error.clone());
                 }
@@ -416,7 +426,6 @@ impl FanScheduler {
             inner.last_cpu = last_cpu;
             inner.last_gpu = last_gpu;
             inner.error.clear();
-            inner.release_pending = false;
         }
         let thread_state = state.clone();
         let thread_stop = stop;
@@ -443,27 +452,46 @@ impl FanScheduler {
 
     /// Stops from inside the scheduler thread without joining the current thread.
     fn stop_from_tick(&self, state: &State, message: String) {
-        let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        inner.active = false;
-        inner.stop.store(true, Ordering::Release);
-        inner.error = message;
-        inner.current_duty = -1.0;
-        if let Some(session) = inner.session.take() {
-            if session.release_needed && !restore_fan_auto(state, session.config.manual_mask) {
-                inner.release_pending = true;
-                inner.error.push_str("; firmware auto restore pending");
-            }
-        }
-    }
-
-    fn stop_locked(&self, state: &State, release: bool) -> bool {
-        let (thread, had_session) = {
+        let (session, mut error) = {
             let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             inner.active = false;
             inner.stop.store(true, Ordering::Release);
-            let thread = inner.thread.take();
-            let had = inner.session.is_some();
-            (thread, had)
+            inner.error = message;
+            inner.current_duty = -1.0;
+            let session = inner.session.take();
+            if let Some(session) = session.as_ref() {
+                if session.release_needed {
+                    // Publish the pending release before the I/O so a concurrent status
+                    // or stop cannot observe an idle schedule while C1 is still owned.
+                    inner.pending_mask = session.config.manual_mask;
+                }
+            }
+            (session, inner.error.clone())
+        };
+        if let Some(session) = session {
+            if session.release_needed {
+                let released = release_owned_fan_auto(state, session.config.manual_mask);
+                let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if released {
+                    if inner.pending_mask == session.config.manual_mask {
+                        inner.pending_mask = 0;
+                    }
+                } else {
+                    inner.pending_mask = session.config.manual_mask;
+                    inner.error.push_str("; firmware auto restore pending");
+                }
+                error = inner.error.clone();
+            }
+        }
+        state.log.write(&format!("fan schedule stopped: {}", error));
+    }
+
+    fn stop_locked(&self, state: &State, release: bool) -> bool {
+        let thread = {
+            let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            inner.active = false;
+            inner.stop.store(true, Ordering::Release);
+            inner.thread.take()
         };
         if let Some(thread) = thread {
             if thread.thread().id() != thread::current().id() {
@@ -471,21 +499,31 @@ impl FanScheduler {
             }
         }
         let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _ = had_session;
+        if release && inner.pending_mask != 0 && release_owned_fan_auto(state, inner.pending_mask) {
+            inner.pending_mask = 0;
+        }
         let Some(session) = inner.session.take() else {
             inner.current_duty = -1.0;
-            if release && !inner.release_pending {
+            if !release {
+                inner.pending_mask = 0;
+            }
+            let released = inner.pending_mask == 0;
+            if released {
                 inner.error.clear();
             }
-            return !inner.release_pending;
+            return released;
         };
         let mut released = true;
         if release && session.release_needed {
-            released = restore_fan_auto(state, session.config.manual_mask);
-            inner.release_pending = !released;
+            if release_owned_fan_auto(state, session.config.manual_mask) {
+                inner.pending_mask = 0;
+            } else {
+                inner.pending_mask = session.config.manual_mask;
+                released = false;
+            }
         } else if !release {
             // Installer handoff keeps the active C1 duties for the next instance.
-            inner.release_pending = false;
+            inner.pending_mask = 0;
         }
         inner.current_duty = -1.0;
         inner.last_cpu = session.last_cpu;
@@ -555,10 +593,22 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
     if !schedule_still_selected(state, &session.config) {
         return Err("mode, layout or ownership changed".into());
     }
-    let mut status = state.fan.sample(&state.dchu, false).ok_or_else(|| "fan telemetry unavailable".to_string())?;
+    let mut status = match state.fan.sample(&state.dchu, true) {
+        Some(status) => status,
+        // Mirror the managed MissingSampleLocked grace: a transient read failure may
+        // hold the last output while the previous complete sample is still fresh,
+        // but never renews the sample lifetime.
+        None if !initial && session.rules.has_fresh_sample(started_ms) => return Ok(()),
+        None => return Err("fan telemetry unavailable".into()),
+    };
     let mut cpu = temperature(status.cpu_temp_c as f64);
     if session.config.has_pawnio || cpu.is_none() {
-        if let Some(direct) = state.cpu_temp.sample(&state.pawnio, session.config.cpu_vendor, &session.config.cpu_name) {
+        if let Some(direct) = state.cpu_temp.sample(
+            &state.pawnio,
+            session.config.cpu_vendor,
+            &session.config.cpu_name,
+            session.config.cpu_direct_supported,
+        ) {
             if let Some(valid) = temperature(direct) {
                 cpu = Some(cpu.unwrap_or(0.0).max(valid));
             }
@@ -598,6 +648,9 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
     }
     let offset = if session.config.software { session.config.offset.clamp(0, 100) } else { 0 };
     let Some(duties) = session.rules.evaluate(&status, sleeping, started_ms, offset, guard_missing_gpu, cpu) else {
+        if !initial && session.rules.has_fresh_sample(now_ms()) {
+            return Ok(());
+        }
         return Err("fan mode or temperature unavailable".into());
     };
     let gpu_temp = if sleeping {
@@ -608,26 +661,76 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
         temperature(status.gpu_temp_c as f64)
     };
     session.set_temps(cpu, gpu_temp);
+
+    // Check every tick against the duties written on the previous tick. A new target must
+    // not reset the miss counter: a lost C1 override has to be noticed even while the curve
+    // is moving. When the EC silently drops manual duty while the profile still names
+    // Custom, re-assert the last duties instead of leaving the fans on the firmware curve.
     if session.config.software {
-        if let Some(last) = session.last_written.as_ref() {
-            if duties_match(session.config.manual_mask, last, &status) {
+        if let Some(last) = session.last_written.clone() {
+            if duties_match(session.config.manual_mask, &last, &status) {
                 session.missed_checks = 0;
             } else {
                 session.missed_checks = session.missed_checks.saturating_add(1);
-            }
-            if session.missed_checks >= 2 {
-                return Err("software fan duty no longer matches feedback".into());
+                state.log.write(&format!(
+                    "fan software duty mismatch target={:?} actual=[{},{},{},{}] missed={}",
+                    last,
+                    status.fan1_duty,
+                    status.fan2_duty,
+                    status.fan3_duty,
+                    status.fan4_duty,
+                    session.missed_checks
+                ));
+                if session.missed_checks > MAX_FEEDBACK_MISSES {
+                    return Err("software fan duty no longer matches feedback".into());
+                }
+                let target_changed = duties.as_slice() != last.as_slice();
+                if !target_changed {
+                    if !schedule_still_selected(state, &session.config) ||
+                        !Rules::is_fresh(started_ms, now_ms())
+                    {
+                        return Err("write cancelled or sample expired".into());
+                    }
+                    session.release_needed = true;
+                    if !apply_scheduled_duties(state, session, &last, false) {
+                        return Err("scheduled duty re-assert rejected".into());
+                    }
+                    session.last_apply_ms = now_ms();
+                    session.current_duty = last.iter().copied().max().unwrap_or(0) as f64;
+                    state.log.write(&format!(
+                        "fan duty re-asserted target={:?} attempt={}",
+                        last, session.missed_checks
+                    ));
+                    return Ok(());
+                }
             }
         }
     }
-    if session.last_written.as_deref() == Some(duties.as_slice()) {
+
+    let target_changed = session.last_written.as_deref() != Some(duties.as_slice());
+    if !target_changed {
+        // Refresh the C1 override even when the target is unchanged: some ECs silently
+        // return to their own curve after a period without manual duty packets.
+        if session.config.software && session.last_apply_ms > 0 &&
+            now.saturating_sub(session.last_apply_ms) >= REASSERT_INTERVAL_MS
+        {
+            if !schedule_still_selected(state, &session.config) ||
+                !Rules::is_fresh(started_ms, now_ms())
+            {
+                return Err("write cancelled or sample expired".into());
+            }
+            session.release_needed = true;
+            if !apply_scheduled_duties(state, session, &duties, false) {
+                return Err("scheduled duty refresh rejected".into());
+            }
+            session.last_apply_ms = now_ms();
+        }
         return Ok(());
     }
     if !schedule_still_selected(state, &session.config) || !Rules::is_fresh(started_ms, now_ms()) {
         return Err("write cancelled or sample expired".into());
     }
     session.release_needed = true;
-    session.release_calls = 0;
     if !apply_scheduled_duties(state, session, &duties, initial) {
         return Err("scheduled duty write or feedback rejected".into());
     }
@@ -636,6 +739,7 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
     }
     session.current_duty = duties.iter().copied().max().unwrap_or(0) as f64;
     session.last_written = Some(duties);
+    session.last_apply_ms = now_ms();
     Ok(())
 }
 
@@ -644,7 +748,7 @@ fn apply_scheduled_duties(state: &State, session: &mut Session, duties: &[i32], 
         return false;
     }
     if !apply_manual_duties(state, session.config.manual_mask, duties) {
-        let _ = restore_fan_auto(state, session.config.manual_mask);
+        // evaluate_and_apply set release_needed; its caller performs the single release.
         return false;
     }
     if !session.config.software || !initial {
@@ -673,6 +777,7 @@ fn apply_manual_duties(state: &State, mask: u32, duties: &[i32]) -> bool {
             Ok(status) => status,
             Err(_) => 0,
         };
+        state.fan.clear();
         if status <= 0 {
             return false;
         }
@@ -680,11 +785,33 @@ fn apply_manual_duties(state: &State, mask: u32, duties: &[i32]) -> bool {
     true
 }
 
+/// Restores firmware automatic fan control only while the live EC mode still names Custom.
+/// A newer Auto/Silent/Max/MaxQ mode owns the fan policy; sending 0x69 then could clear a
+/// Max/MaxQ C1 fallback written after this scheduler stopped. Unreadable mode or the
+/// software zero-bitmap session both still release the C1 channels we wrote.
+fn should_release_for_mode(live_mode: Option<i32>) -> bool {
+    match live_mode {
+        Some(mode) => mode == FAN_MODE_CUSTOM,
+        None => true,
+    }
+}
+
+fn release_owned_fan_auto(state: &State, mask: u32) -> bool {
+    if mask == 0 || mask > 0x0F {
+        return false;
+    }
+    if !should_release_for_mode(read_live_fan_mode(state)) {
+        return true;
+    }
+    restore_fan_auto(state, mask)
+}
+
 fn restore_fan_auto(state: &State, mask: u32) -> bool {
     if mask == 0 || mask > 0x0F {
         return false;
     }
     let payload = mask.to_le_bytes();
+    state.log.write(&format!("fan release command mask=0x{:X}", mask));
     for attempt in 0..MAX_RELEASE_CALLS {
         if attempt != 0 {
             thread::sleep(Duration::from_millis(25 * attempt as u64));
@@ -693,6 +820,7 @@ fn restore_fan_auto(state: &State, mask: u32) -> bool {
             Ok(status) => status,
             Err(_) => 0,
         };
+        state.fan.clear();
         if status > 0 {
             return true;
         }
@@ -966,12 +1094,27 @@ mod tests {
         // The curve point count must match the detected legacy/modern layout.
         assert!(FanScheduler::parse_config(1, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
         assert!(FanScheduler::parse_config(3, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
-        let legacy = "0:0/30,50/40,70/70,90/100";
+        assert!(FanScheduler::parse_config(32, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_ok());
+        assert!(FanScheduler::parse_config(36, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded))
+            .unwrap()
+            .cpu_direct_supported);
+        assert!(FanScheduler::parse_config(64, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
+        let legacy = "0/30,50/40,70/70,90/100";
         assert!(FanScheduler::parse_config(1, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_ok());
         assert!(FanScheduler::parse_config(0, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_err());
         // More than ten points or an extra 11th curve point must be rejected.
         let extra = format!("{} ,100/100", encoded);
         assert!(parse(1, &format!("0:{}", extra)).is_err());
+    }
+
+    #[test]
+    fn release_guard_protects_newer_non_custom_modes() {
+        assert!(should_release_for_mode(None));
+        assert!(should_release_for_mode(Some(FAN_MODE_CUSTOM)));
+        assert!(!should_release_for_mode(Some(0)));
+        assert!(!should_release_for_mode(Some(1)));
+        assert!(!should_release_for_mode(Some(2)));
+        assert!(!should_release_for_mode(Some(5)));
     }
 
     #[test]
@@ -996,6 +1139,7 @@ mod tests {
             has_discrete_gpu: true,
             has_nvidia_gpu: true,
             has_pawnio: true,
+            cpu_direct_supported: true,
             manual_mask: 3,
             power_mode: 1,
             software: false,
