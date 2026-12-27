@@ -116,6 +116,7 @@ public sealed partial class HardwareService : IDisposable
         var caps = await Task.Run(ProbeCapabilities);
         Capabilities = caps;
         IsInitialized = true;
+        SaveCapabilitySnapshot();
     }
 
     /// <summary>
@@ -147,7 +148,11 @@ public sealed partial class HardwareService : IDisposable
                 changed = true;
             }
         }
-        if (changed) CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        if (changed)
+        {
+            SaveCapabilitySnapshot();
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -184,7 +189,11 @@ public sealed partial class HardwareService : IDisposable
                 changed = true;
             }
         }
-        if (changed) CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        if (changed)
+        {
+            SaveCapabilitySnapshot();
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // ---------------------------------------------------------------------
