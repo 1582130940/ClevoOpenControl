@@ -1,14 +1,7 @@
-## 0.0.9.2
-- Shared fan-mode and Fn hotkey action policies between the main window and background shell.
-- Kept active fan schedules running across handoff and trimmed hidden-window memory while cooling is active.
-
-## 0.0.9.1
-- Added the lightweight background shell (`--shell`) for tray, OSD, lock-key and Fn hotkey actions while the main window is closed.
-- Preserved active page, window bounds and maximized state across closing to tray and reopening.
-
-## 0.0.9.0
-- Moved hardware transports, settings, fan telemetry and scheduling, tray telemetry, system events and Fn hotkey listening into the resident Rust core service (`coc-core-service.exe`).
-- Kept the in-process fallback for safe mode and diagnostics while UI, tray, OSD and hotkey actions remain in the window process.
+## 0.0.9.3
+- Split background hardware control into a resident native core service while keeping windows, tray, OSD, and hotkey actions in the UI.
+- Closing to the tray now releases the main window and restores the last page, placement, and maximized state on reopen, including mixed-DPI displays.
+- Hardened fan scheduling and safety (re-asserting dropped manual duty, safe firmware release on suspend/exit) and refined lock-key and high-DPI OSD rendering.
 
 ## 0.0.8.2
 - Fixed cooling capability gating, stale page state, duplicate event subscriptions and OSD cleanup issues.

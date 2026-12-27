@@ -52,3 +52,4 @@ Community, vendor and Control Center references for Clevo Open Control.
 | 0.0.7.0–0.0.7.2 | Legacy `CLEVO_GET` WMI backend, legacy EC backend via PawnIO `LpcACPIEC`, one-shot anti-dust and PCIe ASPM |
 | 0.0.7.5–0.0.7.7 | Per-key Fn highlight, periodic `0x46` Fn renewal, GPU power plausibility guard, EDID details, RAPL domains and ME firmware |
 | 0.0.8.0–0.0.8.1 | Unified Fluent UI System Icons (monochrome + color SVG) and bundled Source Han Sans 2.005R CN/TW variable fonts |
+| 0.0.9.3 | Resident Rust core service (`coc-core-service.exe`) and two-process runtime |

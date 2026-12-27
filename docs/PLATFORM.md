@@ -6,11 +6,15 @@ capabilities; unavailable controls stay hidden, disabled or read-only.
 
 ## Process Model
 
-COC splits hardware control into `coc-core-service.exe` (authenticated per-session named pipe,
-settings, runtime policy, serialized DCHU/PawnIO transports, fan telemetry/scheduler, tray
-telemetry, system events and Fn hotkey listener) and uses a lightweight `--shell` background
-process for tray, OSD and hotkey actions when the WinUI window is closed.
-Safe mode and offline tests keep the in-process fallback. Explicit exit shuts
+COC runs as two processes: `ClevoOpenControl.exe` (WinUI UI, tray, OSD and Fn hotkey actions)
+launches `coc-core-service.exe` (resident Rust core service) as a child process. The core service
+owns the authenticated per-session named pipe (protocol v3, base64 tab-delimited UTF-8 lines plus
+a dedicated event stream), settings persistence, runtime policy, serialized DCHU/PawnIO transports,
+fan telemetry and scheduler, background tray telemetry, system events and the Fn hotkey listener.
+Safe mode and offline tests use the in-process fallback without starting the core service.
+
+Closing to the tray releases the main window while both processes stay resident, applying
+Efficiency mode, working-set trimming and paused full telemetry while hidden. Explicit exit shuts
 down the core service unless fan control handoff is active; if the UI disconnects unexpectedly,
 the core service exits after a five-minute idle timeout and releases firmware fan control on
 suspend, session end or shutdown.

@@ -111,7 +111,7 @@ Set-Content -Path $fsetupCmd -Encoding ASCII -Value @"
 set DOTNET_ROLL_FORWARD=Major
 "%~dp0..\dotnet\dotnet.exe" "%~dp0pkg\tools\net10.0\any\fsetup.dll" %*
 "@
-# 3. Portable Rust toolchain inside .tools\cargo and .tools\rustup (builds native\coc_native.dll).
+# 3. Portable Rust toolchain inside .tools\cargo and .tools\rustup (builds coc_native.dll and coc-core-service.exe).
 $cargoHome = Join-Path $tools "cargo"
 $rustupHome = Join-Path $tools "rustup"
 $cargoExe = Join-Path $cargoHome "bin\cargo.exe"

@@ -102,7 +102,7 @@ language-specific tray and OSD previews, screenshots are shared and shown in Sim
 - **Settings, tray & background operation** — Three UI languages, light/dark/system themes, configurable sampling
   interval (1/2/3/5 s), VRAM chip/effective clock display, Efficiency mode (EcoQoS and memory trimming while hidden),
   update checks, Control Center shield/import/cleanup tools, diagnostic ZIP export and a keyboard-navigable tray menu.
-  Closing to the tray keeps tray, OSD, Fn hotkeys and active cooling running in the background.
+  Closing to the tray releases the main window while tray, OSD, Fn hotkeys and active cooling stay resident.
 
 ## Compatibility
 
