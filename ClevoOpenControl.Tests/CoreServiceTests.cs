@@ -132,6 +132,10 @@ internal static class CoreServiceTests
             Check(CoreServiceClient.TryEvaluateRuntime(hidden, out var plan) &&
                   plan.BackgroundThrottle && plan.PauseTelemetry && plan.TrimAfterBackground && plan.TrimIdle,
                 "The core service must evaluate the shared runtime policy for hidden idle UI activity.");
+            var fanActive = hidden with { FanWorkActive = true };
+            Check(CoreServiceClient.TryEvaluateRuntime(fanActive, out var fanPlan) &&
+                  !fanPlan.BackgroundThrottle && fanPlan.PauseTelemetry && fanPlan.TrimAfterBackground && fanPlan.TrimIdle,
+                "Active cooling must keep normal scheduling while a hidden window still trims its working set.");
             var visible = hidden with { WindowVisible = true, AppForeground = true };
             Check(CoreServiceClient.TryEvaluateRuntime(visible, out var visiblePlan) &&
                   !visiblePlan.BackgroundThrottle && !visiblePlan.PauseTelemetry,

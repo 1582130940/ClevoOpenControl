@@ -47,6 +47,7 @@ internal static class WinUiRegressionTests
         TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
         BackgroundShellContracts();
+        SharedActionPolicyContracts();
         IconAssetsUseFluentOutlines();
         IconSvgSupport();
         BundledFontContracts();
@@ -390,9 +391,9 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("if (FindNavItem(tag) is null) tag = \"dashboard\";", StringComparison.Ordinal),
             "ShellProcess must define the headless switch, ready handshake events and shell launch, and restored page tags must be validated.");
         Check(host.Contains("private void HandOffToUi()", StringComparison.Ordinal) &&
-              host.Contains("_fnHotkeys.HotkeyReceived += OnFnHotkey;", StringComparison.Ordinal) &&
+              host.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
+              host.Contains("_fnHotkeys.HotkeyReceived += (_, e) => _ = _fnActions?.HandleAsync(e);", StringComparison.Ordinal) &&
               host.Contains("private bool TryStartCooling(bool initializeFans, bool sameHardware)", StringComparison.Ordinal) &&
-              host.Contains("private async Task HandleFnHotkeyAsync(FnHotkeyEventArgs e)", StringComparison.Ordinal) &&
               host.Contains("private void PollCoreTray()", StringComparison.Ordinal) &&
               host.Contains("CoreTrayStatus.TryRead(_hardware", StringComparison.Ordinal) &&
               host.Contains("TrayStatusFormatter.BuildStatus(power, fan, snapshot)", StringComparison.Ordinal) &&
@@ -411,6 +412,43 @@ internal static class WinUiRegressionTests
             Check(!source.Contains("Microsoft.UI", StringComparison.Ordinal) &&
                   !source.Contains("Windows.UI.Xaml", StringComparison.Ordinal),
                 "Headless shell sources must not reference WinUI or the Windows.UI XAML runtime.");
+    }
+
+    private static void SharedActionPolicyContracts()
+    {
+        string fanModes = Read("ClevoOpenControl.Core", "Services", "FanModeService.cs");
+        string hotkeys = Read("ClevoOpenControl.Core", "Services", "FnHotkeyActionService.cs");
+        string app = Read("ClevoOpenControl", "App.xaml.cs");
+        string appServices = Read("ClevoOpenControl.UI", "AppServices.cs");
+        string shell = Read("ClevoOpenControl.Core", "Services", "ShellHost.cs");
+        string runtime = Read("ClevoOpenControl.Core", "Services", "RuntimePolicy.cs");
+        string controller = Read("ClevoOpenControl.Core", "Services", "Hardware", "FanController.cs");
+        Check(fanModes.Contains("public sealed class FanModeService", StringComparison.Ordinal) &&
+              fanModes.Contains("public FanModeResult ChangeFanMode(", StringComparison.Ordinal) &&
+              fanModes.Contains("public bool TrySyncFanController(", StringComparison.Ordinal) &&
+              fanModes.Contains("public bool TryStartCooling(bool initializeFans, bool sameHardware, Func<Func<bool>, bool> confirmCooling,", StringComparison.Ordinal) &&
+              fanModes.Contains("CanResumeFullDutyOverride", StringComparison.Ordinal) &&
+              hotkeys.Contains("public sealed class FnHotkeyActionService", StringComparison.Ordinal) &&
+              hotkeys.Contains("public async Task HandleAsync(FnHotkeyEventArgs e)", StringComparison.Ordinal) &&
+              hotkeys.Contains("_fan.ChangeFanMode(power, target)", StringComparison.Ordinal),
+            "Fan-mode and Fn hotkey action policy must live in reusable Core services shared by UI and shell.");
+        Check(appServices.Contains("public static FanModeService FanModes", StringComparison.Ordinal) &&
+              appServices.Contains("FanModes.ChangeFanMode(", StringComparison.Ordinal) &&
+              appServices.Contains("FanModes.TrySyncFanController(", StringComparison.Ordinal) &&
+              app.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
+              app.Contains("_ = _fnActions?.HandleAsync(e);", StringComparison.Ordinal) &&
+              !app.Contains("private async Task HandleFnHotkeyAsync(", StringComparison.Ordinal) &&
+              shell.Contains("new FanModeService(", StringComparison.Ordinal) &&
+              shell.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
+              !shell.Contains("private async Task HandleFnHotkeyAsync(", StringComparison.Ordinal) &&
+              !shell.Contains("private FanModeResult ChangeFanModeSimple(", StringComparison.Ordinal),
+            "The UI and headless shell must reuse the shared action services instead of keeping duplicate hotkey/fan-mode implementations.");
+        Check(runtime.Contains("efficiencyEnabled && !safeMode && !windowVisible && telemetryIdle;", StringComparison.Ordinal) ||
+              runtime.Contains("efficiencyEnabled && !safeMode && !windowVisible && telemetryIdle", StringComparison.Ordinal),
+            "Runtime policy must allow working-set trimming while software fan control is active.");
+        Check(controller.Contains("Core fan schedule retained for handoff", StringComparison.Ordinal) &&
+              fanModes.Contains("A schedule already adopted from the core service is active", StringComparison.Ordinal),
+            "The UI handoff must leave the core-hosted fan schedule running for the shell to take over.");
     }
 
     private static void SwatchTemplatePreservesBackground()
@@ -1366,7 +1404,8 @@ internal static class WinUiRegressionTests
         string appSource = Read("ClevoOpenControl", "App.xaml.cs");
         string dashboardCode = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs");
         Check(appSource.Contains("ApplyAirplaneHotkeySetting", StringComparison.Ordinal) &&
-              appSource.Contains("AirplaneHotkeyDisabled", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "FnHotkeyActionService.cs")
+                  .Contains("AirplaneHotkeyDisabled", StringComparison.Ordinal) &&
               dashboardCode.Contains("ShowAirplaneControl", StringComparison.Ordinal) &&
               dashboardCode.Contains("Features.AirplaneMode", StringComparison.Ordinal) &&
               dashboardCode.Contains("Controls.Airplane.NoWireless", StringComparison.Ordinal) &&
@@ -1478,6 +1517,8 @@ internal static class WinUiRegressionTests
               runtimeController.Contains("new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.StartupTrimDelayMs),", StringComparison.Ordinal) &&
               runtimeController.Contains("new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.WorkingSetTrimDelayMs),", StringComparison.Ordinal) &&
               runtimeController.Contains("TrimWorkingSetAsync()", StringComparison.Ordinal) &&
+              runtimeController.Contains("public void TrimBackgroundNow()", StringComparison.Ordinal) &&
+              efficiencyApp.Contains("_runtime?.TrimBackgroundNow();", StringComparison.Ordinal) &&
               runtimePolicy.Contains("public static bool ShouldThrottle(", StringComparison.Ordinal) &&
               runtimePolicy.Contains("public static bool ShouldTrimIdle(", StringComparison.Ordinal) &&
               runtimePolicy.Contains("public static RuntimePolicyPlan Evaluate(", StringComparison.Ordinal) &&
@@ -1990,7 +2031,9 @@ internal static class WinUiRegressionTests
               vector.Contains("Math.Abs(scale - 1) > 0.0001", StringComparison.Ordinal) &&
               !osd.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal) &&
               !osd.Contains("public const VectorIconKind Unlock", StringComparison.Ordinal) &&
-              app.Contains("OsdGlyphs.Lock, disabled: !target", StringComparison.Ordinal) &&
+              app.Contains("FnNotificationGlyph.Lock => OsdGlyphs.Lock", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "FnHotkeyActionService.cs")
+                  .Contains("FnNotificationGlyph.Lock, !target", StringComparison.Ordinal) &&
               dashboard.Contains("OsdGlyphs.Lock, disabled: !v", StringComparison.Ordinal) &&
               !app.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal) &&
               !dashboard.Contains("OsdGlyphs.Unlock", StringComparison.Ordinal),

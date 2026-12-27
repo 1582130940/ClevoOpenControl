@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
 using ClevoOpenControl.Services.Hardware;
 
@@ -26,6 +27,20 @@ internal static class FanHandoffTests
             FanHandoffService.MayRetain(true, true, false, () => false))
             throw new Exception("Retained an override without verified recovery");
 
+        var noTurboCaps = new HardwareCapabilities { HasFanControl = true, HasFanTurbo = false };
+        var turboCaps = new HardwareCapabilities { HasFanControl = true, HasFanTurbo = true };
+        var fanLayout = new FanLayout(new HardwareCapabilities
+        {
+            HasFanControl = true, FanChannelMask = 3, FanCurveChannelMask = 3, FanCurvePointCount = 10,
+        });
+        if (!FanModeService.CanResumeFullDutyOverride(FanMode.Max, noTurboCaps, fanLayout) ||
+            FanModeService.CanResumeFullDutyOverride(FanMode.MaxQ, noTurboCaps, fanLayout) ||
+            !FanModeService.CanResumeFullDutyOverride(FanMode.MaxQ, turboCaps, fanLayout) ||
+            FanModeService.CanResumeFullDutyOverride(FanMode.Auto, turboCaps, fanLayout) ||
+            FanModeService.CanResumeFullDutyOverride(FanMode.Silent, turboCaps, fanLayout) ||
+            FanModeService.CanResumeFullDutyOverride(FanMode.Max, turboCaps, default))
+            throw new Exception("Only a handoff Max/MaxQ C1 fallback on controllable fans may be re-adopted");
+
         TakeoverAndRecovery();
         TaskFailures();
         LegacyAndSupersededTickets(ticket, legacy);
@@ -36,20 +51,22 @@ internal static class FanHandoffTests
         var idle = RuntimePolicy.IdleTrimDelay;
         var last = RuntimePolicy.IdleTrimInterval;
         if (RuntimePolicy.ShouldTrimIdle(false, false, true, false, true, true, idle, last) ||
-            RuntimePolicy.ShouldTrimIdle(true, false, true, true, true, true, idle, last) ||
             RuntimePolicy.ShouldTrimIdle(true, false, true, false, false, true, idle, last) ||
             RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, false, idle, last) ||
             RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle - TimeSpan.FromSeconds(1), last) ||
             RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle, last - TimeSpan.FromSeconds(1)) ||
             RuntimePolicy.ShouldTrimIdle(true, true, true, false, true, true, idle, last) ||
             RuntimePolicy.ShouldTrimIdle(true, false, false, false, true, true, idle, last) ||
-            !RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle, last))
-            throw new Exception("Idle memory trimming must respect efficiency mode, cooling, visibility and intervals");
+            !RuntimePolicy.ShouldTrimIdle(true, false, true, false, true, true, idle, last) ||
+            !RuntimePolicy.ShouldTrimIdle(true, false, true, true, true, true, idle, last))
+            throw new Exception("Idle memory trimming must respect efficiency mode, visibility and intervals; active cooling keeps normal scheduling but must not block working-set trimming");
         var activePlan = RuntimePolicy.Evaluate(new RuntimePolicyInput(true, true, false, true, true, false, true, idle, last));
         var backgroundPlan = RuntimePolicy.Evaluate(new RuntimePolicyInput(false, true, false, true, false, false, true, idle, last));
+        var fanPlan = RuntimePolicy.Evaluate(new RuntimePolicyInput(false, true, true, true, false, false, true, idle, last));
         if (activePlan.BackgroundThrottle || activePlan.PauseTelemetry || activePlan.TrimAfterBackground || activePlan.TrimIdle ||
-            !backgroundPlan.BackgroundThrottle || !backgroundPlan.PauseTelemetry || !backgroundPlan.TrimAfterBackground || !backgroundPlan.TrimIdle)
-            throw new Exception("Runtime policy must derive throttling, telemetry pause and trim decisions from one shared state");
+            !backgroundPlan.BackgroundThrottle || !backgroundPlan.PauseTelemetry || !backgroundPlan.TrimAfterBackground || !backgroundPlan.TrimIdle ||
+            fanPlan.BackgroundThrottle || !fanPlan.PauseTelemetry || !fanPlan.TrimAfterBackground || !fanPlan.TrimIdle)
+            throw new Exception("Runtime policy must derive throttling, telemetry pause and trim decisions from one shared state; active cooling blocks only the EcoQoS throttle");
     }
 
     private static void TakeoverAndRecovery()
