@@ -4,11 +4,14 @@
 //! Pure matching rules. A process name is a cheap candidate filter, not permission to kill.
 //! The caller must verify product ownership, actual install roots, and reject reparse points.
 
-pub const CC_PROCESS_NAMES: [&str; 22] = [
+pub const CC_PROCESS_NAMES: [&str; 38] = [
     "CC40", "CC30", "ControlCenter30", "ControlCenter", "FanSpeedSetting", "LedKeyboardSetting",
     "KB_Perkey", "BatteryPackUtility", "BatteryUtility", "EnergySave", "FnKey", "LaunchFnkey",
     "COUWP", "Flexikey", "CPUOC_BG", "CPU_OC", "GPUOverclocking", "GPUOC", "perkeyhook", "CClnk",
     "WakePanelUp_Hook", "HkeyTray",
+    "CC30_BG", "cc30wk", "PreCC30", "WKGPU", "OSFD", "TPStatus",
+    "PowerBiosServer", "HotkeyService", "ControlCenterTray", "Hotkey", "LedKB",
+    "DeviceControl", "FlexiAccessSrv", "QueKb", "KbColorPicker", "hotkeyrtk",
 ];
 
 pub const KEEP_PROCESS_NAMES: [&str; 9] = [
@@ -36,8 +39,9 @@ fn is_cc_package_dir(dir: &str) -> bool {
         && one_of(fields[0], &[
             "CLEVOCO.FnhotkeysandOSD", "CLEVOCO.ControlCenter", "CLEVOCO.ControlCenter3.0",
             "CLEVOCO.ControlCenter4.0", "CLEVOCO.CC30", "CLEVOCO.CC40", "CLEVOCO.FanSpeedSetting",
-            "CLEVOCO.LEDKeyboardSetting", "CLEVOCO.BatteryPackUtility", "CLEVOCO.BatteryUtility",
-            "CLEVOCO.Flexikey", "CLEVOCO.EnergySave", "CLEVOCO.GPUOverclocking",
+            "CLEVOCO.504814C03D814", "CLEVOCO.LEDKeyboardSetting", "CLEVOCO.BatteryPackUtility",
+            "CLEVOCO.BatteryUtility", "CLEVOCO.Flexikey", "CLEVOCO.EnergySave",
+            "CLEVOCO.EnergySaveUtility", "CLEVOCO.GPUOverclocking",
             "CLEVOCO.CPUOverclocking", "Clevo.ControlCenter", "ControlCenter",
         ])
         && fields[1].split('.').count() == 4
@@ -199,10 +203,17 @@ mod tests {
         assert!(is_keep_process_name("ClevoOpenControl.SetupHelper"));
         assert!(is_keep_process_name("ccdchuservice"));
         assert!(is_cc_tree_path(r"C:\Program Files (x86)\ControlCenter\CC40.exe"));
+        assert!(is_cc_tree_path(r"C:\Program Files (x86)\ControlCenter\PowerBiosServer.exe"));
         assert!(is_cc_tree_path(r"C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.1.0.0_x64__6h6z29zh29qx0\FnKey.exe"));
+        assert!(is_cc_tree_path(r"C:\Program Files\WindowsApps\CLEVOCO.504814C03D814_1.0.44.0_x64__6h6z29zh29qx0\FanSpeedSetting.exe"));
+        assert!(is_cc_tree_path(r"C:\Program Files\WindowsApps\CLEVOCO.EnergySaveUtility_1.0.44.0_x64__6h6z29zh29qx0\EnergySave.exe"));
+        assert!(is_cc_tree_path(r"C:\Program Files\WindowsApps\CLEVOCO.ControlCenter3.0_6.0.105.0_x64__6h6z29zh29qx0\CC30_BG.exe"));
         for path in [
             r"C:\Users\Clevo\AppData\ControlCenter\CC40.exe",
             r"C:\Program Files\AnotherVendor\ControlCenter\ControlCenter.exe",
+            r"C:\Program Files\AnotherVendor\DeviceControl.exe",
+            r"C:\Program Files\Hotkey\Hotkey.exe",
+            r"C:\Windows\System32\OSFD.exe",
             r"C:\Program Files\ControlCenter\..\Other\FnKey.exe",
             r"C:\Program Files\ControlCenter\Other.exe",
             r"C:\Program Files\ControlCenter\ClevoOpenControl.exe",
@@ -212,6 +223,7 @@ mod tests {
             r"D:\CLEVOCO.test\FnKey.exe",
             r"C:\Program Files\WindowsApps\CLEVOCO.Unrelated_1.0.0.0_x64__6h6z29zh29qx0\FnKey.exe",
             r"C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_1.0.0.0_x64__other\FnKey.exe",
+            r"C:\Program Files\WindowsApps\CLEVOCO.504814C03D814_1.0.44.0_x64__other\FanSpeedSetting.exe",
         ] {
             assert!(!is_cc_tree_path(path), "{path}");
         }

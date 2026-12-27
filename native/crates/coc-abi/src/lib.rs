@@ -1632,7 +1632,9 @@ pub unsafe extern "C" fn coc_legacy_fan_decode(
     {
         return 0;
     }
-    let bytes = slice::from_raw_parts(payload, length as usize);
+    let Some(bytes) = packet_slice(payload, length) else {
+        return 0;
+    };
     let Some(decoded) = legacy_fan::decode_legacy_fan_curves(bytes) else {
         return 0;
     };
@@ -1958,11 +1960,15 @@ pub unsafe extern "C" fn coc_trend_decode_stream(
     let Some(_) = trend_out_slice(out_points, capacity) else {
         return -1;
     };
-    let direct = unsafe {
-        slice::from_raw_parts_mut(
-            out_points as *mut trend_codec::TrendPoint,
-            capacity as usize,
-        )
+    let direct: &mut [trend_codec::TrendPoint] = if capacity == 0 {
+        &mut []
+    } else {
+        unsafe {
+            slice::from_raw_parts_mut(
+                out_points as *mut trend_codec::TrendPoint,
+                capacity as usize,
+            )
+        }
     };
     let result = trend_codec::decode_stream(bytes, direct);
     *out_records = result.records;
@@ -1987,11 +1993,15 @@ pub unsafe extern "C" fn coc_trend_decode_legacy_v1(
     let Some(_) = trend_out_slice(out_points, capacity) else {
         return -1;
     };
-    let direct = unsafe {
-        slice::from_raw_parts_mut(
-            out_points as *mut trend_codec::TrendPoint,
-            capacity as usize,
-        )
+    let direct: &mut [trend_codec::TrendPoint] = if capacity == 0 {
+        &mut []
+    } else {
+        unsafe {
+            slice::from_raw_parts_mut(
+                out_points as *mut trend_codec::TrendPoint,
+                capacity as usize,
+            )
+        }
     };
     trend_codec::decode_legacy_v1(bytes, direct)
 }
@@ -3153,6 +3163,19 @@ mod tests {
         );
         assert_eq!(present, [1, 0, 0]);
         assert_eq!(temps[0..4], [40, 60, 80, 100]);
+        assert_eq!(
+            unsafe {
+                coc_legacy_fan_decode(
+                    reply.as_ptr(),
+                    1_000_000,
+                    temps.as_mut_ptr(),
+                    raw.as_mut_ptr(),
+                    present.as_mut_ptr(),
+                )
+            },
+            0,
+            "oversized caller lengths must be rejected before building a slice"
+        );
 
         let mut duties = [0u8; 12];
         let base = [50u8, 60, 70, 100];
@@ -3267,6 +3290,54 @@ mod tests {
             },
             0
         );
+    }
+
+    #[test]
+    fn trend_decode_accepts_null_output_when_capacity_is_zero() {
+        let mut header = [0u8; 24];
+        let encoded = unsafe {
+            coc_trend_build_snapshot(
+                std::ptr::null(),
+                0,
+                60,
+                0,
+                header.as_mut_ptr(),
+                header.len() as i32,
+            )
+        };
+        assert_eq!(encoded, 24);
+        let mut records = -1;
+        let mut torn = -1;
+        let mut retention = -1;
+        let count = unsafe {
+            coc_trend_decode_stream(
+                header.as_ptr(),
+                header.len() as i32,
+                std::ptr::null_mut(),
+                0,
+                &mut records,
+                &mut torn,
+                &mut retention,
+            )
+        };
+        assert_eq!(count, 0);
+        assert_eq!(records, 0);
+        assert_eq!(torn, 0);
+        assert_eq!(retention, 60);
+
+        let mut legacy = [0u8; 12];
+        legacy[0..4].copy_from_slice(&trend_codec::FILE_MAGIC.to_le_bytes());
+        legacy[4..8].copy_from_slice(&trend_codec::FILE_VERSION_LEGACY.to_le_bytes());
+        legacy[8..12].copy_from_slice(&0i32.to_le_bytes());
+        let legacy_count = unsafe {
+            coc_trend_decode_legacy_v1(
+                legacy.as_ptr(),
+                legacy.len() as i32,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        assert_eq!(legacy_count, 0);
     }
 
     #[test]

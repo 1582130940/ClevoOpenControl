@@ -76,9 +76,9 @@ pub fn normalized(points: &[FanCurvePoint]) -> Vec<FanCurvePoint> {
         // Keep room for all remaining stages so ten strictly increasing values fit in 0-100 C.
         let max_allowed = MAX_TEMPERATURE_C - (count as i32 - 1 - i as i32);
         let min_allowed = if i == 0 { 0 } else { prev_temp + 1 };
-        p.temperature = p
-            .temperature
-            .clamp(min_allowed, min_allowed.max(max_allowed));
+        let upper = min_allowed.max(max_allowed).min(MAX_TEMPERATURE_C);
+        let lower = min_allowed.min(upper);
+        p.temperature = p.temperature.clamp(lower, upper);
         prev_temp = p.temperature;
         let mut duty = p.duty.clamp(MIN_DUTY_PERCENT, 100);
         if duty < prev_duty {
@@ -306,6 +306,16 @@ mod tests {
         }
         assert_eq!(out[3].duty, 100);
         assert_eq!(out[2].duty, 100);
+    }
+
+    #[test]
+    fn normalize_keeps_oversized_inputs_within_temperature_bounds() {
+        let input: Vec<FanCurvePoint> = (0..256)
+            .map(|_| FanCurvePoint { temperature: 1000, duty: 50 })
+            .collect();
+        let out = normalized(&input);
+        assert_eq!(out.len(), 256);
+        assert!(out.iter().all(|p| (0..=MAX_TEMPERATURE_C).contains(&p.temperature)));
     }
 
     #[test]

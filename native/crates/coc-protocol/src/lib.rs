@@ -144,7 +144,7 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
         39 => length == 4 && sub == 0 && payload[1] == 0 && payload[2] == 0 && value <= 5,
         // Fn key event delivery enable (Clevo 0x46): always zero.
         70 => length == 4 && value == 0 && sub == 0,
-        0x69 => length == 4 && (1..=0x0F).contains(&value),
+        0x69 => length == 4 && sub == 0 && (1..=0x0F).contains(&value),
         _ => false,
     }
 }
@@ -237,6 +237,16 @@ pub fn validate_package_input(sub_command: i32, input: Option<&[u8]>) -> bool {
         }
     }
     match sub_command {
+        // Package 1 is raw EC passthrough; allow only the read-only EC version
+        // query ([0|1, 1..=3, 0, 0, 0, 0, 222, 0..]) and turbo duty capability
+        // probe ([0|1, 11, 0, 0, 0, 0, 192, 0..]).
+        1 => matches!(
+            input,
+            Some(b) if b.len() == PACKET_SIZE as usize
+                && (b[0] == 0 || b[0] == 1)
+                && (((1..=3).contains(&b[1]) && b[6] == 222) || (b[1] == 11 && b[6] == 192))
+                && b.iter().enumerate().all(|(i, &v)| i == 0 || i == 1 || i == 6 || v == 0)
+        ),
         22 => matches!(input, Some(b) if b.len() >= 2 && (1..=4).contains(&b[1])),
         25 => matches!(
             input,
@@ -359,6 +369,9 @@ mod tests {
         assert!(validate_set_data(70, &[0, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[1, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[0, 0, 0, 1], 4));
+        assert!(validate_set_data(0x69, &[0x03, 0, 0, 0], 4));
+        assert!(validate_set_data(0x69, &[0x0F, 0, 0, 0], 4));
+        assert!(!validate_set_data(0x69, &[0x03, 0, 0, 1], 4));
     }
 
     #[test]
@@ -426,8 +439,24 @@ mod tests {
         req[1] = 2;
         req[6] = 222;
         assert!(is_ec_version_request(&req));
+        assert!(validate_package_input(1, Some(&req)));
         req[5] = 1;
         assert!(!is_ec_version_request(&req));
+        assert!(!validate_package_input(1, Some(&req)));
+
+        let mut turbo = [0u8; 256];
+        turbo[1] = 11;
+        turbo[6] = 192;
+        assert!(validate_package_input(1, Some(&turbo)));
+        turbo[0] = 1;
+        assert!(validate_package_input(1, Some(&turbo)));
+        // Arbitrary raw EC commands through package 1 must be rejected.
+        let mut raw_ec = [0u8; 256];
+        raw_ec[0] = 1;
+        raw_ec[1] = 2;
+        raw_ec[6] = 0xC1;
+        assert!(!validate_package_input(1, Some(&raw_ec)));
+        assert!(!validate_package_input(1, None));
     }
 
     #[test]
