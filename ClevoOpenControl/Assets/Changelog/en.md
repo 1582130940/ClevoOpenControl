@@ -1,3 +1,7 @@
+## 0.0.9.0
+- Moved hardware transports, settings, fan telemetry and scheduling, tray telemetry, system events and Fn hotkey listening into the resident Rust core service (`coc-core-service.exe`).
+- Kept the in-process fallback for safe mode and diagnostics while UI, tray, OSD and hotkey actions remain in the window process.
+
 ## 0.0.8.2
 - Fixed cooling capability gating, stale page state, duplicate event subscriptions and OSD cleanup issues.
 - Hardened Control Center uninstall/cleanup safety, fan-curve input bounds and portable build/test cleanup scripts.

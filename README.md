@@ -149,7 +149,7 @@ ClevoOpenControl\             Application entry and main window
 ClevoOpenControl.SetupHelper\ Localized driver setup and repair helper
 ClevoOpenControl.Probe\       Read-only capability and telemetry probe
 ClevoOpenControl.Tests\       Offline regression tests (not installed)
-native\                       Rust workspace (coc_native.dll)
+native\                       Rust workspace (coc_native.dll, coc-core-service.exe)
 drivers\                      PawnIO, AcpiBridge packages and DCHU library
 installer\                    FluentSetup project
 scripts\                      Environment, build, test and cleanup scripts

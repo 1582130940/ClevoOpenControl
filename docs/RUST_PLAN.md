@@ -1,7 +1,10 @@
 # Native Rust Architecture
 
-Portable domain logic lives in `native/` and compiles into `coc_native.dll` (loaded by
-`ClevoOpenControl.Core`) using the portable Rust toolchain under `.tools\`.
+Portable domain logic and hardware-facing runtime services live in `native/` and compile into two
+artifacts using the portable Rust toolchain under `.tools\`:
+
+- `coc_native.dll` — C ABI library loaded by `ClevoOpenControl.Core`.
+- `coc-core-service.exe` — resident per-session core service launched by `ClevoOpenControl.exe`.
 
 ## Workspace
 
@@ -12,12 +15,15 @@ Portable domain logic lives in `native/` and compiles into `coc_native.dll` (loa
 | `native/crates/coc-safety` | Fan temperature filtering, hysteresis, thermal guard, deadband and slew limiting |
 | `native/crates/coc-win32` | Win32 helpers via `windows-sys` 0.101.0: priority, EcoQoS, memory priority, working-set trim, idle time and AC power status |
 | `native/crates/coc-abi` | C ABI cdylib (`coc_native.dll`) with caller-owned buffers and `coc_abi_version` |
+| `native/crates/coc-core-service` | Resident service (`coc-core-service.exe`): authenticated per-session named pipe, settings store, runtime policy, serialized DCHU/PawnIO transports, fan telemetry and scheduler, tray telemetry, system events and Fn hotkey listener |
 | `scripts/build-native.ps1` | Builds the workspace with the portable toolchain; invoked automatically by the Core MSBuild target |
 
 ## Architecture Boundaries
 
-- **Native vs. Managed**: Pure rules, protocol validation, fan safety math and Win32 process helpers
-  live in `native/`; WinUI views, styling, localization and orchestration stay in C#.
+- **Core vs. UI**: `coc-core-service` owns settings persistence, hardware transports, fan scheduling,
+  background tray telemetry, system events and Fn hotkey listening. The WinUI process owns windows,
+  tray UI, OSD, lock-key hooks and Fn hotkey actions; safe mode and offline diagnostics use the
+  in-process managed fallback.
 - **Safety & ABI**: Capability and range checks are enforced at the write boundary. ABI entry points
   validate pointer alignment, lengths and caller-owned output buffers; `NativeRuntime` verifies
   `coc_abi_version` once before calling into native rules.

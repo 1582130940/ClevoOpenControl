@@ -45,4 +45,7 @@ if ($LASTEXITCODE -ne 0) { throw "Native Rust build failed" }
 
 $dll = Join-Path $root "native\target\$profile\coc_native.dll"
 if (-not (Test-Path $dll)) { throw "Native library output not found: $dll" }
+$coreService = Join-Path $root "native\target\$profile\coc-core-service.exe"
+if (-not (Test-Path $coreService)) { throw "Core service output not found: $coreService" }
 Write-Host "Native core: $dll"
+Write-Host "Core service: $coreService"

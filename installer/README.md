@@ -34,7 +34,7 @@ For unattended installation from an elevated prompt, pass `/quiet` or `/silent` 
 
 ## Installer Actions
 
-- Installs the self-contained app and Setup Helper into `%ProgramFiles%\Clevo Open Control`
+- Installs the self-contained app, core service and Setup Helper into `%ProgramFiles%\Clevo Open Control`
   (downgrades allowed; updates remove obsolete files from previous releases).
 - Runs `ClevoOpenControl.SetupHelper.exe --check-acpi` before driver changes: requires `ACPI\CLV0001`,
   `ACPI\CLV0002`, legacy `CLEVO_GET` WMI, or Clevo PCI subsystem `0x1558` (otherwise rolls back).

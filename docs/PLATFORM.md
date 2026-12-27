@@ -4,6 +4,17 @@ Clevo Open Control (COC) uses native Windows APIs wherever possible and falls ba
 interfaces only where Windows exposes no equivalent. Features are gated by probed hardware
 capabilities; unavailable controls stay hidden, disabled or read-only.
 
+## Process Model
+
+COC runs `coc-core-service.exe` as the resident Rust core service owning the authenticated
+per-session named pipe (protocol v3), settings, runtime policy, serialized DCHU/PawnIO transports,
+fan telemetry and scheduler, background tray telemetry, system events and Fn hotkey listener.
+`ClevoOpenControl.exe` hosts the WinUI window, tray, OSD and hotkey actions, with an in-process
+fallback for safe mode and offline diagnostics. Explicit exit shuts
+down the core service unless fan control handoff is active; if the UI disconnects unexpectedly,
+the core service exits after a five-minute idle timeout and releases firmware fan control on
+suspend, session end or shutdown.
+
 ## Bundled Payloads
 
 | Payload | License | Purpose |
@@ -14,7 +25,7 @@ capabilities; unavailable controls stay hidden, disabled or read-only.
 | PawnIO 2.2.0 + signed modules | LGPL-2.1-or-later | Intel MSR/PCH/SMBus telemetry, read-only AMD Zen CPU telemetry and legacy Clevo EC access |
 | LibreHardwareMonitorLib 0.9.6 | MPL-2.0 | Background fallback sensors for missing CPU/GPU/memory/motherboard/storage fields |
 | .NET 11 Runtime & Windows App SDK 2.7.2 | MIT | Self-contained runtime and WinUI 3 framework |
-| `windows-sys` 0.101.0 | MIT / Apache-2.0 | Win32 bindings compiled into `coc_native.dll` |
+| `windows-sys` 0.101.0 | MIT / Apache-2.0 | Win32 bindings compiled into `coc_native.dll` and `coc-core-service.exe` |
 | Source Han Sans 2.005R (`CN-VF` / `TW-VF`) | SIL OFL 1.1, unmodified | UI variable typefaces (`ClevoOpenControl.UI/Assets/Fonts`, license retained alongside) |
 
 Vendor OEM binaries are not covered by this project's GPL-3.0-or-later license. GPU driver libraries

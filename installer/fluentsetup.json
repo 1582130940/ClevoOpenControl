@@ -54,7 +54,8 @@
     "restartManager": "off",
     "closeProcesses": [
       "ClevoOpenControl.exe",
-      "ClevoOpenControl.SetupHelper.exe"
+      "ClevoOpenControl.SetupHelper.exe",
+      "coc-core-service.exe"
     ],
     "closeCommand": {
       "run": "ClevoOpenControl.exe",

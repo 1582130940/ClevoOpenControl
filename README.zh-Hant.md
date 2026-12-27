@@ -113,7 +113,7 @@ ClevoOpenControl\             應用程式入口與主視窗
 ClevoOpenControl.SetupHelper\ 在地化安裝與驅動程式修復助手
 ClevoOpenControl.Probe\       唯讀能力與遙測探測工具
 ClevoOpenControl.Tests\       離線回歸測試（不隨應用程式安裝）
-native\                       Rust 工作區（coc_native.dll）
+native\                       Rust 工作區（coc_native.dll、coc-core-service.exe）
 drivers\                      PawnIO、AcpiBridge 套件與 DCHU 函式庫
 installer\                    FluentSetup 專案
 scripts\                      環境、建置、測試與清理腳本
