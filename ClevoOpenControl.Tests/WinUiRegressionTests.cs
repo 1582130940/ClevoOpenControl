@@ -31,6 +31,7 @@ internal static class WinUiRegressionTests
         ToggleSwitchHasThumbPart();
         CompactControlsOverrideWinUiDefaults();
         RoundedInputOutlinesUseSingleStroke();
+        CoreServiceContracts();
         SwatchTemplatePreservesBackground();
         CardHeaderSpacingIsConsistent();
         DashboardMeasuresResponsiveLayout();
@@ -228,6 +229,133 @@ internal static class WinUiRegressionTests
               !combo.Contains("x:Name=\"BackgroundBorder\"", StringComparison.Ordinal) &&
               !combo.Contains("Storyboard.TargetName=\"Background\"", StringComparison.Ordinal),
             "The ComboBox popup must keep WinUI's direct Popup > Border PopupBorder > ScrollViewer chain (any wrapper collapses TemplateSettings.DropDownContentMinWidth and the popup size). The closed ComboBox chrome stays a single-stroke OutlineBorder.");
+    }
+
+    private static void CoreServiceContracts()
+    {
+        string ipc = Read("ClevoOpenControl.Core", "Services", "CoreServiceClient.cs");
+        string app = Read("ClevoOpenControl", "App.xaml.cs");
+        string settings = Read("ClevoOpenControl.Core", "Services", "SettingsService.cs");
+        string runtime = Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs");
+        string dchu = Read("ClevoOpenControl.Core", "Services", "Hardware", "DchuProtocol.Native.cs");
+        string pawn = Read("ClevoOpenControl.Core", "Services", "Hardware", "PawnIoDevice.cs");
+        string coreProject = Read("ClevoOpenControl.Core", "ClevoOpenControl.Core.csproj");
+        string installer = Read("installer", "fluentsetup.json");
+        string service = Read("native", "crates", "coc-core-service", "src", "main.rs");
+        string servicePawn = Read("native", "crates", "coc-core-service", "src", "pawnio.rs");
+        string systemEvents = Read("ClevoOpenControl.Core", "Services", "SystemEventService.cs");
+        Check(ipc.Contains("NamedPipeClientStream", StringComparison.Ordinal) &&
+              ipc.Contains("ProcessIdToSessionId", StringComparison.Ordinal) &&
+              ipc.Contains("\"coc-core-service.exe\"", StringComparison.Ordinal) &&
+              ipc.Contains("LoadOrCreateToken", StringComparison.Ordinal) &&
+              ipc.Contains("RandomNumberGenerator.GetBytes(32)", StringComparison.Ordinal) &&
+              ipc.Contains("--token-file", StringComparison.Ordinal) &&
+              ipc.Contains("--client-path", StringComparison.Ordinal) &&
+              ipc.Contains("CheckHealth()", StringComparison.Ordinal) &&
+              ipc.Contains("WatchdogIntervalMs", StringComparison.Ordinal) &&
+              ipc.Contains("TryLoadSettings", StringComparison.Ordinal) &&
+              ipc.Contains("TrySaveSettings", StringComparison.Ordinal) &&
+              ipc.Contains("TryEvaluateRuntime", StringComparison.Ordinal) &&
+              ipc.Contains("DchuGetBuffer", StringComparison.Ordinal) &&
+              ipc.Contains("TryPawnIoLoad", StringComparison.Ordinal) &&
+              ipc.Contains("FnHotkeyReceived", StringComparison.Ordinal) &&
+              ipc.Contains("StartHotkeySubscription", StringComparison.Ordinal) &&
+              ipc.Contains("hotkeys.status", StringComparison.Ordinal) &&
+              ipc.Contains("TryGetFanSample", StringComparison.Ordinal) &&
+              ipc.Contains("\"fan.sample\"", StringComparison.Ordinal) &&
+              ipc.Contains("TryGetCpuTemperature", StringComparison.Ordinal) &&
+              ipc.Contains("\"cpu.temp\"", StringComparison.Ordinal) &&
+              ipc.Contains("ProtocolVersion = 3", StringComparison.Ordinal) &&
+              ipc.Contains("TryStartFanSchedule", StringComparison.Ordinal) &&
+              ipc.Contains("TryGetTrayStatus", StringComparison.Ordinal) &&
+              ipc.Contains("int PowerMode, bool Software, int ManualMask", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("AdoptCoreSchedule", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "FanController.cs").Contains("SyncRemoteHardwareState", StringComparison.Ordinal) &&
+              ipc.Contains("EnsureEventStream", StringComparison.Ordinal) &&
+              ipc.Contains("SystemEventReceived", StringComparison.Ordinal) &&
+              ipc.Contains("events.subscribe", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("CoreServiceClient.TryGetFanSample(fresh, out var core)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("CoreServiceClient.TryGetCpuTemperature((int)CpuIdentity.Vendor, CpuIdentity.Name", StringComparison.Ordinal) &&
+              systemEvents.Contains("CoreServiceClient.SystemEventReceived", StringComparison.Ordinal) &&
+              systemEvents.Contains("CoreServiceClient.EnsureEventStream", StringComparison.Ordinal) &&
+              systemEvents.Contains("local && CoreServiceClient.IsActive", StringComparison.Ordinal),
+            "The UI must connect to coc-core-service.exe over a per-session named pipe with a scoped token, reconnect watchdog and runtime transports, and consume core CPU temperature and system events.");
+        Check(service.Contains("ConvertStringSecurityDescriptorToSecurityDescriptorW", StringComparison.Ordinal) &&
+              service.Contains("PIPE_SDDL", StringComparison.Ordinal) &&
+              service.Contains("PIPE_REJECT_REMOTE_CLIENTS", StringComparison.Ordinal) &&
+              service.Contains("GetNamedPipeClientProcessId", StringComparison.Ordinal) &&
+              service.Contains("QueryFullProcessImageNameW", StringComparison.Ordinal) &&
+              service.Contains("GetNamedPipeClientSessionId", StringComparison.Ordinal) &&
+              service.Contains("token_matches", StringComparison.Ordinal) &&
+              service.Contains("CreateMutexW", StringComparison.Ordinal) &&
+              service.Contains("HANDSHAKE_TIMEOUT_MS", StringComparison.Ordinal) &&
+              service.Contains("PeekNamedPipe", StringComparison.Ordinal) &&
+              service.Contains("MAX_ENCODED_DCHU_BYTES", StringComparison.Ordinal) &&
+              service.Contains("events.subscribe", StringComparison.Ordinal) &&
+              service.Contains("EventStream", StringComparison.Ordinal) &&
+              service.Contains("\"fan.sample\"", StringComparison.Ordinal) &&
+              service.Contains("\"cpu.temp\"", StringComparison.Ordinal) &&
+              service.Contains("system_events::start", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "protocol.rs").Contains("PROTOCOL_VERSION: u32 = 3", StringComparison.Ordinal) &&
+              service.Contains("\"fan.schedule.start\"", StringComparison.Ordinal) &&
+              service.Contains("\"fan.schedule.stop\"", StringComparison.Ordinal) &&
+              service.Contains("\"fan.schedule.status\"", StringComparison.Ordinal) &&
+              service.Contains("\"tray.status\"", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "fan_scheduler.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "tray_status.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "gpu_power.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "nvml.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "fan_scheduler.rs").Contains("pub struct FanScheduler", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "fan_scheduler.rs").Contains("manual_duty_packet", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "fan_scheduler.rs").Contains("restore_fan_auto", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "tray_status.rs").Contains("pub fn sample(", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "fan.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "fan.rs").Contains("decode_fan_status", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "events.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "events.rs").Contains("pub struct EventHub", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "cpu_temp.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "cpu_temp.rs").Contains("pub struct CpuTempSampler", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "cpu_temp.rs").Contains("intel_temperature", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "cpu_temp.rs").Contains("amd_temperature", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "system_events.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "system_events.rs").Contains("WM_POWERBROADCAST", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "system_events.rs").Contains("state.events.publish", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "hotkey.rs").Contains("publish_hotkey", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "dchu.rs").Contains("call_gate", StringComparison.Ordinal) &&
+              servicePawn.Contains("MODULES: [(&str, &[&str]); 6]", StringComparison.Ordinal) &&
+              servicePawn.Contains("resolve_module", StringComparison.Ordinal) &&
+              servicePawn.Contains("function not allowed for module", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "hotkey.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "hotkey.rs").Contains("CM_Get_Device_Interface_ListW", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "hotkey.rs").Contains("OpenEventLogW", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "hotkey.rs").Contains("enable_key_events", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "FnHotkeyService.cs").Contains("CoreServiceClient.FnHotkeyReceived", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "FnHotkeyService.cs").Contains("CoreServiceClient.StartHotkeySubscription", StringComparison.Ordinal),
+            "The core service must restrict pipe access and client identity, authenticate with a constant-time token, bound requests, host Fn hotkeys, CPU temperature and system events, and allow only bundled PawnIO modules/functions.");
+        Check(app.Contains("CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir)", StringComparison.Ordinal) &&
+              CountIn(app, "CoreServiceClient.Shutdown()") >= 2 &&
+              settings.Contains("CoreServiceClient.TryLoadSettings", StringComparison.Ordinal) &&
+              settings.Contains("CoreServiceClient.TrySaveSettings", StringComparison.Ordinal) &&
+              runtime.Contains("CoreServiceClient.TryEvaluateRuntime", StringComparison.Ordinal) &&
+              dchu.Contains("CoreServiceClient.IsActive", StringComparison.Ordinal) &&
+              dchu.Contains("RemoteSetDataEx", StringComparison.Ordinal) &&
+              pawn.Contains("CoreServiceClient.TryPawnIoLoad", StringComparison.Ordinal) &&
+              pawn.Contains("CoreServiceClient.TryPawnIoExecute", StringComparison.Ordinal) &&
+              pawn.Contains("CoreServiceClient.EverActive", StringComparison.Ordinal),
+            "The app must start/stop the core service and route settings, runtime and DCHU/PawnIO transport through it with a local fallback.");
+        Check(coreProject.Contains("coc-core-service.exe", StringComparison.Ordinal) &&
+              installer.Contains("\"coc-core-service.exe\"", StringComparison.Ordinal) &&
+              FileExists("native", "crates", "coc-core-service", "src", "main.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "dchu.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "pawnio.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "cpu_temp.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "system_events.rs") &&
+              FileExists("native", "crates", "coc-core-service", "src", "events.rs") &&
+              FileExists("native", "crates", "coc-core", "src", "runtime_policy.rs") &&
+              Read("native", "crates", "coc-core-service", "src", "main.rs").Contains("PIPE_REJECT_REMOTE_CLIENTS", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "dchu.rs").Contains("LoadLibraryW", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "pawnio.rs").Contains("IOCTL_LOAD_BINARY", StringComparison.Ordinal),
+            "The Rust COC Core Service must own DCHU/fan telemetry and PawnIO transport, ship with the payload and be closed by the installer.");
     }
 
     private static void SwatchTemplatePreservesBackground()
@@ -1287,7 +1415,8 @@ internal static class WinUiRegressionTests
               !efficiencyApp.Contains("_efficiencyTimer") &&
               helper.Contains("public static bool IsAppForeground()", StringComparison.Ordinal) &&
               helper.Contains("GetForegroundWindow", StringComparison.Ordinal) &&
-              runtimeController.Contains("RuntimePolicy.Evaluate(new RuntimePolicyInput(", StringComparison.Ordinal) &&
+              runtimeController.Contains("CoreServiceClient.TryEvaluateRuntime(input, out var remotePlan)", StringComparison.Ordinal) &&
+              runtimeController.Contains("RuntimePolicy.Evaluate(input)", StringComparison.Ordinal) &&
               runtimeController.Contains("EfficiencyEnabled: settings.EfficiencyMode", StringComparison.Ordinal) &&
               runtimeController.Contains("ProcessPowerService.SetBackgroundMode(plan.BackgroundThrottle);", StringComparison.Ordinal) &&
               runtimeController.Contains("new UiPeriodicTimer(TimeSpan.FromMilliseconds(TelemetryCadence.EfficiencyTickMs), Tick)", StringComparison.Ordinal) &&

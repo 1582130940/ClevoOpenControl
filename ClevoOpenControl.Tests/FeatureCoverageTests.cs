@@ -38,7 +38,7 @@ internal static class FeatureCoverageTests
     private static void UpdateRulesAndSchedule()
     {
         if (UpdateService.CompareVersions("0.0.8.0", "0.0.8.0") != 0 ||
-            UpdateService.CompareVersions("0.0.8.1", "0.0.8.0") <= 0 ||
+            UpdateService.CompareVersions("0.0.9.3", "0.0.8.0") <= 0 ||
             UpdateService.CompareVersions("0.0.7.9", "0.0.8.0") >= 0 ||
             UpdateService.CompareVersions("1.2.3-beta", "1.2.3") != 0 ||
             UpdateService.CompareVersions("", "0.0.0.1") >= 0 ||
@@ -274,12 +274,12 @@ internal static class FeatureCoverageTests
 
         string builtIn = ChangelogService.LoadBuiltIn("zh-Hans");
         string defaultChangelog = ChangelogService.LoadBuiltIn("xx-YY");
+        string currentHeading = "## " + AppEnvironment.VersionOnly;
         if (string.IsNullOrWhiteSpace(builtIn) || builtIn == defaultChangelog ||
-            !builtIn.Contains("## 0.0.8.1", StringComparison.Ordinal) ||
-            !defaultChangelog.Contains("## 0.0.8.1", StringComparison.Ordinal))
+            !builtIn.Contains(currentHeading, StringComparison.Ordinal) ||
+            !defaultChangelog.Contains(currentHeading, StringComparison.Ordinal))
             throw new Exception("Built-in changelog loading or language fallback failed");
         string currentRelease = ChangelogService.LoadCurrentRelease("zh-Hans");
-        string currentHeading = "## " + AppEnvironment.VersionOnly;
         if (string.IsNullOrWhiteSpace(currentRelease) ||
             !currentRelease.StartsWith(currentHeading, StringComparison.Ordinal) ||
             currentRelease.IndexOf("\n## ", StringComparison.Ordinal) >= 0 ||
