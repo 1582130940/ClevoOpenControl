@@ -32,3 +32,5 @@ pub mod legacy_fan;
 pub mod trend_codec;
 
 pub mod update_rules;
+
+pub mod runtime_policy;

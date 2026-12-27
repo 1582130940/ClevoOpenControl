@@ -6,6 +6,7 @@ members = [
     "crates/coc-safety",
     "crates/coc-win32",
     "crates/coc-abi",
+    "crates/coc-core-service",
 ]
 
 [profile.release]

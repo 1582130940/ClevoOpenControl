@@ -17,6 +17,17 @@ name = "coc-core"
 version = "0.0.3"
 
 [[package]]
+name = "coc-core-service"
+version = "0.0.3"
+dependencies = [
+ "coc-core",
+ "coc-protocol",
+ "coc-safety",
+ "coc-win32",
+ "windows-sys",
+]
+
+[[package]]
 name = "coc-protocol"
 version = "0.0.3"
 
