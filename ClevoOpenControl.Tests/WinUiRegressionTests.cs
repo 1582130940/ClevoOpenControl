@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -45,6 +46,8 @@ internal static class WinUiRegressionTests
         TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
         IconAssetsUseFluentOutlines();
+        IconSvgSupport();
+        BundledFontContracts();
         IconsAndTimersShareOnePipeline();
         SharedRangesAndLayoutAreCentralized();
     }
@@ -918,7 +921,8 @@ internal static class WinUiRegressionTests
               windowHelper.Contains("TitleBarTheme.Dark", StringComparison.Ordinal) &&
               windowHelper.Contains("appWindow.SetIcon(iconPath)", StringComparison.Ordinal),
             "Windows must use the WinUI TitleBar control with system caption buttons, Tall height, theme sync and an explicit app icon.");
-        Check(CountIn(mainTitleXaml, "LineHeight=\"20\" LineStackingStrategy=\"BlockLineHeight\"") == 3 &&
+        Check(CountIn(mainTitleXaml, "controls:OpticalText.Center=\"True\"") == 4 &&
+              !mainTitleXaml.Contains("BlockLineHeight", StringComparison.Ordinal) &&
               mainTitleXaml.Contains("VerticalAlignment=\"Center\" Margin=\"14,0,0,0\" Spacing=\"6\"", StringComparison.Ordinal) &&
               !mainTitleXaml.Contains("Margin=\"8,0,0,0\"") &&
               !mainTitleXaml.Contains("Margin=\"10,0,0,0\"", StringComparison.Ordinal) &&
@@ -1247,7 +1251,7 @@ internal static class WinUiRegressionTests
               markdownCode.Contains("target.FontFamily = ResolveFont();", StringComparison.Ordinal) &&
               markdownCode.Contains("target.FontSize = 13;", StringComparison.Ordinal) &&
               shared.Contains("x:Key=\"DialogButtonStyle\"", StringComparison.Ordinal) &&
-              shared.Contains("FontFamily=\"{StaticResource AppFontFamily}\"", StringComparison.Ordinal) &&
+              shared.Contains("Value=\"{StaticResource AppFontFamily}\"", StringComparison.Ordinal) &&
               !shared.Contains("ScaleTransform", StringComparison.Ordinal),
             "WinUI text surfaces must use integer sizes, the app font stack and no unnecessary scale transform.");
 
@@ -1360,6 +1364,33 @@ internal static class WinUiRegressionTests
             "Installer must clean the temporary logon marker and remove installation markers on uninstall.");
     }
 
+    private static void IconSvgSupport()
+    {
+        string vector = Read("ClevoOpenControl.UI", "Controls", "VectorIcon.cs");
+        string vectorData = Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs");
+        string appProject = Read("ClevoOpenControl", "ClevoOpenControl.csproj");
+        string setupProject = Read("ClevoOpenControl.SetupHelper", "ClevoOpenControl.SetupHelper.csproj");
+        Check(vector.Contains("using Microsoft.UI.Xaml.Media.Imaging;", StringComparison.Ordinal) &&
+              vector.Contains("SvgSourceProperty", StringComparison.Ordinal) &&
+              vector.Contains("new SvgImageSource()", StringComparison.Ordinal) &&
+              vector.Contains("svg.OpenFailed += OnSvgOpenFailed;", StringComparison.Ordinal) &&
+              vector.Contains("svg.UriSource = uri;", StringComparison.Ordinal) &&
+              vector.Contains("_svgImage.Source = svg;", StringComparison.Ordinal) &&
+              vector.Contains("_svgImage.Source = null;", StringComparison.Ordinal) &&
+              vector.Contains("ResolveSvgUri", StringComparison.Ordinal) &&
+              vector.Contains("Visibility.Collapsed", StringComparison.Ordinal) &&
+              vector.Contains("glyph.IsSvg", StringComparison.Ordinal) &&
+              vectorData.Contains("string? SvgSource = null", StringComparison.Ordinal) &&
+              vectorData.Contains("internal static IconGlyph Svg(string source)", StringComparison.Ordinal) &&
+              vectorData.Contains("internal bool IsSvg", StringComparison.Ordinal),
+            "Colored SVG icons must use Microsoft's SvgImageSource path with OpenFailed handling, foreground isolation and a path-glyph fallback.");
+        Check(appProject.Contains("..\\ClevoOpenControl.UI\\Assets\\Icons\\*.svg", StringComparison.Ordinal) &&
+              appProject.Contains("Link=\"Assets\\Icons\\%(Filename)%(Extension)\"", StringComparison.Ordinal) &&
+              setupProject.Contains("..\\ClevoOpenControl.UI\\Assets\\Icons\\*.svg", StringComparison.Ordinal) &&
+              setupProject.Contains("Link=\"Assets\\Icons\\%(Filename)%(Extension)\"", StringComparison.Ordinal),
+            "SVG icon assets must ship with both the main app and Setup Helper payloads.");
+    }
+
     private static void IconAssetsUseFluentOutlines()
     {
         string vector = Read("ClevoOpenControl.UI", "Controls", "VectorIcon.cs");
@@ -1379,7 +1410,7 @@ internal static class WinUiRegressionTests
         Check(parser.Contains("FillRule.Nonzero", StringComparison.Ordinal) &&
               parser.Contains("PathGeometry", StringComparison.Ordinal) &&
               parser.Contains("GeometryGroup", StringComparison.Ordinal) &&
-              vector.Contains("IconPathParser.Parse(glyph.Data, nonzero: glyph.Filled)", StringComparison.Ordinal) &&
+              vector.Contains("IconPathParser.Parse(glyphInfo.Data, nonzero: glyphInfo.Filled)", StringComparison.Ordinal) &&
               vector.Contains("Viewbox", StringComparison.Ordinal) &&
               vector.Contains("_path.Width = _canvas.Width = size;", StringComparison.Ordinal) &&
               !FileExists("ClevoOpenControl.UI", "Controls", "FluentIcon.cs") &&
@@ -1391,7 +1422,7 @@ internal static class WinUiRegressionTests
             Check(vectorData.Contains($"VectorIconKind.{kind} => IconGlyph.Stroke(", StringComparison.Ordinal),
                 $"VectorIcon.{kind} must keep its stroke glyph because Fluent has no matching shape.");
         Check(vector.Contains("_path.StrokeThickness = 1.5;", StringComparison.Ordinal) &&
-              vector.Contains("double strokePad = glyph.Filled ? 0 : 0.75;", StringComparison.Ordinal) &&
+              vector.Contains("Filled ? 0 : 0.75;", StringComparison.Ordinal) &&
               vectorData.Contains("VectorIconKind.Gpu => IconGlyph.Stroke(\"M 3 16.5 H 19.2", StringComparison.Ordinal) &&
               vectorData.Contains("VectorIconKind.Fan => IconGlyph.Stroke(\"M 10.944 15.941 A 5.474", StringComparison.Ordinal) &&
               vectorData.Contains("VectorIconKind.Wind => IconGlyph.Stroke(\"M 12.72 18.84 A 1.8", StringComparison.Ordinal),
@@ -1462,27 +1493,30 @@ internal static class WinUiRegressionTests
             "All app icons must render through VectorIcon; title bar, tray, setup helper and OSD must not depend on icon fonts.");
         string cardTitleStyle = Block(shared, "<Style x:Key=\"CardTitleIconStyle\"");
         string buttonIconStyle = Block(shared, "<Style x:Key=\"ButtonIconStyle\"");
-        Check(cardTitleStyle.Contains("Value=\"0,1,8,0\"", StringComparison.Ordinal) &&
-              buttonIconStyle.Contains("Value=\"0,1.5,6,0\"", StringComparison.Ordinal) &&
-              layout.Contains("TitleTopMargin = 1;", StringComparison.Ordinal) &&
-              layout.Contains("InlineTopMargin = 1.5;", StringComparison.Ordinal) &&
+        Check(cardTitleStyle.Contains("Value=\"0,0,8,0\"", StringComparison.Ordinal) &&
+              buttonIconStyle.Contains("Value=\"0,0,6,0\"", StringComparison.Ordinal) &&
+              layout.Contains("TitleTopMargin = 0;", StringComparison.Ordinal) &&
+              layout.Contains("InlineTopMargin = 0;", StringComparison.Ordinal) &&
               cardHeader.Contains("Margin = IconLayout.TitleIconMargin", StringComparison.Ordinal) &&
-              cardHeader.Contains("RenderTransform = new TranslateTransform { Y = -1 }", StringComparison.Ordinal) &&
-              settingsXaml.Contains("VerticalAlignment=\"Top\" Margin=\"0,1.5,8,0\"", StringComparison.Ordinal) &&
+              cardHeader.Contains("OpticalText.SetCenter(_title, true)", StringComparison.Ordinal) &&
+              !cardHeader.Contains("TranslateTransform", StringComparison.Ordinal) &&
+              !settingsXaml.Contains("Margin=\"0,1.5,8,0\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs")
+                  .Contains("ComponentsStatusGlyph.Margin = IconLayout.TopAlignedIconMargin;", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml.cs")
                   .Contains("Margin = IconLayout.InlineIconMargin()", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml.cs")
                   .Contains("Margin = IconLayout.InlineIconMargin()", StringComparison.Ordinal),
-            "Icon + text rows must share the optical offsets that centre icon ink on text ink instead of the line box.");
+            "Icon + text rows must keep icons on the centred line box and lift Source Han Sans text to the same optical centre line.");
         OpticalAlignmentContracts();
         Check(!Read("ClevoOpenControl.Views", "Pages", "AboutPage.xaml").Contains("Margin=\"0,0,6,0\"", StringComparison.Ordinal),
             "Button icons must inherit their inline margin from ButtonIconStyle instead of repeating it on every call site.");
     }
 
     /// <summary>
-    /// Locks the calibrated optical alignment: YaHei CJK ink sits slightly below the line-box
-    /// centre, so headings are lifted with a paint-only transform, icons use small top margins
-    /// and card headers share equal row heights so titles align across side-by-side cards.
+    /// Verifies optical text centring is derived from the bundled font's vertical metrics
+    /// through one attached helper instead of fixed per-control offsets or asymmetric
+    /// padding, while card headers still share equal row heights across columns.
     /// </summary>
     private static void OpticalAlignmentContracts()
     {
@@ -1494,23 +1528,77 @@ internal static class WinUiRegressionTests
         string legendDot = Block(shared, "<Style x:Key=\"LegendDotStyle\"");
         string legendLine = Block(shared, "<Style x:Key=\"LegendLineStyle\"");
         string appButton = Block(shared, "<Style x:Key=\"AppButtonStyle\"");
-        Check(section.Contains("<TranslateTransform Y=\"-1\" />", StringComparison.Ordinal) &&
-              subsection.Contains("<TranslateTransform Y=\"-0.5\" />", StringComparison.Ordinal) &&
-              cardTitle.Contains("Value=\"0,1,8,0\"", StringComparison.Ordinal) &&
-              buttonIcon.Contains("Value=\"0,1.5,6,0\"", StringComparison.Ordinal) &&
+        string dialogButton = Block(shared, "<Style x:Key=\"DialogButtonStyle\"");
+        string optical = Read("ClevoOpenControl.UI", "Controls", "OpticalText.cs");
+        string uiFont = Read("ClevoOpenControl.UI", "Controls", "UiFontService.cs");
+        string metrics = Read("ClevoOpenControl.Core", "Services", "FontOpticalMetrics.cs");
+        Check(section.Contains("<Setter Property=\"controls:OpticalText.Center\" Value=\"True\" />", StringComparison.Ordinal) &&
+              subsection.Contains("<Setter Property=\"controls:OpticalText.Center\" Value=\"True\" />", StringComparison.Ordinal) &&
+              !section.Contains("TranslateTransform", StringComparison.Ordinal) &&
+              !subsection.Contains("TranslateTransform", StringComparison.Ordinal) &&
+              cardTitle.Contains("Value=\"0,0,8,0\"", StringComparison.Ordinal) &&
+              buttonIcon.Contains("Value=\"0,0,6,0\"", StringComparison.Ordinal) &&
               legendDot.Contains("Value=\"0,0,8,0\"", StringComparison.Ordinal) &&
               legendLine.Contains("Value=\"0,0,6,0\"", StringComparison.Ordinal) &&
-              appButton.Contains("Margin=\"0,0,0,2\"", StringComparison.Ordinal) &&
+              !dialogButton.Contains("Padding", StringComparison.Ordinal) &&
+              appButton.Contains("controls:OpticalText.Center=\"True\"", StringComparison.Ordinal) &&
+              !appButton.Contains("Margin=\"0,0,0,2.25\"", StringComparison.Ordinal) &&
               !appButton.Contains("<ContentPresenter.RenderTransform>", StringComparison.Ordinal) &&
               !shared.Contains("0,2.5,8,0", StringComparison.Ordinal) &&
               !shared.Contains("0,2,6,0", StringComparison.Ordinal),
-            "Shared heading and icon styles and the button content lift must keep the calibrated optical offsets; the button lift uses layout margin so it also centers at high DPI.");
+            "Shared heading, dialog and button styles must use the font-metric optical helper instead of fixed per-control offsets or asymmetric padding.");
+
+        Check(optical.Contains("public static class OpticalText", StringComparison.Ordinal) &&
+              optical.Contains("GetCenter", StringComparison.Ordinal) &&
+              optical.Contains("UiFontService.OpticalOffsetDip(fontSize)", StringComparison.Ordinal) &&
+              optical.Contains("RegisterPropertyChangedCallback(TextBlock.FontSizeProperty", StringComparison.Ordinal) &&
+              optical.Contains("ConditionalWeakTable<FrameworkElement, TranslateTransform>", StringComparison.Ordinal) &&
+              optical.Contains("element.RenderTransform = translate;", StringComparison.Ordinal) &&
+              !optical.Contains("element.RenderTransform is null") &&
+              uiFont.Contains("FontOpticalMetrics.OffsetEm(m) * fontSize", StringComparison.Ordinal) &&
+              uiFont.Contains("FontOpticalMetrics.InkCenterAboveBaselineEm(m)", StringComparison.Ordinal) &&
+              uiFont.Contains("FontOpticalMetrics.ReadFile(", StringComparison.Ordinal) &&
+              uiFont.Contains("OpticalText.Refresh(root);", StringComparison.Ordinal) &&
+              metrics.Contains("public static double InkCenterAboveBaselineEm(FontVerticalMetrics metrics)", StringComparison.Ordinal) &&
+              metrics.Contains("CapHeight / 2.0 + metrics.XHeight / 2.0 + emCenter", StringComparison.Ordinal) &&
+              metrics.Contains("tables.TryGetValue(\"head\"", StringComparison.Ordinal) &&
+              metrics.Contains("tables.TryGetValue(\"hhea\"", StringComparison.Ordinal) &&
+              metrics.Contains("tables.TryGetValue(\"OS/2\"", StringComparison.Ordinal) &&
+              metrics.Contains("stream.Position = os2.Offset + 86;", StringComparison.Ordinal),
+            "Optical text centring must be derived from the bundled font's head/hhea/OS/2 metrics (cap height, x-height, em box) and must track its own TranslateTransform, since WinUI returns an identity MatrixTransform before one is assigned.");
+
+        var cn = ClevoOpenControl.Services.FontOpticalMetrics.ReadFile(
+            Path.Combine(Root, "ClevoOpenControl.UI", "Assets", "Fonts", "SourceHanSansCN-VF.ttf"));
+        var tw = ClevoOpenControl.Services.FontOpticalMetrics.ReadFile(
+            Path.Combine(Root, "ClevoOpenControl.UI", "Assets", "Fonts", "SourceHanSansTW-VF.ttf"));
+        Check(cn == new ClevoOpenControl.Services.FontVerticalMetrics(1160, -288, 880, -120, 733, 543, 1000) &&
+              tw == new ClevoOpenControl.Services.FontVerticalMetrics(1160, -288, 880, -120, 733, 543, 1000) &&
+              Math.Abs(ClevoOpenControl.Services.FontOpticalMetrics.OffsetEm(cn.Value) - (436.0 - (733.0 / 2 + 543.0 / 2 + 380.0) / 3) / 1000.0) < 1e-9 &&
+              Math.Abs(ClevoOpenControl.Services.FontOpticalMetrics.OffsetEm(cn.Value) - 0.0966666667) < 1e-8 &&
+              Math.Abs(ClevoOpenControl.Services.FontOpticalMetrics.OffsetEm(1000, -300, 800, -200, 700, 500, 1000) - 0.05) < 1e-9 &&
+              Math.Abs(ClevoOpenControl.Services.FontOpticalMetrics.OffsetEm(1000, -200, 800, -100, 0, 0, 1000) - 0.05) < 1e-9 &&
+              ClevoOpenControl.Services.FontOpticalMetrics.OffsetEm(1000, -200, 800, -100, 700, 500, 0) == 0,
+            "Bundled font tables and the optical offset formula must match the expected Source Han Sans metrics.");
+
+        string mainWindow = Read("ClevoOpenControl", "MainWindow.xaml");
+        string dashboardPill = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
+        Check(mainWindow.Contains("x:Name=\"ModelPill\" Padding=\"10,3\"", StringComparison.Ordinal) &&
+              mainWindow.Contains("x:Name=\"ModelText\"", StringComparison.Ordinal) &&
+              CountIn(mainWindow, "controls:OpticalText.Center=\"True\"") == 4 &&
+              !mainWindow.Contains("TranslateTransform", StringComparison.Ordinal) &&
+              dashboardPill.Contains("x:Name=\"DisplayModelPill\" Grid.Column=\"1\" Padding=\"8,3\"", StringComparison.Ordinal) &&
+              dashboardPill.Contains("x:Name=\"DisplayModelText\"", StringComparison.Ordinal) &&
+              !dashboardPill.Contains("1.5,8,4.5", StringComparison.Ordinal),
+            "Title bar text, the model pill and the display model pill must use the metric optical helper with symmetric padding.");
 
         string layout = Read("ClevoOpenControl.UI", "Controls", "IconLayout.cs");
-        Check(layout.Contains("TitleTopMargin = 1;", StringComparison.Ordinal) &&
-              layout.Contains("InlineTopMargin = 1.5;", StringComparison.Ordinal) &&
-              layout.Contains("TopAlignedTopMargin = 1.5;", StringComparison.Ordinal),
-            "IconLayout constants must match the shared XAML styles.");
+        Check(layout.Contains("TitleTopMargin = 0;", StringComparison.Ordinal) &&
+              layout.Contains("InlineTopMargin = 0;", StringComparison.Ordinal) &&
+              !layout.Contains("TopAlignedTopMargin", StringComparison.Ordinal) &&
+              layout.Contains("TopAlignedIconMarginFor(16, 13)", StringComparison.Ordinal) &&
+              layout.Contains("UiFontService.TextInkCenterFromLineTop(fontSize)", StringComparison.Ordinal) &&
+              uiFont.Contains("TextInkCenterFromLineTop", StringComparison.Ordinal),
+            "IconLayout constants must match the shared XAML styles and derive top-aligned status icon offsets from font metrics without stale zero-offset constants.");
 
         string dashboard = Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml");
         Check(dashboard.Contains("MinHeight=\"{StaticResource CardHeaderHeight}\" VerticalAlignment=\"Center\">\n                            <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Cpu\"", StringComparison.Ordinal) &&
@@ -1544,9 +1632,97 @@ internal static class WinUiRegressionTests
             "Power and temperature rows must use the MetricRowHeight token and responsive dashboard card gaps must reuse UiLayout.CardGap.");
 
         string setup = Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml");
-        Check(setup.Contains("<TranslateTransform Y=\"-1\" />", StringComparison.Ordinal) &&
-              CountIn(setup, "Margin=\"0,1.5,0,0\" VerticalAlignment=\"Center\"") == 3,
-            "Setup Helper titles must share the same optical lift and icon offset.");
+        Check(CountIn(setup, "controls:OpticalText.Center=\"True\"") == 4 &&
+              !setup.Contains("TranslateTransform", StringComparison.Ordinal) &&
+              CountIn(setup, "Margin=\"0\" VerticalAlignment=\"Center\"") == 3,
+            "Setup Helper rows must use the metric optical helper for titles while keeping icons on the row centre line.");
+    }
+
+    private static void BundledFontContracts()
+    {
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        Check(shared.Contains("<FontFamily x:Key=\"AppFontFamily\">ms-appx:///Assets/Fonts/SourceHanSansCN-VF.ttf#Source Han Sans CN VF, ms-appx:///Assets/Fonts/SourceHanSansTW-VF.ttf#Source Han Sans TW VF, Microsoft YaHei UI, Segoe UI</FontFamily>", StringComparison.Ordinal) &&
+              shared.Contains("<FontFamily x:Key=\"AppFontFamilyZhHant\">ms-appx:///Assets/Fonts/SourceHanSansTW-VF.ttf#Source Han Sans TW VF, ms-appx:///Assets/Fonts/SourceHanSansCN-VF.ttf#Source Han Sans CN VF", StringComparison.Ordinal),
+            "AppFontFamily must stack Source Han Sans CN/TW with system fallbacks, and AppFontFamilyZhHant must put TW first.");
+
+        var fontHashes = new Dictionary<string, string>
+        {
+            ["SourceHanSansCN-VF.ttf"] = "25A01E41B5CC99893EB35A6CD2CC7611841DC19EB03CBAF7F0C1DE8210F2BA0B",
+            ["SourceHanSansTW-VF.ttf"] = "CF6889F4C0F1ADEAF814CA3E98CC692D9E2D706501CF7545B9B58F6E3966B6AC",
+        };
+        foreach (var (name, hash) in fontHashes)
+        {
+            string path = Path.Combine(Root, "ClevoOpenControl.UI", "Assets", "Fonts", name);
+            Check(File.Exists(path) &&
+                  Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) == hash,
+                $"The bundled {name} font must be present and byte-identical to the unmodified upstream file.");
+        }
+        string license = Read("ClevoOpenControl.UI", "Assets", "Fonts", "SourceHanSans_LICENSE.txt");
+        Check(license.Contains("Copyright 2014-2025 Adobe", StringComparison.Ordinal) &&
+              license.Contains("Reserved Font", StringComparison.Ordinal) &&
+              license.Contains("'Source'", StringComparison.Ordinal) &&
+              license.Contains("SIL OPEN FONT LICENSE Version 1.1", StringComparison.Ordinal),
+            "The Source Han Sans license text must be retained beside the bundled fonts.");
+
+        foreach (var (dir, file) in new[]
+                 {
+                     ("ClevoOpenControl", "ClevoOpenControl.csproj"),
+                     ("ClevoOpenControl.SetupHelper", "ClevoOpenControl.SetupHelper.csproj"),
+                 })
+        {
+            string project = Read(dir, file);
+            Check(project.Contains("..\\ClevoOpenControl.UI\\Assets\\Fonts\\*", StringComparison.Ordinal) &&
+                  project.Contains("Link=\"Assets\\Fonts\\%(Filename)%(Extension)\"", StringComparison.Ordinal) &&
+                  project.Contains("CopyToPublishDirectory=\"PreserveNewest\"", StringComparison.Ordinal),
+                $"{file} must copy the bundled font and license into the app payload.");
+        }
+
+        string notice = Read("NOTICE.md");
+        Check(notice.Contains("Source Han Sans", StringComparison.Ordinal) &&
+              notice.Contains("SourceHanSansCN-VF.ttf", StringComparison.Ordinal) &&
+              notice.Contains("SourceHanSansTW-VF.ttf", StringComparison.Ordinal) &&
+              notice.Contains("2014–2025 Adobe", StringComparison.Ordinal) &&
+              notice.Contains("SIL Open Font License 1.1", StringComparison.Ordinal) &&
+              !notice.Contains("HarmonyOS", StringComparison.Ordinal),
+            "NOTICE.md must attribute the bundled Source Han Sans fonts and retain no HarmonyOS notice.");
+
+        string uiFont = Read("ClevoOpenControl.UI", "Controls", "UiFontService.cs");
+        Check(uiFont.Contains("\"zh-Hant\"", StringComparison.Ordinal) &&
+              uiFont.Contains("IsUiFontFamily", StringComparison.Ordinal) &&
+              uiFont.Contains("LocalizeStyle", StringComparison.Ordinal) &&
+              uiFont.Contains("LocalizationService.Instance.LanguageChanged", StringComparison.Ordinal),
+            "UiFontService must select the TC-first family for zh-Hant and refresh existing and newly created text.");
+        Check(Read("ClevoOpenControl.UI", "Controls", "WindowHelper.cs").Contains("UiFontService.EnsureInstalled();", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "ThemeResources.cs").Contains("UiFontService.LocalizeStyle(style)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "App.xaml.cs").Contains("UiFontService.EnsureInstalled();", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.SetupHelper", "App.xaml.cs").Contains("UiFontService.EnsureInstalled();", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("UiFontService.ApplyToWindow(this);", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("UiFontService.ApplyToTree(page);", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "MarkdownRenderer.cs").Contains("ResolveFont() => UiFontService.Current;", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "TrendChart.cs").Contains("ResolveFontFamily() => UiFontService.Current;", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "FluentDialog.cs").Contains("ApplyDialogFont(dialog);", StringComparison.Ordinal) &&
+              Block(Read("ClevoOpenControl.UI", "Themes", "AppResources.xaml"), "<Style x:Key=\"NavLabelStyle\"").Contains("FontFamily", StringComparison.Ordinal),
+            "The UI font stack must be applied to windows, pages, code-created text, dialogs and navigation labels.");
+
+        string about = Read("ClevoOpenControl.Views", "Pages", "AboutPage.xaml");
+        string aboutCode = Read("ClevoOpenControl.Views", "Pages", "AboutPage.xaml.cs");
+        string openSourceCard = Block(about, "<Border x:Name=\"OpenSourceCard\"", "</Border>");
+        Check(openSourceCard.Contains("x:Name=\"FontNoticeText\"", StringComparison.Ordinal) &&
+              CountIn(about, "x:Name=\"FontNoticeText\"") == 1 &&
+              aboutCode.Contains("FontNoticeText.Text = loc[\"About.FontNotice\"]", StringComparison.Ordinal),
+            "The About page must display the Source Han Sans notice inside the open-source card only.");
+        foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
+            Check(Read("ClevoOpenControl", "Assets", "Lang", language + ".json").Contains("\"About.FontNotice\":", StringComparison.Ordinal),
+                $"{language}.json must localize the Source Han Sans notice.");
+
+        string uiShared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        Check(Block(uiShared, "<Style x:Key=\"SectionTitleStyle\"").Contains("Value=\"Medium\"", StringComparison.Ordinal) &&
+              Block(uiShared, "<Style x:Key=\"MetricValueStyle\"").Contains("Value=\"Medium\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Controls", "CardHeaderControl.cs").Contains("FontWeights.Medium", StringComparison.Ordinal) &&
+              about.Contains("FontWeight=\"Medium\"", StringComparison.Ordinal) &&
+              !about.Contains("SemiBold", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml").Contains("FontWeight=\"Medium\"", StringComparison.Ordinal),
+            "Emphasized text must use the Medium weight rather than SemiBold so CJK stems stay cleaner at small sizes.");
     }
 
     private static void IconsAndTimersShareOnePipeline()

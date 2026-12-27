@@ -264,15 +264,15 @@ internal static class FeatureCoverageTests
         string builtIn = ChangelogService.LoadBuiltIn("zh-Hans");
         string defaultChangelog = ChangelogService.LoadBuiltIn("xx-YY");
         if (string.IsNullOrWhiteSpace(builtIn) || builtIn == defaultChangelog ||
-            !builtIn.Contains("## 0.0.8.0", StringComparison.Ordinal) ||
-            !defaultChangelog.Contains("## 0.0.8.0", StringComparison.Ordinal))
+            !builtIn.Contains("## 0.0.8.1", StringComparison.Ordinal) ||
+            !defaultChangelog.Contains("## 0.0.8.1", StringComparison.Ordinal))
             throw new Exception("Built-in changelog loading or language fallback failed");
         string currentRelease = ChangelogService.LoadCurrentRelease("zh-Hans");
         string currentHeading = "## " + AppEnvironment.VersionOnly;
         if (string.IsNullOrWhiteSpace(currentRelease) ||
             !currentRelease.StartsWith(currentHeading, StringComparison.Ordinal) ||
             currentRelease.IndexOf("\n## ", StringComparison.Ordinal) >= 0 ||
-            currentRelease.Contains("## 0.0.7.7", StringComparison.Ordinal))
+            currentRelease.Contains("## 0.0.8.0", StringComparison.Ordinal))
             throw new Exception("Current-version changelog extraction failed");
 
         string tempRoot = Path.Combine(Path.GetTempPath(), "coc-lang-" + Guid.NewGuid().ToString("N"));
