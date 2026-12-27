@@ -1,7 +1,10 @@
+## 0.0.8.2
+- Fixed cooling capability gating, stale page state, duplicate event subscriptions and OSD cleanup issues.
+- Hardened Control Center uninstall/cleanup safety, fan-curve input bounds and portable build/test cleanup scripts.
+
 ## 0.0.8.1
-- Add SVG icon rendering support through Microsoft's `SvgImageSource`, so official Fluent color SVG assets can keep their original colors while monochrome path glyphs and OSD icons remain unchanged.
-- Use bundled Source Han Sans 2.005R (China and Taiwan variable subsets) as the UI typeface, switch to the Taiwan-first stack for Traditional Chinese, derive optical text centring from the font's vertical metrics instead of per-control offsets, recalibrate emphasis weight, and show the font notice with its license in the app.
-- Keep derived and implicit styles (text boxes, dialogs, list items and sliders) on the active language's font stack after switching languages.
+- Added full-color SVG icon support alongside existing monochrome and OSD icons.
+- Switched UI typography to bundled Source Han Sans 2.005R (CN and TW variable subsets) with improved alignment, weight balance and consistent font switching across languages.
 
 ## 0.0.8.0
 - Unified vector icons and refined layout alignment, slider visuals, and card proportions.
@@ -24,8 +27,7 @@
 - Completed per-key Fn highlight and added Fn touchpad, backlight, camera, fan, airplane, and display key events with legacy BIOS keyboard fallback.
 
 ## 0.0.7.4
-- Unified hardware-gated controls behind `IFeature<T>` with constructor-injected services and source-generated regular expressions.
-- Added caller member/line logging; Fn hotkey listening now starts and stops with its subscribers.
+- Streamlined hardware capability controls, improved diagnostic logging and started Fn hotkey monitoring only while active.
 
 ## 0.0.7.3
 - Bundled the .NET 11 runtime as self-contained files; setup supports `/quiet` and `/silent` without a separate .NET install.
@@ -50,7 +52,7 @@
 - Keep the GPU adapter name on one line so the GPU card no longer leaves an empty row between the name and the first metric.
 
 ## 0.0.6.3
-- Moved process power/throttling, working-set trimming, idle-time and AC-power calls into the Rust native core using windows-sys; raised the native ABI to 22.
+- Moved process power throttling, memory trimming, idle-time and AC-power checks into the native Rust core.
 
 ## 0.0.6.2
 - Fixed the main-window border, title-bar spacing, caption hover state, OSD size/shape and centered lock glyphs, tray shape and original sidebar/tray icons.
