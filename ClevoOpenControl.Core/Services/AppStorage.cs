@@ -233,7 +233,8 @@ public static class AppLog
             {
                 string name = Path.GetFileName(file);
                 if (!name.StartsWith("app.log", StringComparison.OrdinalIgnoreCase) &&
-                    !name.StartsWith("setup-helper.log", StringComparison.OrdinalIgnoreCase)) continue;
+                    !name.StartsWith("setup-helper.log", StringComparison.OrdinalIgnoreCase) &&
+                    !name.StartsWith("core-service.log", StringComparison.OrdinalIgnoreCase)) continue;
                 var info = new FileInfo(file);
                 bool rotated = name.EndsWith(".1", StringComparison.OrdinalIgnoreCase);
                 bool tooOld = info.LastWriteTimeUtc < cutoff;

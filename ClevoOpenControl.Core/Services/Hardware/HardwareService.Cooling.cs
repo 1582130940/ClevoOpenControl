@@ -253,6 +253,57 @@ public sealed partial class HardwareService
             return _softwareSession is { } session && session.Power == power && SoftwareSessionMatches(session);
     }
 
+    /// <summary>
+    /// Mirrors a fan schedule owned by the core service into this process so live-mode reads,
+    /// software-curve state and handoff checks do not fall back to saved-only state.
+    /// </summary>
+    internal bool AdoptCoreSchedule(PowerMode power, bool software, int manualMask)
+    {
+        lock (_hardwareWriteGate)
+        {
+            var layout = FanLayout;
+            if (AppEnvironment.IsSafeMode || !Enum.IsDefined(typeof(PowerMode), power) || !layout.CanSchedule ||
+                manualMask != layout.ManualMask || FanAutoRestorePending) return false;
+            _fanHandback = null;
+            _manualFanMask |= layout.ManualMask;
+            _manualFanOverride = true;
+            _manualFanOverrideFromCustom = true;
+            _forcedFanMode = -1;
+            _fullDutyUnverified = false;
+            _softwareSession = software ? new SoftwareFanSession(power, layout, _fanControlGeneration) : null;
+            return true;
+        }
+    }
+
+    /// <summary>Clears the mirrored override after the core service stopped and released it.</summary>
+    internal void ReleaseCoreScheduleState()
+    {
+        lock (_hardwareWriteGate)
+        {
+            _softwareSession = null;
+            _manualFanMask = 0;
+            _manualFanOverride = false;
+            _manualFanOverrideFromCustom = false;
+            _forcedFanMode = -1;
+            _fullDutyUnverified = false;
+            SetRestorePending(false);
+        }
+    }
+
+    /// <summary>Keeps ownership visible when the core scheduler reports a pending firmware release.</summary>
+    internal void MarkCoreReleasePending()
+    {
+        lock (_hardwareWriteGate)
+        {
+            _softwareSession = null;
+            _manualFanOverride = true;
+            _manualFanOverrideFromCustom = false;
+            _forcedFanMode = -1;
+            _fullDutyUnverified = false;
+            SetRestorePending(true);
+        }
+    }
+
     private bool SoftwareSessionMatches(SoftwareFanSession session) =>
         !FanAutoRestorePending && (!_manualFanOverride || _manualFanOverrideFromCustom) &&
         TryGetPowerMode(out var power) && power == session.Power &&
@@ -988,7 +1039,7 @@ public sealed partial class HardwareService
                 status = new FanStatus();
                 return false;
             }
-            FanStatus? sample = ReadFanStatusCore(generation, allowWmi);
+            FanStatus? sample = ReadFanStatusCore(generation, allowWmi, fresh);
             _fanStatusCached = sample;
             _fanStatusCachedResult = true;
             _fanStatusCacheAllowWmi = allowWmi;
@@ -1004,11 +1055,41 @@ public sealed partial class HardwareService
         }
     }
 
-    private FanStatus? ReadFanStatusCore(int generation, bool allowWmi)
+    private FanStatus? ReadFanStatusCore(int generation, bool allowWmi, bool fresh)
     {
         int reportedMask = FanLayout.ManualMask;
         bool hasRpm = true;
-        bool fromDchu = DchuProtocol.TryGetBuffer(12, out var b);
+        static double? Temp(int value) => value < 0 ? null : value;
+        if (CoreServiceClient.IsActive)
+        {
+            // The core service owns package 12 sampling, validation, decoding and its short
+            // deduplication cache; the UI only wraps the sample for its generation tracking.
+            if (CoreServiceClient.TryGetFanSample(fresh, out var core))
+            {
+                return new FanStatus
+                {
+                    Generation = generation,
+                    FromDchu = true,
+                    ReportedMask = reportedMask,
+                    HasRpm = true,
+                    Fan1Rpm = core.Fan1Rpm,
+                    Fan2Rpm = core.Fan2Rpm,
+                    Fan3Rpm = core.Fan3Rpm,
+                    Fan4Rpm = core.Fan4Rpm,
+                    Fan1Duty = core.Fan1Duty,
+                    Fan2Duty = core.Fan2Duty,
+                    Fan3Duty = core.Fan3Duty,
+                    Fan4Duty = core.Fan4Duty,
+                    CpuTemperatureC = Temp(core.CpuTempC),
+                    GpuTemperatureC = Temp(core.GpuTempC),
+                    Gpu2TemperatureC = Temp(core.Gpu2TempC),
+                    SysTemperatureC = Temp(core.SysTempC),
+                };
+            }
+        }
+        byte[] b = [];
+        bool fromDchu = false;
+        if (!CoreServiceClient.IsActive) fromDchu = DchuProtocol.TryGetBuffer(12, out b);
         if (!fromDchu)
         {
             if (allowWmi && Capabilities.HasClevoWmi &&
@@ -1027,7 +1108,6 @@ public sealed partial class HardwareService
             }
         }
         if (!FanTelemetryNative.TryDecodeFanStatus(b, out var t)) return null;
-        static double? Temp(int value) => value < 0 ? null : value;
         return new FanStatus
         {
             Generation = generation,
@@ -1194,8 +1274,19 @@ public sealed partial class HardwareService
     private bool ReadCpuTemperatureCore(out double temperatureC)
     {
         temperatureC = 0;
-        if (CpuIdentity.IsIntel && Msr.TryReadCpuTemperature(out temperatureC)) return true;
-        if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuTemperature(out temperatureC)) return true;
+        if (CoreServiceClient.IsActive)
+        {
+            // The core service owns the PawnIO thermal modules, caching and decoding.
+            bool directSupported = CpuIdentity.IsIntel || CpuIdentity.SupportsAmdFamily17Module;
+            if (directSupported &&
+                CoreServiceClient.TryGetCpuTemperature((int)CpuIdentity.Vendor, CpuIdentity.Name, out temperatureC))
+                return true;
+        }
+        else if (!CoreServiceClient.EverActive)
+        {
+            if (CpuIdentity.IsIntel && Msr.TryReadCpuTemperature(out temperatureC)) return true;
+            if (CpuIdentity.IsAmd && AmdCpu.TryReadCpuTemperature(out temperatureC)) return true;
+        }
         // Reuse the shared fan telemetry sample (EC package 12 or legacy equivalents) before
         // falling back to the slower ACPI thermal-zone WMI query.
         if ((Capabilities.HasFanControl || Capabilities.HasDchu || Capabilities.HasLegacyClevoWmi ||

@@ -24,8 +24,10 @@ internal sealed class PawnIoDevice : IDisposable
 
     private static readonly IntPtr InvalidHandle = new(InvalidHandleValue);
     private IntPtr _handle = InvalidHandle;
+    private int _remoteSession = -1;
 
     private PawnIoDevice(IntPtr handle) => _handle = handle;
+    private PawnIoDevice(int remoteSession) => _remoteSession = remoteSession;
 
     /// <summary>Opens PawnIO, loads the named signed module from the app's PawnIO folder.</summary>
     public static PawnIoDevice? TryLoadModule(string moduleFileName, out string error)
@@ -35,6 +37,16 @@ internal sealed class PawnIoDevice : IDisposable
         if (modulePath is null)
         {
             error = $"{moduleFileName} not found";
+            return null;
+        }
+        if (CoreServiceClient.IsActive)
+        {
+            if (!CoreServiceClient.TryPawnIoLoad(moduleFileName, out int session, out error)) return null;
+            return new PawnIoDevice(session);
+        }
+        if (CoreServiceClient.EverActive)
+        {
+            error = "core service is temporarily unavailable";
             return null;
         }
 
@@ -90,6 +102,9 @@ internal sealed class PawnIoDevice : IDisposable
     /// <summary>Read-only check that the PawnIO device can be opened (no module is loaded).</summary>
     public static bool IsPresent()
     {
+        if (CoreServiceClient.IsActive)
+            return CoreServiceClient.TryPawnIoPresent(out bool present) && present;
+        if (CoreServiceClient.EverActive) return false;
         foreach (var devicePath in ClevoHardware.PawnIoDevicePaths)
         {
             IntPtr handle = CreateFileW(devicePath, GenericRead | GenericWrite, FileShareRead | FileShareWrite,
@@ -118,12 +133,21 @@ internal sealed class PawnIoDevice : IDisposable
     public bool TryExecute(string name, ulong[]? input, int outputLength, out ulong[] output)
     {
         output = new ulong[Math.Max(0, outputLength)];
-        if (_handle == IntPtr.Zero || _handle == InvalidHandle) return false;
+        if (_remoteSession < 0 && (_handle == IntPtr.Zero || _handle == InvalidHandle)) return false;
         // Bound the marshalled payload so an accidental or corrupted call cannot overflow the IOCTL buffer.
         if (string.IsNullOrEmpty(name) || name.Length > 31) return false;
         if (input is not null && input.Length > 32) return false;
         if (outputLength is < 0 or > 64) return false;
         if (!name.All(c => c is >= (char)0x20 and <= (char)0x7E)) return false;
+        if (_remoteSession >= 0)
+        {
+            if (CoreServiceClient.TryPawnIoExecute(_remoteSession, name, input, outputLength, out var remoteOutput))
+            {
+                output = remoteOutput;
+                return true;
+            }
+            return false;
+        }
 
         var nameBytes = new byte[32];
         Encoding.ASCII.GetBytes(name, 0, name.Length, nameBytes, 0);
@@ -160,6 +184,13 @@ internal sealed class PawnIoDevice : IDisposable
 
     public void Dispose()
     {
+        if (_remoteSession >= 0)
+        {
+            int session = _remoteSession;
+            _remoteSession = -1;
+            try { CoreServiceClient.PawnIoClose(session); } catch { }
+            return;
+        }
         if (_handle != IntPtr.Zero && _handle != InvalidHandle)
         {
             try { CloseHandle(_handle); } catch { }

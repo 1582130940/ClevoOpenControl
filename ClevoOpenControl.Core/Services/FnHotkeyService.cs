@@ -82,8 +82,40 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
         if (thread != Thread.CurrentThread) thread?.Join(1500);
     }
 
+    private bool _coreMode;
+
     protected override bool StartCore()
     {
+        // When the core service is hosting the listener, subscribe to its event stream
+        // instead of opening ACPI/event-log handles in the UI process.
+        if (CoreServiceClient.IsActive)
+        {
+            _coreMode = true;
+            CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
+            CoreServiceClient.FnHotkeyReceived += OnCoreHotkey;
+            if (!CoreServiceClient.StartHotkeySubscription())
+            {
+                CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
+                _coreMode = false;
+                return false;
+            }
+            CoreServiceClient.RestartHotkeys();
+            IsRunning = true;
+            StatusText = "Core service";
+            if (CoreServiceClient.TryGetHotkeyStatus(out bool running, out string status))
+            {
+                IsRunning = running;
+                if (!string.IsNullOrWhiteSpace(status)) StatusText = status;
+            }
+            return true;
+        }
+        if (CoreServiceClient.EverActive)
+        {
+            IsRunning = false;
+            StatusText = "Core service unavailable";
+            return false;
+        }
+        _coreMode = false;
         try { return StartThread(); }
         catch (Exception ex)
         {
@@ -92,7 +124,21 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
         }
     }
 
-    protected override void StopCore() => StopThread();
+    protected override void StopCore()
+    {
+        if (_coreMode)
+        {
+            CoreServiceClient.FnHotkeyReceived -= OnCoreHotkey;
+            CoreServiceClient.StopHotkeySubscription();
+            _coreMode = false;
+            IsRunning = false;
+            StatusText = string.Empty;
+            return;
+        }
+        StopThread();
+    }
+
+    private void OnCoreHotkey(object? sender, FnHotkeyEventArgs e) => Raise(e.Code, e.Data, e.Raw);
 
     protected override void DisposeCore() => _disposed = true;
 

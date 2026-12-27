@@ -10,9 +10,11 @@
     <CocNativeProfile Condition="'$(Configuration)' == 'Debug'">debug</CocNativeProfile>
     <CocNativeProfile Condition="'$(Configuration)' != 'Debug'">release</CocNativeProfile>
     <CocNativeDll>$(MSBuildThisFileDirectory)..\native\target\$(CocNativeProfile)\coc_native.dll</CocNativeDll>
+    <CocCoreServiceExe>$(MSBuildThisFileDirectory)..\native\target\$(CocNativeProfile)\coc-core-service.exe</CocCoreServiceExe>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(CocNativeDll)" Link="coc_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(CocCoreServiceExe)" Link="coc-core-service.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildCocNative" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\scripts\build-native.ps1&quot; -Configuration $(Configuration)" />

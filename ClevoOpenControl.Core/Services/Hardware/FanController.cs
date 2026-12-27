@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Globalization;
+using System.Linq;
+using System.Text;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
@@ -13,7 +16,11 @@ public sealed class FanController : IDisposable
     private readonly HardwareService _hardware;
     private readonly SettingsService _settings;
     private readonly System.Threading.Timer _timer;
+    private readonly System.Threading.Timer _remoteTimer;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile bool _remoteActive;
+    private volatile bool _remoteUsed;
+    private int _remotePolling;
     private FanSchedulerRules? _rules;
     private FanLayout _layout;
     private int _generation;
@@ -31,7 +38,7 @@ public sealed class FanController : IDisposable
     public double CurrentDuty { get; private set; } = -1;
     public double? LastCpuTemperatureC { get; private set; }
     public double? LastGpuTemperatureC { get; private set; }
-    public bool IsActive => _active;
+    public bool IsActive => _active || _remoteActive;
     public bool IsIdle => _gate.CurrentCount != 0;
 
     /// <summary>Raised outside the scheduler gate on a transition, including a safety stop.</summary>
@@ -42,6 +49,7 @@ public sealed class FanController : IDisposable
         _hardware = hardware;
         _settings = settings;
         _timer = new System.Threading.Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
+        _remoteTimer = new System.Threading.Timer(_ => PollRemote(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     // Activation succeeds only after the complete first duty write and timer start.
@@ -63,7 +71,7 @@ public sealed class FanController : IDisposable
         try
         {
             return EnableAndSave(() => TryActivateCore(curves, power, software, true),
-                () => _active && _settings.Update(s => s.ActiveFanControl = true) && _active, TryDeactivate);
+                () => IsActive && _settings.Update(s => s.ActiveFanControl = true) && IsActive, TryDeactivate);
         }
         finally { _enabling = false; }
     });
@@ -81,6 +89,8 @@ public sealed class FanController : IDisposable
 
     private bool TryActivateCore(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software, bool enabling)
     {
+        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode)
+            return TryActivateRemote(curves, power, software, enabling);
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0 || !_gate.Wait(3000)) return false;
         bool wasActive = _active;
         try
@@ -111,6 +121,179 @@ public sealed class FanController : IDisposable
             return false;
         }
         finally { ReleaseAndNotify(wasActive); }
+    }
+
+    private bool TryActivateRemote(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software, bool enabling)
+    {
+        if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0 || !_gate.Wait(3000)) return false;
+        bool wasActive = IsActive;
+        try
+        {
+            if (!CanRun(enabling)) return false;
+            var layout = _hardware.FanLayout;
+            if (!layout.CanSchedule || !_hardware.ScheduleStillSelected(power, _hardware.FanControlGeneration, software))
+            {
+                AppEnvironment.Log("Core fan schedule rejected: no complete layout or valid Custom session");
+                return false;
+            }
+            if (!TryBuildRemoteSchedule(curves, power, software, layout, out int flags, out int offset,
+                    out string encoded, out string error))
+            {
+                AppEnvironment.Log("Core fan schedule config rejected: " + error);
+                return false;
+            }
+            if (!CoreServiceClient.TryStartFanSchedule(flags, (int)layout.ManualMask, (int)power, software, offset,
+                    (int)CpuIdentity.Vendor, CpuIdentity.Name, encoded, out error))
+            {
+                AppEnvironment.Log("Core fan schedule rejected: " + error);
+                return false;
+            }
+            if (!CoreServiceClient.TryGetFanScheduleStatus(out var status) || !status.Active)
+            {
+                CoreServiceClient.TryStopFanSchedule(true, out _, out _);
+                _hardware.ReleaseCoreScheduleState();
+                AppEnvironment.Log("Core fan schedule did not stay active");
+                return false;
+            }
+            _remoteActive = true;
+            _remoteUsed = true;
+            ApplyRemoteStatus(status);
+            SyncRemoteHardwareState(status);
+            if (Interlocked.Exchange(ref _remotePolling, 1) == 0)
+                _remoteTimer.Change(TelemetryCadence.FanSchedulerIntervalMs, TelemetryCadence.FanSchedulerIntervalMs);
+            return true;
+        }
+        finally
+        {
+            bool changed = wasActive != IsActive;
+            _gate.Release();
+            if (changed) NotifyActiveChanged();
+        }
+    }
+
+    private bool TryBuildRemoteSchedule(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software,
+        FanLayout layout, out int flags, out int offset, out string encoded, out string error)
+    {
+        flags = 0;
+        offset = 0;
+        encoded = string.Empty;
+        error = string.Empty;
+        var caps = _hardware.Capabilities;
+        var liveLegacy = layout.IsLegacy ? _hardware.ReadFanCurves() : null;
+        var builder = new StringBuilder();
+        foreach (int slot in FanLayout.Slots(layout.ManualMask))
+        {
+            if (curves is null || !curves.TryGetValue(slot, out var saved) || saved is null)
+            {
+                error = $"missing saved curve for fan slot {slot}";
+                return false;
+            }
+            FanCurve? curve;
+            bool hasTable = (layout.FirmwareMask & (1 << slot)) != 0;
+            if (layout.IsLegacy && hasTable)
+            {
+                if (liveLegacy is null || !liveLegacy.TryGetValue(slot, out var live) || live is null)
+                {
+                    error = $"missing legacy EC endpoints for fan slot {slot}";
+                    return false;
+                }
+                curve = saved.WithLegacyEndpoints(live);
+            }
+            else
+            {
+                if (!AppSettings.UsableCurve(saved, false))
+                {
+                    error = $"unusable saved curve for fan slot {slot}";
+                    return false;
+                }
+                curve = saved.Normalized();
+            }
+            if (curve is null || curve.Points.Count == 0)
+            {
+                error = $"invalid curve for fan slot {slot}";
+                return false;
+            }
+            if (builder.Length > 0) builder.Append(';');
+            builder.Append(slot).Append(':');
+            for (int i = 0; i < curve.Points.Count; i++)
+            {
+                if (i > 0) builder.Append(',');
+                builder.Append(curve.Points[i].Temperature.ToString(CultureInfo.InvariantCulture))
+                    .Append('/')
+                    .Append(curve.Points[i].Duty.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        flags = (layout.IsLegacy ? 1 : 0) | (layout.IsSoftwareOnly ? 2 : 0) |
+                (caps.HasDiscreteGpu ? 4 : 0) | (caps.HasNvidiaGpu ? 8 : 0) | (caps.HasPawnIo ? 16 : 0);
+        var settings = _settings.Current;
+        offset = software && caps.HasFanOffsetControl && settings.FanOffsetEnabled
+            ? SettingRanges.FanOffsetPercent.Clamp(settings.FanOffsetPercent) : 0;
+        encoded = builder.ToString();
+        _ = power;
+        return encoded.Length > 0;
+    }
+
+    private void ApplyRemoteStatus(CoreServiceClient.CoreFanScheduleStatus status)
+    {
+        CurrentDuty = status.CurrentDuty >= 0 ? status.CurrentDuty : -1;
+        LastCpuTemperatureC = status.LastCpuTemperatureC;
+        LastGpuTemperatureC = status.LastGpuTemperatureC;
+    }
+
+    private void SyncRemoteHardwareState(CoreServiceClient.CoreFanScheduleStatus status)
+    {
+        if (status.Active)
+            _hardware.AdoptCoreSchedule((PowerMode)status.PowerMode, status.Software, status.ManualMask);
+        else if (status.ReleasePending)
+            _hardware.MarkCoreReleasePending();
+        else
+            _hardware.ReleaseCoreScheduleState();
+    }
+
+    private void PollRemote()
+    {
+        if (!_remoteUsed || !CoreServiceClient.IsActive || !_gate.Wait(0)) return;
+        bool wasActive = _remoteActive;
+        bool changed = false;
+        try
+        {
+            if (!_remoteUsed || !CoreServiceClient.TryGetFanScheduleStatus(out var status)) return;
+            ApplyRemoteStatus(status);
+            if (!status.Active)
+            {
+                if (wasActive)
+                {
+                    changed = true;
+                    AppEnvironment.Log("Core fan scheduler stopped: " + status.Error);
+                }
+                _remoteActive = false;
+                if (!status.ReleasePending) _remoteUsed = false;
+                if (Interlocked.Exchange(ref _remotePolling, 0) == 1)
+                    _remoteTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                SyncRemoteHardwareState(status);
+            }
+            else
+            {
+                _remoteActive = true;
+                SyncRemoteHardwareState(status);
+                changed = !wasActive;
+            }
+        }
+        catch (Exception ex) { AppEnvironment.Log("Core fan status poll failed", ex); }
+        finally { _gate.Release(); }
+        if (changed) NotifyActiveChanged();
+    }
+
+    private void NotifyActiveChanged()
+    {
+        try { ActiveChanged?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex) { AppEnvironment.Log("Fan scheduler state notification failed", ex); }
+    }
+
+    private void StopRemotePollingLocked()
+    {
+        if (Interlocked.Exchange(ref _remotePolling, 0) == 1)
+            _remoteTimer.Change(Timeout.Infinite, Timeout.Infinite);
     }
 
     private bool CanRun(bool enabling = false) => !_stopRequested && Volatile.Read(ref _disposed) == 0 &&
@@ -232,11 +415,43 @@ public sealed class FanController : IDisposable
     /// <summary>False on timeout or an unconfirmed firmware release. A late tick cannot resume writing.</summary>
     public bool TryDeactivate()
     {
+        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode && (_remoteUsed || _remoteActive))
+        {
+            if (!_gate.Wait(1500)) return false;
+            bool wasActive = _remoteActive;
+            try
+            {
+                if (!CoreServiceClient.TryStopFanSchedule(true, out bool released, out string error))
+                {
+                    AppEnvironment.Log("Core fan schedule stop failed: " + error);
+                    return false;
+                }
+                _remoteActive = false;
+                if (released)
+                {
+                    _remoteUsed = false;
+                    StopRemotePollingLocked();
+                    _hardware.ReleaseCoreScheduleState();
+                }
+                else
+                {
+                    _hardware.MarkCoreReleasePending();
+                    AppEnvironment.Log("Core fan firmware auto restore still pending");
+                }
+                CurrentDuty = -1;
+                return released;
+            }
+            finally
+            {
+                _gate.Release();
+                if (wasActive) NotifyActiveChanged();
+            }
+        }
         _stopRequested = true;
         if (!_gate.Wait(1500)) return false;
-        bool wasActive = _active;
+        bool wasActiveLocal = _active;
         try { return StopLocked(); }
-        finally { ReleaseAndNotify(wasActive); }
+        finally { ReleaseAndNotify(wasActiveLocal); }
     }
 
     private bool StopLocked()
@@ -297,8 +512,41 @@ public sealed class FanController : IDisposable
     public void Dispose(bool restoreFirmwareAuto)
     {
         if (Interlocked.CompareExchange(ref _disposed, restoreFirmwareAuto ? 1 : 2, 0) != 0) return;
+        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode && (_remoteUsed || _remoteActive))
+        {
+            bool wasActive = _remoteActive;
+            if (!_gate.Wait(1500))
+            {
+                AppEnvironment.Log("Core fan schedule disposal: stop gate timeout");
+            }
+            else
+            {
+                try
+                {
+                    if (!CoreServiceClient.TryStopFanSchedule(restoreFirmwareAuto, out bool released, out string error))
+                        AppEnvironment.Log("Core fan schedule disposal failed: " + error);
+                    else if (!released)
+                    {
+                        _hardware.MarkCoreReleasePending();
+                        AppEnvironment.Log("Core fan schedule disposal: firmware release pending");
+                    }
+                    else if (restoreFirmwareAuto)
+                        _hardware.ReleaseCoreScheduleState();
+                    _remoteActive = false;
+                    _remoteUsed = !released && restoreFirmwareAuto;
+                    StopRemotePollingLocked();
+                    CurrentDuty = -1;
+                }
+                finally { _gate.Release(); }
+            }
+            _timer.Dispose();
+            _remoteTimer.Dispose();
+            if (wasActive) NotifyActiveChanged();
+            return;
+        }
         if (!TryDeactivate()) AppEnvironment.Log("Fan scheduler disposal: stop or firmware release pending");
         _timer.Dispose();
+        _remoteTimer.Dispose();
         // A slow in-flight callback still owns the gate and will observe the disposal request.
     }
 }

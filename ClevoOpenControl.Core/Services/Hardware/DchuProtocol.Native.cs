@@ -19,6 +19,7 @@ public static partial class DchuProtocol
     private static bool _loadAttempted;
     private static long _loadRetryAfterTicks;
     private static IntPtr _module;
+    private static bool _remoteLoaded;
     private static string? _loadedPath;
     private static GetIntegerFn? _getInteger;
     private static GetBufferFn? _getBuffer;
@@ -35,6 +36,24 @@ public static partial class DchuProtocol
         lock (LoadGate)
         {
             if (_module != IntPtr.Zero) return true;
+            if (CoreServiceClient.IsActive)
+            {
+                if (_remoteLoaded) return true;
+                if (!CoreServiceClient.TryGetDchuInfo(out bool loaded, out bool hasPackage, out string path)) return false;
+                if (!loaded) return false;
+                _getInteger = RemoteGetInteger;
+                _getBuffer = RemoteGetBuffer;
+                _readSettings = RemoteReadSettings;
+                _writeSettings = RemoteWriteSettings;
+                _setData = RemoteSetData;
+                _setDataEx = hasPackage ? RemoteSetDataEx : null;
+                _remoteLoaded = true;
+                _loadedPath = string.IsNullOrWhiteSpace(path) ? "coc-core-service" : path;
+                return true;
+            }
+            // Once the core service has owned DCHU in this UI process, a temporary pipe
+            // disconnect must fail closed instead of loading the DLL into the UI process.
+            if (_remoteLoaded || CoreServiceClient.EverActive) return false;
             long now = Environment.TickCount64;
             if (_loadAttempted && now < _loadRetryAfterTicks) return false;
             _loadAttempted = true;
@@ -79,6 +98,29 @@ public static partial class DchuProtocol
             return false;
         }
     }
+
+
+    private static int RemoteGetInteger(int cmd, ref int value)
+    {
+        int result = value;
+        int status = CoreServiceClient.DchuGetInteger(cmd, ref result);
+        value = result;
+        return status;
+    }
+
+    private static int RemoteGetBuffer(int cmd, IntPtr buffer) => CoreServiceClient.DchuGetBuffer(cmd, buffer);
+
+    private static int RemoteReadSettings(int page, int offset, int length, IntPtr buffer) =>
+        CoreServiceClient.DchuReadSettings(page, offset, length, buffer);
+
+    private static int RemoteWriteSettings(int page, int offset, int length, byte[] buffer) =>
+        CoreServiceClient.DchuWriteSettings(page, offset, length, buffer);
+
+    private static int RemoteSetData(int cmd, byte[] buffer, int length) =>
+        CoreServiceClient.DchuSetData(cmd, buffer, length);
+
+    private static int RemoteSetDataEx(int cmd, byte[] buffer, int length, IntPtr output) =>
+        CoreServiceClient.DchuSetDataEx(cmd, buffer, length, output);
 
     private static T? GetExport<T>(IntPtr module, string name) where T : Delegate
     {

@@ -8,8 +8,11 @@ using System.Threading;
 namespace ClevoOpenControl.Services;
 
 /// <summary>
-/// Hidden top-level message window that replaces Microsoft.Win32.SystemEvents after removing
-/// the WindowsDesktop framework dependency. Events are raised on the message-loop thread.
+/// Bridges Windows power, display, preference and session notifications to the UI. The COC
+/// Core Service hosts the primary hidden message window and delivers events over its
+/// authenticated event stream; the in-process hidden window stays as a fallback (safe mode,
+/// startup failure or core outage) and its events are suppressed while the core stream is
+/// active.
 /// </summary>
 public static class SystemEventService
 {
@@ -39,12 +42,32 @@ public static class SystemEventService
         {
             if (_started) return;
             _started = true;
+            if (!AppEnvironment.IsSafeMode)
+            {
+                CoreServiceClient.SystemEventReceived -= OnCoreSystemEvent;
+                CoreServiceClient.SystemEventReceived += OnCoreSystemEvent;
+                CoreServiceClient.EnsureEventStream();
+            }
+            // Keep the local hidden window ready for the period when the core service is
+            // unavailable (safe mode, startup failure or reconnect); its events are
+            // suppressed while the core service's event stream is active.
             _thread = new Thread(MessageLoop)
             {
                 IsBackground = true,
                 Name = "ClevoOpenControl.SystemEvents",
             };
             _thread.Start();
+        }
+    }
+
+    private static void OnCoreSystemEvent(object? sender, CoreSystemEventArgs e)
+    {
+        switch (e.Kind)
+        {
+            case "power": RaisePowerModeChanged(e.Arg != 0, local: false); break;
+            case "display": RaiseDisplaySettingsChanged(local: false); break;
+            case "preference": RaiseUserPreferenceChanged(local: false); break;
+            case "session": RaiseSessionEnding(local: false); break;
         }
     }
 
@@ -79,25 +102,49 @@ public static class SystemEventService
             {
                 case WmPowerBroadcast:
                     int code = wParam.ToInt32();
-                    if (code == PbtApmsuspend) PowerModeChanged?.Invoke(null, false);
-                    else if (code is PbtApmresumesuspend or PbtApmresumeautomatic) PowerModeChanged?.Invoke(null, true);
+                    if (code == PbtApmsuspend) RaisePowerModeChanged(false, local: true);
+                    else if (code is PbtApmresumesuspend or PbtApmresumeautomatic) RaisePowerModeChanged(true, local: true);
                     break;
                 case WmDisplayChange:
-                    DisplaySettingsChanged?.Invoke(null, EventArgs.Empty);
+                    RaiseDisplaySettingsChanged(local: true);
                     break;
                 case WmSettingChange:
-                    UserPreferenceChanged?.Invoke(null, EventArgs.Empty);
+                    RaiseUserPreferenceChanged(local: true);
                     break;
                 case WmQueryEndSession:
-                    SessionEnding?.Invoke(null, EventArgs.Empty);
+                    RaiseSessionEnding(local: true);
                     return new IntPtr(1);
                 case WmEndSession:
-                    if (wParam != IntPtr.Zero) SessionEnding?.Invoke(null, EventArgs.Empty);
+                    if (wParam != IntPtr.Zero) RaiseSessionEnding(local: true);
                     break;
             }
         }
         catch { }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
+    private static void RaisePowerModeChanged(bool resume, bool local)
+    {
+        if (local && CoreServiceClient.IsActive) return;
+        try { PowerModeChanged?.Invoke(null, resume); } catch { }
+    }
+
+    private static void RaiseDisplaySettingsChanged(bool local)
+    {
+        if (local && CoreServiceClient.IsActive) return;
+        try { DisplaySettingsChanged?.Invoke(null, EventArgs.Empty); } catch { }
+    }
+
+    private static void RaiseUserPreferenceChanged(bool local)
+    {
+        if (local && CoreServiceClient.IsActive) return;
+        try { UserPreferenceChanged?.Invoke(null, EventArgs.Empty); } catch { }
+    }
+
+    private static void RaiseSessionEnding(bool local)
+    {
+        if (local && CoreServiceClient.IsActive) return;
+        try { SessionEnding?.Invoke(null, EventArgs.Empty); } catch { }
     }
 
     private delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);

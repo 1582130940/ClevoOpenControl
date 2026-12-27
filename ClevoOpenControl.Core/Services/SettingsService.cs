@@ -66,6 +66,25 @@ public sealed class SettingsService
     {
         try
         {
+            if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode &&
+                CoreServiceClient.TryLoadSettings(out var remoteStatus, out string remoteJson))
+            {
+                switch (remoteStatus)
+                {
+                    case FileReadStatus.Ok:
+                        return ParseAndPersist(remoteJson, WriteSettings);
+                    case FileReadStatus.Missing:
+                        return new AppSettings();
+                    case FileReadStatus.Unsafe:
+                        AppEnvironment.Log("Settings file ignored by core service: reparse point");
+                        return UnavailableProfile();
+                    case FileReadStatus.TooLarge:
+                        AppEnvironment.Log($"Settings file ignored by core service: exceeds {MaxSettingsBytes} bytes");
+                        return UnavailableProfile();
+                    default:
+                        throw new IOException("settings read failed in core service");
+                }
+            }
             var status = AppFile.TryReadText(AppEnvironment.SettingsFile, out string json, MaxSettingsBytes, checkReparse: true);
             switch (status)
             {
@@ -523,6 +542,12 @@ public sealed class SettingsService
 
     private static void WriteSettings(string json)
     {
+        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode)
+        {
+            if (!CoreServiceClient.TrySaveSettings(json))
+                throw new IOException("core service settings write failed");
+            return;
+        }
         AppEnvironment.EnsureDirectories();
         AppEnvironment.WriteAllTextAtomic(AppEnvironment.SettingsFile, json);
     }
