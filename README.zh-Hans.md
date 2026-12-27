@@ -299,7 +299,8 @@ scripts\                      环境与构建脚本
   EcoQoS 思路参考。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 处理器核心不休眠、HAGS 开关与蓝光滤镜重新应用思路参考。
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — CPU、GPU、内存、主板与硬盘的后备传感器。
-- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 统一 `VectorIcon` 渲染器（侧栏、托盘、标题栏、卡片、OSD 与安装助手）使用的官方单色 Regular 轮廓与填充。
+- **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 统一 `VectorIcon` 渲染器（侧栏、托盘、标题栏、卡片、OSD 与安装助手）使用的官方单色 Regular 轮廓与填充；彩色 SVG 资源通过微软 `SvgImageSource` 原样显示。
+- **[思源黑体 Source Han Sans](https://github.com/adobe-fonts/source-han-sans)** — 应用界面可变字体（2.005R 中国与台湾子集），依据 SIL Open Font License 1.1 原样捆绑（© 2014–2025 Adobe）。
 - **[THRM](https://github.com/TIANLI0/THRM)** — 趋势图交互与历史记录持久化策略参考。
 
 完整的上游参考清单、归属时间线、Control Center 3.0 参考与 Rust 迁移规划见 [docs/UPSTREAMS.md](docs/UPSTREAMS.md)、[docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) 与 [docs/RUST_PLAN.md](docs/RUST_PLAN.md)。
@@ -323,6 +324,7 @@ scripts\                      环境与构建脚本
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | CPU/GPU/内存/主板/硬盘后备传感器 |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | 保留的线条图标（GPU、风扇、风） |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | 统一 `VectorIcon` 路径表中的单色图标轮廓与填充 |
+| [思源黑体 Source Han Sans](https://github.com/adobe-fonts/source-han-sans) | 2.005R | SIL OFL 1.1 | 应用界面可变字体（中国与台湾子集，原样捆绑） |
 | AcpiBridge、AcpiBridge1 与 DCHU 驱动包 | 1.0.0.9 / 7.0.67.0 | OEM | ACPI 桥与 DCHU 组件 |
 
 `drivers\AcpiBridge*`、`drivers\DCHU\InsydeDCHU.dll` 与 `drivers\PawnIO_setup.exe` 是原样分发的厂商或上游

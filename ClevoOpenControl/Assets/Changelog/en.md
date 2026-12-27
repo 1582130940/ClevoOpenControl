@@ -1,3 +1,8 @@
+## 0.0.8.1
+- Add SVG icon rendering support through Microsoft's `SvgImageSource`, so official Fluent color SVG assets can keep their original colors while monochrome path glyphs and OSD icons remain unchanged.
+- Use bundled Source Han Sans 2.005R (China and Taiwan variable subsets) as the UI typeface, switch to the Taiwan-first stack for Traditional Chinese, derive optical text centring from the font's vertical metrics instead of per-control offsets, recalibrate emphasis weight, and show the font notice with its license in the app.
+- Keep derived and implicit styles (text boxes, dialogs, list items and sliders) on the active language's font stack after switching languages.
+
 ## 0.0.8.0
 - Unified vector icons and refined layout alignment, slider visuals, and card proportions.
 - Eliminated dialog open flash, fitted windows to their content, and kept rounded borders sharp at fractional DPI scaling.

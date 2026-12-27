@@ -796,6 +796,7 @@
   "Fan.Curve.LegacyResetTip": "恢复经典 4 点 Control Center 默认曲线",
   "Fan.Curve.LegacyInvalid": "曲线必须满足中间温度递增（T2 < T3）且占空比不下降。",
   "About.ProjectDesc": "控制风扇、功耗、灯光与电池，功能按机型能力探测。",
+  "About.FontNotice": "界面字体：思源黑体（SIL OFL 1.1，© 2014–2025 Adobe）。",
   "About.ThirdPartyButton": "第三方声明",
   "About.UpstreamButton": "上游参考",
   "About.CcReferenceButton": "CC 参考",

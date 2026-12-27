@@ -16,6 +16,7 @@ Features depend on detected capabilities; unavailable controls are hidden, disab
 | .NET 11 Runtime | MIT | Self-contained runtime bundled in the application payload |
 | Windows App SDK (WinUI) 2.7.2 | MIT | Self-contained WinUI 3 runtime and controls bundled with the app |
 | windows-sys 0.101.0 (compiled into `coc_native.dll`) | MIT / Apache-2.0 | Win32 process power/priority, working-set trim, idle time and AC power status bindings |
+| Source Han Sans 2.005R (`ClevoOpenControl.UI/Assets/Fonts/SourceHanSansCN-VF.ttf` and `SourceHanSansTW-VF.ttf`) | SIL Open Font License 1.1, unmodified | Application UI variable typefaces with CN-first selection for Simplified Chinese and TW-first selection for Traditional Chinese; license retained beside the fonts as `SourceHanSans_LICENSE.txt` |
 
 The AcpiBridge and DCHU binaries remain under their OEM licenses and are not covered by the
 project's GPL-3.0-or-later license. LibreHardwareMonitorLib loads vendor libraries supplied by the

@@ -391,7 +391,11 @@ language. README translations: [English](README.md) · [简体中文](README.zh-
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — fallback sensors for CPU,
   GPU, memory, motherboard and storage readings.
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — official monochrome Regular outlines
-  and fills for the single `VectorIcon` renderer used by the sidebar, tray, title bar, cards, OSD and Setup Helper.
+  and fills for the single `VectorIcon` renderer used by the sidebar, tray, title bar, cards, OSD and Setup Helper;
+  color SVG assets render through Microsoft's `SvgImageSource`.
+- **[Source Han Sans](https://github.com/adobe-fonts/source-han-sans)** — application UI variable typefaces
+  (2.005R, China and Taiwan subsets), bundled unmodified under the SIL Open Font License 1.1
+  (© 2014–2025 Adobe).
 - **[THRM](https://github.com/TIANLI0/THRM)** — trend chart interaction and history persistence reference.
 
 The complete upstream review list, attribution timeline, Control Center 3.0 reference and Rust migration plan are in [docs/UPSTREAMS.md](docs/UPSTREAMS.md), [docs/CC_REFERENCE.md](docs/CC_REFERENCE.md) and [docs/RUST_PLAN.md](docs/RUST_PLAN.md).
@@ -415,6 +419,7 @@ Full license texts are in [NOTICE.md](NOTICE.md).
 | [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | 0.9.6 | MPL-2.0 | Fallback CPU/GPU/memory/motherboard/storage sensors |
 | [Lucide](https://github.com/lucide-icons/lucide) | 1.94.0 | ISC / MIT | Retained line icons (GPU, fan and wind) |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | — | MIT | Monochrome icon outlines and fills in the unified `VectorIcon` table |
+| [Source Han Sans](https://github.com/adobe-fonts/source-han-sans) | 2.005R | SIL OFL 1.1 | Application UI variable typefaces (CN and TW subsets; bundled unmodified) |
 | AcpiBridge, AcpiBridge1 and DCHU packages | 1.0.0.9 / 7.0.67.0 | OEM | ACPI bridge and DCHU components |
 
 `drivers\AcpiBridge*`, `drivers\DCHU\InsydeDCHU.dll` and `drivers\PawnIO_setup.exe` are unmodified vendor or

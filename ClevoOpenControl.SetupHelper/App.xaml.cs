@@ -47,6 +47,7 @@ public partial class App : Application
         }
 
         LocalizationService.Instance.ApplyPreference(SetupText.Language);
+        UiFontService.EnsureInstalled();
         var window = new SetupWindow(options);
         _window = window;
         try { ThemeService.Apply(ResolveTheme(), window); } catch { }

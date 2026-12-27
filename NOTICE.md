@@ -14,7 +14,14 @@ The following third-party components are used or bundled:
   MIT License. Retained line icons for GPU, fan and wind symbols in `VectorIcon`.
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — MIT License. Monochrome Regular
   outline and fill glyphs rendered by the single `VectorIcon` table for the sidebar, tray, title bar, cards, OSD and
-  Setup Helper; only the OSD lock-key letter glyphs are original paths in the same table.
+  Setup Helper; only the OSD lock-key letter glyphs are original paths in the same table. Color SVG assets are
+  rendered unchanged through Microsoft's `SvgImageSource`.
+- **[Source Han Sans](https://github.com/adobe-fonts/source-han-sans)** 2.005R — SIL Open Font License 1.1,
+  Copyright 2014–2025 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. `SourceHanSansCN-VF.ttf`
+  (China subset) and `SourceHanSansTW-VF.ttf` (Taiwan subset) are bundled unmodified as the application UI fonts
+  in `ClevoOpenControl.UI/Assets/Fonts` and copied beside the published app; Simplified Chinese uses the
+  CN-first stack, Traditional Chinese uses the TW-first stack, and the license text is retained as
+  `SourceHanSans_LICENSE.txt` in the same folder.
 - **[NAudio.Wasapi and NAudio.Core](https://github.com/naudio/NAudio)** 3.4.0 — MIT License.
 - **[TaskScheduler](https://github.com/dahall/TaskScheduler)** 2.12.2 — MIT License.
 - **[System.Management](https://learn.microsoft.com/dotnet/api/system.management)** 11.0.1 — MIT License.
