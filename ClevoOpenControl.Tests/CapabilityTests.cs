@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 1582130940
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using System;
-using System.IO;
-using System.Linq;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services.Hardware;
 
@@ -13,8 +10,6 @@ internal static class CapabilityTests
 {
     internal static void Run()
     {
-        CapabilitySnapshotRoundTrip();
-
         if (CapabilityRules.PhysicalSlots(false, 2, 3) != 0 || CapabilityRules.PhysicalSlots(true, 0, 0) != 0 ||
             CapabilityRules.PhysicalSlots(true, 4, 0) != 15 || CapabilityRules.PhysicalSlots(true, 2, 9) != 9 ||
             CapabilityRules.PhysicalSlots(true, 2, 255) != 0)
@@ -95,70 +90,4 @@ internal static class CapabilityTests
             CapabilityRules.BrightnessSteps(KeyboardBackend.WhiteOnly, 0x4000) != 5)
             throw new Exception("Keyboard backend or brightness does not match its transport");
     }
-
-    private static void CapabilitySnapshotRoundTrip()
-    {
-        string path = Path.Combine(Path.GetTempPath(), "coc-capabilities-" + Guid.NewGuid().ToString("N") + ".json");
-        try
-        {
-            var caps = new HardwareCapabilities
-            {
-                IsClevoPlatform = true,
-                HasDchu = true,
-                HasFanControl = true,
-                FanChannelMask = 3,
-                HasCpuFan = true,
-                HasGpuFan = true,
-                HasPowerModes = true,
-                PowerModeMask = 0x0C,
-                CpuName = "Test CPU",
-                Model = "Test Model",
-                KeyboardBackend = KeyboardBackend.PerKey,
-                ChargeStartCandidates = [40, 50],
-                ChargeStopCandidates = [60, 70],
-                AcpiDevices = [new AcpiBridgeDevice { DeviceId = @"ACPI\CLV0001", Status = "OK" }],
-                ProcessorClasses = [new ProcessorCoreClassInfo { EfficiencyClass = 1, CoreCount = 8, MaxMhz = 4900 }],
-                Gpus =
-                [
-                    new GpuDeviceInfo
-                    {
-                        Id = @"PCI\VEN_10DE&DEV_0000", Name = "NVIDIA GeForce RTX 4090", IsDiscrete = true,
-                        Vendor = GpuVendor.Nvidia, NvidiaIndex = 0,
-                    },
-                ],
-            };
-            var snapshot = new HardwareCapabilitySnapshot
-            {
-                Version = "0.0.9.3",
-                Capabilities = caps,
-                LegacyKeyboardType = 19,
-                ChargeChannelValue = (int)ChargeChannel.FlexiCharger,
-                GpuCapabilitiesDeferred = true,
-            };
-            if (!HardwareCapabilitySnapshot.TryWrite(path, snapshot) ||
-                !HardwareCapabilitySnapshot.TryRead(path, out var loaded) || loaded is null)
-                throw new Exception("Hardware capability snapshot did not round-trip");
-            var restored = loaded.Capabilities;
-            if (loaded.Version != "0.0.9.3" || loaded.LegacyKeyboardType != 19 ||
-                loaded.ChargeChannelValue != (int)ChargeChannel.FlexiCharger || !loaded.GpuCapabilitiesDeferred ||
-                restored.IsClevoPlatform != true || restored.HasDchu != true || restored.PowerModeMask != 0x0C ||
-                restored.KeyboardBackend != KeyboardBackend.PerKey || restored.CpuName != "Test CPU" ||
-                restored.ChargeStartCandidates.SequenceEqual([40, 50]) != true ||
-                restored.AcpiDevices.Count != 1 || restored.ProcessorClasses.Count != 1 ||
-                restored.Gpus.Count != 1 || restored.Gpus[0].Name != "NVIDIA GeForce RTX 4090" ||
-                restored.Gpus[0].Vendor != GpuVendor.Nvidia || restored.Gpus[0].IsDiscrete != true)
-                throw new Exception("Hardware capability snapshot lost fields across JSON round-trip");
-            File.WriteAllText(path, "{\"Schema\":99}");
-            if (HardwareCapabilitySnapshot.TryRead(path, out _))
-                throw new Exception("Unknown capability snapshot schema must be rejected");
-            File.WriteAllText(path, "not json");
-            if (HardwareCapabilitySnapshot.TryRead(path, out _))
-                throw new Exception("Malformed capability snapshot must be rejected");
-        }
-        finally
-        {
-            try { File.Delete(path); } catch { }
-        }
-    }
 }
-

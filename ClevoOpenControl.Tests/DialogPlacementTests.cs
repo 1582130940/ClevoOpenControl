@@ -50,6 +50,31 @@ internal static class DialogPlacementTests
             "Long dialogs clamp to the maximum outer height in pixels");
         Check(DialogGeometry.FitHeightPixels(100, 3, 240, 541, 1.25) == 300,
             "Short dialogs respect the minimum outer height in pixels");
+
+        // Cross-DPI window restore: logical DIP size must scale by the target monitor DPI,
+        // never by the source monitor DPI (switching from a 250% laptop screen to a 125%
+        // external monitor must not double the restored window size).
+        var external125 = new Rectangle(0, 0, 2560, 1400);
+        var highToLow = DialogGeometry.RestoreBoundsPixels(200, 120, 1123, 720, 2.5, 1.25, external125);
+        Check(highToLow == (500, 300, 1404, 900),
+            "Restoring from 250% DPI to 125% DPI must preserve logical DIP size on the target monitor");
+
+        // Switching from a 100% monitor to a 200% monitor scales physical size up cleanly.
+        var internal200 = new Rectangle(0, 0, 3840, 2300);
+        var lowToHigh = DialogGeometry.RestoreBoundsPixels(100, 80, 1123, 720, 1.0, 2.0, internal200);
+        Check(lowToHigh == (100, 80, 2246, 1440),
+            "Restoring from 100% DPI to 200% DPI must scale physical size to match target DPI");
+
+        // Disconnected previous monitor (saved origin outside target work area) centers cleanly.
+        var disconnected = DialogGeometry.RestoreBoundsPixels(-1800, 100, 1123, 720, 2.0, 1.25, external125);
+        Check(disconnected == (578, 250, 1404, 900),
+            "Off-screen saved placement after monitor disconnect must center inside the target work area");
+
+        // Oversized window clamps to the target work area without exceeding it.
+        var small100 = new Rectangle(0, 0, 1000, 600);
+        var clamped = DialogGeometry.RestoreBoundsPixels(50, 50, 1200, 800, 1.5, 1.0, small100);
+        Check(clamped == (0, 0, 1000, 600),
+            "Restored bounds must clamp to the target monitor work area");
     }
 
     private static void Check(bool condition, string message)

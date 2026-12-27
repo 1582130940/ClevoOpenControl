@@ -172,6 +172,22 @@ internal static class FeatureCoverageTests
         legacy[0] ^= 0xFF;
         if (TrendCodec.TryLoadLegacyV1(legacy, legacyPoints))
             throw new Exception("A legacy trend snapshot with the wrong magic must be rejected");
+        string appendPath = Path.Combine(Path.GetTempPath(), "coc-trend-append-" + Guid.NewGuid().ToString("N") + ".bin");
+        try
+        {
+            if (TrendHistoryService.CanAppendHistoryFile(appendPath))
+                throw new Exception("A missing trend file must not be treated as appendable");
+            File.WriteAllBytes(appendPath, snapshot);
+            if (!TrendHistoryService.CanAppendHistoryFile(appendPath))
+                throw new Exception("A valid trend snapshot must be appendable");
+            File.WriteAllBytes(appendPath, [0, 1]);
+            if (TrendHistoryService.CanAppendHistoryFile(appendPath))
+                throw new Exception("A truncated trend file must not be treated as appendable");
+        }
+        finally
+        {
+            try { File.Delete(appendPath); } catch { }
+        }
 
         var settings = new SettingsService();
         using var hardware = new HardwareService(settings);

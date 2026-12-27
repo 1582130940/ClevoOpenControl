@@ -46,7 +46,7 @@ internal static class WinUiRegressionTests
         MotionFollowsWinUiGuidelines();
         TelemetryDetailsAndDisplayInfoAreWired();
         AdditionalControlContracts();
-        BackgroundShellContracts();
+        ProcessGroupingContracts();
         SharedActionPolicyContracts();
         IconAssetsUseFluentOutlines();
         IconSvgSupport();
@@ -248,7 +248,10 @@ internal static class WinUiRegressionTests
         string systemEvents = Read("ClevoOpenControl.Core", "Services", "SystemEventService.cs");
         Check(ipc.Contains("NamedPipeClientStream", StringComparison.Ordinal) &&
               ipc.Contains("ProcessIdToSessionId", StringComparison.Ordinal) &&
-              ipc.Contains("\"coc-core-service.exe\"", StringComparison.Ordinal) &&
+              ipc.Contains("CoreServiceExe = \"coc-core-service.exe\"", StringComparison.Ordinal) &&
+              ipc.Contains("Path.Combine(AppContext.BaseDirectory, CoreServiceExe)", StringComparison.Ordinal) &&
+              ipc.Contains("Process.Start", StringComparison.Ordinal) &&
+              !ipc.Contains("CoreServiceDirectory", StringComparison.Ordinal) &&
               ipc.Contains("LoadOrCreateToken", StringComparison.Ordinal) &&
               ipc.Contains("RandomNumberGenerator.GetBytes(32)", StringComparison.Ordinal) &&
               ipc.Contains("--token-file", StringComparison.Ordinal) &&
@@ -280,8 +283,9 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("CoreServiceClient.TryGetCpuTemperature((int)CpuIdentity.Vendor, CpuIdentity.Name", StringComparison.Ordinal) &&
               systemEvents.Contains("CoreServiceClient.SystemEventReceived", StringComparison.Ordinal) &&
               systemEvents.Contains("CoreServiceClient.EnsureEventStream", StringComparison.Ordinal) &&
-              systemEvents.Contains("local && CoreServiceClient.IsActive", StringComparison.Ordinal),
-            "The UI must connect to coc-core-service.exe over a per-session named pipe with a scoped token, reconnect watchdog and runtime transports, and consume core CPU temperature and system events.");
+              systemEvents.Contains("CoreServiceClient.IsActive && CoreServiceClient.EventStreamConnected", StringComparison.Ordinal) &&
+              systemEvents.Contains("local && SuppressLocal", StringComparison.Ordinal),
+            "The UI must connect to the core service over a per-session named pipe with a scoped token, reconnect watchdog and runtime transports, and consume core CPU temperature and system events.");
         Check(service.Contains("ConvertStringSecurityDescriptorToSecurityDescriptorW", StringComparison.Ordinal) &&
               service.Contains("PIPE_SDDL", StringComparison.Ordinal) &&
               service.Contains("PIPE_REJECT_REMOTE_CLIENTS", StringComparison.Ordinal) &&
@@ -298,6 +302,7 @@ internal static class WinUiRegressionTests
               service.Contains("\"fan.sample\"", StringComparison.Ordinal) &&
               service.Contains("\"cpu.temp\"", StringComparison.Ordinal) &&
               service.Contains("system_events::start", StringComparison.Ordinal) &&
+              service.Contains("takes no arguments", StringComparison.Ordinal) &&
               Read("native", "crates", "coc-core-service", "src", "protocol.rs").Contains("PROTOCOL_VERSION: u32 = 3", StringComparison.Ordinal) &&
               service.Contains("\"fan.schedule.start\"", StringComparison.Ordinal) &&
               service.Contains("\"fan.schedule.stop\"", StringComparison.Ordinal) &&
@@ -335,7 +340,8 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.Core", "Services", "FnHotkeyService.cs").Contains("CoreServiceClient.StartHotkeySubscription", StringComparison.Ordinal),
             "The core service must restrict pipe access and client identity, authenticate with a constant-time token, bound requests, host Fn hotkeys, CPU temperature and system events, and allow only bundled PawnIO modules/functions.");
         Check(app.Contains("CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir)", StringComparison.Ordinal) &&
-              CountIn(app, "CoreServiceClient.Shutdown()") >= 2 &&
+              CountIn(app, "CoreServiceClient.Shutdown(") >= 2 &&
+              app.Contains("CoreServiceClient.Shutdown(releaseFan: !keepFan)", StringComparison.Ordinal) &&
               settings.Contains("CoreServiceClient.TryLoadSettings", StringComparison.Ordinal) &&
               settings.Contains("CoreServiceClient.TrySaveSettings", StringComparison.Ordinal) &&
               runtime.Contains("CoreServiceClient.TryEvaluateRuntime", StringComparison.Ordinal) &&
@@ -346,6 +352,8 @@ internal static class WinUiRegressionTests
               pawn.Contains("CoreServiceClient.EverActive", StringComparison.Ordinal),
             "The app must start/stop the core service and route settings, runtime and DCHU/PawnIO transport through it with a local fallback.");
         Check(coreProject.Contains("coc-core-service.exe", StringComparison.Ordinal) &&
+              coreProject.Contains("Link=\"coc-core-service.exe\"", StringComparison.Ordinal) &&
+              !coreProject.Contains("core\\ClevoOpenControl.exe", StringComparison.Ordinal) &&
               installer.Contains("\"coc-core-service.exe\"", StringComparison.Ordinal) &&
               FileExists("native", "crates", "coc-core-service", "src", "main.rs") &&
               FileExists("native", "crates", "coc-core-service", "src", "dchu.rs") &&
@@ -360,58 +368,40 @@ internal static class WinUiRegressionTests
             "The Rust COC Core Service must own DCHU/fan telemetry and PawnIO transport, ship with the payload and be closed by the installer.");
     }
 
-    private static void BackgroundShellContracts()
+    private static void ProcessGroupingContracts()
     {
-        string program = Read("ClevoOpenControl", "Program.cs");
         string app = Read("ClevoOpenControl", "App.xaml.cs");
-        string process = Read("ClevoOpenControl.Core", "Services", "ShellProcess.cs");
-        string host = Read("ClevoOpenControl.Core", "Services", "ShellHost.cs");
-        string ui = Read("ClevoOpenControl.Core", "Services", "ShellUi.cs");
-        string osd = Read("ClevoOpenControl.Core", "Services", "ShellOsd.cs");
-        Check(program.Contains("ShellProcess.ShellSwitch", StringComparison.Ordinal) &&
-              program.Contains("ShellHost.Run(args)", StringComparison.Ordinal) &&
-              program.Contains("[MethodImpl(MethodImplOptions.NoInlining)]", StringComparison.Ordinal) &&
-              program.Contains("private static int RunUi()", StringComparison.Ordinal),
-            "The application entry point must route --shell to the headless ShellHost before any WinUI method is JIT-compiled.");
-        Check(process.Contains("ReuseCapabilitiesSwitch = \"--reuse-capabilities\"", StringComparison.Ordinal) &&
-              app.Contains("TryLoadCapabilitySnapshot()", StringComparison.Ordinal) &&
-              host.Contains("TryLoadCapabilitySnapshot()", StringComparison.Ordinal) &&
-              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Snapshot.cs").Contains("SaveCapabilitySnapshot()", StringComparison.Ordinal),
-            "UI and shell handoffs must reuse the capability probe snapshot instead of repeating the full startup probe.");
-        Check(app.Contains("private bool HandOffToShell()", StringComparison.Ordinal) &&
-              app.Contains("ShellProcess.TryStartShell(TimeSpan.FromSeconds(10))", StringComparison.Ordinal) &&
-              app.Contains("ShellProcess.SaveWindowState(new SavedShellWindowState(", StringComparison.Ordinal) &&
-              app.Contains("ShellProcess.SignalUiReady()", StringComparison.Ordinal) &&
-              app.Contains("Environment.Exit(0);", StringComparison.Ordinal),
-            "Closing to the tray or starting minimized must persist window state, start the shell, wait for it and exit the WinUI process without stopping the core service.");
-        Check(process.Contains("public const string ShellSwitch = \"--shell\";", StringComparison.Ordinal) &&
-              process.Contains("ShellReadyEventName", StringComparison.Ordinal) &&
-              process.Contains("UiReadyEventName", StringComparison.Ordinal) &&
-              process.Contains("public static bool TryStartShell(TimeSpan timeout)", StringComparison.Ordinal) &&
-              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("if (FindNavItem(tag) is null) tag = \"dashboard\";", StringComparison.Ordinal),
-            "ShellProcess must define the headless switch, ready handshake events and shell launch, and restored page tags must be validated.");
-        Check(host.Contains("private void HandOffToUi()", StringComparison.Ordinal) &&
-              host.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
-              host.Contains("_fnHotkeys.HotkeyReceived += (_, e) => _ = _fnActions?.HandleAsync(e);", StringComparison.Ordinal) &&
-              host.Contains("private bool TryStartCooling(bool initializeFans, bool sameHardware)", StringComparison.Ordinal) &&
-              host.Contains("private void PollCoreTray()", StringComparison.Ordinal) &&
-              host.Contains("CoreTrayStatus.TryRead(_hardware", StringComparison.Ordinal) &&
-              host.Contains("TrayStatusFormatter.BuildStatus(power, fan, snapshot)", StringComparison.Ordinal) &&
-              host.Contains("private static string TrayTitle", StringComparison.Ordinal) &&
-              !host.Contains("new TelemetryService(", StringComparison.Ordinal),
-            "The background shell must poll core tray telemetry instead of running TelemetryService, and reuse the hosted fan scheduler and shared tooltip formatter.");
-        Check(ui.Contains("Shell_NotifyIconW", StringComparison.Ordinal) &&
-              Read("ClevoOpenControl.Core", "Services", "ShellNative.cs").Contains("DllImport(\"shell32.dll\", CharSet = CharSet.Unicode)] internal static extern bool Shell_NotifyIconW", StringComparison.Ordinal) &&
-              ui.Contains("TrackPopupMenuEx", StringComparison.Ordinal) &&
-              ui.Contains("SetWindowsHookExW", StringComparison.Ordinal) &&
-              osd.Contains("UpdateLayeredWindow", StringComparison.Ordinal) &&
-              osd.Contains("RenderCard(", StringComparison.Ordinal) &&
-              osd.Contains("ShellSvgPath.BuildFit(", StringComparison.Ordinal),
-            "The shell must host the native tray icon/menu, lock-key hook and per-pixel-alpha OSD.");
-        foreach (string source in new[] { host, ui, osd })
-            Check(!source.Contains("Microsoft.UI", StringComparison.Ordinal) &&
-                  !source.Contains("Windows.UI.Xaml", StringComparison.Ordinal),
-                "Headless shell sources must not reference WinUI or the Windows.UI XAML runtime.");
+        string anchor = Read("ClevoOpenControl.Core", "Services", "ProcessGroupAnchor.cs");
+        string program = Read("ClevoOpenControl", "Program.cs");
+        string mainWindow = Read("ClevoOpenControl", "MainWindow.xaml.cs");
+        string fnActions = Read("ClevoOpenControl.Core", "Services", "FnHotkeyActionService.cs");
+        Check(anchor.Contains("WsPopup | WsVisible", StringComparison.Ordinal) &&
+              anchor.Contains("WsExToolWindow | WsExNoActivate", StringComparison.Ordinal) &&
+              anchor.Contains("ShowWindow(_hwnd, SwShowNoActivate)", StringComparison.Ordinal) &&
+              anchor.Contains("-30000, -30000, 0, 0", StringComparison.Ordinal) &&
+              anchor.Contains("ClevoOpenControl.ProcessGroupAnchor", StringComparison.Ordinal),
+            "The UI process must own a zero-size visible tool-window anchor so Task Manager keeps the core child grouped with the application when the main window is closed to the tray.");
+        int anchorIndex = app.IndexOf("ProcessGroupAnchor.Ensure()", StringComparison.Ordinal);
+        int coreIndex = app.IndexOf("CoreServiceClient.EnsureStarted(AppEnvironment.SettingsFile, AppEnvironment.LogDir)", StringComparison.Ordinal);
+        Check(anchorIndex >= 0 && coreIndex > anchorIndex &&
+              app.Contains("public void MinimizeMainWindowToTray(MainWindow window)", StringComparison.Ordinal) &&
+              app.Contains("window.CloseToTray();", StringComparison.Ordinal) &&
+              app.Contains("_runtime?.TrimBackgroundNow();", StringComparison.Ordinal) &&
+              !app.Contains("HandOffToShell", StringComparison.Ordinal) &&
+              !app.Contains("ShellProcess", StringComparison.Ordinal) &&
+              !FileExists("ClevoOpenControl.Core", "Services", "ShellHost.cs") &&
+              !FileExists("ClevoOpenControl.Core", "Services", "ShellProcess.cs") &&
+              !program.Contains("ShellSwitch", StringComparison.Ordinal) &&
+              !program.Contains("CoreServiceSwitch", StringComparison.Ordinal),
+            "The UI process must launch the core service child after creating the grouping anchor, stay resident in the tray with the main window visual tree destroyed, and carry no separate background-shell process.");
+        Check(mainWindow.Contains("if (FindNavItem(tag) is null) tag = \"dashboard\";", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "SystemEventService.cs").Contains("WsExToolWindow | WsExNoActivate", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "system_events.rs").Contains("WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE", StringComparison.Ordinal) &&
+              fnActions.Contains("case 202: // Caps Lock on", StringComparison.Ordinal) &&
+              fnActions.Contains("FnNotificationGlyph.CapsLock", StringComparison.Ordinal) &&
+              fnActions.Contains("FnNotificationGlyph.ScrollLock", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.UI", "Services", "OsdService.cs").Contains("hostScale = WindowHelper.GetScale(this);", StringComparison.Ordinal),
+            "Internal event and anchor windows must stay out of task switchers, restored page tags must be validated, lock-key OSD must follow EC state events, and the first OSD render must use the host DPI scale.");
     }
 
     private static void SharedActionPolicyContracts()
@@ -420,7 +410,6 @@ internal static class WinUiRegressionTests
         string hotkeys = Read("ClevoOpenControl.Core", "Services", "FnHotkeyActionService.cs");
         string app = Read("ClevoOpenControl", "App.xaml.cs");
         string appServices = Read("ClevoOpenControl.UI", "AppServices.cs");
-        string shell = Read("ClevoOpenControl.Core", "Services", "ShellHost.cs");
         string runtime = Read("ClevoOpenControl.Core", "Services", "RuntimePolicy.cs");
         string controller = Read("ClevoOpenControl.Core", "Services", "Hardware", "FanController.cs");
         Check(fanModes.Contains("public sealed class FanModeService", StringComparison.Ordinal) &&
@@ -438,17 +427,24 @@ internal static class WinUiRegressionTests
               app.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
               app.Contains("_ = _fnActions?.HandleAsync(e);", StringComparison.Ordinal) &&
               !app.Contains("private async Task HandleFnHotkeyAsync(", StringComparison.Ordinal) &&
-              shell.Contains("new FanModeService(", StringComparison.Ordinal) &&
-              shell.Contains("new FnHotkeyActionService(", StringComparison.Ordinal) &&
-              !shell.Contains("private async Task HandleFnHotkeyAsync(", StringComparison.Ordinal) &&
-              !shell.Contains("private FanModeResult ChangeFanModeSimple(", StringComparison.Ordinal),
-            "The UI and headless shell must reuse the shared action services instead of keeping duplicate hotkey/fan-mode implementations.");
+              appServices.Contains("FanModes.TrySyncFanController(", StringComparison.Ordinal),
+            "The UI must use the shared action services instead of keeping a duplicate hotkey/fan-mode implementation.");
         Check(runtime.Contains("efficiencyEnabled && !safeMode && !windowVisible && telemetryIdle;", StringComparison.Ordinal) ||
               runtime.Contains("efficiencyEnabled && !safeMode && !windowVisible && telemetryIdle", StringComparison.Ordinal),
             "Runtime policy must allow working-set trimming while software fan control is active.");
-        Check(controller.Contains("Core fan schedule retained for handoff", StringComparison.Ordinal) &&
+        Check(controller.Contains("TryActivateRemote", StringComparison.Ordinal) &&
+              controller.Contains("CoreServiceClient.TryStartFanSchedule", StringComparison.Ordinal) &&
+              controller.Contains("Core fan schedule stop unavailable: core service disconnected", StringComparison.Ordinal) &&
+              controller.Contains("MaxFeedbackMisses", StringComparison.Ordinal) &&
+              controller.Contains("ReassertIntervalMs", StringComparison.Ordinal) &&
               fanModes.Contains("A schedule already adopted from the core service is active", StringComparison.Ordinal),
-            "The UI handoff must leave the core-hosted fan schedule running for the shell to take over.");
+            "The UI fan scheduler must route custom schedules through the core service with a disconnected-core fail-closed stop, and re-assert dropped or steady software duty.");
+        Check(app.Contains("DisposeHardwareAfterTelemetry(restoreFanAuto: !keepFan, telemetryStopped)", StringComparison.Ordinal) &&
+              app.Contains("CoreServiceClient.Shutdown(releaseFan: !keepFan)", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("CloseToTray()", StringComparison.Ordinal) &&
+              Read("native", "crates", "coc-core-service", "src", "main.rs")
+                  .Contains("fan.schedule.status takes no arguments", StringComparison.Ordinal),
+            "Hardening must keep the resident UI/core lifetime and fan release semantics, destroy the hidden window visual tree, and reject malformed core requests.");
     }
 
     private static void SwatchTemplatePreservesBackground()

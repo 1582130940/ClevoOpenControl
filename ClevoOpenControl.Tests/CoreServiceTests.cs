@@ -49,6 +49,28 @@ internal static class CoreServiceTests
         return response is not null && response.StartsWith(expectedPrefix, StringComparison.Ordinal);
     }
 
+    private static string? SendAuthenticated(string pipeName, string token, params string[] requests)
+    {
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
+        pipe.Connect(2000);
+        using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 4096, leaveOpen: true);
+        using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+        string hello = "hello\t3\t" +
+                       Convert.ToBase64String(Encoding.UTF8.GetBytes(AppEnvironment.VersionOnly)) + "\t" +
+                       Convert.ToBase64String(Encoding.UTF8.GetBytes("ui")) + "\t" + token + "\n";
+        writer.Write(hello);
+        string? response = reader.ReadLine();
+        if (response is null || !response.StartsWith("ok", StringComparison.Ordinal))
+            throw new InvalidOperationException("Core service rejected hello: " + (response ?? "<null>"));
+        foreach (string request in requests)
+        {
+            writer.Write(request + "\n");
+            response = reader.ReadLine();
+            if (response is null) return null;
+        }
+        return response;
+    }
+
     private static bool EventSubscriptionAccepted(string pipeName, string token)
     {
         try
@@ -84,7 +106,11 @@ internal static class CoreServiceTests
     internal static void Run()
     {
         string serviceExe = Path.Combine(AppContext.BaseDirectory, "coc-core-service.exe");
-        Check(File.Exists(serviceExe), "coc-core-service.exe must be copied beside the core assembly");
+        Check(File.Exists(serviceExe), "The core service must be copied to coc-core-service.exe beside the core assembly");
+        Check(!File.Exists(Path.Combine(AppContext.BaseDirectory, "core", "ClevoOpenControl.exe")),
+            "The renamed core executable must not be shipped in a core subfolder");
+        Check(!File.Exists(Path.Combine(AppContext.BaseDirectory, "coc_core_service.dll")),
+            "The core service must ship as an executable, not a library");
         string temp = Path.Combine(Path.GetTempPath(), "coc-core-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         string settings = Path.Combine(temp, "settings.json");
@@ -114,9 +140,15 @@ internal static class CoreServiceTests
             const string updated = "{\"SettingsSchema\":16,\"Language\":\"zh-Hans\"}";
             Check(CoreServiceClient.TrySaveSettings(updated) && File.ReadAllText(settings, Encoding.UTF8) == updated,
                 "The core service must atomically persist settings writes to its configured file.");
-            Check(CoreServiceClient.TryLoadSettings(out status, out loaded) &&
-                  status == FileReadStatus.Ok && loaded == updated,
+            Check(CoreServiceClient.TryLoadSettings(out status, out loaded, out long generation) &&
+                  status == FileReadStatus.Ok && loaded == updated && generation > 0,
                 "A recreated UI must read the latest settings generation from the core service.");
+            Check(!CoreServiceClient.TrySaveSettings(initialSettings, generation - 1, out _, out bool conflict) &&
+                  conflict && File.ReadAllText(settings, Encoding.UTF8) == updated,
+                "A stale settings generation must be rejected without overwriting newer settings.");
+            Check(CoreServiceClient.TrySaveSettings(updated, generation, out long nextGeneration, out bool noConflict) &&
+                  !noConflict && nextGeneration == generation + 1 && File.ReadAllText(settings, Encoding.UTF8) == updated,
+                "A current settings generation must be accepted and advance the generation.");
             CoreServiceClient.DetachForTests();
             Check(!CoreServiceClient.IsActive, "Detaching the UI must close its pipe.");
             Check(CoreServiceClient.EnsureStartedForTests(settings, temp, pipe, tokenFile) &&
@@ -140,10 +172,21 @@ internal static class CoreServiceTests
             Check(CoreServiceClient.TryEvaluateRuntime(visible, out var visiblePlan) &&
                   !visiblePlan.BackgroundThrottle && !visiblePlan.PauseTelemetry,
                 "A visible foreground window must keep normal scheduling and telemetry.");
+            string? statusLine = SendAuthenticated(pipe, token, "status");
+            string[] statusFields = statusLine?.Split('\t') ?? [];
+            Check(statusFields.Length >= 5 && statusFields[0] == "ok" && statusFields[4] == "0",
+                "Runtime policy evaluation must be pure and must not throttle the core service process.");
 
             Check(CoreServiceClient.TryGetDchuInfo(out bool loadedDchu, out bool package, out _) &&
                   !loadedDchu && !package,
                 "Without a DCHU DLL the core service must fail closed for DCHU transport.");
+            byte[] malformedPackage = new byte[256];
+            malformedPackage[0] = 22;
+            malformedPackage[1] = 9;
+            string? packageDenied = SendAuthenticated(pipe, token,
+                $"dchu.set_data_ex\t4\t{Convert.ToBase64String(malformedPackage)}\t256");
+            Check(packageDenied is not null && packageDenied.StartsWith("err\tdenied", StringComparison.Ordinal),
+                "Package commands must reject malformed payloads at the core service boundary.");
             Check(CoreServiceClient.TryGetHotkeyStatus(out bool hotkeyRunning, out string hotkeyStatus) &&
                   !hotkeyRunning && hotkeyStatus.Length > 0,
                 "The core service must report hosted hotkey listener status (disabled in no-hardware tests).");
@@ -167,6 +210,39 @@ internal static class CoreServiceTests
                   tray.PowerMode == -1 && tray.FanMode == -1 && tray.CpuTemperatureC is null &&
                   tray.GpuState == 0 && tray.Fan1Rpm == -1,
                 "The core service background tray snapshot must fail closed with sentinels when hardware is disabled.");
+            string encodedCpu = Convert.ToBase64String(Encoding.UTF8.GetBytes("Test CPU"));
+            string? statusExtra = SendAuthenticated(pipe, token, "fan.schedule.status\textra");
+            Check(statusExtra is not null && statusExtra.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core service must reject unexpected arguments on fan.schedule.status.");
+            string? trayBad = SendAuthenticated(pipe, token, "tray.status\t1");
+            Check(trayBad is not null && trayBad.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core service must reject incomplete tray.status requests.");
+            string? scheduleBad = SendAuthenticated(pipe, token, "fan.schedule.start\t0\t1");
+            Check(scheduleBad is not null && scheduleBad.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core service must reject incomplete fan.schedule.start requests.");
+            string? trayDisabled = SendAuthenticated(pipe, token, $"tray.status\t1\t{encodedCpu}\t0");
+            Check(trayDisabled is not null && trayDisabled.StartsWith("ok\t-1\t-1\t-1\t-1\t0\t-1\t-1\t-1\t-1\t-1\t-1", StringComparison.Ordinal),
+                "The core tray snapshot must fail closed with sentinels when hardware access is disabled.");
+            string? trayDirect = SendAuthenticated(pipe, token, $"tray.status\t1\t{encodedCpu}\t4");
+            Check(trayDirect is not null && trayDirect.StartsWith("ok\t-1\t-1", StringComparison.Ordinal),
+                "The core tray snapshot must accept the CPU direct-telemetry support flag.");
+            string? cpuIncomplete = SendAuthenticated(pipe, token, $"cpu.temp\t1\t{encodedCpu}");
+            Check(cpuIncomplete is not null && cpuIncomplete.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core CPU thermal command must require the direct-telemetry support flag.");
+            string encodedCurve = Convert.ToBase64String(Encoding.UTF8.GetBytes(curve));
+            string? scheduleDisabled = SendAuthenticated(pipe, token,
+                $"fan.schedule.start\t0\t1\t1\t0\t0\t1\t{encodedCpu}\t{encodedCurve}");
+            Check(scheduleDisabled is not null && scheduleDisabled.StartsWith("err\tdisabled", StringComparison.Ordinal),
+                "The core fan scheduler must fail closed when hardware access is disabled.");
+            string? pingExtra = SendAuthenticated(pipe, token, "ping\textra");
+            Check(pingExtra is not null && pingExtra.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core service must reject unexpected arguments on argument-free commands.");
+            string? hotkeyDisabled = SendAuthenticated(pipe, token, "hotkeys.start");
+            Check(hotkeyDisabled is not null && hotkeyDisabled.StartsWith("err\tdisabled", StringComparison.Ordinal),
+                "The core hotkey listener must fail closed when hardware access is disabled.");
+            string? shutdownBad = SendAuthenticated(pipe, token, "shutdown\t1\textra");
+            Check(shutdownBad is not null && shutdownBad.StartsWith("err\tbad_request", StringComparison.Ordinal),
+                "The core service must reject malformed shutdown arguments without exiting.");
             Check(CoreServiceClient.RestartHotkeys(),
                 "The core service must accept a hotkey listener restart request.");
             Check(!CoreServiceClient.TryPawnIoLoad("IntelMSR.bin", out _, out string error),
@@ -180,6 +256,7 @@ internal static class CoreServiceTests
         finally
         {
             try { CoreServiceClient.ShutdownForTests(); } catch { }
+            try { CoreServiceClient.ResetForTests(); } catch { }
             try { Directory.Delete(temp, recursive: true); } catch { }
         }
     }
