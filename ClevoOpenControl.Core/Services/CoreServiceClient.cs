@@ -44,6 +44,16 @@ public static class CoreServiceClient
     private const string TokenFileName = "core-service.token";
     private const int WatchdogIntervalMs = 15_000;
     private const int WatchdogRetryMs = 15_000;
+    private const int DefaultRequestTimeoutMs = 10_000;
+
+    private static int _requestTimeoutMs = DefaultRequestTimeoutMs;
+
+    /// <summary>Command exchange timeout. A stuck core request is aborted and the pipe reconnected.</summary>
+    internal static int RequestTimeoutMs
+    {
+        get => Volatile.Read(ref _requestTimeoutMs);
+        set => Volatile.Write(ref _requestTimeoutMs, Math.Clamp(value, 50, 120_000));
+    }
 
     private static readonly object Gate = new();
     private static NamedPipeClientStream? _pipe;
@@ -465,12 +475,12 @@ public static class CoreServiceClient
         NamedPipeClientStream? pipe = null;
         try
         {
-            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             pipe.Connect((int)Math.Max(1, timeout.TotalMilliseconds));
             _pipe = pipe;
             pipe = null;
             _reader = new StreamReader(_pipe, new UTF8Encoding(false, true), false, 64 * 1024, leaveOpen: true);
-            _writer = new StreamWriter(_pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true) { AutoFlush = true };
+            _writer = new StreamWriter(_pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true);
             return true;
         }
         catch (Exception ex)
@@ -516,12 +526,17 @@ public static class CoreServiceClient
 
     private static void ClosePipeLocked()
     {
-        try { _writer?.Dispose(); } catch { }
-        try { _reader?.Dispose(); } catch { }
-        try { _pipe?.Dispose(); } catch { }
+        var writer = _writer;
+        var reader = _reader;
+        var pipe = _pipe;
         _writer = null;
         _reader = null;
         _pipe = null;
+        // Closing the pipe first aborts any pending async read/write so disposing the
+        // wrappers cannot block on a stalled peer.
+        try { pipe?.Dispose(); } catch { }
+        try { writer?.Dispose(); } catch { }
+        try { reader?.Dispose(); } catch { }
     }
 
     private static void CloseProcessLocked(bool kill)
@@ -548,13 +563,21 @@ public static class CoreServiceClient
         errorCode = string.Empty;
         errorMessage = string.Empty;
         if (_pipe is null || _writer is null || _reader is null) return false;
+        long deadline = Environment.TickCount64 + RequestTimeoutMs;
         try
         {
             string line = args.Length == 0 ? op : op + "\t" + string.Join("\t", args);
-            _writer.Write(line);
-            _writer.Write('\n');
-            _writer.Flush();
-            string? response = _reader.ReadLine();
+            Task writeTask = SendLineAsync(_writer, line + "\n");
+            if (!WaitTask(writeTask, deadline))
+            {
+                return TimedOutLocked(op, out errorCode, out errorMessage);
+            }
+            Task<string?> readTask = _reader.ReadLineAsync();
+            if (!WaitTask(readTask, deadline))
+            {
+                return TimedOutLocked(op, out errorCode, out errorMessage);
+            }
+            string? response = readTask.GetAwaiter().GetResult();
             if (response is null)
             {
                 errorCode = "closed";
@@ -582,11 +605,41 @@ public static class CoreServiceClient
         catch (Exception ex)
         {
             errorCode = "io";
-            errorMessage = ex.Message;
+            errorMessage = ex.GetBaseException().Message;
             ClosePipeLocked();
             _active = false;
             return false;
         }
+    }
+
+    private static async Task SendLineAsync(StreamWriter writer, string line)
+    {
+        await writer.WriteAsync(line).ConfigureAwait(false);
+        await writer.FlushAsync().ConfigureAwait(false);
+    }
+
+    private static bool WaitTask(Task task, long deadline)
+    {
+        int remaining = (int)Math.Max(0, deadline - Environment.TickCount64);
+        if (task.Wait(remaining)) return true;
+        ObserveFault(task);
+        return false;
+    }
+
+    private static void ObserveFault(Task task) =>
+        task.ContinueWith(static completed => _ = completed.Exception,
+            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+    private static bool TimedOutLocked(string op, out string errorCode, out string errorMessage)
+    {
+        errorCode = "timeout";
+        errorMessage = $"core service request timed out: {op}";
+        LastError = errorMessage;
+        AppEnvironment.LogOnce("core-service-timeout-" + op, "Core service request timed out; reconnecting (" + op + ")");
+        ClosePipeLocked();
+        _active = false;
+        return false;
     }
 
     internal readonly record struct CoreFanSample(
@@ -830,17 +883,22 @@ public static class CoreServiceClient
         StreamWriter? writer = null;
         try
         {
-            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             pipe.Connect(2000);
             reader = new StreamReader(pipe, new UTF8Encoding(false, true), false, 64 * 1024, leaveOpen: true);
-            writer = new StreamWriter(pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true) { AutoFlush = true };
-            writer.Write("hello\t" + ProtocolVersion + "\t" + version + "\t" + role + "\t" + token + "\n");
-            writer.Flush();
-            string? response = reader.ReadLine();
+            writer = new StreamWriter(pipe, new UTF8Encoding(false), 64 * 1024, leaveOpen: true);
+            long deadline = Environment.TickCount64 + RequestTimeoutMs;
+            Task writeHello = SendLineAsync(writer, "hello\t" + ProtocolVersion + "\t" + version + "\t" + role + "\t" + token + "\n");
+            if (!WaitTask(writeHello, deadline)) return;
+            Task<string?> readHello = reader.ReadLineAsync();
+            if (!WaitTask(readHello, deadline)) return;
+            string? response = readHello.GetAwaiter().GetResult();
             if (response is null || !response.StartsWith("ok", StringComparison.Ordinal)) return;
-            writer.Write("events.subscribe\n");
-            writer.Flush();
-            response = reader.ReadLine();
+            Task writeSub = SendLineAsync(writer, "events.subscribe\n");
+            if (!WaitTask(writeSub, deadline)) return;
+            Task<string?> readSub = reader.ReadLineAsync();
+            if (!WaitTask(readSub, deadline)) return;
+            response = readSub.GetAwaiter().GetResult();
             if (response is null || !response.StartsWith("ok", StringComparison.Ordinal)) return;
             lock (Gate)
             {
@@ -852,7 +910,7 @@ public static class CoreServiceClient
             }
             while (true)
             {
-                string? line = reader.ReadLine();
+                string? line = reader.ReadLineAsync().GetAwaiter().GetResult();
                 if (line is null) break;
                 if (!line.StartsWith("event\t", StringComparison.Ordinal)) continue;
                 string[] parts = line.Split('\t');
@@ -877,9 +935,11 @@ public static class CoreServiceClient
         }
         finally
         {
+            // Close the async pipe before the stream wrappers so any blocked read aborts
+            // immediately without waiting on a stalled peer.
+            try { pipe?.Dispose(); } catch { }
             try { writer?.Dispose(); } catch { }
             try { reader?.Dispose(); } catch { }
-            try { pipe?.Dispose(); } catch { }
             lock (Gate)
             {
                 if (generation == _eventGeneration)
@@ -895,13 +955,16 @@ public static class CoreServiceClient
 
     private static void CloseEventPipeLocked()
     {
-        try { _eventWriter?.Dispose(); } catch { }
-        try { _eventReader?.Dispose(); } catch { }
-        try { _eventPipe?.Dispose(); } catch { }
+        var writer = _eventWriter;
+        var reader = _eventReader;
+        var pipe = _eventPipe;
         _eventWriter = null;
         _eventReader = null;
         _eventPipe = null;
         _eventStreamConnected = false;
+        try { pipe?.Dispose(); } catch { }
+        try { writer?.Dispose(); } catch { }
+        try { reader?.Dispose(); } catch { }
     }
 
     private static string EncodeText(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
@@ -1206,6 +1269,65 @@ public static class CoreServiceClient
         lock (Gate)
         {
             TryRequestLocked("pawnio.close", new[] { session.ToString() }, out _, out _, out _);
+        }
+    }
+
+    /// <summary>Attaches to an already-running pipe for isolated IPC tests without spawning a service.</summary>
+    internal static bool ConnectExistingForTests(string pipeName, string token, string clientPath, int timeoutMs)
+    {
+        lock (Gate)
+        {
+            ClosePipeLocked();
+            _watchdogEnabled = false;
+            _noHardware = true;
+            _pipeName = pipeName;
+            _token = token;
+            _clientPath = clientPath;
+            _settingsFile = string.Empty;
+            _logDirectory = string.Empty;
+            RequestTimeoutMs = timeoutMs;
+            if (!ConnectExistingLocked(pipeName, TimeSpan.FromSeconds(1)) || !HandshakeLocked())
+            {
+                ClosePipeLocked();
+                _active = false;
+                return false;
+            }
+            _active = true;
+            _everActive = true;
+            return true;
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Gate)
+        {
+            _watchdogEnabled = false;
+            StopWatchdogLocked();
+            _hotkeySubscribed = false;
+            _eventStreamWanted = false;
+            _eventGeneration++;
+            CloseEventPipeLocked();
+            _eventThread = null;
+            ClosePipeLocked();
+            CloseProcessLocked(kill: true);
+            _active = false;
+            _everActive = false;
+            _shutdownRequested = false;
+            _noHardware = false;
+            _nextRetryTicks = 0;
+            _eventStreamConnected = false;
+            _serverPid = 0;
+            Interlocked.Increment(ref _connectionGeneration);
+            LastError = null;
+            _pipeName = string.Empty;
+            _settingsFile = string.Empty;
+            _logDirectory = string.Empty;
+            _tokenFile = string.Empty;
+            _token = string.Empty;
+            _servicePath = string.Empty;
+            _clientPath = string.Empty;
+            _requestTimeoutMs = DefaultRequestTimeoutMs;
         }
     }
 }

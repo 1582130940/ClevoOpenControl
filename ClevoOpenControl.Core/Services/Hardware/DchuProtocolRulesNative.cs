@@ -24,6 +24,12 @@ internal static class DchuProtocolRulesNative
     [DllImport(Library, EntryPoint = "coc_dchu_validate_set_data", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int ValidateSetDataNative(int cmd, byte[] payload, int length);
 
+    [DllImport(Library, EntryPoint = "coc_dchu_is_allowed_get_integer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int IsAllowedGetIntegerNative(int cmd);
+
+    [DllImport(Library, EntryPoint = "coc_dchu_is_allowed_get_buffer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    private static extern int IsAllowedGetBufferNative(int cmd);
+
     [DllImport(Library, EntryPoint = "coc_dchu_is_allowed_package", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern int IsAllowedPackageNative(int subCommand);
 
@@ -53,6 +59,12 @@ internal static class DchuProtocolRulesNative
         if (payload is null || length != payload.Length) return false;
         return ValidateSetDataNative(cmd, payload, length) != 0;
     }
+
+    internal static bool IsAllowedGetInteger(int cmd) =>
+        IsAllowedGetIntegerNative(cmd) != 0;
+
+    internal static bool IsAllowedGetBuffer(int cmd) =>
+        IsAllowedGetBufferNative(cmd) != 0;
 
     internal static bool IsAllowedPackage(int subCommand) =>
         IsAllowedPackageNative(subCommand) != 0;

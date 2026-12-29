@@ -3,6 +3,8 @@
 
 using System.Buffers.Binary;
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
@@ -13,7 +15,10 @@ namespace ClevoOpenControl.Services.Hardware;
 /// restarts and in-place updates keep the curve, and never uploaded.
 /// The on-disk file is an append-only record stream (small writes are batched in memory and
 /// flushed in the background); the whole file is only rewritten for periodic compaction or
-/// when the in-memory state no longer matches the stream (migration, gap reset, range shrink).
+/// when the in-memory state no longer matches the stream (migration, range shrink).
+/// Hidden-window background samples are also recorded at a slower cadence so closing the
+/// window to the tray does not leave holes in the trend, and pause/resume/gap markers are
+/// stored beside the samples for the timeline.
 /// </summary>
 public sealed class TrendHistoryService
 {
@@ -22,15 +27,16 @@ public sealed class TrendHistoryService
     private const int MaxPoints = 12000;
     private const int FlushBatchSamples = 15;
     private const int MaxFileBytes = 64 * 1024 * 1024;
-    // Gaps longer than this mean sampling was paused (minimized/hidden window, sleep or restart).
-    private const int GapSeconds = 35;
+    private const int MaxEventsFileBytes = 256 * 1024;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(60);
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly List<TrendPoint> _points = [];
     private readonly List<byte> _pending = [];
+    private readonly List<TrendEvent> _events = [];
     private readonly string _historyPath;
+    private readonly string _eventsPath;
     private TelemetryService? _telemetry;
     private bool _safeModeSeeded;
     private int _retentionMinutes = MaxRangeMinutes;
@@ -38,8 +44,10 @@ public sealed class TrendHistoryService
     private int _fileRecords;
     private int _dirtyCount;
     private DateTime _lastFlushAt = DateTime.MinValue;
+    private DateTime _lastBackgroundSample;
     private bool _needCompact;
     private bool _unsaved;
+    private bool _eventsUnsaved;
     private bool _writerActive;
     private bool _writeRequested;
 
@@ -50,6 +58,7 @@ public sealed class TrendHistoryService
         _historyPath = string.IsNullOrWhiteSpace(historyPath)
             ? Path.Combine(AppEnvironment.AppDataDir, "trend-history.bin")
             : historyPath;
+        _eventsPath = _historyPath + ".events.json";
     }
 
     public void Attach(TelemetryService telemetry)
@@ -71,9 +80,12 @@ public sealed class TrendHistoryService
         }
     }
 
-    private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
+    private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot) => AddSnapshot(snapshot);
+
+    internal void AddSnapshot(TelemetrySnapshot snapshot)
     {
-        if (!snapshot.IsBackground) AddSample(snapshot);
+        if (snapshot is null) return;
+        AddSample(snapshot);
     }
 
     private static TrendPoint CloneWithTimestamp(TrendPoint point, DateTime timestamp) => new()
@@ -105,9 +117,14 @@ public sealed class TrendHistoryService
             BatteryChargeW = s.BatteryChargeW,
             BatteryDischargeW = s.BatteryDischargeW,
         };
+        bool gap = false;
         lock (_gate)
         {
-            bool gapReset = false;
+            if (s.IsBackground)
+            {
+                if (!TrendHistoryRules.BackgroundSampleDue(_lastBackgroundSample, point.Timestamp)) return;
+                _lastBackgroundSample = point.Timestamp;
+            }
             if (_points.Count > 0)
             {
                 DateTime last = _points[^1].Timestamp;
@@ -115,16 +132,12 @@ public sealed class TrendHistoryService
                 {
                     point = CloneWithTimestamp(point, last.AddMilliseconds(1));
                 }
-                else if ((point.Timestamp - last).TotalSeconds > GapSeconds)
+                else if (TrendHistoryRules.IsGap(last, point.Timestamp))
                 {
-                    // Sampling was paused (minimized/hidden window, sleep or restart) and resumed
-                    // after a hole: discard the stale earlier segment instead of leaving
-                    // disconnected chunks on the trend chart.
-                    _points.Clear();
-                    _pending.Clear();
-                    _pendingRecords = 0;
-                    _needCompact = true;
-                    gapReset = true;
+                    // Keep older segments instead of clearing the chart after sleep/tray pause;
+                    // mark the discontinuity unless an explicit suspend/resume event already covers it.
+                    gap = true;
+                    AddEventLocked(TrendEventKinds.Gap, string.Empty, point.Timestamp, coveredAfter: last);
                 }
             }
             _points.Add(point);
@@ -134,9 +147,41 @@ public sealed class TrendHistoryService
                 TrendCodec.WritePointRecord(_pending, point);
                 _pendingRecords++;
             }
-            RequestFlushLocked(immediate: gapReset);
+            RequestFlushLocked(immediate: gap);
         }
         Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Records a timeline marker next to the rolling history; close repeats are folded.</summary>
+    public bool RecordEvent(string kind, string? detail = null)
+    {
+        DateTime now = DateTime.Now;
+        if (!TrendHistoryRules.TryNormalizeEvent(kind, detail, now, out string normalizedKind,
+                out string normalizedDetail)) return false;
+        bool added;
+        lock (_gate)
+        {
+            added = AddEventLocked(normalizedKind, normalizedDetail, now);
+            if (added) StartWriterLocked();
+        }
+        if (added) Updated?.Invoke(this, EventArgs.Empty);
+        return added;
+    }
+
+    private bool AddEventLocked(string kind, string detail, DateTime timestamp, DateTime? coveredAfter = null)
+    {
+        if (!TrendHistoryRules.TryNormalizeEvent(kind, detail, timestamp, out string normalizedKind,
+                out string normalizedDetail)) return false;
+        if (coveredAfter is DateTime from && TrendHistoryRules.CoversGap(_events, from, timestamp))
+            return false;
+        var last = _events.Count > 0 ? _events[^1] : null;
+        if (TrendHistoryRules.IsDuplicateEvent(last, timestamp, normalizedKind, normalizedDetail)) return false;
+        _events.Add(new TrendEvent { Timestamp = timestamp, Kind = normalizedKind, Detail = normalizedDetail });
+        var pruned = TrendHistoryRules.NormalizeEvents(_events, timestamp, _retentionMinutes);
+        _events.Clear();
+        _events.AddRange(pruned);
+        _eventsUnsaved = true;
+        return true;
     }
 
     private int PruneLocked(DateTime now, int minutes)
@@ -223,67 +268,121 @@ public sealed class TrendHistoryService
         _flushGate.Wait();
         try
         {
-            bool compact;
-            byte[]? appendData = null;
-            List<TrendPoint>? snapshot = null;
-            int pendingRecords = 0;
-            int retentionMinutes;
+            bool pointsDirty;
+            bool eventsDirty;
             lock (_gate)
             {
-                if (!_unsaved && !forceCompact) return;
-                compact = forceCompact || _needCompact || _points.Count == 0 || _fileRecords == 0 ||
-                          !CanAppendHistoryFile(_historyPath) ||
-                          _fileRecords + _pendingRecords > CompactionLimitLocked();
-                retentionMinutes = _retentionMinutes;
+                pointsDirty = _unsaved || forceCompact;
+                eventsDirty = _eventsUnsaved || forceCompact;
+                if (!pointsDirty && !eventsDirty) return;
+            }
+
+            if (pointsDirty)
+            {
+                bool compact;
+                byte[]? appendData = null;
+                List<TrendPoint>? snapshot = null;
+                int pendingRecords = 0;
+                int retentionMinutes;
+                lock (_gate)
+                {
+                    compact = forceCompact || _needCompact || _points.Count == 0 || _fileRecords == 0 ||
+                              !CanAppendHistoryFile(_historyPath) ||
+                              _fileRecords + _pendingRecords > CompactionLimitLocked();
+                    retentionMinutes = _retentionMinutes;
+                    if (compact)
+                    {
+                        snapshot = new List<TrendPoint>(_points);
+                        _pending.Clear();
+                        _pendingRecords = 0;
+                    }
+                    else
+                    {
+                        appendData = _pending.ToArray();
+                        pendingRecords = _pendingRecords;
+                        _pending.Clear();
+                        _pendingRecords = 0;
+                    }
+                    _needCompact = false;
+                    _unsaved = false;
+                    _dirtyCount = 0;
+                    _lastFlushAt = DateTime.UtcNow;
+                }
+
                 if (compact)
                 {
-                    snapshot = new List<TrendPoint>(_points);
-                    _pending.Clear();
-                    _pendingRecords = 0;
+                    WriteSnapshotFile(snapshot!, retentionMinutes);
                 }
                 else
                 {
-                    appendData = _pending.ToArray();
-                    pendingRecords = _pendingRecords;
-                    _pending.Clear();
-                    _pendingRecords = 0;
+                    try
+                    {
+                        AppendToFile(appendData!);
+                        lock (_gate) { _fileRecords += pendingRecords; }
+                    }
+                    catch (Exception ex)
+                    {
+                        // Append failed (missing/truncated file or I/O error): rewrite the whole file once
+                        // from memory so the on-disk state is consistent again.
+                        AppEnvironment.Log("Trend history append failed; compacting", ex);
+                        List<TrendPoint> fallback;
+                        lock (_gate)
+                        {
+                            _needCompact = false;
+                            _unsaved = false;
+                            _pending.Clear();
+                            _pendingRecords = 0;
+                            _dirtyCount = 0;
+                            fallback = new List<TrendPoint>(_points);
+                        }
+                        WriteSnapshotFile(fallback, retentionMinutes);
+                    }
                 }
-                _needCompact = false;
-                _unsaved = false;
-                _dirtyCount = 0;
-                _lastFlushAt = DateTime.UtcNow;
             }
 
-            if (compact)
+            List<TrendEvent>? events = null;
+            lock (_gate)
             {
-                WriteSnapshotFile(snapshot!, retentionMinutes);
-                return;
-            }
-
-            try
-            {
-                AppendToFile(appendData!);
-                lock (_gate) { _fileRecords += pendingRecords; }
-            }
-            catch (Exception ex)
-            {
-                // Append failed (missing/truncated file or I/O error): rewrite the whole file once
-                // from memory so the on-disk state is consistent again.
-                AppEnvironment.Log("Trend history append failed; compacting", ex);
-                List<TrendPoint> fallback;
-                lock (_gate)
+                if (_eventsUnsaved || forceCompact)
                 {
-                    _needCompact = true;
-                    _unsaved = true;
-                    fallback = new List<TrendPoint>(_points);
+                    events = new List<TrendEvent>(_events);
+                    _eventsUnsaved = false;
                 }
-                WriteSnapshotFile(fallback, retentionMinutes);
             }
+            if (events is not null) WriteEventsFile(events);
         }
         finally
         {
             _flushGate.Release();
         }
+    }
+
+    private void WriteEventsFile(List<TrendEvent> events)
+    {
+        try
+        {
+            if (events.Count == 0)
+            {
+                DeleteEventsFile();
+                return;
+            }
+            string json = JsonSerializer.Serialize(events, AppJson.Options);
+            AppEnvironment.WriteAllTextAtomic(_eventsPath, json);
+        }
+        catch (Exception ex)
+        {
+            lock (_gate) { _eventsUnsaved = true; }
+            AppEnvironment.Log("Trend timeline save failed", ex);
+        }
+    }
+
+    private void DeleteEventsFile()
+    {
+        try
+        {
+            if (File.Exists(_eventsPath) && !AppEnvironment.IsReparsePoint(_eventsPath)) File.Delete(_eventsPath);
+        }
+        catch { }
     }
 
     private void WriteSnapshotFile(List<TrendPoint> points, int retentionMinutes)
@@ -292,7 +391,7 @@ public sealed class TrendHistoryService
         {
             if (points.Count == 0)
             {
-                DeleteHistoryFile();
+                DeleteHistoryFile(includeEvents: false);
                 lock (_gate) { _fileRecords = 0; }
                 return;
             }
@@ -338,7 +437,7 @@ public sealed class TrendHistoryService
         stream.Write(data, 0, data.Length);
     }
 
-    private void DeleteHistoryFile()
+    private void DeleteHistoryFile(bool includeEvents = true)
     {
         try
         {
@@ -346,6 +445,7 @@ public sealed class TrendHistoryService
             if (File.Exists(_historyPath) && !AppEnvironment.IsReparsePoint(_historyPath)) File.Delete(_historyPath);
             string tmp = _historyPath + ".tmp";
             if (File.Exists(tmp) && !AppEnvironment.IsReparsePoint(tmp)) File.Delete(tmp);
+            if (includeEvents) DeleteEventsFile();
         }
         catch { }
     }
@@ -359,7 +459,11 @@ public sealed class TrendHistoryService
         if (AppEnvironment.IsSafeMode) return;
         try
         {
-            if (!File.Exists(_historyPath) || AppEnvironment.IsReparsePointOrParent(_historyPath)) return;
+            if (!File.Exists(_historyPath) || AppEnvironment.IsReparsePointOrParent(_historyPath))
+            {
+                DeleteEventsFile();
+                return;
+            }
             var info = new FileInfo(_historyPath);
             if (!info.Exists || info.Length < TrendCodec.HistoryHeaderSize || info.Length > MaxFileBytes)
             {
@@ -404,22 +508,6 @@ public sealed class TrendHistoryService
             }
 
             loaded.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
-            // Keep only the newest continuous segment: old sessions separated by a sampling gap
-            // must not reappear as disconnected chunks after a restart.
-            int keepFrom = 0;
-            for (int i = loaded.Count - 1; i > 0; i--)
-            {
-                if ((loaded[i].Timestamp - loaded[i - 1].Timestamp).TotalSeconds > GapSeconds)
-                {
-                    keepFrom = i;
-                    break;
-                }
-            }
-            if (keepFrom > 0)
-            {
-                loaded.RemoveRange(0, keepFrom);
-                needRewrite = true;
-            }
             var cutoff = DateTime.Now.AddMinutes(-MaxRangeMinutes - 2);
             int drop = 0;
             while (drop < loaded.Count && loaded[drop].Timestamp < cutoff) drop++;
@@ -438,6 +526,8 @@ public sealed class TrendHistoryService
                 DeleteHistoryFile();
                 return;
             }
+            int retention = Math.Clamp(retentionMinutes, 1, MaxRangeMinutes);
+            var loadedEvents = LoadEventsFromDisk(retention);
             lock (_gate)
             {
                 _points.Clear();
@@ -445,7 +535,12 @@ public sealed class TrendHistoryService
                 _fileRecords = fileRecords;
                 _needCompact = needRewrite;
                 _unsaved = needRewrite;
-                _retentionMinutes = Math.Clamp(retentionMinutes, 1, MaxRangeMinutes);
+                _retentionMinutes = retention;
+                if (loadedEvents is not null)
+                {
+                    _events.Clear();
+                    _events.AddRange(loadedEvents);
+                }
                 if (_unsaved) StartWriterLocked();
             }
         }
@@ -453,6 +548,45 @@ public sealed class TrendHistoryService
         {
             AppEnvironment.Log("Trend history load failed", ex);
         }
+    }
+
+    private List<TrendEvent>? LoadEventsFromDisk(int retentionMinutes)
+    {
+        try
+        {
+            if (!File.Exists(_eventsPath) || AppEnvironment.IsReparsePointOrParent(_eventsPath)) return null;
+            var info = new FileInfo(_eventsPath);
+            if (!info.Exists || info.Length <= 0 || info.Length > MaxEventsFileBytes)
+            {
+                DeleteEventsFile();
+                return null;
+            }
+            string json = File.ReadAllText(_eventsPath, Encoding.UTF8);
+            var raw = JsonSerializer.Deserialize<List<TrendEvent>>(json, AppJson.Options);
+            return TrendHistoryRules.NormalizeEvents(raw, DateTime.Now, retentionMinutes);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Trend timeline load failed", ex);
+            DeleteEventsFile();
+            return null;
+        }
+    }
+
+    /// <summary>Returns timeline markers inside the requested trailing window, oldest first.</summary>
+    public IReadOnlyList<TrendEvent> GetEvents(int minutes)
+    {
+        int range = Math.Clamp(minutes, 1, MaxRangeMinutes);
+        DateTime now = DateTime.Now;
+        DateTime cutoff = now.AddMinutes(-range);
+        DateTime upper = now.AddSeconds(1);
+        var result = new List<TrendEvent>();
+        lock (_gate)
+        {
+            foreach (var item in _events)
+                if (item.Timestamp >= cutoff && item.Timestamp <= upper) result.Add(item);
+        }
+        return result;
     }
 
 

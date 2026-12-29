@@ -30,9 +30,7 @@ public static partial class DchuProtocol
     public static bool TryGetBuffer(int cmd, out byte[] buffer)
     {
         buffer = new byte[PacketSize];
-        // 17 is the compatibility charge-threshold block read by Control Center 3.x EnergySave.
-        if (cmd is not (DchuConstants.Packages.FanTelemetry or DchuConstants.Packages.FanInfo or
-            DchuConstants.Packages.ChargeLegacyRead or DchuConstants.Packages.ReportedPower))
+        if (!DchuProtocolRulesNative.IsAllowedGetBuffer(cmd))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Buffer({cmd}) is not an allowed read command");
             return false;
@@ -81,11 +79,7 @@ public static partial class DchuProtocol
     public static bool TryGetInteger(int cmd, out int value)
     {
         value = 0;
-        // 61 is the white-only keyboard brightness read (0x3D); 119 is the compatibility
-        // packed charge policy read (enabled/start/stop).
-        if (cmd is not (DchuConstants.Commands.CapabilityCpuFlags or DchuConstants.Commands.WhiteKeyboardBrightness or
-            DchuConstants.Commands.WhiteBrightnessLegacy or DchuConstants.Commands.CapabilityPlatformFlags or
-            DchuConstants.Commands.ChargeLegacy or DchuConstants.Commands.CapabilityKeyboardFlags))
+        if (!DchuProtocolRulesNative.IsAllowedGetInteger(cmd))
         {
             AppEnvironment.Log($"EC fence: GetDCHU_Data_Integer({cmd}) is not an allowed read command");
             return false;

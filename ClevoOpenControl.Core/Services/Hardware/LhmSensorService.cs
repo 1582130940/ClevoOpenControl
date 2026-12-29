@@ -153,8 +153,9 @@ public sealed class LhmSensorService : IDisposable
     private long _retryAtMs;
     private long _sampleStartedMs;
     private long _sampleGeneration;
+    private int _consecutiveFailures;
+    private int _inFlightSamples;
     private bool _sampling;
-    private bool _loggedSlow;
     private bool _disposed;
 
     public LhmGpuSample? Sample()
@@ -199,20 +200,23 @@ public sealed class LhmSensorService : IDisposable
             long now = Environment.TickCount64;
             bool covers = _latest is not null && (_latestGroups & groups) == groups;
             if (covers && now < _latestExpiresMs) return _latest;
+            bool stale = covers && LhmSupervisionRules.CanServeStale(now, _latestExpiresMs, StaleGraceMs);
             if (_sampling)
             {
-                if (now - _sampleStartedMs > SampleWatchdogMs && !_loggedSlow)
-                {
-                    _loggedSlow = true;
-                    AppEnvironment.Log("LibreHardwareMonitor sample is taking too long; continuing with native telemetry");
-                }
-                return covers && now < _latestExpiresMs + StaleGraceMs ? _latest : null;
+                if (!LhmSupervisionRules.IsHung(now, _sampleStartedMs, SampleWatchdogMs))
+                    return stale ? _latest : null;
+                // The native pass ignored the watchdog: abandon its generation, back off and
+                // let a later attempt open a fresh Computer instead of staying stuck forever.
+                AppEnvironment.Log("LibreHardwareMonitor sample timed out; restarting sensor pass with backoff");
+                _sampleGeneration++;
+                _sampling = false;
+                _consecutiveFailures++;
+                _retryAtMs = now + LhmSupervisionRules.RetryDelayMs(_consecutiveFailures);
             }
-            if (now < _retryAtMs)
-                return covers && now < _latestExpiresMs + StaleGraceMs ? _latest : null;
-            bool hasRecent = covers && now < _latestExpiresMs + StaleGraceMs;
+            if (now < _retryAtMs || !LhmSupervisionRules.CanStartSample(_inFlightSamples))
+                return stale ? _latest : null;
             StartBackgroundSampleLocked(groups, now);
-            return hasRecent ? _latest : null;
+            return stale ? _latest : null;
         }
     }
 
@@ -220,17 +224,19 @@ public sealed class LhmSensorService : IDisposable
     {
         _sampling = true;
         _sampleStartedMs = now;
-        _loggedSlow = false;
+        _inFlightSamples++;
         long generation = ++_sampleGeneration;
         _ = Task.Run(() =>
         {
             var fresh = ReadSamples(groups);
             lock (_gate)
             {
-                _sampling = false;
+                if (_inFlightSamples > 0) _inFlightSamples--;
                 if (_disposed || generation != _sampleGeneration) return;
+                _sampling = false;
                 if (fresh is { HasAnyTelemetry: true })
                 {
+                    _consecutiveFailures = 0;
                     _latest = fresh;
                     _latestGroups = groups;
                     _latestExpiresMs = Environment.TickCount64 + LhmSnapshotCache.CacheLifetimeMs;
@@ -238,13 +244,14 @@ public sealed class LhmSensorService : IDisposable
                 }
                 else
                 {
-                    _retryAtMs = Environment.TickCount64 + LhmSnapshotCache.FailureCooldownMs;
+                    _consecutiveFailures++;
+                    _retryAtMs = Environment.TickCount64 + LhmSupervisionRules.RetryDelayMs(_consecutiveFailures);
                 }
             }
         });
     }
 
-    /// <summary>Drops cached readings after GPU wake so the next pass includes fresh adapter sensors.</summary>
+    /// <summary>Drops cached readings after GPU wake or resume so the next pass starts fresh.</summary>
     internal void Invalidate()
     {
         lock (_gate)
@@ -255,6 +262,8 @@ public sealed class LhmSensorService : IDisposable
             _latestExpiresMs = 0;
             _retryAtMs = 0;
             _sampleGeneration++;
+            _sampling = false;
+            _consecutiveFailures = 0;
         }
     }
 

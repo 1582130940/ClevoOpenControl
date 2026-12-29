@@ -17,3 +17,20 @@ public sealed class TrendPoint
     public double? BatteryChargeW { get; init; }
     public double? BatteryDischargeW { get; init; }
 }
+
+/// <summary>One timeline marker kept beside the rolling trend history.</summary>
+public sealed class TrendEvent
+{
+    public DateTime Timestamp { get; init; }
+    public string Kind { get; init; } = string.Empty;
+    public string Detail { get; init; } = string.Empty;
+}
+
+/// <summary>Stable event kinds recorded by the resident services.</summary>
+public static class TrendEventKinds
+{
+    public const string Suspend = "suspend";
+    public const string Resume = "resume";
+    public const string Gap = "gap";
+    public const string Mode = "mode";
+}

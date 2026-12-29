@@ -54,8 +54,15 @@ public sealed class SettingsService
     private readonly bool _readOnly;
     private volatile AppSettings _current;
     private long _generation;
+    private long _revision;
 
     public event EventHandler? SettingsChanged;
+
+    /// <summary>In-process snapshot revision; incremented whenever the settings object is replaced or mutated.</summary>
+    public long Revision
+    {
+        get { lock (_gate) return _revision; }
+    }
 
     public SettingsService(bool readOnly = false)
     {
@@ -599,9 +606,11 @@ public sealed class SettingsService
             {
                 case FileReadStatus.Ok:
                     _current = ParseProfile(json, out _);
+                    _revision++;
                     return true;
                 case FileReadStatus.Missing:
                     _current = new AppSettings();
+                    _revision++;
                     return true;
                 default:
                     return false;
@@ -658,6 +667,7 @@ public sealed class SettingsService
                     var candidate = CloneSettings(_current);
                     if (!prepare(candidate) || !TryPersist(candidate, WriteSettings)) return false;
                     _current = candidate;
+                    _revision++;
                 }
                 catch (SettingsConflictException)
                 {
@@ -677,6 +687,7 @@ public sealed class SettingsService
             var candidate = CloneSettings(_current);
             if (!prepare(candidate) || !TryPersist(candidate, write)) return false;
             _current = candidate;
+            _revision++;
         }
         NotifyChanged();
         return true;
@@ -686,7 +697,7 @@ public sealed class SettingsService
     {
         if (AppEnvironment.IsSafeMode)
         {
-            lock (_gate) _current = settings;
+            lock (_gate) { _current = settings; _revision++; }
             return true;
         }
         int conflicts = 0;
@@ -698,6 +709,7 @@ public sealed class SettingsService
                 {
                     if (!TryPersist(settings, WriteSettings)) return false;
                     _current = settings;
+                    _revision++;
                 }
                 catch (SettingsConflictException)
                 {
@@ -716,6 +728,7 @@ public sealed class SettingsService
         {
             if (!TryPersist(settings, write)) return false;
             _current = settings;
+            _revision++;
         }
         NotifyChanged();
         return true;
@@ -726,10 +739,32 @@ public sealed class SettingsService
         ArgumentNullException.ThrowIfNull(mutate);
         if (AppEnvironment.IsSafeMode)
         {
-            lock (_gate) mutate(_current);
+            lock (_gate)
+            {
+                mutate(_current);
+                _revision++;
+            }
             return true;
         }
         return TryCommitWithConflictRetry(s => { mutate(s); return true; });
+    }
+
+    /// <summary>
+    /// Atomic read-modify-write of the in-memory snapshot without disk persistence or change
+    /// notification. Returns false and leaves the snapshot and revision unchanged when
+    /// <paramref name="mutate"/> reports no change. Use <see cref="TryCommit"/> to persist.
+    /// </summary>
+    public bool Mutate(Func<AppSettings, bool> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        lock (_gate)
+        {
+            var candidate = CloneSettings(_current);
+            if (!mutate(candidate)) return false;
+            _current = candidate;
+            _revision++;
+            return true;
+        }
     }
 
     /// <summary>Reads a consistent settings value under the save lock (for background snapshots).</summary>

@@ -34,6 +34,7 @@ public static class TelemetryCadence
     public const int ThermalZoneMs = 5_000;
     public const int ThermalZoneRetryMs = 30_000;
     public const int LhmSampleMs = 5_000;
+    public const int LhmRetryBaseMs = 15_000;
     public const int LhmFailureCooldownMs = 120_000;
     public const int LhmStaleGraceMs = 20_000;
     public const int LhmWatchdogMs = 15_000;

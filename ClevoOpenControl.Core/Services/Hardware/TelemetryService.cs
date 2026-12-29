@@ -28,6 +28,7 @@ public sealed class TelemetryService : IDisposable
     private volatile bool _paused;
     private volatile bool _backgroundPolling;
     private int _timerPollActive;
+    private int _sensorCacheReset;
 
     private TelemetrySnapshot _current = new();
     public TelemetrySnapshot Current => Volatile.Read(ref _current);
@@ -152,6 +153,7 @@ public sealed class TelemetryService : IDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            ResetCachedReadingsLocked();
             if (_disposed || Paused) return;
             var os = _hardware.Os;
             var caps = _hardware.Capabilities;
@@ -228,6 +230,7 @@ public sealed class TelemetryService : IDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            ResetCachedReadingsLocked();
             if (_disposed || !_paused || !_backgroundPolling) return;
             var caps = _hardware.Capabilities;
             if (caps.IsSafeMode) return;
@@ -441,6 +444,25 @@ public sealed class TelemetryService : IDisposable
         bool laptop = gpuModel?.Contains("Laptop", StringComparison.OrdinalIgnoreCase) == true;
         double limit = laptop ? SensorPlausibility.MaxGpuPowerLaptopW : SensorPlausibility.MaxGpuPowerDesktopW;
         return value <= limit ? Math.Round(value, 1) : null;
+    }
+
+    /// <summary>Drops cached sensor readings after sleep/resume so the next poll starts fresh.</summary>
+    public void InvalidateSensorCaches()
+    {
+        if (AppEnvironment.IsSafeMode) return;
+        Interlocked.Exchange(ref _sensorCacheReset, 1);
+        _hardware.Os.InvalidateNvidiaTelemetry();
+        _lhm?.Invalidate();
+    }
+
+    private void ResetCachedReadingsLocked()
+    {
+        if (Interlocked.Exchange(ref _sensorCacheReset, 0) == 0) return;
+        _cachedBattery = null;
+        _cachedFans = null;
+        _cachedNpuUsage = null;
+        _nextBatteryPollMs = 0;
+        _nextNpuPollMs = 0;
     }
 
     /// <summary>
