@@ -1,3 +1,8 @@
+## 0.0.9.6
+- Added legacy WMI fallback support for Fn hotkeys, battery charge limits, fan telemetry and manual control, touchpad/camera toggles, and power modes.
+- Added keyboard power-on backlight toggle, non-HID light bar support, refined capability detection, and legacy integer-fan fallback.
+- Improved Fn hotkey reliability after cold boot, resume, and conflicts with other hotkey services.
+
 ## 0.0.9.5
 - Reorganized hardware support into cleaner transport, compatibility and device backends with unchanged capability-based feature gating.
 

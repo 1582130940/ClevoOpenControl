@@ -90,7 +90,7 @@ language-specific tray and OSD previews, screenshots are shared and shown in Sim
 - **GPU activity** — Inspect apps using each integrated or discrete GPU, close selected apps, or briefly restart the
   discrete GPU in Hybrid/Dynamic mode (when no display is attached) to let it enter low power.
 - **Lighting** — Supports white backlights, legacy 1-/3-zone RGB, modern 4–6 zone RGB, per-key 120-LED RGB (with drag
-  painting and row fill/clear) and light bars, plus optional RGB idle timer, inline color
+  painting and row fill/clear) and light bars, plus power-on backlight toggle, optional RGB idle timer, inline color
   picker, presets, Turn off / Restore last and live animated previews.
 - **Misc, Fn hotkeys & OSD** — Replaces the original Fn hotkeys and OSD app with Fn lock, Win lock, Fn/Win swap,
   lock-key indicators, firmware EC/Fn shortcut readout, native Windows OSD for brightness/volume/airplane mode and a
@@ -111,7 +111,7 @@ COC requires administrator privileges (`requireAdministrator`) and runs on **Win
 | Platform | Detection | Supported Scope |
 |---|---|---|
 | Modern Clevo (DCHU) | `ACPI\CLV0001` or `ACPI\CLV0002` | Full probed feature set (power, cooling, lighting, charge limits, GPU switch, Fn hotkeys) |
-| Pre-DCHU AMI/Insyde | Legacy `CLEVO_GET` WMI (`ACPI\PNP0C14\0_0`) | Power modes, fan telemetry/modes, 4-point curves, legacy keyboard lighting |
+| Pre-DCHU AMI/Insyde | Legacy `CLEVO_GET` WMI (`ACPI\PNP0C14\0_0`) | Power modes, fan telemetry/modes, 4-point curves, charge limits, Fn hotkeys, legacy keyboard lighting |
 | Older Clevo EC | Clevo PCI subsystem `0x1558` (no DCHU/WMI) | CPU/GPU temperatures, up to 3 fan channels, Auto/Max fan control via PawnIO |
 
 A matching hardware ID does not guarantee every feature works; capability probing hides unsupported controls. Flexikey

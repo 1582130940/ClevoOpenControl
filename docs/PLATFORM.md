@@ -10,7 +10,8 @@ COC runs as two processes: `ClevoOpenControl.exe` (WinUI UI, tray, OSD and Fn ho
 launches `coc-core-service.exe` (resident Rust core service) as a child process. The core service
 owns the authenticated per-session named pipe (protocol v3, base64 tab-delimited UTF-8 lines plus
 a dedicated event stream), settings persistence, runtime policy, serialized DCHU/PawnIO transports,
-fan telemetry and scheduler, background tray telemetry, system events and the Fn hotkey listener.
+fan telemetry and scheduler, background tray telemetry, system events and the DCHU Fn hotkey
+listener (legacy `CLEVO_GET` `CLEVO_EVENT` listening and `SetFanDuty` scheduling run in-process).
 Safe mode and offline tests use the in-process fallback without starting the core service.
 
 Closing to the tray releases the main window while both processes stay resident, applying
@@ -47,8 +48,8 @@ feature's own capability check; no model name unlocks controls and no non-Clevo 
 
 | Transport | Platform Detection | Supported Scope | Notes |
 |---|---|---|---|
-| DCHU (modern) | `ACPI\CLV0001` or `ACPI\CLV0002` + `DCHU\InsydeDCHU.dll` | Full probed set: power modes, 10-point or classic 4-point fan curves, active software curves, anti-dust, PL1/PL2, GPU switch, charge limits, keyboard/light-bar lighting, Fn hotkeys | Prefers package 8 capabilities with cached page 7 fallback |
-| Legacy `CLEVO_GET` WMI | Pre-DCHU `root\WMI` `CLEVO_GET` (`ACPI\PNP0C14\0_0`) | Power modes, fan telemetry/modes, classic 4-point curves, legacy white/RGB lighting | No AcpiBridge/DCHU required; no `0xC1` software scheduler or live fan-mode readback |
+| DCHU (modern) | `ACPI\CLV0001` or `ACPI\CLV0002` + `DCHU\InsydeDCHU.dll` | Full probed set: power modes, 10-point or classic 4-point fan curves, active software curves, anti-dust, PL1/PL2, GPU switch, charge limits, keyboard/light-bar lighting, Fn hotkeys | Prefers package 8 capabilities with cached page 7 fallback; falls back to integer fan channel (`0x63`/`0x64`/`0x68`/`0x69`) when package 12/13 are absent |
+| Legacy `CLEVO_GET` WMI | Pre-DCHU `root\WMI` `CLEVO_GET` (`ACPI\PNP0C14\0_0`) | Power modes, fan telemetry/modes/manual duty, classic 4-point curves, touchpad/camera toggles, charge limits, Fn hotkeys (`CLEVO_EVENT`), legacy white/RGB lighting | No AcpiBridge/DCHU required; uses in-process software fan scheduling when only `SetFanDuty`/`SetFanAutoDuty` are present |
 | Legacy Clevo EC | Older Clevo PCI subsystem `0x1558` without DCHU or `CLEVO_GET` | CPU/GPU temperatures, up to 3 fan channels, Auto/Max fan control via PawnIO `LpcACPIEC` under `Global\Access_EC` | Curves, power modes and GPU switching stay hidden |
 
 Protocol packet layouts, command IDs and register offsets are documented in
@@ -78,11 +79,11 @@ Protocol packet layouts, command IDs and register offsets are documented in
 | NPU usage | Windows 11 + `ComputeAccelerator` driver counters | Row hidden |
 | Windows power mode / ASPM | `powrprof.dll` overlay export / active power plan | Control hidden |
 | HAGS / discrete GPU restart | Windows 10 2004+, WDDM 2.7 (restart also needs Hybrid/Dynamic mode and no display on dGPU) | Hidden or disabled with reason |
-| Keyboard / light bar | Detected Clevo keyboard type; per-key requires HID `048D:8910`, light bar `048D:8911` | Missing devices stay hidden |
+| Keyboard / light bar | Detected Clevo keyboard type; per-key requires HID `048D:8910`, light bar uses HID `048D:8911` or DCHU `103/0xF6` | Missing devices stay hidden |
 | Internal display & EDID | `QueryDisplayConfig`, `EnumDisplaySettingsEx`, registry `Device Parameters` | Read-only or hidden when unavailable |
 | Intel ME firmware | WMI `root\Intel_ME` `ME_System.FWVersion` | Row hidden |
 | Airplane / Brightness / Blue-light | `wlanapi.dll` + DCHU 19 / `WmiMonitorBrightness` / GDI gamma ramps | Disabled or hidden cleanly |
-| Fn hotkeys | ACPI bridge + DCHU (`0x46` enable) | Falls back to `PowerBIOSServer_Out` in `OutLog` |
+| Fn hotkeys | ACPI bridge + DCHU (`0x46` wake) or `CLEVO_EVENT`/`GetEvent` | Falls back to `PowerBIOSServer_Out` in `OutLog` |
 
 ## Windows Requirements
 

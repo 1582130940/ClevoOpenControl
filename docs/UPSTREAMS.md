@@ -39,6 +39,10 @@ Community, vendor and Control Center references for Clevo Open Control.
 | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) | GPL-2.0-or-later | Clevo ITE 829x per-key Fn highlight LED set and keyboard/light-bar HID protocol |
 | [Unic-Center](https://github.com/F3LIP3X/Unic-Center) | No license file | Fn event codes (camera, fan, panel, airplane), touchpad state-following, periodic `0x46` renewal |
 | [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 / Unlicense | Legacy Clevo EC register map (`0x07`, `0xCD`–`0xD3`, `0xE0`/`0xE1`) and `0x99` fan duty/auto packet (no code included) |
+| [clevo-panel](https://github.com/feng-fei/clevo-panel) | No license file | Legacy `CLEVO_GET` `CLEVO_EVENT`/`GetEvent` Fn hotkeys and `GetChargingStatus`/`TalkECTime` charge limits |
+| [Project-CCCAA7P](https://github.com/hilalglitchly/Project-CCCAA7P) | MIT | `0x46` GetAP Fn wake, `dchu^110` OutLog claim detection, `121/0x1E` boot backlight |
+| [G6-Control-Center](https://github.com/shadowcode12/G6-Control-Center) | No license file | `121/0x1E` boot backlight cross-check |
+| [clevo-nh58af1-fan-control](https://github.com/ladishash/clevo-nh58af1-fan-control) | MIT | Legacy DCHU `0x63`/`0x64` fan info, `0x68` duty write and `0x69` auto restore (`NH5xAx`) |
 | [tuxedo-drivers](https://github.com/tuxedocomputers/tuxedo-drivers) / [tuxedo-control-center](https://github.com/tuxedocomputers/tuxedo-control-center) | GPL-2.0-or-later / GPL-3.0 | Clevo WMI GUIDs, ACPI `_DSM` IDs, BIOS keyboard flags, Fn event codes, fan hysteresis reference |
 | Control Center 2.0 v1.0.79 & OBSIDIAN-PC | Proprietary | Legacy `CLEVO_GET` WMI transport, packages 12/13/14, `SystemControlFunction`, legacy lighting |
 | Control Center 3.0 v7.102 | Proprietary | Component versions, DCHU AppSettings, capability packets and protocol layouts; see [CC_REFERENCE.md](CC_REFERENCE.md) |
@@ -52,7 +56,7 @@ Models named by referenced upstream projects or firmware releases:
 | X58xWNx | X580 / X585 WNT / WNS / WNR (-G / -D) | Dudes-Control-Center |
 | V25xRNx / V26xRNx | V25xRNx, V26xRNx | clevo-cc30-linux, clevo-cc-linux |
 | NH5xRC / RD / RA / RH(Q) | NH5x / NH70 RD / RC / RA / RH(Q) | ClevoControlPanel, Clevo-Helper |
-| NH5xACx / AFx / ADx | NH5xACx, NH5xAFx, NH5xADx | HaseeTX9-ControlCenter, clevo-light |
+| NH5xACx / AFx / ADx | NH5xACx, NH5xAFx, NH5xADx | HaseeTX9-ControlCenter, clevo-light, clevo-nh58af1-fan-control |
 | NH5xHP / NH7xHP | NH5xHP(Q), NH7xHPQ | clevo-control-center-linux |
 | NP5x / NP6x / NP7x SNx | NP5x/6x/7xSNE/D/C(-G), SNE1/SND1/SNC1 | ClevoFanControl |
 | NP5x / NP7x RNx | NP5x/7xRNA/B, NP5x/6x/7xRNJS/RNH | N-Glow7, CppKeyboardColour |
@@ -72,4 +76,4 @@ Models named by referenced upstream projects or firmware releases:
 | 0.0.7.5–0.0.7.7 | Per-key Fn highlight, periodic `0x46` Fn renewal, GPU power plausibility guard, EDID details, RAPL domains and ME firmware |
 | 0.0.8.0–0.0.8.1 | Unified Fluent UI System Icons (monochrome + color SVG) and bundled Source Han Sans 2.005R CN/TW variable fonts |
 | 0.0.9.3–0.0.9.4 | Resident Rust core service (`coc-core-service.exe`), IPC timeouts/bounded queues, hidden-window trend markers and LHM supervision |
-| 0.0.9.5 | Platform backend layering (transport, compatibility path and device backend) and Rust lighting-rule topic modules |
+| 0.0.9.5–0.0.9.6 | Platform backend layering, legacy `CLEVO_GET` Fn hotkeys and charge limits, boot backlight (`121/0x1E`, `103/0xF7`), legacy DCHU integer fan channel (`0x63`–`0x69`) and Fn wake/claim recovery |
