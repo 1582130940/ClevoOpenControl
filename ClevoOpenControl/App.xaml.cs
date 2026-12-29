@@ -427,7 +427,11 @@ public partial class App : Application
                 if (AppServices.Shell is MainWindow window) window.RefreshFanSelection();
                 AppServices.Shell?.RefreshSystemState();
             }),
-            mode => AppServices.Shell?.OnPowerModeChangedExternally(mode),
+            mode =>
+            {
+                AppServices.Trends.RecordEvent(TrendEventKinds.Mode, mode.ToString());
+                AppServices.Shell?.OnPowerModeChangedExternally(mode);
+            },
             ShowMainWindow,
             () => _suspended);
         AppServices.FnHotkeys.HotkeyReceived += OnFnHotkey;
@@ -721,6 +725,7 @@ public partial class App : Application
             return;
         }
         bool saved = AppServices.Settings.Update(s => s.LastPowerMode = mode);
+        AppServices.Trends.RecordEvent(TrendEventKinds.Mode, mode.ToString());
         AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"],
             AppServices.Loc[saved ? $"Mode.{mode}" : "Common.PreferenceNotSaved"], OsdGlyphs.PowerMode);
         UiThread.Post(() => AppServices.Shell?.OnPowerModeChangedExternally(mode));
@@ -841,11 +846,13 @@ public partial class App : Application
         {
             if (_exitRequested) return;
             DchuProtocol.InvalidateSamples();
+            AppServices.Telemetry?.InvalidateSensorCaches();
             var hw = AppServices.Hardware;
             if (!resume)
             {
                 if (_suspended) return;
                 _suspended = true;
+                AppServices.Trends.RecordEvent(TrendEventKinds.Suspend);
                 hw.CancelSoftwareCurve();
                 _powerGeneration++;
                 _acceptedBeforeSuspend = hw.AcceptedPowerMode;
@@ -867,7 +874,9 @@ public partial class App : Application
                 catch (Exception ex) { AppEnvironment.Log("Suspend fan release failed", ex); }
                 return;
             }
+            bool wasSuspended = _suspended;
             _suspended = false;
+            if (wasSuspended) AppServices.Trends.RecordEvent(TrendEventKinds.Resume);
             var accepted = _acceptedBeforeSuspend;
             _acceptedBeforeSuspend = null;
             var generation = _powerGeneration;
@@ -928,6 +937,7 @@ public partial class App : Application
                 }
                 if (!AppServices.Settings.Update(s => s.LastPowerMode = power))
                     AppEnvironment.Log("Could not save the restored power mode");
+                AppServices.Trends.RecordEvent(TrendEventKinds.Mode, power.ToString());
                 UiThread.Post(() => AppServices.Shell?.OnPowerModeChangedExternally(power));
             }
         }

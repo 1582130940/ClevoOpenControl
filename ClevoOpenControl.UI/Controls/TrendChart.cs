@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using ClevoOpenControl.Models;
 using ClevoOpenControl.Services;
+using ClevoOpenControl.Services.Hardware;
 using Windows.Foundation;
 using Windows.UI;
 
@@ -50,6 +51,7 @@ public sealed class TrendChart : Grid
 
     private IReadOnlyList<TrendPoint> _points = Array.Empty<TrendPoint>();
     private IReadOnlyList<TrendSeries> _series = Array.Empty<TrendSeries>();
+    private IReadOnlyList<TrendEvent> _events = Array.Empty<TrendEvent>();
     private int _rangeMinutes = 60;
 
     private DateTime? _zoomStart;
@@ -135,7 +137,8 @@ public sealed class TrendChart : Grid
             : null;
     }
 
-    public void SetData(IReadOnlyList<TrendPoint> points, IReadOnlyList<TrendSeries> series, int rangeMinutes)
+    public void SetData(IReadOnlyList<TrendPoint> points, IReadOnlyList<TrendSeries> series, int rangeMinutes,
+        IReadOnlyList<TrendEvent>? events = null)
     {
         int clamped = Math.Clamp(rangeMinutes, 1, SettingRanges.TrendRangeMinutes.Max);
         bool wasZoomed = IsZoomed;
@@ -148,6 +151,7 @@ public sealed class TrendChart : Grid
         }
         _points = points;
         _series = series;
+        _events = events ?? Array.Empty<TrendEvent>();
         _rangeMinutes = clamped;
         if (wasZoomed != IsZoomed) ZoomChanged?.Invoke(this, EventArgs.Empty);
         Refresh();
@@ -291,47 +295,45 @@ public sealed class TrendChart : Grid
             AddLabel(_axisCanvas, label, x, plot.Y + plot.Height + 5, secondary, fontFamily, axisFontSize, TextAlignment.Center);
         }
 
-        // Series lines clipped to the plot rectangle. Long ranges can hold thousands of
-        // samples; keep each pixel bucket's minimum and maximum so spikes survive while
-        // avoiding tens of thousands of polyline points on every telemetry update.
+        // Timeline markers (suspend/resume/gap/mode) clipped to the same plot rectangle.
+        if (_events.Count > 0)
+        {
+            Color accent = ThemeResources.AccentFillColor(this);
+            var markerBrush = new SolidColorBrush(Color.FromArgb(96, accent.R, accent.G, accent.B));
+            foreach (var marker in _events)
+            {
+                if (marker.Timestamp < windowStart || marker.Timestamp > windowEnd) continue;
+                double fraction = (marker.Timestamp - windowStart).TotalSeconds / _totalSeconds;
+                double x = plot.X + Math.Clamp(fraction, 0, 1) * plot.Width;
+                AddLine(_plotCanvas, x, plot.Y, x, plot.Y + plot.Height, markerBrush, 1, null);
+            }
+        }
+
+        // Series lines clipped to the plot rectangle. Partition continuous runs on the
+        // 35-second gap threshold before decimating so long ranges never split continuous
+        // data into false gaps when pixel buckets are wider than 35 seconds.
         int sampleLimit = Math.Max(200, (int)(plot.Width * 2));
         foreach (var series in _series)
         {
-            var values = Decimate(seriesValues[series], sampleLimit);
-            if (values.Count == 0) continue;
+            var runs = TrendHistoryRules.PartitionAndDecimate(seriesValues[series], _totalSeconds, sampleLimit);
+            if (runs.Count == 0) continue;
             var brush = new SolidColorBrush(series.Color);
             bool rightAxis = series.RightAxis;
             double min = rightAxis ? rightMin : leftMin;
             double max = rightAxis ? rightMax : leftMax;
             double span = Math.Max(1e-9, max - min);
-            if (values.Count == 1)
+            var runPoints = new List<Point>();
+            foreach (var run in runs)
             {
-                double px = plot.X + values[0].X * plot.Width;
-                double py = plot.Y + plot.Height - (values[0].V - min) / span * plot.Height;
-                AddSeriesDot(_plotCanvas, new Point(px, py), brush);
-                continue;
-            }
-
-            var run = new List<Point>();
-            bool open = false;
-            double previousTime = 0;
-            foreach (var (xv, v) in values)
-            {
-                // Recover the timestamp spacing from the normalized x coordinate.
-                double timeSeconds = xv * _totalSeconds;
-                bool gap = open && timeSeconds - previousTime > 35;
-                double px = plot.X + xv * plot.Width;
-                double py = plot.Y + plot.Height - (v - min) / span * plot.Height;
-                if (!open || gap)
+                runPoints.Clear();
+                foreach (var (xv, v) in run)
                 {
-                    AddSeriesRunOrDot(_plotCanvas, run, brush);
-                    run.Clear();
-                    open = true;
+                    double px = plot.X + xv * plot.Width;
+                    double py = plot.Y + plot.Height - (v - min) / span * plot.Height;
+                    runPoints.Add(new Point(px, py));
                 }
-                run.Add(new Point(px, py));
-                previousTime = timeSeconds;
+                AddSeriesRunOrDot(_plotCanvas, runPoints, brush);
             }
-            AddSeriesRunOrDot(_plotCanvas, run, brush);
         }
 
         if (visible.Count == 0 && !string.IsNullOrWhiteSpace(EmptyText))
@@ -339,39 +341,6 @@ public sealed class TrendChart : Grid
             AddLabel(_plotCanvas, EmptyText, plot.X + plot.Width / 2, plot.Y + plot.Height / 2 - 7,
                 secondary, fontFamily, 12, TextAlignment.Center);
         }
-    }
-
-    private static List<(double X, double V)> Decimate(List<(double X, double V)> values, int limit)
-    {
-        if (values.Count <= limit) return values;
-        int buckets = Math.Max(1, limit / 2);
-        var result = new List<(double X, double V)>(limit + 2);
-        double first = values[0].X, last = values[^1].X;
-        double span = Math.Max(1e-9, last - first);
-        int index = 0;
-        for (int bucket = 0; bucket < buckets && index < values.Count; bucket++)
-        {
-            double edge = bucket == buckets - 1 ? double.PositiveInfinity : first + span * (bucket + 1) / buckets;
-            int minIndex = index, maxIndex = index;
-            while (index < values.Count && values[index].X <= edge)
-            {
-                if (values[index].V < values[minIndex].V) minIndex = index;
-                if (values[index].V > values[maxIndex].V) maxIndex = index;
-                index++;
-            }
-            if (minIndex < maxIndex)
-            {
-                result.Add(values[minIndex]);
-                result.Add(values[maxIndex]);
-            }
-            else
-            {
-                result.Add(values[maxIndex]);
-                if (minIndex != maxIndex) result.Add(values[minIndex]);
-            }
-        }
-        if (result.Count == 0 || !result[^1].Equals(values[^1])) result.Add(values[^1]);
-        return result;
     }
 
     private void UpdateSelection()

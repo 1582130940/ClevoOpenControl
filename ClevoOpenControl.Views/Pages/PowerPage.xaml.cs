@@ -251,7 +251,7 @@ public partial class PowerPage : UserControl
         if (!IsLoaded || _powerSeries.Length == 0 || PowerTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(PowerTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
-        PowerTrendChart.SetData(points, _powerSeries, range);
+        PowerTrendChart.SetData(points, _powerSeries, range, AppServices.Trends.GetEvents(range));
     }
 
     private void ShowPreferenceWarning(string detail)

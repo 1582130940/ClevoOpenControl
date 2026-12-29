@@ -106,7 +106,8 @@ public partial class BatteryPage : UserControl
         if (BatteryTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(BatteryTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
-        BatteryTrendChart.SetData(points, TrendUi.BatterySeries(AppServices.Loc), range);
+        BatteryTrendChart.SetData(points, TrendUi.BatterySeries(AppServices.Loc), range,
+            AppServices.Trends.GetEvents(range));
     }
 
     private void TrendToggle_Click(object sender, RoutedEventArgs e)

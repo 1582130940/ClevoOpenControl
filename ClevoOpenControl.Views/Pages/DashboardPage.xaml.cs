@@ -932,6 +932,7 @@ public partial class DashboardPage : UserControl
             {
                 if (!AppServices.Settings.Update(s => s.LastPowerMode = mode))
                     FluentDialog.Warn(AppServices.Loc["Common.PreferenceNotSaved"]);
+                AppServices.Trends.RecordEvent(TrendEventKinds.Mode, mode.ToString());
                 AppServices.Osd.Show(AppServices.Loc["Controls.PowerMode"], AppServices.Loc[$"Mode.{mode}"], OsdGlyphs.PowerMode);
             }
         }

@@ -112,7 +112,7 @@ public partial class TemperaturePage : UserControl
         if (!IsLoaded || _trendSeries.Count == 0 || TemperatureTrendBody.Visibility != Visibility.Visible) return;
         int range = TrendUi.GetSelectedRange(TemperatureTrendRangeCombo, 60);
         var points = AppServices.Trends.GetPoints(range);
-        TemperatureTrendChart.SetData(points, _trendSeries, range);
+        TemperatureTrendChart.SetData(points, _trendSeries, range, AppServices.Trends.GetEvents(range));
     }
 
     private void TrendToggle_Click(object sender, RoutedEventArgs e)
