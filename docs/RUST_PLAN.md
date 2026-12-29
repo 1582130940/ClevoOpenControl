@@ -10,7 +10,7 @@ artifacts using the portable Rust toolchain under `.tools\`:
 
 | Path | Responsibility |
 |---|---|
-| `native/crates/coc-core` | Pure domain logic: fan curves/modes/telemetry/tables, power limits, GPU/power-mode rules, battery capacity/health/charge rules, Control Center matching, display/GPU-counter matching, keyboard lighting & light-bar encoders, trend history codec, release version rules and runtime policy |
+| `native/crates/coc-core` | Pure domain logic: fan curves/modes/telemetry/tables, power limits, GPU/power-mode rules, battery capacity/health/charge rules, Control Center matching, display/GPU-counter matching, keyboard lighting & light-bar encoders (`lighting_rules/`), trend history codec, release version rules and runtime policy |
 | `native/crates/coc-protocol` | DCHU command allow-lists, range checks, fan-table pair validation, EC request checks and payload hashing |
 | `native/crates/coc-safety` | Fan temperature filtering, hysteresis, thermal guard, deadband and slew limiting |
 | `native/crates/coc-win32` | Win32 helpers via `windows-sys` 0.101.0: priority, EcoQoS, memory priority, working-set trim, idle time and AC power status |

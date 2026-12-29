@@ -43,6 +43,25 @@ Community, vendor and Control Center references for Clevo Open Control.
 | Control Center 2.0 v1.0.79 & OBSIDIAN-PC | Proprietary | Legacy `CLEVO_GET` WMI transport, packages 12/13/14, `SystemControlFunction`, legacy lighting |
 | Control Center 3.0 v7.102 | Proprietary | Component versions, DCHU AppSettings, capability packets and protocol layouts; see [CC_REFERENCE.md](CC_REFERENCE.md) |
 
+## Clevo Model Cross-Checks
+
+Models named by referenced upstream projects or firmware releases:
+
+| Clevo Model | Variants | Source |
+|---|---|---|
+| X58xWNx | X580 / X585 WNT / WNS / WNR (-G / -D) | Dudes-Control-Center |
+| V25xRNx / V26xRNx | V25xRNx, V26xRNx | clevo-cc30-linux, clevo-cc-linux |
+| NH5xRC / RD / RA / RH(Q) | NH5x / NH70 RD / RC / RA / RH(Q) | ClevoControlPanel, Clevo-Helper |
+| NH5xACx / AFx / ADx | NH5xACx, NH5xAFx, NH5xADx | HaseeTX9-ControlCenter, clevo-light |
+| NH5xHP / NH7xHP | NH5xHP(Q), NH7xHPQ | clevo-control-center-linux |
+| NP5x / NP6x / NP7x SNx | NP5x/6x/7xSNE/D/C(-G), SNE1/SND1/SNC1 | ClevoFanControl |
+| NP5x / NP7x RNx | NP5x/7xRNA/B, NP5x/6x/7xRNJS/RNH | N-Glow7, CppKeyboardColour |
+| NH5xDEQ / NH77DCQ | NH5xDB/DBQ/DE/DEQ, NH77DBQ/DEQ, NH5xDDx/DCx, NH77DCQ/DDW | klavye-isik-studyosu |
+| NP5x / NP6x / NP7x PNP | NP5x_6x_7xPNP | colorful-control-center, OpenControlCenter |
+| P870DM / P7xxDM / P75xZM / P37xSM-A / P15xSM-A / P1xxSM / P1xxEM / P6xxRS | DM / ZM / SM-A / SM / EM / RS series | clevo-xsm-wmi |
+| P7xxTM | P7xxTM, P7xxTM1, P7xxTM-G, P7xxTM1-G | BIOS P7xxTM1 1.07.29; EC 1.07.16 |
+| NB50TJ1 | NB50TJ1_TK1, NB50Tx; NB5X/NB6X/NB70 TK1/TJ1 | BIOS NB50TJ1_TK1 1.07.19; EC 1.07.06 |
+
 ## Absorption Timeline
 
 | Version | Key Upstream Additions |
@@ -53,3 +72,4 @@ Community, vendor and Control Center references for Clevo Open Control.
 | 0.0.7.5–0.0.7.7 | Per-key Fn highlight, periodic `0x46` Fn renewal, GPU power plausibility guard, EDID details, RAPL domains and ME firmware |
 | 0.0.8.0–0.0.8.1 | Unified Fluent UI System Icons (monochrome + color SVG) and bundled Source Han Sans 2.005R CN/TW variable fonts |
 | 0.0.9.3–0.0.9.4 | Resident Rust core service (`coc-core-service.exe`), IPC timeouts/bounded queues, hidden-window trend markers and LHM supervision |
+| 0.0.9.5 | Platform backend layering (transport, compatibility path and device backend) and Rust lighting-rule topic modules |

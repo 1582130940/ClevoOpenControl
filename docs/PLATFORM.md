@@ -40,7 +40,8 @@ and `LpcACPIEC.bin` (EC ports `0x62`/`0x66` only).
 
 ## Platform Backends
 
-Hardware transports are selected by probed interfaces and capability flags. All EC/ACPI/WMI write features require a Clevo platform
+Hardware code under `ClevoOpenControl.Core/Services/Hardware/Platforms/` is separated by transport,
+compatibility path and device backend. All EC/ACPI/WMI write features require a Clevo platform
 signature (`ACPI\CLV0001`/`CLV0002`, `CLEVO_GET` WMI or PCI subsystem vendor `0x1558`) plus each
 feature's own capability check; no model name unlocks controls and no non-Clevo ODM IDs are used.
 

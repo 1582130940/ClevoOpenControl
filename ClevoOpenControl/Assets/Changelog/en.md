@@ -1,3 +1,6 @@
+## 0.0.9.5
+- Reorganized hardware support into cleaner transport, compatibility and device backends with unchanged capability-based feature gating.
+
 ## 0.0.9.4
 - Hardened background core communication with timeouts and automatic recovery so stalled hardware requests never freeze the UI.
 - Kept trend history recording while the window is hidden, preserved history across pauses and added suspend, resume and power-mode markers to trend charts.
