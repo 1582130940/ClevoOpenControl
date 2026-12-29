@@ -1203,8 +1203,8 @@ internal static class WinUiRegressionTests
               !lightingCode.Contains("panel.Opacity == opacity && panel.IsHitTestVisible == enabled) return;", StringComparison.Ordinal),
             "Keyboard and light-bar previews must share a height without stretching the shorter card, and disabled palettes must stay fully disabled.");
         string trend = Read("ClevoOpenControl.UI", "Controls", "TrendChart.cs");
-        Check(trend.Contains("Decimate(seriesValues[series], sampleLimit)", StringComparison.Ordinal),
-            "Trend charts must decimate long ranges before building polylines.");
+        Check(trend.Contains("TrendHistoryRules.PartitionAndDecimate(seriesValues[series], _totalSeconds, sampleLimit)", StringComparison.Ordinal),
+            "Trend charts must partition gaps and decimate long ranges before building polylines.");
 
         string cooling = Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml");
         Check(cooling.Contains("FanEditorColumn\" Width=\"284\"", StringComparison.Ordinal) &&
@@ -1571,7 +1571,9 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.Views", "Pages", "DashboardPage.xaml.cs")
                   .Contains("TelemetryCadence.SystemStatePollMs", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.Core", "Services", "Hardware", "TrendHistoryService.cs")
-                  .Contains("if (!snapshot.IsBackground) AddSample(snapshot);", StringComparison.Ordinal),
+                  .Contains("=> AddSnapshot(snapshot);", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "TrendHistoryService.cs")
+                  .Contains("TrendHistoryRules.BackgroundSampleDue", StringComparison.Ordinal),
             "Fan/telemetry channels must share cached fast samples, publish tray snapshots through one stream, and keep slow page reads off realtime timers.");
         foreach (string language in new[] { "en", "zh-Hans", "zh-Hant" })
             Check(Read("ClevoOpenControl", "Assets", "Lang", language + ".json").Contains("\"Overview.ShortFan4\"", StringComparison.Ordinal),
