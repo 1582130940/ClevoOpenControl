@@ -32,7 +32,8 @@ public static class ComponentHealth
             !HardwareEnvironment.Evaluate(caps, settings.LastHardwareModel, settings.LastHardwareBoard,
                 settings.LastHardwareAcpi).AcpiComplete);
         int mask = HardwareRulesNative.MissingComponents(missingBridge, bad,
-            !requiresService || caps.HasCcdchuService, needsPawnIo, caps.HasPawnIo, caps.HasDchu || legacy);
+            !requiresService || caps.HasCcdchuService, needsPawnIo, caps.HasPawnIo,
+            caps.HasDchu || caps.HasLegacyDchuIntegerFan || legacy);
         if ((mask & 1) != 0) missing.Add("Component.AcpiBridge");
         if ((mask & 2) != 0) missing.Add("Component.DchuService");
         if ((mask & 4) != 0) missing.Add("Component.PawnIo");

@@ -40,12 +40,15 @@ internal static class Legacy103KeyboardBackend
                     if (!write.Write(LightingAppSettings.LegacyZoneSlotBase + i * 4, [1, .. RgbBytes(colors[i])])) return false;
             }
         }
+        bool barOn = hasDchu && write.Page(2) is { Length: >= LightingAppSettings.PageSize } p2 &&
+            p2[LightingAppSettings.LegacyLightBarEnabled - LightingAppSettings.PageBase] == 1;
         // Use the same validated command set for the previous effect. Never invent a WMI-only snapshot.
         bool Send(uint word) => (hasDchu && write.Io.SetLegacyDchu(word)) ||
             (hasClevoWmi && write.Io.SetLegacyWmi(word));
         bool ApplyState(KeyboardState kb)
         {
-            if (!kb.Enabled || kb.Brightness == 0) return Send(0xF4000000u) && Send(0xE0000007u);
+            if (!kb.Enabled || kb.Brightness == 0)
+                return Send(0xF4000000u) && Send(LightBarBackend.BuildDchuEnablePacket(barOn, keyboardEnabled: false));
             byte level = LightingRulesNative.LegacyBrightnessLevel(kb.Brightness, legacyKbType == 38);
             if (!Send(0xF4000000u | level)) return false;
             bool effect = hasLegacyEffects && kb.Effect != KeyboardEffect.Custom;
@@ -57,7 +60,7 @@ internal static class Legacy103KeyboardBackend
                         legacyKbType is 6 or 22))) return false;
             }
             if (effect && !Send(LightingRulesNative.LegacyEffectPacket(kb.Effect, kb.Speed))) return false;
-            return Send(0xE007B007u);
+            return Send(LightBarBackend.BuildDchuEnablePacket(barOn, keyboardEnabled: true));
         }
         return write.Send("classic keyboard", () => ApplyState(state), previous is null ? null : () => ApplyState(previous));
     }

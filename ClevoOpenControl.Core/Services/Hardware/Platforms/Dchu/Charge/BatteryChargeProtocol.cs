@@ -12,6 +12,7 @@ internal enum ChargeChannel
     FlexiCharger,
     Legacy119,
     Legacy17,
+    LegacyWmi,
 }
 
 public enum ChargeRollback
@@ -40,7 +41,11 @@ internal sealed class BatteryChargeProtocol(
     Func<byte[]?> read17,
     Func<byte[], bool> write31,
     Func<int, uint, bool> write118,
-    Action waitForUpdate)
+    Action waitForUpdate,
+    Func<bool>? hasLegacyWmiReader = null,
+    Func<uint?>? readLegacyWmi = null,
+    Func<uint, uint?>? talkLegacyWmi = null,
+    Action? waitLegacyWmiUpdate = null)
 {
     private static readonly int[] LegacyStarts = [40, 50, 60, 70, 80, 90, 95];
     private static readonly int[] LegacyStops = [50, 60, 70, 80, 90, 100];
@@ -67,6 +72,14 @@ internal sealed class BatteryChargeProtocol(
         var buffer = read17();
         info = Decode17(buffer);
         if (info is not null) return ChargeChannel.Legacy17;
+        if (hasLegacyWmiReader is not null)
+        {
+            if (!hasLegacyWmiReader()) return ChargeChannel.Unsupported;
+            uint? raw = readLegacyWmi?.Invoke();
+            info = LegacyWmiRules.DecodeChargingStatus(raw);
+            if (info is not null) return ChargeChannel.LegacyWmi;
+            return raw == 0 ? ChargeChannel.Unsupported : ChargeChannel.Unknown;
+        }
         return packed == 0 && buffer is { Length: >= 210 } && buffer[208] == 0 && buffer[209] == 0
             ? ChargeChannel.Unsupported : ChargeChannel.Unknown;
     }
@@ -117,6 +130,8 @@ internal sealed class BatteryChargeProtocol(
                 return info;
             case ChargeChannel.Legacy119: return Decode119(read119());
             case ChargeChannel.Legacy17: return Decode17(read17());
+            case ChargeChannel.LegacyWmi:
+                return LegacyWmiRules.DecodeChargingStatus(readLegacyWmi?.Invoke());
             default: return null;
         }
     }
@@ -137,7 +152,8 @@ internal sealed class BatteryChargeProtocol(
     internal ChargeApplyResult Apply(ChargeChannel channel, BatteryChargeMode mode, int start, int stop,
         ChargeModeInfo? displayed, CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested || channel is not (ChargeChannel.FlexiCharger or ChargeChannel.Legacy119))
+        if (cancellationToken.IsCancellationRequested ||
+            channel is not (ChargeChannel.FlexiCharger or ChargeChannel.Legacy119 or ChargeChannel.LegacyWmi))
             return new(false, null);
         if (channel == ChargeChannel.Legacy119 && hasPackageChannel() && ReadModern(out _) != ChargeChannel.Unsupported)
             return new(false, null);
@@ -182,6 +198,15 @@ internal sealed class BatteryChargeProtocol(
     {
         if (channel == ChargeChannel.FlexiCharger)
             return write31([31, enabled ? (byte)1 : (byte)0, (byte)start, (byte)stop]);
+        if (channel == ChargeChannel.LegacyWmi)
+        {
+            if (talkLegacyWmi is null) return false;
+            // TalkECTime 0x05 alone disables protection; rollback also restores overwritten thresholds.
+            bool legacyThresholds = (!enabled && !restoring) ||
+                talkLegacyWmi(LegacyWmiRules.ChargeThresholdPacket(start, stop)) == LegacyWmiRules.ChargeReplyOk;
+            if (enabled && !legacyThresholds) return false;
+            return talkLegacyWmi(LegacyWmiRules.ChargeEnablePacket(enabled)) == LegacyWmiRules.ChargeReplyOk && legacyThresholds;
+        }
         if (channel != ChargeChannel.Legacy119) return false;
         // 118/5 alone disables protection. Rollback must also put back any overwritten thresholds.
         bool thresholds = (!enabled && !restoring) || write118(6, (uint)(start | (stop << 8)));
@@ -195,11 +220,15 @@ internal sealed class BatteryChargeProtocol(
         current = null;
         for (int attempt = 0; attempt < 5; attempt++)
         {
-            if (attempt != 0) waitForUpdate();
+            if (attempt != 0)
+            {
+                if (channel == ChargeChannel.LegacyWmi) (waitLegacyWmiUpdate ?? waitForUpdate)();
+                else waitForUpdate();
+            }
             current = Read(channel);
             if (current is null || current.Enabled != enabled) continue;
-            // 118/5 does not set thresholds; require a real disabled flag, not merely a readable response.
-            if (!enabled && channel == ChargeChannel.Legacy119 && !restoring) return true;
+            // 118/5 and TalkECTime 0x05 do not set thresholds; require a real disabled flag.
+            if (!enabled && channel is ChargeChannel.Legacy119 or ChargeChannel.LegacyWmi && !restoring) return true;
             if (!restoring && !enabled && channel == ChargeChannel.FlexiCharger && current.StartPercent == 0 && current.StopPercent == 0)
                 return true;
             if (BatteryRulesNative.VerifyPolicy(enabled, start, stop, current.Enabled, current.StartPercent, current.StopPercent))

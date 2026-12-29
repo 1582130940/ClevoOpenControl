@@ -31,5 +31,7 @@ internal static class LightingAppSettings
 
     internal const int DefaultColor = 593;
     internal const int LegacyZoneSlotBase = 596;
+    internal const int LegacyLightBarEnabled = PageBase + 104;
+    internal const int LegacyLightBarColor = PageBase + 105;
     internal const int PerKeyMatrix = DchuConstants.Addresses.PerKeyMatrix;
 }

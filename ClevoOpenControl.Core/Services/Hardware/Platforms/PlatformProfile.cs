@@ -31,7 +31,7 @@ internal sealed record PlatformProfile(
 
     internal static PlatformProfile From(HardwareCapabilities caps)
     {
-        var transport = caps.HasDchu ? PlatformTransport.Dchu
+        var transport = caps.HasDchu || caps.HasLegacyDchuIntegerFan ? PlatformTransport.Dchu
             : caps.HasLegacyClevoWmi ? PlatformTransport.LegacyWmi
             : caps.HasLegacyClevoEc ? PlatformTransport.LegacyEc
             : PlatformTransport.None;

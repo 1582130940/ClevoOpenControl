@@ -116,6 +116,11 @@ public sealed partial class HardwareService
         public byte[]? ReadPage(int page) => ReadLightingPage(page);
         public bool WriteApp(int address, byte[] bytes) => DchuProtocol.TryWriteAppLinear(address, bytes);
         public bool SetTimer(uint command) => DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.KeyboardSleepTimer, command);
+        public bool SetBootLight(bool enabled) => !owner.Capabilities.HasDchu && owner.Capabilities.HasLegacyClevoWmi
+            ? ClevoWmiService.TrySendKbLed(0xF7000000u | (enabled ? 1u : 0u))
+            : owner.Capabilities.LegacyRgbKeyboard
+                ? DchuProtocol.SetSubCommand(DchuConstants.Commands.LegacyLighting, DchuConstants.SubCommands.LegacyKeyboardBootLight, enabled ? 1u : 0u)
+                : DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.KeyboardBootLight, enabled ? 1u : 0u);
         public int? ReadWhite() => owner.TryReadWhiteKeyboardBrightness(out int level) ? level : null;
         public bool SetWhite(int level) => owner.SendWhiteKeyboardBrightness(level);
         public bool SetPerKey(KeyboardState state) => state.Effect == KeyboardEffect.Custom
@@ -231,13 +236,33 @@ public sealed partial class HardwareService
         }
     }
 
+    public bool ApplyKeyboardBootLightAndSave(bool enabled)
+    {
+        lock (_hardwareWriteGate)
+        {
+            if (!CanApplyKeyboard || !Capabilities.HasKeyboardBootLight) return false;
+            return EditLighting(write => SetKeyboardBootLightCore(write, enabled), s => s.Keyboard.BootLightEnabled = enabled);
+        }
+    }
+
+    private bool SetKeyboardBootLightCore(LightingWrite write, bool enabled)
+    {
+        if (!CanApplyKeyboard || !Capabilities.HasKeyboardBootLight) return false;
+        if (PreviewLighting) { _mockKeyboard.BootLightEnabled = enabled; return true; }
+        if (!Capabilities.HasDchu && !Capabilities.HasLegacyClevoWmi) return false;
+        bool previous = _settings.Current.Keyboard.BootLightEnabled;
+        // Firmware has no stable getter and AppSettings mirror offsets differ between builds;
+        // send only the command and replay the previous value if the save or operation fails.
+        return write.Send("boot light", () => write.Io.SetBootLight(enabled), () => write.Io.SetBootLight(previous));
+    }
+
     public bool ApplyLightBarAndSave(LightBarSnapshot selection, LightBarSnapshot? lastLit = null)
     {
         lock (_hardwareWriteGate)
         {
             int brightness = SettingRanges.LightBarBrightness.Clamp(selection.Brightness);
             int speed = SettingRanges.LightBarSpeed.Clamp(selection.Speed);
-            var effect = selection.Effect;
+            var effect = Capabilities.HasDchuLightBar ? LightBarEffect.Static : selection.Effect;
             int color = selection.Color & 0xFFFFFF;
             return EditLighting(write => ApplyLightBarCore(write, effect, brightness, speed, color), s =>
             {
@@ -636,7 +661,8 @@ public sealed partial class HardwareService
             return true;
         }
         return LightBarBackend.Apply(write, effect, brightness, speed, color,
-            Capabilities.HasDchu, Capabilities.IsClevoPlatform, Capabilities.HasLightBar);
+            Capabilities.HasDchu, Capabilities.IsClevoPlatform, Capabilities.HasLightBar,
+            Capabilities.HasDchuLightBar, _settings.Current.Keyboard.LightBarBrightness);
     }
 
     public static int MapLightBarEffect(LightBarEffect effect) => LightBarBackend.MapEffect(effect);

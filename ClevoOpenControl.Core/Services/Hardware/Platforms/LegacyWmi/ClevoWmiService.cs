@@ -100,12 +100,15 @@ public static class ClevoWmiService
                 {
                     inParams = instance.GetMethodParameters(method);
                     if (inParams is null) return false;
-                    inParams["Data"] = argument.Value;
+                    var prop = inParams.Properties["Data"];
+                    inParams["Data"] = prop?.Type == CimType.UInt16 ? (ushort)argument.Value : argument.Value;
                 }
                 outParams = inParams is null
                     ? instance.InvokeMethod(method, null, null)
                     : instance.InvokeMethod(method, inParams, null);
+                // CLEVO_GET methods return their reply in Data or Data1 depending on firmware.
                 data = outParams?.Properties["Data"]?.Value;
+                if (data is null) data = outParams?.Properties["Data1"]?.Value;
                 return true;
             }
             finally
@@ -167,6 +170,8 @@ public static class ClevoWmiService
     private static bool IsAllowedLegacyPacket(uint packet)
     {
         byte sub = (byte)((packet >> 24) & 0xFF);
+        if (sub == 0xF7)
+            return (packet & 0xFFu) <= 1 && (packet & 0x00FFFF00u) == 0;
         return sub is 0xE0 or 0xF0 or 0xF1 or 0xF2 or 0xF4 or 0x70 or 0x10 or 0x33 or 0xB0 or 0x80 or 0xA0;
     }
 
@@ -183,6 +188,46 @@ public static class ClevoWmiService
         {
             if (!AllowWmiWriteLocked()) return false;
             return TryInvokeRaw("SetKBLED", packet, null, out _);
+        }
+    }
+
+    /// <summary>Reads the next queued CLEVO_EVENT Fn hotkey code through CLEVO_GET.GetEvent.</summary>
+    internal static bool TryGetEvent(out uint code)
+    {
+        code = 0;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("GetEvent")) return false;
+        lock (Gate)
+        {
+            if (!TryInvokeRaw("GetEvent", null, null, out var data) || data is null) return false;
+            try { code = Convert.ToUInt32(data); return true; }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>Reads the legacy FlexiCharger state packed as enabled | start &lt;&lt; 8 | stop &lt;&lt; 16.</summary>
+    internal static bool TryReadChargingStatus(out uint raw)
+    {
+        raw = 0;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("GetChargingStatus")) return false;
+        lock (Gate)
+        {
+            if (!TryInvokeRaw("GetChargingStatus", null, null, out var data) || data is null) return false;
+            try { raw = Convert.ToUInt32(data); return true; }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>Invokes CLEVO_GET.TalkECTime with a packed sub-command; success replies 118.</summary>
+    internal static bool TryTalkEcTime(uint packet, out uint reply)
+    {
+        reply = 0;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("TalkECTime")) return false;
+        lock (Gate)
+        {
+            if (!AllowWmiWriteLocked()) return false;
+            if (!TryInvokeRaw("TalkECTime", packet, null, out var data) || data is null) return false;
+            try { reply = Convert.ToUInt32(data); return true; }
+            catch { return false; }
         }
     }
 
@@ -270,16 +315,101 @@ public static class ClevoWmiService
         }
     }
 
-    /// <summary>Sends SystemControlFunction sub-command 25 (power mode) with the legacy mode value.</summary>
+    /// <summary>Sends SystemControlFunction sub-command 25 or falls back to SetCPUPerformance.</summary>
     internal static bool TrySetLegacyPowerMode(PowerMode mode)
     {
         int value = LegacyWmiRules.ToLegacyPowerMode(mode);
-        if (value < 0 || AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("SystemControlFunction")) return false;
+        if (value < 0 || AppEnvironment.IsSafeMode || !IsAvailable()) return false;
+        if (HasMethod("SystemControlFunction"))
+        {
+            lock (Gate)
+            {
+                if (!AllowWmiWriteLocked()) return false;
+                return TryInvokeRaw("SystemControlFunction",
+                    LegacyWmiRules.SystemControlPacket(25, (uint)value), null, out _);
+            }
+        }
+        if (HasMethod("SetCPUPerformance"))
+        {
+            lock (Gate)
+            {
+                if (!AllowWmiWriteLocked()) return false;
+                return TryInvokeRaw("SetCPUPerformance", (uint)value, null, out _);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Reads the legacy CPU performance profile via CLEVO_GET.GetCPUPerformance.</summary>
+    internal static bool TryReadLegacyPowerMode(out PowerMode mode)
+    {
+        mode = default;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("GetCPUPerformance")) return false;
+        if (!TryInvoke("GetCPUPerformance", null, out var raw)) return false;
+        if (LegacyWmiRules.FromLegacyCpuPerformance(raw) is not PowerMode parsed) return false;
+        mode = parsed;
+        return true;
+    }
+
+    /// <summary>Applies manual fan duties via CLEVO_GET.SetFanDuty (packed 0..255 bytes).</summary>
+    internal static bool TrySetLegacyFanDuty(int fan1Percent, int fan2Percent, int fan3Percent = 0)
+    {
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("SetFanDuty")) return false;
+        uint packed = LegacyWmiRules.PackFanDuty(fan1Percent, fan2Percent, fan3Percent);
         lock (Gate)
         {
             if (!AllowWmiWriteLocked()) return false;
-            return TryInvokeRaw("SystemControlFunction",
-                LegacyWmiRules.SystemControlPacket(25, (uint)value), null, out _);
+            return TryInvokeRaw("SetFanDuty", packed, null, out _);
+        }
+    }
+
+    /// <summary>Releases manual fan duty back to firmware auto via CLEVO_GET.SetFanAutoDuty.</summary>
+    internal static bool TrySetLegacyFanAutoDuty(int mask = 0x0F)
+    {
+        int clamped = mask & 0x0F;
+        if (clamped == 0 || AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("SetFanAutoDuty")) return false;
+        lock (Gate)
+        {
+            if (!AllowWmiWriteLocked()) return false;
+            return TryInvokeRaw("SetFanAutoDuty", (uint)clamped, null, out _);
+        }
+    }
+
+    internal static bool TryReadLegacyTouchpad(out bool enabled)
+    {
+        enabled = false;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("GetTouchPadState")) return false;
+        if (!TryInvoke("GetTouchPadState", null, out var raw)) return false;
+        enabled = LegacyWmiRules.DecodeLegacyToggle(raw);
+        return true;
+    }
+
+    internal static bool TrySetLegacyTouchpad(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("SetTP")) return false;
+        lock (Gate)
+        {
+            if (!AllowWmiWriteLocked()) return false;
+            return TryInvokeRaw("SetTP", enabled ? 1u : 0u, null, out _);
+        }
+    }
+
+    internal static bool TryReadLegacyCamera(out bool enabled)
+    {
+        enabled = false;
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("GetPowerStateForCamera")) return false;
+        if (!TryInvoke("GetPowerStateForCamera", null, out var raw)) return false;
+        enabled = LegacyWmiRules.DecodeLegacyToggle(raw);
+        return true;
+    }
+
+    internal static bool TrySetLegacyCamera(bool enabled)
+    {
+        if (AppEnvironment.IsSafeMode || !IsAvailable() || !HasMethod("SetCamera")) return false;
+        lock (Gate)
+        {
+            if (!AllowWmiWriteLocked()) return false;
+            return TryInvokeRaw("SetCamera", enabled ? 1u : 0u, null, out _);
         }
     }
 
@@ -302,27 +432,98 @@ public static class ClevoWmiService
                 hasRpm = true;
                 return true;
             }
-            if (!TryInvoke("Fan1Info", null, out var f1)) return false;
-            bool hasFan2 = TryInvoke("Fan2Info", null, out var f2);
-            reportedMask = legacyMask != 0 ? legacyMask & (hasFan2 ? 3 : 1) : hasFan2 ? 3 : 1;
-            if (reportedMask == 0) reportedMask = 1;
+            if (TryInvoke("Fan1Info", null, out var f1))
+            {
+                bool hasFan2 = TryInvoke("Fan2Info", null, out var f2);
+                uint f3 = 0;
+                bool hasFan3 = HasMethod("Fan3Info") && TryInvoke("Fan3Info", null, out f3);
+                uint f4 = 0;
+                bool hasFan4 = HasMethod("Fan4Info") && TryInvoke("Fan4Info", null, out f4);
+                int observedMask = 1 | (hasFan2 ? 2 : 0) | (hasFan3 ? 4 : 0) | (hasFan4 ? 8 : 0);
+                reportedMask = legacyMask != 0 ? legacyMask & observedMask : observedMask;
+                if (reportedMask == 0) reportedMask = 1;
+                // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
+                buffer[16] = (byte)(f1 & 0xFF);
+                buffer[19] = (byte)(f2 & 0xFF);
+                buffer[22] = (byte)(f3 & 0xFF);
+                buffer[38] = (byte)(f4 & 0xFF);
+                buffer[18] = (byte)((f1 >> 16) & 0xFF);
+                buffer[21] = (byte)((f2 >> 16) & 0xFF);
+                buffer[24] = (byte)((f3 >> 16) & 0xFF);
+                buffer[40] = (byte)((f4 >> 16) & 0xFF);
+            }
+            else if (TryReadIndividualLegacyFansLocked(buffer, out int individualMask))
+            {
+                reportedMask = legacyMask != 0 ? legacyMask & individualMask : individualMask;
+                if (reportedMask == 0) reportedMask = individualMask;
+            }
+            else
+            {
+                return false;
+            }
+
             hasRpm = TryInvoke("GetFan12RPM", null, out var rpms);
-            // The low byte is the raw 0..255 duty; the shared decoder converts to 0..100 percent.
-            buffer[16] = (byte)(f1 & 0xFF);
-            buffer[19] = (byte)(f2 & 0xFF);
-            buffer[18] = (byte)((f1 >> 16) & 0xFF);
-            buffer[21] = (byte)((f2 >> 16) & 0xFF);
-            ushort raw1 = (ushort)(rpms & 0xFFFF);
-            ushort raw2 = (ushort)((rpms >> 16) & 0xFFFF);
-            // WMI returns a tach counter; convert to the 16-bit period layout used by package 12.
-            int counter1 = raw1 > 0 ? (int)Math.Round(2156250.0 / raw1) : 0;
-            int counter2 = raw2 > 0 ? (int)Math.Round(2156250.0 / raw2) : 0;
-            buffer[2] = (byte)((counter1 >> 8) & 0xFF);
-            buffer[3] = (byte)(counter1 & 0xFF);
-            buffer[4] = (byte)((counter2 >> 8) & 0xFF);
-            buffer[5] = (byte)(counter2 & 0xFF);
+            if (hasRpm)
+            {
+                WriteTachWord(buffer, 2, (ushort)(rpms & 0xFFFF));
+                WriteTachWord(buffer, 4, (ushort)((rpms >> 16) & 0xFFFF));
+            }
+            if (HasMethod("GetFan34RPM") && TryInvoke("GetFan34RPM", null, out var rpms34))
+            {
+                // Package 12 stores Fan 3 period at [6..7] and Fan 4 period at [36..37].
+                WriteTachWord(buffer, 6, (ushort)(rpms34 & 0xFFFF));
+                WriteTachWord(buffer, 36, (ushort)((rpms34 >> 16) & 0xFFFF));
+                hasRpm = true;
+            }
             return true;
         }
+    }
+
+    private static void WriteTachWord(byte[] buffer, int offset, ushort raw)
+    {
+        int counter = LegacyWmiRules.DecodeTachCounter(raw);
+        buffer[offset] = (byte)((counter >> 8) & 0xFF);
+        buffer[offset + 1] = (byte)(counter & 0xFF);
+    }
+
+    private static bool TryReadIndividualLegacyFansLocked(byte[] buffer, out int mask)
+    {
+        mask = 0;
+        bool any = false;
+        if (HasMethod("GetCPUFANDuty") && TryInvoke("GetCPUFANDuty", null, out var d1))
+        {
+            buffer[16] = (byte)(d1 & 0xFF);
+            mask |= 1;
+            any = true;
+        }
+        if (HasMethod("GetVGA1FANDuty") && TryInvoke("GetVGA1FANDuty", null, out var d2))
+        {
+            buffer[19] = (byte)(d2 & 0xFF);
+            mask |= 2;
+            any = true;
+        }
+        if (HasMethod("GetVGA2FANDuty") && TryInvoke("GetVGA2FANDuty", null, out var d3))
+        {
+            buffer[22] = (byte)(d3 & 0xFF);
+            mask |= 4;
+            any = true;
+        }
+        if (HasMethod("GetCPUtemp") && TryInvoke("GetCPUtemp", null, out var t1))
+        {
+            buffer[18] = (byte)(t1 & 0xFF);
+            any = true;
+        }
+        if (HasMethod("GetVGA1temp") && TryInvoke("GetVGA1temp", null, out var t2))
+        {
+            buffer[21] = (byte)(t2 & 0xFF);
+            any = true;
+        }
+        if (HasMethod("GetVGA2temp") && TryInvoke("GetVGA2temp", null, out var t3))
+        {
+            buffer[24] = (byte)(t3 & 0xFF);
+            any = true;
+        }
+        return any && mask != 0;
     }
 
     /// <summary>Writes the 255-byte legacy four-point fan curve payload (PackageWriteEC).</summary>

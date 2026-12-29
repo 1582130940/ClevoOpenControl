@@ -12,6 +12,7 @@ internal interface ILightingTransport
     byte[]? ReadPage(int page);
     bool WriteApp(int address, byte[] bytes);
     bool SetTimer(uint command);
+    bool SetBootLight(bool enabled);
     int? ReadWhite();
     bool SetWhite(int level);
     bool SetPerKey(KeyboardState state);

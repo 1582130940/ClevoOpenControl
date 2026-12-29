@@ -43,7 +43,12 @@ public sealed class HardwareCapabilities
     /// relies on the signed PawnIO LpcACPIEC module and the legacy 0x99 fan protocol.
     /// </summary>
     public bool HasLegacyClevoEc { get; set; }
-    /// <summary>Manual C1 duty scheduling is only available on DCHU platforms.</summary>
+    /// <summary>
+    /// Compatibility fallback: package 12 fan telemetry is unavailable, but the legacy DCHU
+    /// integer channel (0x63/0x64 info, 0x68 duty, 0x69 auto) drives the CPU and GPU fans.
+    /// </summary>
+    public bool HasLegacyDchuIntegerFan { get; set; }
+    /// <summary>Software fan-curve scheduling is enabled on DCHU (0xC1), legacy DCHU integer fan (0x68), and SetFanDuty-only legacy WMI.</summary>
     public bool AllowSoftwareFanCurve { get; set; } = true;
     /// <summary>
     /// Compatibility fallback: the live package 4/8 capability query was unavailable, so flags
@@ -147,15 +152,18 @@ public sealed class HardwareCapabilities
     public bool HasKeyboardLed { get; set; }
     public bool HasPerKeyCustomColors { get; set; }
     public bool HasLightBar { get; set; }
+    /// <summary>True when the light bar is driven via DCHU command 103/0xF6 rather than HID 048D:8911.</summary>
+    public bool HasDchuLightBar { get; set; }
     public bool HasKeyboardSleepTimer { get; set; }
+    /// <summary>Keyboard backlight-at-startup command is supported by the detected keyboard protocol.</summary>
+    public bool HasKeyboardBootLight { get; set; }
 
     public bool HasBattery { get; set; }
     public bool HasBatteryChargeMode { get; set; }
     public bool HasReadOnlyChargeThresholds { get; set; }
     /// <summary>
-    /// Compatibility fallback: FlexiCharger package 30/31 is unavailable and charge thresholds
-    /// come from DCHU integer 119 (Control Center 3.x EnergySave protocol), with package 17
-    /// bytes 208/209 as a secondary read and DCHU 118 sub-commands 5/6 for writes.
+    /// Compatibility fallback: FlexiCharger package 30/31 is unavailable; thresholds come from
+    /// DCHU integer 119 (with 118 sub-commands 5/6) or legacy CLEVO_GET GetChargingStatus/TalkECTime.
     /// </summary>
     public bool BatteryChargeModeIsLegacy { get; set; }
 
@@ -486,6 +494,7 @@ public sealed class KeyboardState
     public bool Enabled { get; set; } = true;
     public bool SleepTimerEnabled { get; set; }
     public int SleepTimerSeconds { get; set; } = 30;
+    public bool BootLightEnabled { get; set; } = true;
     public int[] PerKeyColors { get; set; } = Enumerable.Repeat(0x0000FF, 120).ToArray();
     public bool BreatheCustom { get; set; }
     public int BreatheColor { get; set; } = 0x0000FF;
@@ -522,6 +531,7 @@ public sealed class KeyboardState
         Enabled = Enabled,
         SleepTimerEnabled = SleepTimerEnabled,
         SleepTimerSeconds = SleepTimerSeconds,
+        BootLightEnabled = BootLightEnabled,
         PerKeyColors = PerKeyColors?.ToArray() ?? Enumerable.Repeat(0x0000FF, 120).ToArray(),
         BreatheCustom = BreatheCustom,
         BreatheColor = BreatheColor,

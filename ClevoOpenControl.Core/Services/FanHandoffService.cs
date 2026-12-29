@@ -187,10 +187,22 @@ public static class FanHandoffService
         if (!ClevoHardware.DeviceExists(ClevoHardware.AcpiBridgeId) &&
             !ClevoHardware.DeviceExists(ClevoHardware.AcpiBridge1Id)) return false;
         DchuProtocol.TryPrimeRead();
-        if (!DchuProtocol.TryGetBuffer(13, out var info)) return false;
-        int mask = CapabilityRules.PhysicalSlots(true, info[12], info[50]);
-        if (mask == 0) return false;
-        using var hardware = new HardwareService(new SettingsService());
-        return hardware.ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload), Thread.Sleep);
+        if (DchuProtocol.TryGetBuffer(13, out var info))
+        {
+            int mask = CapabilityRules.PhysicalSlots(true, info[12], info[50]);
+            if (mask == 0) return false;
+            using var hardware = new HardwareService(new SettingsService());
+            return hardware.ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(0x69, payload), Thread.Sleep);
+        }
+        // Legacy DCHU integer-fan models expose no buffer 13 and release with 0x69 / 0x0F.
+        if (!DchuIntegerFanCodec.TryReadTelemetry(out _, out _)) return false;
+        byte[] payload = [0x0F, 0, 0, 0];
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt != 0) Thread.Sleep(25 * attempt);
+            if (!DchuProtocol.TrySetData(DchuConstants.Commands.ManualFanDuty, payload)) continue;
+            if (DchuIntegerFanCodec.TryReadTelemetry(out _, out _)) return true;
+        }
+        return false;
     }
 }

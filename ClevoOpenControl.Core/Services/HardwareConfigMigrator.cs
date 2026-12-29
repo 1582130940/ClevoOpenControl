@@ -68,7 +68,7 @@ public static class HardwareConfigMigrator
                 SnapshotSignature(settings, caps), StringComparison.Ordinal));
     }
 
-    /// <summary>Do not report a new fingerprint format alone as a hardware change.</summary>
+    /// <summary>Do not report a new fingerprint format or newly tracked field alone as a hardware change.</summary>
     public static bool HasCapabilityChanged(AppSettings settings, HardwareCapabilities caps)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -77,8 +77,31 @@ public static class HardwareConfigMigrator
         if (string.IsNullOrWhiteSpace(previous) || caps.IsSafeMode || !caps.CanMigrateHardwareSettings)
             return false;
         bool legacy = previous.StartsWith("clevo=", StringComparison.Ordinal);
-        string current = SnapshotSignature(settings, caps, legacy);
-        return !string.Equals(previous, current, StringComparison.Ordinal);
+        // Compare only keys already recorded in the previous snapshot so adding a new
+        // capability field upgrades the fingerprint silently without a false hardware popup.
+        var previousFields = ParseSignatureFields(previous);
+        if (previousFields.Count == 0) return false;
+        var currentFields = ParseSignatureFields(SnapshotSignature(settings, caps, legacy));
+        foreach (var (key, value) in previousFields)
+        {
+            if (key == "v") continue;
+            if (!currentFields.TryGetValue(key, out string? currentValue) ||
+                !string.Equals(value, currentValue, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static Dictionary<string, string> ParseSignatureFields(string signature)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string item in signature.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int sep = item.IndexOf('=');
+            if (sep <= 0) continue;
+            fields[item[..sep]] = item[(sep + 1)..];
+        }
+        return fields;
     }
 
     private static int[] Candidates(IEnumerable<int>? values, int min, int max) =>
@@ -106,7 +129,7 @@ public static class HardwareConfigMigrator
                 "kbSleep" => caps.CanMigrateKeyboardSettings && (caps.KeyboardTimerSupportKnown || caps.HasKeyboardSleepTimer),
                 "charge" or "chargeStarts" or "chargeStops" => caps.CanMigrateChargeSettings,
                 "keyboard" or "keyboardLed" or "legacyRgb" or "kbMax" or "kbZones" or "kbLegacyZones"
-                    or "kbPerKey" => caps.CanMigrateKeyboardSettings,
+                    or "kbPerKey" or "kbBoot" => caps.CanMigrateKeyboardSettings,
                 "lightBar" => caps.CanMigrateLightBarSettings,
                 _ => true,
             };
@@ -157,6 +180,8 @@ public static class HardwareConfigMigrator
             "kbZones=" + Number(caps.MultiZoneCount),
             "kbLegacyZones=" + Number(caps.LegacyRgbZoneCount),
             "kbPerKey=" + Bool(caps.HasPerKeyCustomColors),
+            "kbBoot=" + Bool(caps.HasKeyboardBootLight),
+            "dchuLightBar=" + Bool(caps.HasDchuLightBar),
             "powerSaving=" + Bool(caps.HasPowerSavingMode),
             "dtt=" + Bool(caps.HasDtt),
             "cpuVendor=" + Number((int)caps.CpuVendor),
@@ -647,20 +672,22 @@ public static class HardwareConfigMigrator
             }
             return;
         }
-        if (!Enum.IsDefined(state.LightBarEffect) || !SettingRanges.LightBarBrightness.Contains(state.LightBarBrightness) ||
+        if (!Enum.IsDefined(state.LightBarEffect) || (caps.HasDchuLightBar && state.LightBarEffect != LightBarEffect.Static) ||
+            !SettingRanges.LightBarBrightness.Contains(state.LightBarBrightness) ||
             !SettingRanges.LightBarSpeed.Contains(state.LightBarSpeed) || state.LightBarColor is < 0 or > 0xFFFFFF)
         {
-            if (!Enum.IsDefined(state.LightBarEffect)) state.LightBarEffect = LightBarEffect.Static;
+            if (!Enum.IsDefined(state.LightBarEffect) || caps.HasDchuLightBar) state.LightBarEffect = LightBarEffect.Static;
             state.LightBarBrightness = SettingRanges.LightBarBrightness.Clamp(state.LightBarBrightness);
             state.LightBarSpeed = SettingRanges.LightBarSpeed.Clamp(state.LightBarSpeed);
             state.LightBarColor &= 0xFFFFFF;
             result.Add(LightBarAdjusted);
         }
         if (settings.LastLitLightBar is { } bar && (!Enum.IsDefined(bar.Effect) ||
+            (caps.HasDchuLightBar && bar.Effect != LightBarEffect.Static) ||
             !SettingRanges.LightBarSnapshotBrightness.Contains(bar.Brightness) ||
             !SettingRanges.LightBarSpeed.Contains(bar.Speed) || bar.Color is < 0 or > 0xFFFFFF))
         {
-            if (!Enum.IsDefined(bar.Effect)) bar.Effect = LightBarEffect.Static;
+            if (!Enum.IsDefined(bar.Effect) || caps.HasDchuLightBar) bar.Effect = LightBarEffect.Static;
             bar.Brightness = SettingRanges.LightBarSnapshotBrightness.Clamp(bar.Brightness);
             bar.Speed = SettingRanges.LightBarSpeed.Clamp(bar.Speed);
             bar.Color &= 0xFFFFFF;
@@ -684,18 +711,21 @@ public static class HardwareConfigMigrator
             SettingRanges.KeyboardBrightnessMax.Clamp(caps.KeyboardBrightnessMax));
         int seconds = SettingRanges.KeyboardSleepSeconds.Clamp(state.SleepTimerSeconds);
         bool timer = !white && (caps.HasKeyboardSleepTimer || !caps.KeyboardTimerSupportKnown) && state.SleepTimerEnabled;
+        bool bootLight = caps.HasKeyboardBootLight ? state.BootLightEnabled : true;
         int count = Math.Clamp(Math.Max(caps.MultiZoneCount, caps.LegacyRgbZoneCount), 0, 6);
         var zones = new KeyboardState().ZoneColors;
         for (int i = 0; i < count && i < (state.ZoneColors?.Count ?? 0); i++)
             zones[i] = state.ZoneColors![i] & 0xFFFFFF;
         if (effect == state.Effect && speed == state.Speed && level == state.Brightness &&
             seconds == state.SleepTimerSeconds && timer == state.SleepTimerEnabled &&
+            bootLight == state.BootLightEnabled &&
             state.ZoneColors is not null && zones.SequenceEqual(state.ZoneColors)) return;
         state.Effect = effect;
         state.Speed = speed;
         state.Brightness = level;
         state.SleepTimerSeconds = seconds;
         state.SleepTimerEnabled = timer;
+        state.BootLightEnabled = bootLight;
         state.ZoneColors = zones;
         result.Add(KeyboardLightingAdjusted);
     }
@@ -724,6 +754,7 @@ public static class HardwareConfigMigrator
             state.Enabled != defaults.Enabled ||
             state.SleepTimerEnabled != defaults.SleepTimerEnabled ||
             state.SleepTimerSeconds != defaults.SleepTimerSeconds ||
+            state.BootLightEnabled != defaults.BootLightEnabled ||
             state.BreatheCustom != defaults.BreatheCustom ||
             state.BreatheColor != defaults.BreatheColor ||
             state.BlinkCustom != defaults.BlinkCustom ||
@@ -751,6 +782,7 @@ public static class HardwareConfigMigrator
         state.Enabled = defaults.Enabled;
         state.SleepTimerEnabled = defaults.SleepTimerEnabled;
         state.SleepTimerSeconds = defaults.SleepTimerSeconds;
+        state.BootLightEnabled = defaults.BootLightEnabled;
         state.PerKeyColors = [.. defaults.PerKeyColors];
         state.BreatheCustom = defaults.BreatheCustom;
         state.BreatheColor = defaults.BreatheColor;

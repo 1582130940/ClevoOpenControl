@@ -182,9 +182,16 @@ public sealed class FnHotkeyActionService
                         break;
                     }
                 case 143:
-                case 112: // fan maximum / automatic
+                case 112:
+                case 106: // fan maximum / automatic / legacy MaxQ
                     {
                         if (!_hardware.Capabilities.HasFanControl)
+                        {
+                            AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
+                            break;
+                        }
+                        FanMode target = e.Code == 143 ? FanMode.Max : e.Code == 106 ? FanMode.MaxQ : FanMode.Auto;
+                        if (target == FanMode.MaxQ && !_hardware.Capabilities.HasFanTurbo)
                         {
                             AppEnvironment.LogOnce($"fn-unhandled-{e.Raw}", $"Fn hotkey: unhandled Arg001^{e.Raw} (logged once)");
                             break;
@@ -192,7 +199,6 @@ public sealed class FnHotkeyActionService
                         if (_isSuspended()) return;
                         if ((DateTime.UtcNow - _lastFanHotkeyUtc).TotalMilliseconds < 1500) return;
                         _lastFanHotkeyUtc = DateTime.UtcNow;
-                        FanMode target = e.Code == 143 ? FanMode.Max : FanMode.Auto;
                         FanModeResult result = FanModeResult.Rejected;
                         bool ok = await Task.Run(() =>
                         {
@@ -267,6 +273,16 @@ public sealed class FnHotkeyActionService
                 case 131: // light key opens the control panel
                 case 149: // open main window
                     _openWindow();
+                    break;
+                case 148: // legacy display switch key
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppEnvironment.SystemTool("DisplaySwitch.exe"))
+                        {
+                            UseShellExecute = false,
+                        });
+                    }
+                    catch (Exception ex) { AppEnvironment.Log("Fn display switch failed", ex); }
                     break;
                 case 199: // Num Lock off
                     Show(loc["Osd.NumLock"], loc["Osd.Off"], FnNotificationGlyph.NumLock);

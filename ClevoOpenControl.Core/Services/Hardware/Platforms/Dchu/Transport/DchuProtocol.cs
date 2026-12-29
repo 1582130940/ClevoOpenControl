@@ -90,6 +90,17 @@ public static partial class DchuProtocol
             lock (LoadGate)
             {
                 if (!AllowCommandReadLocked()) return false;
+                if (cmd is DchuConstants.Commands.PrimeRead or DchuConstants.Commands.LegacyFanInfoCpu or
+                    DchuConstants.Commands.LegacyFanInfoGpu)
+                {
+                    // GetAP (0x46) and the legacy integer fan info pair (0x63/0x64) return the
+                    // value in the scratch integer; several DLL builds also echo 0 as status.
+                    int raw = 0;
+                    int rawStatus = _getInteger(cmd, ref raw);
+                    if (rawStatus == 0 && raw == 0) return false;
+                    value = raw;
+                    return true;
+                }
                 int result = cmd is DchuConstants.Commands.WhiteKeyboardBrightness or DchuConstants.Commands.ChargeLegacy ? int.MinValue : value;
                 int status = _getInteger(cmd, ref result);
                 if (cmd == DchuConstants.Commands.WhiteKeyboardBrightness)
@@ -207,6 +218,7 @@ public static partial class DchuProtocol
                     39 => "kbWhite",
                     70 => "events",
                     34 => "cmd34",
+                    0x68 => "fan68",
                     0x69 => "cmd69",
                     _ => $"cmd{cmd}",
                 };
@@ -220,6 +232,7 @@ public static partial class DchuProtocol
                     39 => 50,
                     70 => 100,
                     34 => 100,
+                    0x68 => 80,
                     0x69 => 60,
                     _ => 50,
                 };
@@ -548,13 +561,15 @@ public static partial class DchuProtocol
     public static bool SetAirplaneHotkey(bool enabled) => SetSubCommand(DchuConstants.Commands.AirplaneHotkey, 0, enabled ? 1u : 0u);
 
     /// <summary>
-    /// Enables BIOS Fn hotkey event delivery (Clevo command 0x46, value 0). Firmware only
-    /// reports Fn events after this command and forgets it across sleep, so the app sends
-    /// it at listener startup, after device reconnect and after every resume.
+    /// Enables BIOS Fn hotkey event delivery (Clevo command 0x46). GetAP wakes the EC
+    /// notification path after cold boot/resume; older builds also accept the zero write.
+    /// The app sends both at listener startup, after reconnect and after every resume.
     /// </summary>
     public static bool TryEnableKeyEvents()
     {
         if (AppEnvironment.IsSafeMode) return false;
-        return SetSubCommand(DchuConstants.Commands.EnableKeyEvents, 0, 0);
+        bool read = TryGetInteger(DchuConstants.Commands.EnableKeyEvents, out _);
+        bool write = SetSubCommand(DchuConstants.Commands.EnableKeyEvents, 0, 0);
+        return read || write;
     }
 }

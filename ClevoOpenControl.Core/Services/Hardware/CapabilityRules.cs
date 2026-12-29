@@ -50,12 +50,14 @@ internal static class CapabilityRules
     internal static int BrightnessSteps(KeyboardBackend backend, uint flags) =>
         backend == KeyboardBackend.WhiteOnly ? ((flags & CapabilityMasks.Wmi122BrightnessFiveSteps) != 0 ? 5 : 2) : 4;
 
-    // A cleared settings page is not a declaration of timer support. Accept a populated,
-    // valid H:M:S slot on a supported RGB controller, never a lone enable byte.
-    internal static bool HasTimer(KeyboardBackend backend, byte[]? fields)
+    // A cleared settings page is not a declaration of timer support unless WMI 122 bit 28
+    // (SupportKBLEDsleep_WMI) explicitly declares it. Otherwise require a populated, valid
+    // H:M:S slot on a supported RGB controller, never a lone enable byte.
+    internal static bool HasTimer(KeyboardBackend backend, byte[]? fields, uint keyboardFlags = 0)
     {
-        if (backend is KeyboardBackend.None or KeyboardBackend.WhiteOnly || fields is not { Length: 4 } ||
-            fields[0] > 1 || fields[2] >= 60 || fields[3] >= 60) return false;
+        if (backend is KeyboardBackend.None or KeyboardBackend.WhiteOnly) return false;
+        if ((keyboardFlags & CapabilityMasks.Wmi122KeyboardSleepTimer) != 0) return true;
+        if (fields is not { Length: 4 } || fields[0] > 1 || fields[2] >= 60 || fields[3] >= 60) return false;
         return SettingRanges.KeyboardSleepSeconds.Contains(fields[1] * 3600 + fields[2] * 60 + fields[3]);
     }
 

@@ -92,7 +92,7 @@ public sealed class FanController : IDisposable
 
     private bool TryActivateCore(IReadOnlyDictionary<int, FanCurve> curves, PowerMode power, bool software, bool enabling)
     {
-        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode)
+        if (CoreServiceClient.IsActive && !AppEnvironment.IsSafeMode && !_hardware.Capabilities.HasLegacyClevoWmi)
             return TryActivateRemote(curves, power, software, enabling);
         if (AppEnvironment.IsSafeMode || Volatile.Read(ref _disposed) != 0 || !_gate.Wait(3000)) return false;
         bool wasActive = _active;
@@ -249,7 +249,7 @@ public sealed class FanController : IDisposable
         bool cpuDirectSupported = CpuIdentity.IsIntel || CpuIdentity.SupportsAmdFamily17Module;
         flags = (layout.IsLegacy ? 1 : 0) | (layout.IsSoftwareOnly ? 2 : 0) |
                 (caps.HasDiscreteGpu ? 4 : 0) | (caps.HasNvidiaGpu ? 8 : 0) | (caps.HasPawnIo ? 16 : 0) |
-                (cpuDirectSupported ? 32 : 0);
+                (cpuDirectSupported ? 32 : 0) | (caps.HasLegacyDchuIntegerFan ? 64 : 0);
         var settings = _settings.Current;
         offset = software && caps.HasFanOffsetControl && settings.FanOffsetEnabled
             ? SettingRanges.FanOffsetPercent.Clamp(settings.FanOffsetPercent) : 0;
@@ -354,7 +354,7 @@ public sealed class FanController : IDisposable
         var rules = _rules!;
         long started = Environment.TickCount64;
         if (!initial && !rules.HasFreshSample(started)) return StopWithError("previous sample expired");
-        if (!_hardware.TryGetFanStatus(out var status, allowWmi: !_software, fresh: true)) return MissingSampleLocked(rules);
+        if (!_hardware.TryGetFanStatus(out var status, allowWmi: !_software || _hardware.Capabilities.HasLegacyClevoWmi, fresh: true)) return MissingSampleLocked(rules);
 
         // Keep the hotter CPU reading when a direct processor sensor is available. EC package 12
         // supplies all four temperatures, including GPU2 and SYS, without waking a sleeping GPU.

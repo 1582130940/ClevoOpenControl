@@ -56,8 +56,9 @@ public sealed partial class HardwareService
         return TryReadTouchpad(out bool enabled) && enabled;
     }
 
-    private static bool TryReadTouchpad(out bool enabled)
+    private bool TryReadTouchpad(out bool enabled)
     {
+        if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyTouchpad(out enabled)) return true;
         if (ReadTouchpadRegistry(out enabled)) return true;
         return DchuSystemBackend.TryReadTouchpad(out enabled);
     }
@@ -71,6 +72,8 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockTouchpad = enabled; return true; }
         if (!Capabilities.HasTouchpadControl) return false;
+        if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.HasMethod("SetTP"))
+            return ClevoWmiService.TrySetLegacyTouchpad(enabled);
         // The Windows shortcut toggles, so only send it when the current state differs.
         if (!TryReadTouchpad(out bool currentTouchpad) || currentTouchpad != enabled)
         {
@@ -110,6 +113,10 @@ public sealed partial class HardwareService
         enabled = !ReadTouchpad();
         bool ok = SetTouchpad(enabled);
         if (!ok) enabled = !enabled;
+        else if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.HasMethod("SetTP"))
+        {
+            if (ClevoWmiService.TryReadLegacyTouchpad(out var legacyCurrent)) enabled = legacyCurrent;
+        }
         else if (ReadTouchpadRegistry(out var current)) enabled = current;
         return ok;
     }
@@ -143,6 +150,7 @@ public sealed partial class HardwareService
     public bool ReadCamera()
     {
         if (AppEnvironment.IsSafeMode) return _mockCamera;
+        if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyCamera(out var legacy)) return legacy;
         return DchuSystemBackend.TryReadCamera(out var enabled) ? enabled : true;
     }
 
@@ -155,6 +163,8 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockCamera = enabled; return true; }
         if (!Capabilities.HasCameraControl) return false;
+        if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.HasMethod("SetCamera"))
+            return ClevoWmiService.TrySetLegacyCamera(enabled);
         return DchuSystemBackend.SetCamera(enabled);
     }
 
@@ -408,7 +418,9 @@ public sealed partial class HardwareService
         lock (_hardwareWriteGate)
         {
             if (AppEnvironment.IsSafeMode) return BatteryChargeProtocol.MockSnapshot(_mockCharge);
-            return DchuChargeBackend.Read(_chargeChannel);
+            return _chargeChannel == ChargeChannel.LegacyWmi
+                ? LegacyWmiChargeBackend.Read(_chargeChannel)
+                : DchuChargeBackend.Read(_chargeChannel);
         }
     }
 
@@ -421,10 +433,13 @@ public sealed partial class HardwareService
             if (AppEnvironment.IsSafeMode)
                 return BatteryChargeProtocol.ApplyMock(_mockCharge, mode, start, stop, current);
             var caps = Capabilities;
-            if (!caps.HasBatteryChargeMode || caps.BatteryChargeModeIsLegacy != (_chargeChannel == ChargeChannel.Legacy119))
+            bool legacyChannel = _chargeChannel is ChargeChannel.Legacy119 or ChargeChannel.LegacyWmi;
+            if (!caps.HasBatteryChargeMode || caps.BatteryChargeModeIsLegacy != legacyChannel)
                 return new(false, null);
 
-            var result = DchuChargeBackend.Apply(_chargeChannel, mode, start, stop, current, cancellationToken);
+            var result = _chargeChannel == ChargeChannel.LegacyWmi
+                ? LegacyWmiChargeBackend.Apply(_chargeChannel, mode, start, stop, current, cancellationToken)
+                : DchuChargeBackend.Apply(_chargeChannel, mode, start, stop, current, cancellationToken);
             if (!result.Success)
                 AppEnvironment.Log($"Charge mode rejected or unverified ({_chargeChannel}); rollback: {result.Rollback}");
             // Commit under the write gate, never from a delayed UI continuation.

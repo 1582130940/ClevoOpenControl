@@ -27,11 +27,14 @@ internal sealed class DchuCapabilitySnapshot
 
     internal int MultiZoneBits => IsExtended && _packet.Length > 23 ? _packet[23] : 0;
     internal int PowerModeBits => HasPacket && _packet.Length > 17 ? _packet[17] & 15 : 0;
+    internal bool QuietPlusPageFlag => IsExtended && _packet.Length > 17 && (_packet[17] & CapabilityMasks.Cap17QuietPlus) != 0;
     internal bool PcieAspmPageFlag => IsExtended && _packet.Length > 16 && (_packet[16] & CapabilityMasks.Cap16PcieAspm) != 0;
     internal bool TurboFanPageFlag => IsExtended && _packet.Length > 16 && (_packet[16] & CapabilityMasks.Cap16TurboFan) != 0;
     internal bool GpuSwitchPageFlag => HasPacket && _packet.Length > 18 && (_packet[18] & CapabilityMasks.Cap18GpuSwitch) != 0;
     internal bool NoiselessPageFlag => IsExtended && _packet.Length > 20 && (_packet[20] & CapabilityMasks.Cap20Noiseless) != 0;
-    internal bool TouchpadPageFlag => HasPacket && _packet.Length > 21 && (_packet[21] & CapabilityMasks.Cap21Touchpad) != 0;
+    internal bool FnLockDefaultPageFlag => IsExtended && _packet.Length > 21 && (_packet[21] & CapabilityMasks.Cap21FnLockDefault) != 0;
+    internal bool Fn09HotkeyDisablePageFlag => IsExtended && _packet.Length > 21 && (_packet[21] & CapabilityMasks.Cap21Fn09HotkeyDisable) != 0;
+    internal bool LogoACoverPageFlag => IsExtended && _packet.Length > 23 && (_packet[23] & CapabilityMasks.Cap23LogoACover) != 0;
     internal bool LightBarPageFlag => IsExtended && _packet.Length > 23 && (_packet[23] & CapabilityMasks.Cap23LightBar) != 0;
 }
 

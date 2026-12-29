@@ -58,6 +58,9 @@ public static class DchuConstants
         public const int LegacyLighting = 103;
         public const int FanControl = 121;
         public const int FanControlPacket = 1;
+        public const int LegacyFanInfoCpu = 0x63;
+        public const int LegacyFanInfoGpu = 0x64;
+        public const int LegacyFanDuty = 0x68;
         public const int ManualFanDuty = 0x69;
         public const int LegacyFanTable = 14;
         public const int WhiteKeyboardBrightnessSet = 0x27;
@@ -71,7 +74,9 @@ public static class DchuConstants
         public const int FanOffset = 14;
         public const int KeyboardSleepTimer = 24;
         public const int FanStatus = 25;
+        public const int KeyboardBootLight = 0x1E;
         public const int AntiDust = 41;
+        public const int LegacyKeyboardBootLight = 0xF7;
     }
 
     public static class Packages

@@ -175,6 +175,13 @@ public sealed class FanModeService
         if (fanMode != FanMode.Custom || !_hardware.FanLayout.CanSchedule || !_settings.Current.ActiveFanControl)
             return controller?.TryDeactivate() != false;
         if (controller is null) return false;
+        if (_hardware.Capabilities.HasLegacyDchuIntegerFan)
+        {
+            if (_hardware.TryGetPowerMode(out var integerPower) &&
+                TryGetFanCurvesForMode(integerPower, out var integerCurves))
+                return controller.TryActivate(integerCurves, integerPower, software: true);
+            return false;
+        }
         if (_hardware.TryGetPowerMode(out var power) && _hardware.TryReadLiveFanMode(out var liveMode) &&
             liveMode == FanMode.Custom && TryGetFanCurvesForMode(power, out var curves))
             return controller.TryActivate(curves, power);

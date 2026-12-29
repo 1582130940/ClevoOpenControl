@@ -30,6 +30,7 @@ public sealed partial class HardwareService
         mode = default;
         if (Capabilities.HasLegacyClevoWmi)
         {
+            if (ClevoWmiService.TryReadLegacyPowerMode(out mode)) return true;
             mode = (PowerMode)Volatile.Read(ref _legacyPowerMode);
             return true;
         }
@@ -37,6 +38,13 @@ public sealed partial class HardwareService
         {
             // The legacy EC has no power-mode protocol. A stable placeholder keeps the shared
             // fan-mode selector usable while every power-mode control stays hidden.
+            mode = PowerMode.Quiet;
+            return true;
+        }
+        if (Capabilities.HasLegacyDchuIntegerFan && Capabilities.HasFanControl && !Capabilities.HasDchu)
+        {
+            // Integer-only DCHU firmware has no AppSettings power-mode page; keep the shared
+            // fan controls usable under a stable hidden profile.
             mode = PowerMode.Quiet;
             return true;
         }
@@ -164,6 +172,7 @@ public sealed partial class HardwareService
         if (!TryGetPowerMode(out var current) || current != powerMode || mask != FanLayout.ManualMask)
             result = FanModeResult.ProfileChanged;
         else if (!AppEnvironment.IsSafeMode && !Capabilities.HasLegacyClevoWmi && !Capabilities.HasLegacyClevoEc &&
+                 !Capabilities.HasLegacyDchuIntegerFan &&
                  !StoreFanByte(FanSlotAddress(powerMode), (byte)FanRulesNative.ModeSlotValue((int)fanMode)))
             result = FanModeResult.SlotNotSaved;
         else if (!_settings.Update(s => s.FanModeByPowerMode.Set(powerMode, fanMode)))
@@ -218,9 +227,17 @@ public sealed partial class HardwareService
         return value < 0 ? null : (FanMode)value;
     }
 
+    private bool IsLegacyWmiManualFanOnly => Capabilities.HasLegacyClevoWmi && Capabilities.AllowSoftwareFanCurve;
+
     /// <summary>Reads the live fan mode from cmd13[14]; false when the EC reports no known bitmap.</summary>
     public bool TryReadLiveFanMode(out FanMode mode)
     {
+        if (Capabilities.HasLegacyDchuIntegerFan || IsLegacyWmiManualFanOnly)
+        {
+            // Integer and SetFanDuty-only WMI channels have no firmware mode bitmap; software curves own them.
+            mode = default;
+            return false;
+        }
         if (Capabilities.HasLegacyClevoWmi ||
             (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl))
         {
@@ -304,13 +321,21 @@ public sealed partial class HardwareService
         }
     }
 
-    private bool SoftwareSessionMatches(SoftwareFanSession session) =>
-        !FanAutoRestorePending && (!_manualFanOverride || _manualFanOverrideFromCustom) &&
-        TryGetPowerMode(out var power) && power == session.Power &&
-        DchuProtocol.TryGetBuffer(DchuConstants.Packages.FanInfo, out var info) &&
-        DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.ModeOffset, 1, out var mode) &&
-        DchuProtocol.TryReadAppLinear(FanSlotAddress(power), 1, out var slot) &&
-        session.Matches(power, FanLayout, _fanControlGeneration, info, mode[0], slot[0]);
+    private bool SoftwareSessionMatches(SoftwareFanSession session)
+    {
+        if (Capabilities.HasLegacyDchuIntegerFan || IsLegacyWmiManualFanOnly)
+        {
+            return !FanAutoRestorePending && session.Layout == FanLayout &&
+                session.Generation == _fanControlGeneration &&
+                (!Capabilities.HasPowerModes || (TryGetPowerMode(out var fallbackPower) && fallbackPower == session.Power));
+        }
+        return !FanAutoRestorePending && (!_manualFanOverride || _manualFanOverrideFromCustom) &&
+            TryGetPowerMode(out var power) && power == session.Power &&
+            DchuProtocol.TryGetBuffer(DchuConstants.Packages.FanInfo, out var info) &&
+            DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.ModeOffset, 1, out var mode) &&
+            DchuProtocol.TryReadAppLinear(FanSlotAddress(power), 1, out var slot) &&
+            session.Matches(power, FanLayout, _fanControlGeneration, info, mode[0], slot[0]);
+    }
 
     internal bool CanResumeSoftwareCurve(PowerMode power)
     {
@@ -380,6 +405,16 @@ public sealed partial class HardwareService
             savedOnly = _fullDutyUnverified;
             return true;
         }
+        if (Capabilities.HasLegacyDchuIntegerFan || IsLegacyWmiManualFanOnly)
+        {
+            if (UsingSoftwareCurve && _softwareSession is { } fallbackSession && CanStartSoftwareCurve(fallbackSession.Power))
+            {
+                mode = FanMode.Custom;
+                return true;
+            }
+            mode = FanMode.Auto;
+            return true;
+        }
         if (Capabilities.HasLegacyClevoWmi ||
             (Capabilities.HasLegacyClevoEc && Capabilities.HasFanControl))
         {
@@ -440,10 +475,34 @@ public sealed partial class HardwareService
         if (_antiDustActive && !StopAntiDustCore(restoreMode: false, forceClear: false))
             return FanModeResult.Rejected;
 
+        if (Capabilities.HasLegacyDchuIntegerFan || IsLegacyWmiManualFanOnly)
+        {
+            if (mode is FanMode.Silent or FanMode.MaxQ) return FanModeResult.Rejected;
+            if (mode == FanMode.Custom)
+            {
+                if (!FanLayout.CanSchedule) return FanModeResult.Rejected;
+                if ((_manualFanOverride || FanAutoRestorePending) && !RestoreFirmwareFanAutoCore())
+                    return FanModeResult.RestorePending;
+                _softwareSession = null;
+                _fanHandback = null;
+                zeroReports = FanModeConfirmation.PollCount;
+                return FanModeResult.Unconfirmed;
+            }
+            if (mode == FanMode.Auto)
+            {
+                if (!RestoreFirmwareFanAutoCore())
+                    return FanAutoRestorePending ? FanModeResult.RestorePending : FanModeResult.Rejected;
+                return FanModeResult.Applied;
+            }
+            return ForceFullDuty(mode);
+        }
+
         if (Capabilities.HasLegacyClevoWmi)
         {
             if (mode == FanMode.Custom && !Capabilities.HasLegacyFanTable)
                 return FanModeResult.Rejected;
+            if ((_manualFanOverride || FanAutoRestorePending) && !RestoreFirmwareFanAutoCore())
+                return FanModeResult.RestorePending;
             _softwareSession = null;
             _fanHandback = null;
             int legacyValue = LegacyWmiRules.ToLegacyMode(mode);
@@ -546,7 +605,7 @@ public sealed partial class HardwareService
 
     private DutyReport VerifyDuties(int mask, int[] duties, Func<bool>? repeatMax)
     {
-        FanStatus? Read() => TryGetFanStatus(out var status, allowWmi: false, fresh: true) ? status : null;
+        FanStatus? Read() => TryGetFanStatus(out var status, allowWmi: Capabilities.HasLegacyClevoWmi, fresh: true) ? status : null;
         var report = FanDutyFeedback.Verify(mask, duties, Read, Thread.Sleep, repeatMax, out var last);
         string actual = last is null ? "unavailable" : string.Join(",", FanLayout.Slots(mask)
             .Select(i => $"{i + 1}:{last.GetDuty(i)}%/{last.GetRpm(i)}rpm"));
@@ -616,7 +675,26 @@ public sealed partial class HardwareService
     private bool ApplyManualFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
     {
         if (AppEnvironment.IsSafeMode) return true;
-        if (Capabilities.HasLegacyClevoWmi || Capabilities.HasLegacyClevoEc) return false;
+        if (Capabilities.HasLegacyClevoEc) return false;
+        if (Capabilities.HasLegacyClevoWmi)
+        {
+            int legacyMask = FanLayout.ManualMask;
+            if (legacyMask == 0 || duties is null || duties.Count == 0 || FanAutoRestorePending ||
+                !ClevoWmiService.HasMethod("SetFanDuty")) return false;
+            if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
+            _fanHandback = null;
+            if (!fromCustomScheduler) _fanControlGeneration++;
+            int d1 = duties[0];
+            int d2 = (legacyMask & 2) != 0 ? duties[Math.Min(1, duties.Count - 1)] : 0;
+            int d3 = (legacyMask & 4) != 0 ? duties[Math.Min(2, duties.Count - 1)] : 0;
+            _manualFanMask |= legacyMask;
+            _manualFanOverride = true;
+            _manualFanOverrideFromCustom = fromCustomScheduler;
+            if (ClevoWmiService.TrySetLegacyFanDuty(d1, d2, d3)) return true;
+            RestoreFirmwareFanAutoCore(invalidateScheduler: false);
+            return false;
+        }
+        if (Capabilities.HasLegacyDchuIntegerFan) return ApplyIntegerFanDutiesCore(duties, fromCustomScheduler);
         int mask = FanLayout.ManualMask;
         if (mask == 0 || duties is null || duties.Count == 0 || FanAutoRestorePending) return false;
         if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
@@ -641,6 +719,43 @@ public sealed partial class HardwareService
         return true;
     }
 
+    private bool ApplyIntegerFanDutiesCore(IReadOnlyList<int> duties, bool fromCustomScheduler)
+    {
+        int mask = FanLayout.ManualMask;
+        if (mask != DchuIntegerFanCodec.ChannelMask || duties is null || duties.Count < 2 || FanAutoRestorePending)
+            return false;
+        if (fromCustomScheduler && _manualFanOverride && !_manualFanOverrideFromCustom) return false;
+        _fanHandback = null;
+        if (!fromCustomScheduler) _fanControlGeneration++;
+        int first = Math.Clamp(duties[0], 20, 100);
+        int second = Math.Clamp(duties[1], 20, 100);
+        _manualFanMask |= mask;
+        _manualFanOverride = true;
+        _manualFanOverrideFromCustom = fromCustomScheduler;
+        // 0x68 writes both fans as one group; verify the raw info readback before keeping control.
+        if (DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanDuty,
+                DchuIntegerFanCodec.BuildDutyPayload(first, second)) &&
+            WaitForIntegerFanDuty(first, second))
+            return true;
+        AppEnvironment.Log($"Integer fan duty write failed or unverified target={first},{second}");
+        bool restored = RestoreFirmwareFanAutoCore(invalidateScheduler: false);
+        AppEnvironment.Log($"Integer fan partial override released={restored}");
+        return false;
+    }
+
+    private static bool WaitForIntegerFanDuty(int first, int second)
+    {
+        int cpuTolerance = first == 100 ? 0 : 1;
+        int gpuTolerance = second == 100 ? 0 : 1;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            if (attempt != 0) Thread.Sleep(attempt < 2 ? 120 : 200);
+            if (!DchuIntegerFanCodec.TryReadDutyPercent(out int cpu, out int gpu)) continue;
+            if (Math.Abs(cpu - first) <= cpuTolerance && Math.Abs(gpu - second) <= gpuTolerance) return true;
+        }
+        return false;
+    }
+
     /// <summary>Returns the fan channels to firmware-automatic control (SetDCHU_Data 0x69 mask).</summary>
     public bool RestoreFirmwareFanAuto()
     {
@@ -658,7 +773,9 @@ public sealed partial class HardwareService
         {
             bool sent = Capabilities.HasLegacyClevoEc
                 ? LegacyEc.TrySetFanMode(FanMode.Auto, Capabilities.FanChannelMask)
-                : ClevoWmiService.TrySetLegacyFanMode(FanMode.Auto);
+                : ((ClevoWmiService.HasMethod("SetFanAutoDuty") &&
+                    ClevoWmiService.TrySetLegacyFanAutoDuty(_manualFanMask != 0 ? _manualFanMask : 0x0F)) ||
+                   ClevoWmiService.TrySetLegacyFanMode(FanMode.Auto));
             if (sent)
             {
                 Volatile.Write(ref _legacyFanMode, 0);
@@ -676,8 +793,32 @@ public sealed partial class HardwareService
             }
             return sent;
         }
+        if (Capabilities.HasLegacyDchuIntegerFan) return ReleaseIntegerFanAutoCore();
         int mask = _manualFanMask | FanLayout.ManualMask;
         return ReleaseFanMask(mask, payload => DchuProtocol.TrySetData(DchuConstants.Commands.ManualFanDuty, payload, payload.Length), Thread.Sleep);
+    }
+
+    // 0x69 only echoes the method id; require a fresh 0x63/0x64 readback as the release check.
+    private bool ReleaseIntegerFanAutoCore()
+    {
+        byte[] payload = [0x0F, 0, 0, 0];
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt != 0) Thread.Sleep(25 * attempt);
+            if (!DchuProtocol.TrySetData(DchuConstants.Commands.ManualFanDuty, payload)) continue;
+            if (!DchuIntegerFanCodec.TryReadTelemetry(out _, out _)) continue;
+            _forcedFanMode = -1;
+            _fullDutyUnverified = false;
+            _manualFanMask = 0;
+            _manualFanOverride = false;
+            _manualFanOverrideFromCustom = false;
+            SetRestorePending(false);
+            return true;
+        }
+        _manualFanMask = DchuIntegerFanCodec.ChannelMask;
+        SetRestorePending(true);
+        AppEnvironment.Log("Integer fan automatic control restore failed; release pending");
+        return false;
     }
 
     // Called under the hardware write gate. A later mode command cannot confirm a C1 release.
@@ -1071,7 +1212,7 @@ public sealed partial class HardwareService
                     Generation = generation,
                     FromDchu = true,
                     ReportedMask = reportedMask,
-                    HasRpm = true,
+                    HasRpm = !Capabilities.HasLegacyDchuIntegerFan,
                     Fan1Rpm = core.Fan1Rpm,
                     Fan2Rpm = core.Fan2Rpm,
                     Fan3Rpm = core.Fan3Rpm,
@@ -1089,10 +1230,17 @@ public sealed partial class HardwareService
         }
         byte[] b = [];
         bool fromDchu = false;
-        if (!CoreServiceClient.IsActive) fromDchu = DchuProtocol.TryGetBuffer(12, out b);
+        if (!CoreServiceClient.IsActive && !Capabilities.HasLegacyDchuIntegerFan)
+            fromDchu = DchuProtocol.TryGetBuffer(12, out b);
         if (!fromDchu)
         {
-            if (allowWmi && Capabilities.HasClevoWmi &&
+            if (Capabilities.HasLegacyDchuIntegerFan &&
+                DchuIntegerFanCodec.TryReadTelemetry(out b, out reportedMask))
+            {
+                fromDchu = true;
+                hasRpm = false;
+            }
+            else if (allowWmi && Capabilities.HasClevoWmi &&
                 ClevoWmiService.TryReadFanTelemetry(out b, out reportedMask, out hasRpm))
             {
             }

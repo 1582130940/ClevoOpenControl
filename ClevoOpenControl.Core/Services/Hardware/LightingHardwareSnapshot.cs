@@ -118,6 +118,21 @@ public sealed partial class HardwareService
         }
 
         if (!caps.HasLightBar) return;
+        if (caps.HasDchuLightBar)
+        {
+            int enableOffset = LightingAppSettings.LegacyLightBarEnabled - LightingPageBase;
+            int colorOffset = LightingAppSettings.LegacyLightBarColor - LightingPageBase;
+            if (page[enableOffset] > 1) return;
+            state.LightBarEffect = LightBarEffect.Static;
+            state.LightBarBrightness = page[enableOffset] != 0 ? Math.Max(1, state.LightBarBrightness) : 0;
+            int dchuColor = Rgb(page, colorOffset);
+            if (dchuColor != 0)
+            {
+                state.LightBarColor = dchuColor;
+                state.LightBarColorsByEffect[LightBarEffect.Static] = dchuColor;
+            }
+            return;
+        }
         var bar = page.AsSpan(X58xWNxLightBarProfile.StateAddress - LightingPageBase, X58xWNxLightBarProfile.StateLength).ToArray();
         if (!X58xWNxLightBarProfile.IsStateValid(bar)) return;
         state.LightBarEffect = bar[0] == 5 ? LightBarEffect.Color : (LightBarEffect)bar[0];

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.IO;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -20,10 +21,10 @@ public sealed class FnHotkeyEventArgs : EventArgs
 /// <summary>
 /// Native observer for Clevo Fn hotkey events. It opens the ACPI\CLV0001 event device directly
 /// and falls back to the classic Windows "OutLog" event log written by PowerBIOSServer_Out.
-/// The OutLog record is one string "Arg001^&lt;i32&gt;"; the low byte is the event code and the
-/// upper bits are data (arithmetic shift). BIOS event delivery is enabled through DCHU 0x46
-/// at startup, after reconnect, after resume and every 60 s while the ACPI listener stays
-/// attached (other EC commands can clear it). No PowerShell, WMI subscription or log writes.
+/// Legacy CLEVO_GET platforms subscribe to root\WMI CLEVO_EVENT and read CLEVO_GET.GetEvent instead.
+/// OutLog records carry "Arg001^&lt;i32&gt;"; the low byte is the event code and the upper bits
+/// are data. BIOS event delivery is enabled through DCHU 0x46 GetAP/write at startup, after
+/// reconnect, after resume and every 60 s while the ACPI listener stays attached.
 /// </summary>
 public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
 {
@@ -31,13 +32,18 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
     private const string SourceName = "PowerBIOSServer_Out";
     private const uint EventLogSeekRead = 0x0002;
     private const uint EventLogForwardsRead = 0x0004;
+    private const int DirectPumpTimeoutMs = 1000;
 
     private readonly object _gate = new();
+    private readonly Func<bool>? _legacyWmi;
     private CancellationTokenSource? _cts;
     private Thread? _thread;
     private bool _disposed;
 
-    public FnHotkeyService(Func<bool>? canStart = null) : base(canStart) { }
+    public FnHotkeyService(Func<bool>? canStart = null, Func<bool>? legacyWmi = null) : base(canStart)
+    {
+        _legacyWmi = legacyWmi;
+    }
 
     public event EventHandler<FnHotkeyEventArgs>? HotkeyReceived
     {
@@ -84,8 +90,23 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
 
     private bool _coreMode;
 
+    /// <summary>True when this listener receives Fn events from the core service instead of in-process.</summary>
+    public bool UsesCoreService => _coreMode;
+
     protected override bool StartCore()
     {
+        // Legacy CLEVO_GET WMI platforms deliver Fn events through CLEVO_EVENT/GetEvent;
+        // keep that listener in this process because the core listener only speaks DCHU ACPI.
+        if (_legacyWmi?.Invoke() == true)
+        {
+            _coreMode = false;
+            try { return StartThread(); }
+            catch (Exception ex)
+            {
+                AppEnvironment.Log("Fn hotkey listener start failed", ex);
+                return false;
+            }
+        }
         // When the core service is hosting the listener, subscribe to its event stream
         // instead of opening ACPI/event-log handles in the UI process.
         if (CoreServiceClient.IsActive)
@@ -154,8 +175,10 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
         var token = cts.Token;
         try
         {
-            using var connection = new FnHotkeyConnection(DchuProtocol.TryEnableKeyEvents,
-                value => DchuProtocol.WriteAppByte(1, 12, value));
+            bool legacyWmi = _legacyWmi?.Invoke() == true;
+            Func<bool> enable = legacyWmi ? () => true : DchuProtocol.TryEnableKeyEvents;
+            Func<byte, bool> setReady = legacyWmi ? _ => true : value => DchuProtocol.WriteAppByte(1, 12, value);
+            using var connection = new FnHotkeyConnection(enable, setReady);
             int failures = 0;
             long retry = 0;
             long reenableAt = 0;
@@ -163,6 +186,37 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
             {
                 try
                 {
+                    if (legacyWmi)
+                    {
+                        if (connection.Source is null && Environment.TickCount64 >= retry)
+                        {
+                            connection.TryAttach(new WmiSource(), token);
+                            retry = Environment.TickCount64 + FnHotkeyConnection.BackoffMs(failures++);
+                        }
+                        var wmiSource = connection.Source;
+                        IsRunning = wmiSource is not null;
+                        StatusText = wmiSource?.StatusText ?? "Fn events unavailable";
+                        if (wmiSource is null)
+                        {
+                            token.WaitHandle.WaitOne(FnHotkeyConnection.BackoffMs(failures));
+                            continue;
+                        }
+                        if (!wmiSource.Pump(token, 500, raw =>
+                        {
+                            if (!token.IsCancellationRequested) Raise(raw & 0xFF, raw >> 8, raw);
+                        }))
+                        {
+                            connection.Disconnect();
+                            IsRunning = false;
+                            StatusText = "Fn events reconnecting";
+                            token.WaitHandle.WaitOne(250);
+                        }
+                        else
+                        {
+                            failures = 0;
+                        }
+                        continue;
+                    }
                     if (connection.Source?.IsDirect != true && Environment.TickCount64 >= retry)
                     {
                         foreach (string path in InterfacePaths())
@@ -192,7 +246,7 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
                         }
                     }
                     else reenableAt = 0;
-                    int timeout = source.IsDirect ? 30000 : (int)Math.Clamp(retry - Environment.TickCount64, 1, 2000);
+                    int timeout = source.IsDirect ? DirectPumpTimeoutMs : (int)Math.Clamp(retry - Environment.TickCount64, 1, 2000);
                     if (source.Pump(token, timeout, raw =>
                     {
                         if (!token.IsCancellationRequested) Raise(raw & 0xFF, raw >> 8, raw);
@@ -272,7 +326,11 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
         }
     }
 
-    internal static void ParseRecords(byte[] buffer, uint bytesRead, CancellationToken token, ref uint cursor, Action<int> receive)
+    internal static void ParseRecords(byte[] buffer, uint bytesRead, CancellationToken token, ref uint cursor, Action<int> receive) =>
+        ParseRecords(buffer, bytesRead, token, ref cursor, receive, null);
+
+    internal static void ParseRecords(byte[] buffer, uint bytesRead, CancellationToken token, ref uint cursor,
+        Action<int> receive, Action? claimed)
     {
         int offset = 0;
         int length = (int)bytesRead;
@@ -286,25 +344,116 @@ public sealed partial class FnHotkeyService : AutoListener<FnHotkeyEventArgs>
             cursor = recordNumber;
             int numStrings = BitConverter.ToUInt16(buffer, offset + 26);
             int stringOffset = BitConverter.ToInt32(buffer, offset + 36);
-            if (stringOffset > 56 && stringOffset < recordLength)
+            if (stringOffset > 56 && stringOffset < recordLength &&
+                TryReadWide(buffer, offset + stringOffset, offset + recordLength, out var value))
             {
-                if (TryReadWide(buffer, offset + 56, offset + recordLength, out var source) && source == SourceName &&
-                    numStrings == 1)
+                if (IsDchuClaim(value))
                 {
-                    if (TryReadWide(buffer, offset + stringOffset, offset + recordLength, out var value) &&
-                        value.StartsWith("Arg001^", StringComparison.Ordinal) &&
-                        int.TryParse(value.AsSpan(7), out int raw) &&
-                        raw.ToString() == value[7..])
-                    {
-                        cursor++;
-                        receive(raw);
-                        offset += recordLength;
-                        continue;
-                    }
+                    cursor++;
+                    claimed?.Invoke();
+                    offset += recordLength;
+                    continue;
+                }
+                if (numStrings == 1 && TryReadWide(buffer, offset + 56, offset + recordLength, out var source) &&
+                    source == SourceName && value.StartsWith("Arg001^", StringComparison.Ordinal) &&
+                    int.TryParse(value.AsSpan(7), out int raw) && raw.ToString() == value[7..])
+                {
+                    cursor++;
+                    receive(raw);
+                    offset += recordLength;
+                    continue;
                 }
             }
             cursor++;
             offset += recordLength;
+        }
+    }
+
+    private static bool IsDchuClaim(string value)
+    {
+        ReadOnlySpan<char> span = value.AsSpan().Trim();
+        return span.Equals("dchu^110", StringComparison.Ordinal) ||
+            value.Contains("<Data>dchu^110</Data>", StringComparison.Ordinal);
+    }
+
+    /// <summary>Legacy CLEVO_GET WMI event source: CLEVO_EVENT subscription plus GetEvent.</summary>
+    private sealed class WmiSource : IFnHotkeySource
+    {
+        private readonly AutoResetEvent _signal = new(false);
+        private ManagementEventWatcher? _watcher;
+        private int _pending;
+        private int _stopped;
+        private int _disposed;
+        public bool IsDirect => false;
+        public string StatusText => "CLEVO_EVENT";
+
+        public bool Register()
+        {
+            if (Volatile.Read(ref _disposed) != 0 || !ClevoWmiService.HasMethod("GetEvent")) return false;
+            ManagementEventWatcher? watcher = null;
+            try
+            {
+                watcher = new ManagementEventWatcher(new ManagementScope(@"root\WMI"),
+                    new WqlEventQuery("SELECT * FROM CLEVO_EVENT"));
+                watcher.Options.Timeout = TimeSpan.FromSeconds(1);
+                watcher.EventArrived += OnEventArrived;
+                // Detect WMI service restarts or sleep drops so the listener loop reconnects.
+                watcher.Stopped += OnWatcherStopped;
+                // Publish before Start() so Dispose() cleans up the watcher if Start() throws.
+                _watcher = watcher;
+                watcher = null;
+                _watcher.Start();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (watcher is not null)
+                {
+                    try { watcher.EventArrived -= OnEventArrived; watcher.Stopped -= OnWatcherStopped; } catch { }
+                    try { watcher.Dispose(); } catch { }
+                }
+                AppEnvironment.Log("CLEVO_EVENT subscription failed", ex);
+                Dispose();
+                return false;
+            }
+        }
+
+        private void OnEventArrived(object sender, EventArrivedEventArgs e)
+        {
+            Interlocked.Increment(ref _pending);
+            try { _signal.Set(); } catch (ObjectDisposedException) { }
+        }
+
+        private void OnWatcherStopped(object sender, StoppedEventArgs e)
+        {
+            Volatile.Write(ref _stopped, 1);
+            try { _signal.Set(); } catch (ObjectDisposedException) { }
+        }
+
+        public bool Pump(CancellationToken token, int timeout, Action<int> receive)
+        {
+            if (Volatile.Read(ref _stopped) != 0) return false;
+            if (WaitHandle.WaitAny([token.WaitHandle, _signal], timeout) == 0) return true;
+            if (Volatile.Read(ref _stopped) != 0) return false;
+            while (Volatile.Read(ref _pending) > 0 && !token.IsCancellationRequested)
+            {
+                Interlocked.Decrement(ref _pending);
+                if (!ClevoWmiService.TryGetEvent(out uint code) || code == 0) break;
+                receive(unchecked((int)code));
+            }
+            return Volatile.Read(ref _stopped) == 0;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            var watcher = Interlocked.Exchange(ref _watcher, null);
+            if (watcher is not null)
+            {
+                try { watcher.EventArrived -= OnEventArrived; watcher.Stopped -= OnWatcherStopped; watcher.Stop(); } catch { }
+                watcher.Dispose();
+            }
+            _signal.Dispose();
         }
     }
 

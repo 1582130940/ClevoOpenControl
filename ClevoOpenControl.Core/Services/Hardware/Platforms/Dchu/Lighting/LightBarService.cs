@@ -43,7 +43,7 @@ public sealed class LightBarService : IDisposable
         get { lock (_gate) return _available; }
     }
 
-    /// <summary>Read-only presence check: VID_048D/PID_8911 collection or OEM hotkey flag.</summary>
+    /// <summary>Read-only presence check for the VID_048D/PID_8911 HID light bar collection.</summary>
     public static bool IsHardwarePresent()
     {
         try
@@ -51,13 +51,6 @@ public sealed class LightBarService : IDisposable
             using var hid = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\HID");
             if (hid is not null && hid.GetSubKeyNames().Any(n => n.Contains("VID_048D&PID_8911", StringComparison.OrdinalIgnoreCase)))
                 return true;
-        }
-        catch { }
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\hotkey");
-            var flag = key?.GetValue("SupportLightbar")?.ToString();
-            if (flag == "1") return true;
         }
         catch { }
         return false;
