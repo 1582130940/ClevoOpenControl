@@ -19,6 +19,7 @@ internal static class LightingTests
         WhiteAndBarOnlyReads();
         PerKeyFnHighlightSet();
         LightBarColorCommands();
+        DchuLightBarReadAndPacket();
         WritesAreScopedToSuccessfulOperations();
         Check(DchuProtocol.LoadedPath is null, "Lighting tests must not load a DCHU transport");
     }
@@ -231,6 +232,33 @@ internal static class LightingTests
             Check(plan.State[3] == (effect == LightBarEffect.Static ? 4 : 1) &&
                 plan.State[4] == (effect == LightBarEffect.Scan ? 4 : 7), $"Wrong persisted color slots for {effect}");
         }
+    }
+
+    private static void DchuLightBarReadAndPacket()
+    {
+        var page = new byte[256];
+        page[104] = 1;
+        page[105] = 0x12;
+        page[106] = 0x34;
+        page[107] = 0x56;
+        var caps = new HardwareCapabilities { HasLightBar = true, HasDchuLightBar = true };
+        var state = new KeyboardState { LightBarBrightness = 3 };
+        HardwareService.ReadLightingPages(state, caps, null, false, n => n == 2 ? page : null);
+        Check(state.LightBarEffect == LightBarEffect.Static && state.LightBarBrightness == 3 &&
+              state.LightBarColor == 0x123456 && state.LightBarColorsByEffect[LightBarEffect.Static] == 0x123456,
+            "DCHU light bar AppSettings offsets 104..107 failed to decode");
+        page[104] = 0;
+        HardwareService.ReadLightingPages(state, caps, null, false, n => n == 2 ? page : null);
+        Check(state.LightBarBrightness == 0, "Disabled DCHU light bar must report zero brightness");
+        Check(LightBarBackend.BuildDchuPacket(0, 0xFF0000) == 0xF6000000u &&
+              (LightBarBackend.BuildDchuPacket(4, 0xFF0000) >> 24) == 0xF6u &&
+              LightBarBackend.BuildDchuEnablePacket(false, false) == 0xE0000007u &&
+              LightBarBackend.BuildDchuEnablePacket(true, false) == 0xE0009007u &&
+              LightBarBackend.BuildDchuEnablePacket(false, true) == 0xE0073007u &&
+              LightBarBackend.BuildDchuEnablePacket(true, true) == 0xE007B007u &&
+              DchuProtocolRulesNative.ValidateSetData(103, BitConverter.GetBytes(LightBarBackend.BuildDchuPacket(4, 0x00FF00)), 4) &&
+              DchuProtocolRulesNative.ValidateSetData(103, [0x10, 0x20, 0x30, 0xF3], 4),
+            "DCHU light bar (0xF6/0xE0) and logo (0xF3) command-103 packets must pass protocol validation");
     }
 
     private static void WritesAreScopedToSuccessfulOperations()

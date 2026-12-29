@@ -176,7 +176,11 @@ internal static class NormalizationTests
             DchuConstants.Commands.Camera != 34 || DchuConstants.Commands.LegacyLighting != 103 ||
             DchuConstants.Commands.ManualFanDuty != 0x69 || DchuConstants.Commands.LegacyFanTable != 14 ||
             DchuConstants.Commands.WhiteKeyboardBrightnessSet != 0x27 || DchuConstants.Commands.AirplaneHotkey != 19 ||
-            DchuConstants.Commands.EnableKeyEvents != 0x46 || DchuConstants.Commands.PrimeRead != 70)
+            DchuConstants.Commands.EnableKeyEvents != 0x46 || DchuConstants.Commands.PrimeRead != 70 ||
+            DchuConstants.Commands.LegacyFanInfoCpu != 0x63 || DchuConstants.Commands.LegacyFanInfoGpu != 0x64 ||
+            DchuConstants.Commands.LegacyFanDuty != 0x68 ||
+            DchuConstants.SubCommands.KeyboardBootLight != 0x1E ||
+            DchuConstants.SubCommands.LegacyKeyboardBootLight != 0xF7)
             throw new Exception("Named DCHU page/address/command constants must match the firmware layout");
         if (WindowsGuids.DisplayClass != new Guid("4d36e968-e325-11ce-bfc1-08002be10318") ||
             WindowsGuids.DeviceFmtId != new Guid("a45c254e-df1c-4efd-8020-67d146a850e0") ||
@@ -197,7 +201,7 @@ internal static class NormalizationTests
             CapabilityMasks.Wmi122BrightnessFiveSteps != 0x4000 || CapabilityMasks.Wmi122FanLess != 0x8000 ||
             CapabilityMasks.Cap16PcieAspm != 0x08 || CapabilityMasks.Cap16TurboFan != 0x10 ||
             CapabilityMasks.Cap18GpuSwitch != 0x01 || CapabilityMasks.Cap20Noiseless != 0x01 ||
-            CapabilityMasks.Cap21Touchpad != 0x20 || CapabilityMasks.Cap23LightBar != 0x80 ||
+            CapabilityMasks.Cap21Fn09HotkeyDisable != 0x20 || CapabilityMasks.Cap23LightBar != 0x80 ||
             CapabilityMasks.Cap23MultiZoneSix != 0x20 || CapabilityMasks.Cap23MultiZoneFive != 0x08)
             throw new Exception("Capability masks must keep the firmware bit layout");
         SourceContracts();
@@ -224,6 +228,7 @@ internal static class NormalizationTests
             dchuSystem,
             Platform("Dchu", "Fan", "DchuClassicFanCodec.cs"),
             Platform("Dchu", "Fan", "DchuPackageFanCodec.cs"),
+            Platform("Dchu", "Fan", "DchuIntegerFanCodec.cs"),
             Platform("Dchu", "Charge", "DchuChargeBackend.cs"),
             Platform("Dchu", "Lighting", "KeyboardProfile.cs"),
             Platform("Dchu", "Lighting", "WhiteKeyboardBackend.cs"),
@@ -238,6 +243,7 @@ internal static class NormalizationTests
             Platform("LegacyWmi", "LegacyWmiRules.cs"),
             Platform("LegacyWmi", "ClevoWmiService.cs"),
             Platform("LegacyWmi", "LegacyWmiFanCodec.cs"),
+            Platform("LegacyWmi", "LegacyWmiChargeBackend.cs"),
             Platform("Quirks", "X58xWNx", "X58xWNxLightBarProfile.cs"),
             Platform("Quirks", "X58xWNx", "X58xWNxKeyboardWakeQuirk.cs"),
         ];

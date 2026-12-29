@@ -92,6 +92,12 @@ internal static class MigrationTests
         current.LastHardwareCapabilitySignature = current.LastHardwareCapabilitySignature.Split(";package=")[0][4..];
         if (HardwareConfigMigrator.HasCapabilityChanged(current, modern) || !HardwareConfigMigrator.ShouldMigrate(current, modern))
             throw new Exception("Unversioned signature upgrade confused with new hardware");
+        // Adding a newly tracked field (e.g. kbBoot) to v=2 must upgrade silently on the same machine.
+        HardwareConfigMigrator.PrepareSnapshot(current, modern, Report);
+        current.LastHardwareCapabilitySignature = string.Join(";",
+            current.LastHardwareCapabilitySignature.Split(';').Where(f => !f.StartsWith("kbBoot=", StringComparison.Ordinal)));
+        if (HardwareConfigMigrator.HasCapabilityChanged(current, modern) || !HardwareConfigMigrator.ShouldMigrate(current, modern))
+            throw new Exception("Adding a capability field to v=2 falsely reported a hardware change");
     }
     private static void InterruptedTablesAndFlags()
     {

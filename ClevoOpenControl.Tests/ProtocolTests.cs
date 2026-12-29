@@ -41,9 +41,19 @@ internal static class ProtocolTests
             DchuProtocolRulesNative.ValidateSetData(19, [2, 0, 0, 0], 4) ||
             DchuProtocolRulesNative.ValidateSetData(19, [1, 0, 0, 1], 4))
             throw new Exception("Airplane hotkey command allow-list changed");
-        if (!DchuProtocolRulesNative.ValidateSetData(0x69, [0x0F, 0, 0, 0], 4) ||
+        if (!DchuProtocolRulesNative.ValidateSetData(121, [1, 0, 0, 0x1E], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(121, [0, 0, 0, 0x1E], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(121, [2, 0, 0, 0x1E], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(121, [1, 1, 0, 0x1E], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(103, [1, 0, 0, 0xF7], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(103, [0, 0, 0, 0xF7], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(103, [2, 0, 0, 0xF7], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(104, [10, 20, 20, 0], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(104, [10, 20, 20, 1], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(104, [10, 20, 20], 3) ||
+            !DchuProtocolRulesNative.ValidateSetData(0x69, [0x0F, 0, 0, 0], 4) ||
             DchuProtocolRulesNative.ValidateSetData(0x69, [0x0F, 0, 0, 1], 4))
-            throw new Exception("Manual fan release command allow-list changed");
+            throw new Exception("Boot light and integer fan command allow-lists changed");
         var ecVersion = new byte[256];
         ecVersion[0] = 1;
         ecVersion[1] = 1;
@@ -60,5 +70,11 @@ internal static class ProtocolTests
             DchuProtocolRulesNative.ValidatePackageInput(1, rawEcWrite) ||
             DchuProtocolRulesNative.ValidatePackageInput(1, null))
             throw new Exception("Package 1 raw EC allow-list changed");
+        if (DchuIntegerFanCodec.PercentToRaw(20) != 51 || DchuIntegerFanCodec.PercentToRaw(100) != 255 ||
+            DchuIntegerFanCodec.RawToPercent(51) != 20 || DchuIntegerFanCodec.RawToPercent(255) != 100 ||
+            !DchuIntegerFanCodec.TryDecodeInfo(50 << 16 | 128, out int duty, out int temp) || duty != 128 || temp != 50 ||
+            DchuIntegerFanCodec.TryDecodeInfo(0, out _, out _) ||
+            !DchuIntegerFanCodec.BuildDutyPayload(100, 20).SequenceEqual(new byte[] { 255, 51, 255, 0 }))
+            throw new Exception("Legacy DCHU integer fan codec changed");
     }
 }

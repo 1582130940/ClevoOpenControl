@@ -30,6 +30,18 @@ internal static class LegacyWmiTests
             LegacyWmiRules.SystemControlPacket(25, 3) != 0x19000003u)
             throw new Exception("Legacy SystemControlFunction packet mapping changed");
 
+        if (LegacyWmiRules.ChargeThresholdPacket(70, 80) != 0x06005046u ||
+            LegacyWmiRules.ChargeEnablePacket(true) != 0x05000001u ||
+            LegacyWmiRules.ChargeEnablePacket(false) != 0x05000000u ||
+            LegacyWmiRules.DecodeChargingStatus(1u | 70u << 8 | 80u << 16) is not
+                { IsLegacy: true, Enabled: true, StartPercent: 70, StopPercent: 80 } charge ||
+            !charge.AllowedStarts.Contains(70) || !charge.AllowedStops.Contains(80) ||
+            LegacyWmiRules.DecodeChargingStatus(null) is not null ||
+            LegacyWmiRules.DecodeChargingStatus(0) is not null ||
+            LegacyWmiRules.DecodeChargingStatus(80u << 8 | 70u << 16) is not null ||
+            LegacyWmiRules.DecodeChargingStatus(0x01000000u | 1u | 70u << 8 | 80u << 16) is not null)
+            throw new Exception("Legacy CLEVO_GET charge protocol rules changed");
+
         if (LegacyWmiRules.DecodeKeyboardType(0x16) != 22 ||
             LegacyWmiRules.DecodeKeyboardType(0x26) != 38 ||
             LegacyWmiRules.DecodeKeyboardType(0x06) != 6 ||
@@ -127,5 +139,16 @@ internal static class LegacyWmiTests
             BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(16)) != 102 ||
             BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(18)) != 51)
             throw new Exception("Legacy package 14 slope refresh is wrong");
+
+        if (LegacyWmiRules.PackFanDuty(100, 50, 0) != (255u | (128u << 8)) ||
+            LegacyWmiRules.PackFanDuty(10, 0, 100) != (51u | (255u << 16)) ||
+            LegacyWmiRules.DecodeTachCounter(0) != 0 ||
+            LegacyWmiRules.DecodeTachCounter(1000) != 2156 ||
+            LegacyWmiRules.ToLegacyCpuPerformance(PowerMode.Performance) != 2 ||
+            LegacyWmiRules.FromLegacyCpuPerformance(1) != PowerMode.PowerSaving ||
+            LegacyWmiRules.FromLegacyCpuPerformance(9) is not null ||
+            !LegacyWmiRules.DecodeLegacyToggle(1) ||
+            LegacyWmiRules.DecodeLegacyToggle(0))
+            throw new Exception("Legacy CLEVO_GET fan duty, tach, performance or toggle rules changed");
     }
 }

@@ -69,9 +69,61 @@ internal static class BatteryTests
             BatteryChargeProtocol.MockSnapshot(mock) is not { Enabled: true, StartPercent: 70, StopPercent: 80 })
             throw new Exception("The preview did not retain the verified policy");
 
+        CheckLegacyWmiCharge();
         CheckDisabledRollback(modern);
         CheckPreferences(ok, failed);
         CheckPageRequests();
+    }
+
+    private static void CheckLegacyWmiCharge()
+    {
+        uint status = 1u | 70u << 8 | 80u << 16;
+        var calls = new List<uint>();
+        uint? Talk(uint packet)
+        {
+            calls.Add(packet);
+            switch (packet >> 24)
+            {
+                case 0x06:
+                    status = (status & 0xFFFF0001u) | ((packet & 0xFF) << 8) | (((packet >> 8) & 0xFF) << 16);
+                    return 118;
+                case 0x05:
+                    status = (status & ~1u) | (packet & 1u);
+                    return 118;
+                default:
+                    return null;
+            }
+        }
+        var legacy = new BatteryChargeProtocol(() => false, () => null, () => null, () => null,
+            _ => false, (_, _) => false, () => { }, hasLegacyWmiReader: () => true,
+            readLegacyWmi: () => status, talkLegacyWmi: Talk, waitLegacyWmiUpdate: () => { });
+        if (legacy.Probe(out var info) != ChargeChannel.LegacyWmi ||
+            info is not { IsLegacy: true, Enabled: true, StartPercent: 70, StopPercent: 80 })
+            throw new Exception("Legacy CLEVO_GET charge probe failed");
+        calls.Clear();
+        var applied = legacy.Apply(ChargeChannel.LegacyWmi, BatteryChargeMode.Custom, 60, 90, info, default);
+        if (!applied.Success || applied.Current is not { Enabled: true, StartPercent: 60, StopPercent: 90 } ||
+            !calls.SequenceEqual(new uint[] { 0x06005A3C, 0x05000001 }))
+            throw new Exception("Legacy CLEVO_GET charge write sequence failed");
+        calls.Clear();
+        var disabled = legacy.Apply(ChargeChannel.LegacyWmi, BatteryChargeMode.Maximum, 0, 0, applied.Current, default);
+        if (!disabled.Success || disabled.Current is not { Enabled: false } ||
+            !calls.SequenceEqual(new uint[] { 0x05000000 }))
+            throw new Exception("Legacy CLEVO_GET charge disable sent thresholds or failed");
+        var rejected = new BatteryChargeProtocol(() => false, () => null, () => null, () => null,
+            _ => false, (_, _) => false, () => { }, hasLegacyWmiReader: () => true,
+            readLegacyWmi: () => 1u | 70u << 8 | 80u << 16,
+            talkLegacyWmi: packet => (packet >> 24) == 0x06 ? 118 : null, waitLegacyWmiUpdate: () => { });
+        var failed = rejected.Apply(ChargeChannel.LegacyWmi, BatteryChargeMode.Custom, 60, 90, info, default);
+        if (failed.Success || failed.Rollback == ChargeRollback.NotAttempted)
+            throw new Exception("Rejected legacy CLEVO_GET enable was reported as applied");
+        if (LegacyWmiRules.DecodeChargingStatus(2u | 70u << 8 | 80u << 16) is not null)
+            throw new Exception("Legacy CLEVO_GET charging status accepted an invalid enabled byte");
+        if (new BatteryChargeProtocol(() => false, () => null, () => null, () => null,
+                _ => false, (_, _) => false, () => { }, hasLegacyWmiReader: () => false,
+                readLegacyWmi: () => throw new Exception(), talkLegacyWmi: _ => throw new Exception(),
+                waitLegacyWmiUpdate: () => { }).Probe(out _) != ChargeChannel.Unsupported)
+            throw new Exception("Missing CLEVO_GET charge methods were not treated as unsupported");
     }
 
     private static void CheckDisabledRollback(byte[] template)

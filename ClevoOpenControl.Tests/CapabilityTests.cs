@@ -49,6 +49,8 @@ internal static class CapabilityTests
             throw new Exception("A failed read must not become an absent firmware table");
         if (CapabilityRules.HasTimer(KeyboardBackend.PerKey, [0, 0, 0, 0]) ||
             CapabilityRules.HasTimer(KeyboardBackend.WhiteOnly, [1, 0, 0, 30]) ||
+            CapabilityRules.HasTimer(KeyboardBackend.WhiteOnly, null, CapabilityMasks.Wmi122KeyboardSleepTimer) ||
+            !CapabilityRules.HasTimer(KeyboardBackend.PerKey, null, CapabilityMasks.Wmi122KeyboardSleepTimer) ||
             CapabilityRules.HasTimer(KeyboardBackend.MultiZone, [1, 0, 60, 0]) ||
             !CapabilityRules.HasTimer(KeyboardBackend.LegacySingleZone, [0, 0, 0, 30]))
             throw new Exception("Timer support must not come from an empty page or invalid duration");
@@ -111,13 +113,13 @@ internal static class CapabilityTests
         capabilityPacket[17] = 0x0A;
         capabilityPacket[18] = CapabilityMasks.Cap18GpuSwitch;
         capabilityPacket[20] = CapabilityMasks.Cap20Noiseless;
-        capabilityPacket[21] = CapabilityMasks.Cap21Touchpad;
+        capabilityPacket[21] = CapabilityMasks.Cap21Fn09HotkeyDisable;
         capabilityPacket[23] = (byte)(CapabilityMasks.Cap23LightBar | CapabilityMasks.Cap23MultiZoneSix | CapabilityMasks.Cap23MultiZoneFive);
         var liveCap = new DchuCapabilitySnapshot(capabilityPacket, fromCache: false);
         var liveFlags = DchuCapabilities.ResolveFlags(liveCap);
         if (!liveCap.IsExtended || !liveCap.HasFlagBlock || liveCap.FromCache ||
             liveCap.PowerModeBits != 0x0A || !liveCap.PcieAspmPageFlag || !liveCap.TurboFanPageFlag ||
-            !liveCap.GpuSwitchPageFlag || !liveCap.NoiselessPageFlag || !liveCap.TouchpadPageFlag ||
+            !liveCap.GpuSwitchPageFlag || !liveCap.NoiselessPageFlag || !liveCap.Fn09HotkeyDisablePageFlag ||
             !liveCap.LightBarPageFlag || liveCap.MultiZoneBits != capabilityPacket[23] ||
             liveFlags.Wmi16 != 0x1234 || liveFlags.Wmi96 != 0x8000 || liveFlags.Wmi122 != 0x4000 ||
             !liveFlags.CpuKnown || !liveFlags.PlatformKnown || !liveFlags.KeyboardKnown)
@@ -151,5 +153,18 @@ internal static class CapabilityTests
         if (legacyWhite.BrightnessMax != 5 || legacyMulti.Backend != KeyboardBackend.LegacyMultiZone ||
             legacyMulti.LegacyZoneCount != 3 || modernMulti.MultiZoneCount != 6)
             throw new Exception("Keyboard profile must follow the selected transport and capability bits");
+        var logoPacket = new byte[DchuConstants.PacketSize];
+        logoPacket[0] = 1;
+        logoPacket[17] = CapabilityMasks.Cap17QuietPlus;
+        logoPacket[21] = CapabilityMasks.Cap21FnLockDefault;
+        logoPacket[23] = CapabilityMasks.Cap23LogoACover;
+        var logoCap = new DchuCapabilitySnapshot(logoPacket, fromCache: false);
+        var logoMulti = KeyboardProfile.Resolve(23, true, true, () => true, false, false, 0, logoCap, 0);
+        var v0QuietPlusPacket = new byte[DchuConstants.PacketSize];
+        v0QuietPlusPacket[17] = CapabilityMasks.Cap17QuietPlus;
+        var v0QuietPlusCap = new DchuCapabilitySnapshot(v0QuietPlusPacket, fromCache: false);
+        if (!logoCap.QuietPlusPageFlag || !logoCap.FnLockDefaultPageFlag || !logoCap.LogoACoverPageFlag ||
+            logoMulti.MultiZoneCount != 4 || v0QuietPlusCap.QuietPlusPageFlag)
+            throw new Exception("v1 capability flags must decode Logo_ACover without enabling Zone 5 and ignore v0 byte 17 bit 7");
     }
 }

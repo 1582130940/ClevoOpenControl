@@ -16,13 +16,16 @@ internal static class LightingTransactionTests
         internal int? CorruptAt;
         internal bool RejectTimer;
         internal bool RejectEffect;
+        internal bool AcceptLegacyDchu;
         internal int White = 2;
         internal KeyboardState? LastEffect;
         internal int LegacyWords;
+        internal readonly List<uint> LegacyDchuWords = [];
         internal readonly List<uint> Timers = [];
         internal readonly List<KeyboardEffect> Effects = [];
         internal readonly List<byte[]> Zones = [];
         internal readonly List<bool> BarCommands = [];
+        internal readonly List<bool> BootLightCommands = [];
         internal int Writes;
         internal int? MissingPage;
 
@@ -57,6 +60,12 @@ internal static class LightingTransactionTests
             return false;
         }
 
+        public bool SetBootLight(bool enabled)
+        {
+            BootLightCommands.Add(enabled);
+            return true;
+        }
+
         public int? ReadWhite() => White;
         public bool SetWhite(int level) { White = level; return true; }
         public bool SetPerKey(KeyboardState state)
@@ -70,7 +79,12 @@ internal static class LightingTransactionTests
 
         public bool SetLevel(int brightness, int speedIndex, bool enabled) => true;
         public bool SetZones(byte[] payload) { Zones.Add(payload.ToArray()); return true; }
-        public bool SetLegacyDchu(uint packet) => false;
+        public bool SetLegacyDchu(uint packet)
+        {
+            if (!AcceptLegacyDchu) return false;
+            LegacyDchuWords.Add(packet);
+            return true;
+        }
         public bool SetLegacyWmi(uint packet) { LegacyWords++; return true; }
         public bool SetBar(int mode, int brightness, int speed, int palette, bool restoring)
         {
@@ -152,5 +166,65 @@ internal static class LightingTransactionTests
         if (edit.Verify()) throw new Exception("Readback missed an overwritten byte");
         edit.Rollback();
         if (!device.Data.SequenceEqual(original)) throw new Exception("Overlapping writes corrupted the preimage");
+
+        using var bootHardware = new HardwareService(settings, device, _ => true);
+        var bootCaps = bootHardware.Capabilities;
+        bootCaps.IsClevoPlatform = bootCaps.HasDchu = bootCaps.HasKeyboardLed = bootCaps.HasPerKeyCustomColors = true;
+        bootCaps.KeyboardBackend = KeyboardBackend.PerKey;
+        bootCaps.HasKeyboardBootLight = true;
+        if (!bootHardware.ApplyKeyboardBootLightAndSave(false) ||
+            !device.BootLightCommands.SequenceEqual([false]))
+            throw new Exception("Boot light command did not apply");
+        if (!bootHardware.ApplyKeyboardBootLightAndSave(true) ||
+            !device.BootLightCommands.SequenceEqual([false, true]) || !device.Data.SequenceEqual(original))
+            throw new Exception("Boot light command must not write an AppSettings mirror");
+
+        // Failed settings save must roll back the boot-light command to its prior value.
+        device.BootLightCommands.Clear();
+        using var failingSaveBoot = new HardwareService(settings, device, _ => false);
+        var failingCaps = failingSaveBoot.Capabilities;
+        failingCaps.IsClevoPlatform = failingCaps.HasDchu = failingCaps.HasKeyboardLed = failingCaps.HasPerKeyCustomColors = true;
+        failingCaps.KeyboardBackend = KeyboardBackend.PerKey;
+        failingCaps.HasKeyboardBootLight = true;
+        if (failingSaveBoot.ApplyKeyboardBootLightAndSave(false) ||
+            !device.BootLightCommands.SequenceEqual([false, true]))
+            throw new Exception("Boot light command did not roll back after settings save failure");
+
+        // Losing HasKeyboardBootLight must reset BootLightEnabled to default during migration.
+        var migrated = new AppSettings();
+        migrated.Keyboard.BootLightEnabled = false;
+        var noBootCaps = new HardwareCapabilities
+        {
+            IsClevoPlatform = true,
+            HasDchu = true,
+            HasKeyboardLed = true,
+            KeyboardBackend = KeyboardBackend.PerKey,
+            HasPerKeyCustomColors = true,
+            HasKeyboardBootLight = false,
+            CanMigrateHardwareSettings = true,
+            CanMigrateKeyboardSettings = true,
+        };
+        var migration = HardwareConfigMigrator.Migrate(migrated, noBootCaps, previousLegacyFanTable: false, hadPreviousCapabilitySnapshot: true);
+        if (!migrated.Keyboard.BootLightEnabled || !migration.Changed)
+            throw new Exception("Hardware migration did not reset unsupported keyboard boot-light preference");
+
+        // DCHU 103/0xF6 light bar: failed save must roll back both 0xF6/0xE0 commands and page 2 offsets 104..107.
+        device.AcceptLegacyDchu = true;
+        device.LegacyDchuWords.Clear();
+        device.Data[616] = original[616] = 1;
+        device.Data[617] = original[617] = 0x10;
+        device.Data[618] = original[618] = 0x20;
+        device.Data[619] = original[619] = 0x30;
+        using var dchuBarHardware = new HardwareService(settings, device, _ => false);
+        var dchuBarCaps = dchuBarHardware.Capabilities;
+        dchuBarCaps.IsClevoPlatform = dchuBarCaps.HasDchu = dchuBarCaps.HasLightBar = dchuBarCaps.HasDchuLightBar = true;
+        if (dchuBarHardware.ApplyLightBarAndSave(new LightBarSnapshot { Effect = LightBarEffect.Wave, Brightness = 4, Color = 0xFF0000 }) ||
+            !device.Data.SequenceEqual(original) ||
+            device.LegacyDchuWords.Count != 4 ||
+            (device.LegacyDchuWords[0] >> 24) != 0xF6u ||
+            device.LegacyDchuWords[1] != 0xE007B007u ||
+            (device.LegacyDchuWords[2] >> 24) != 0xF6u ||
+            device.LegacyDchuWords[3] != 0xE007B007u)
+            throw new Exception("DCHU light bar apply/rollback did not replay 0xF6/0xE0 or restore page 2");
     }
 }

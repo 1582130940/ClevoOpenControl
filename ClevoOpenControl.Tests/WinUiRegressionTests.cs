@@ -1842,7 +1842,7 @@ internal static class WinUiRegressionTests
         string lighting = Read("ClevoOpenControl.Views", "Pages", "LightingPage.xaml");
         Check(lighting.Contains("<Grid Margin=\"0,0,0,8\" MinHeight=\"{StaticResource CardHeaderHeight}\">", StringComparison.Ordinal) &&
               lighting.Contains("VerticalAlignment=\"Center\">\n                                    <controls:VectorIcon Style=\"{StaticResource CardTitleIconStyle}\" Kind=\"Keyboard\"", StringComparison.Ordinal) &&
-              CountIn(lighting, "MinHeight=\"{StaticResource CardHeaderHeight}\"") == 3 &&
+              CountIn(lighting, "MinHeight=\"{StaticResource CardHeaderHeight}\"") == 4 &&
               !lighting.Contains("MinHeight=\"24\"", StringComparison.Ordinal),
             "Lighting card header rows must share the CardHeaderHeight title row token.");
         string temperature = Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml.cs");

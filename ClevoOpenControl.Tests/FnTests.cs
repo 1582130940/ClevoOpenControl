@@ -89,5 +89,17 @@ internal static class FnTests
         FnHotkeyService.ParseRecords(entry, 160, default, ref cursor, events.Add);
         FnHotkeyService.ParseRecords(entry, 160, default, ref cursor, events.Add);
         if (cursor != 2 || !events.SequenceEqual([-257])) throw new Exception("Stale log event replay");
+        var claim = new byte[160];
+        BitConverter.GetBytes(160).CopyTo(claim, 0);
+        claim[8] = 1;
+        claim[26] = 1;
+        claim[36] = 104;
+        Encoding.Unicode.GetBytes("CCDCHUService\0").CopyTo(claim, 56);
+        Encoding.Unicode.GetBytes("dchu^110\0").CopyTo(claim, 104);
+        uint claimCursor = 1;
+        int claims = 0;
+        FnHotkeyService.ParseRecords(claim, 160, default, ref claimCursor, _ => { }, () => claims++);
+        FnHotkeyService.ParseRecords(claim, 160, default, ref claimCursor, _ => { }, () => claims++);
+        if (claimCursor != 2 || claims != 1) throw new Exception("DCHUService OutLog claim was not detected once");
     }
 }
