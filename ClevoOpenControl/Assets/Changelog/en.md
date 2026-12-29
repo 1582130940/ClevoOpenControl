@@ -1,3 +1,8 @@
+## 0.0.9.4
+- Hardened background core communication with timeouts and automatic recovery so stalled hardware requests never freeze the UI.
+- Kept trend history recording while the window is hidden, preserved history across pauses and added suspend, resume and power-mode markers to trend charts.
+- Improved fallback sensor reliability with retry backoff, stall recovery and cache refresh after resume.
+
 ## 0.0.9.3
 - Split background hardware control into a resident native core service while keeping windows, tray, OSD, and hotkey actions in the UI.
 - Closing to the tray now releases the main window and restores the last page, placement, and maximized state on reopen, including mixed-DPI displays.

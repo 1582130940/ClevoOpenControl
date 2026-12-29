@@ -86,7 +86,7 @@ language-specific tray and OSD previews, screenshots are shared and shown in Sim
   (HAGS, dynamic processor state, per-class AC/DC EPP and maximum frequency, core unparking, PCIe ASPM).
 - **Temperature & trends** — CPU package, max-core and per-core temperatures, PCH temperature, GPU core/hotspot/VRAM,
   Intel SMBus DDR5 memory and dual NVMe SMART temperatures. Interactive trend charts (15 min / 1 h / 3 h) support hover
-  readouts and drag zoom.
+  readouts, drag zoom, hidden-window recording and suspend/resume/power-mode markers.
 - **GPU activity** — Inspect apps using each integrated or discrete GPU, close selected apps, or briefly restart the
   discrete GPU in Hybrid/Dynamic mode (when no display is attached) to let it enter low power.
 - **Lighting** — Supports white backlights, legacy 1-/3-zone RGB, modern 4–6 zone RGB, per-key 120-LED RGB (with drag
@@ -193,7 +193,7 @@ a language. README translations: [English](README.md) · [简体中文](README.z
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — Wake-free GPU D3 detection, sampling interval
   and EcoQoS ideas.
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — Core unparking, HAGS toggle and blue-light filter ideas.
-- **[THRM](https://github.com/TIANLI0/THRM)** — Trend history and timeline reference.
+- **[THRM](https://github.com/TIANLI0/THRM)** — Trend history/timeline, IPC hardening and sensor supervision reference.
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — Background fallback sensors.
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — Monochrome and color UI icons.
 - **[Source Han Sans](https://github.com/adobe-fonts/source-han-sans)** — Bundled UI variable fonts (2.005R CN/TW,

@@ -69,7 +69,7 @@ Rust 原生核心构建。它使用与原版 Control Center 相同的 EC、ACPI 
 - **概览** — 集中展示 CPU、GPU、主板、电池、内存、NPU 与硬盘遥测，以及性能模式、默认风扇规则、Windows 电源模式、显卡切换、内屏显示模式、锁定键状态、亮度、音量与蓝光滤镜。多显卡机型可切换查看各显卡读数；混合显卡处于 D3 休眠时不会唤醒它。
 - **散热** — 支持自动、最大、MAX-Q、静音、自定义等风扇模式，以及受支持机型的风扇偏移、涡轮、寂静模式与一次性风扇除尘（约 60 秒）。支持 10 点曲线（按性能模式与风扇分别保存）或经典 4 点曲线编辑与 JSON 导入导出、可选软件主动温控，以及最多四路风扇实时转速与占空比显示。
 - **性能** — 实时功耗读数（含 Intel RAPL 域功耗与 12VHPWR）、CPU PL1/PL2 与 PL1 时间调整（并列展示固件与寄存器读数）、NVIDIA 显卡功耗上限，以及 Windows 处理器策略（HAGS、动态处理器状态、按核心类别独立设置交流/电池 EPP 与最高频率、核心不休眠、PCIe ASPM）。
-- **温度与趋势** — 处理器封装、最高核心与各核心温度、PCH、显卡核心/热点/显存、Intel SMBus DDR5 内存与 NVMe 双温度读数。趋势图支持 15 分钟 / 1 小时 / 3 小时切换、悬停读数与拖拽缩放。
+- **温度与趋势** — 处理器封装、最高核心与各核心温度、PCH、显卡核心/热点/显存、Intel SMBus DDR5 内存与 NVMe 双温度读数。趋势图支持 15 分钟 / 1 小时 / 3 小时切换、悬停读数、拖拽缩放、隐藏窗口持续记录，以及休眠、恢复与性能模式切换标记。
 - **显卡活动** — 查看占用核显或独显的应用并关闭指定应用；在混合或动态模式且无显示器连至独显时，支持短暂重启独显使其进入低功耗状态。
 - **灯光** — 支持单色白背光、旧式 1/3 区 RGB、现代 4–6 区 RGB、单键 120 键 RGB（支持拖拽涂色与按行填充/清除）与灯条控制，提供可选 RGB 空闲计时器、内嵌取色器、预设、立即熄灭/恢复上次灯光以及动态预览。
 - **其他、Fn 热键与 OSD** — 取代原版 Fn hotkeys and OSD，支持 Fn 锁、Win 锁、Fn/Win 互换、锁定键状态与固件 Fn 快捷键列表；亮度、音量、静音与飞行模式使用 Windows 原生 OSD，硬件切换使用可调透明度与时长的应用 OSD。
@@ -150,7 +150,7 @@ scripts\                      环境、构建、测试与清理脚本
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI 接口参考。
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — GPU D3 无唤醒检测、采样间隔与 EcoQoS 思路。
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — 核心不休眠、HAGS 开关与蓝光滤镜思路。
-- **[THRM](https://github.com/TIANLI0/THRM)** — 趋势历史与时间轴参考。
+- **[THRM](https://github.com/TIANLI0/THRM)** — 趋势历史/时间轴、IPC 加固与传感器监控参考。
 - **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** — 后台后备传感器。
 - **[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)** — 单色与彩色界面图标。
 - **[思源黑体 Source Han Sans](https://github.com/adobe-fonts/source-han-sans)** — 内置界面可变字体（2.005R 中国与台湾子集，SIL OFL 1.1，© 2014–2025 Adobe）。

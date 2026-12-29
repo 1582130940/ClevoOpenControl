@@ -56,7 +56,7 @@ The following projects were studied for protocol, hardware capability and UI des
 - **[clevo-light](https://github.com/ChuTTy32/clevo-light)** — Clevo ACPI/WMI lighting reference.
 - **[ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit)** — wake-free GPU D3 detection, sampling interval and EcoQoS.
 - **[p15-control](https://github.com/yctfjsdjb/p15-control)** — core unparking, HAGS toggle and blue-light filter reapplication.
-- **[THRM](https://github.com/TIANLI0/THRM)** — trend charts/persistence and timeline markers.
+- **[THRM](https://github.com/TIANLI0/THRM)** — trend charts/persistence, IPC timeouts/bounded queues and LHM supervision.
 - **[clevo-cc-linux](https://github.com/aipno/clevo-cc-linux)** / **[Clevo-cc30-linux](https://github.com/BoringNeko/Clevo-cc30-linux)** — page 7 capability layout and CC 3.0 protocol reference.
 - **[custom-clevo-laptop-controller-windows-app](https://github.com/farukborann/custom-clevo-laptop-controller-windows-app)** — page 7 capability bit map cross-check.
 - **[ClevoThermal](https://github.com/ren85688/ClevoThermal)** — WMI/integer fan backend and PCIe ASPM reference.

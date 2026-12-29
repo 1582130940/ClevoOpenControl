@@ -11,7 +11,7 @@ Community, vendor and Control Center references for Clevo Open Control.
 | [Colorful Control Center](https://github.com/y4Nkk/colorful-control-center) | GPL-3.0-or-later | Per-key keycap geometry and 120-LED layout facts, keyboard protocol notes |
 | [CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour) | No license file | Legacy DCHU command 103 keyboard protocol and keyboard type identification |
 | [Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit) | GPL-3.0 | Card layout, navigation rail, service structure, status-dot styling |
-| [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend charts/persistence, GPU power plausibility guard |
+| [THRM](https://github.com/TIANLI0/THRM) | MIT | Trend charts/persistence/timeline markers, GPU power plausibility guard, IPC timeouts/bounded queues, LibreHardwareMonitor supervision |
 | [ColorfulToolkit](https://github.com/55openoi/ColorfulToolkit) | MIT | Wake-free GPU D3 detection, sampling interval, EcoQoS, CPU voltage MSR `0x198`, `PROCFREQMAX`, NVML reset, DCHU-preserving CC cleanup |
 | [p15-control](https://github.com/yctfjsdjb/p15-control) | MIT | CPU core unparking, HAGS toggle, blue-light filter reapplication |
 | [clevo-light](https://github.com/ChuTTy32/clevo-light) | MIT | Clevo ACPI/WMI interface and lighting reference |
@@ -52,4 +52,4 @@ Community, vendor and Control Center references for Clevo Open Control.
 | 0.0.7.0–0.0.7.2 | Legacy `CLEVO_GET` WMI backend, legacy EC backend via PawnIO `LpcACPIEC`, one-shot anti-dust and PCIe ASPM |
 | 0.0.7.5–0.0.7.7 | Per-key Fn highlight, periodic `0x46` Fn renewal, GPU power plausibility guard, EDID details, RAPL domains and ME firmware |
 | 0.0.8.0–0.0.8.1 | Unified Fluent UI System Icons (monochrome + color SVG) and bundled Source Han Sans 2.005R CN/TW variable fonts |
-| 0.0.9.3 | Resident Rust core service (`coc-core-service.exe`) and two-process runtime |
+| 0.0.9.3–0.0.9.4 | Resident Rust core service (`coc-core-service.exe`), IPC timeouts/bounded queues, hidden-window trend markers and LHM supervision |
