@@ -9,11 +9,12 @@
 pub const APP_SETTINGS_CAPACITY: i32 = 4096;
 pub const PACKET_SIZE: i32 = 256;
 
-/// Integer-read allow-list shared by the managed DCHU wrapper and the core service.
-/// 61 = white keyboard brightness, 70 = GetAP/capability warm-up, 82 = legacy white
-/// brightness, 119 = legacy packed charge policy; other command IDs are hardware probes.
+/// Integer-read allow-list shared by the managed DCHU wrapper and the core service:
+/// capability flags (16/96/122), white keyboard brightness (61), GetAP/capability
+/// warm-up (70), BIOS special feature list (82), legacy integer fan info (99/100)
+/// and legacy packed charge policy (119).
 pub fn is_allowed_get_integer(cmd: i32) -> bool {
-    matches!(cmd, 16 | 61 | 70 | 82 | 96 | 119 | 122)
+    matches!(cmd, 16 | 61 | 70 | 82 | 96 | 99 | 100 | 119 | 122)
 }
 
 /// Buffer-read allow-list: 12 fan telemetry, 13 fan info/keyboard type, 17 charge
@@ -77,10 +78,10 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
         34 => length == 4 && sub == 0 && value <= 1,
         103 => {
             length == 4
-                && matches!(
+                && (matches!(
                     sub,
-                    0xE0 | 0xF0 | 0xF1 | 0xF2 | 0xF4 | 0x70 | 0x10 | 0x33 | 0xB0 | 0x80 | 0xA0
-                )
+                    0xE0 | 0xF0 | 0xF1 | 0xF2 | 0xF3 | 0xF4 | 0xF6 | 0x70 | 0x10 | 0x33 | 0xB0 | 0x80 | 0xA0
+                ) || (sub == 0xF7 && payload[0] <= 1 && payload[1] == 0 && payload[2] == 0))
         }
         121 => {
             if length != 4 {
@@ -91,11 +92,15 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
                 14 => value <= 255,
                 24 => value == 0 || ((value & 0xFF) == 0xFF && (5..=43200).contains(&(value >> 8))),
                 25 => value <= 0xFF && (value & !0xC3u32) == 0,
+                // Keyboard backlight at power-on: [0/1, 0, 0, 0x1E].
+                30 => payload[0] <= 1 && payload[1] == 0 && payload[2] == 0,
                 // One-shot fan dust-cleaning routine: 1 starts, 0 stops.
                 41 => value <= 1,
                 _ => false,
             }
         }
+        // Legacy DCHU integer fan duty: [fan1, fan2, fan3, reserved 0] in raw 0..255 units.
+        104 => length == 4 && sub == 0,
         118 => {
             // Compatibility fallback: Control Center 3.x charge limit block.
             // sub 5 = enable (0x05000001) / disable (0x05000000), sub 6 = start/stop thresholds.
@@ -336,9 +341,11 @@ mod tests {
     fn read_allow_lists_are_exact() {
         assert!(is_allowed_get_integer(16));
         assert!(is_allowed_get_integer(70));
+        assert!(is_allowed_get_integer(99));
+        assert!(is_allowed_get_integer(100));
         assert!(is_allowed_get_integer(119));
         assert!(!is_allowed_get_integer(0));
-        assert!(!is_allowed_get_integer(99));
+        assert!(!is_allowed_get_integer(98));
         assert!(is_allowed_get_buffer(12));
         assert!(is_allowed_get_buffer(17));
         assert!(!is_allowed_get_buffer(11));
@@ -354,6 +361,25 @@ mod tests {
         assert!(validate_set_data(4, &fan, 256));
         fan[7] = 1;
         assert!(!validate_set_data(4, &fan, 256));
+
+        // Keyboard boot light: DCHU 121/0x1E and legacy 103/0xF7 are 0/1 flags only.
+        assert!(validate_set_data(121, &[1, 0, 0, 0x1E], 4));
+        assert!(validate_set_data(121, &[0, 0, 0, 0x1E], 4));
+        assert!(!validate_set_data(121, &[2, 0, 0, 0x1E], 4));
+        assert!(!validate_set_data(121, &[1, 1, 0, 0x1E], 4));
+        assert!(validate_set_data(103, &[1, 0, 0, 0xF7], 4));
+        assert!(validate_set_data(103, &[0, 0, 0, 0xF7], 4));
+        assert!(!validate_set_data(103, &[2, 0, 0, 0xF7], 4));
+        assert!(!validate_set_data(103, &[1, 0, 1, 0xF7], 4));
+        // Legacy DCHU integer fan duty accepts exactly four bytes with reserved byte 3 == 0.
+        assert!(validate_set_data(104, &[10, 20, 20, 0], 4));
+        assert!(validate_set_data(104, &[255, 255, 255, 0], 4));
+        assert!(!validate_set_data(104, &[10, 20, 20, 1], 4));
+        assert!(!validate_set_data(104, &[10, 20, 20], 3));
+        assert!(!validate_set_data(104, &[10, 20, 20, 0, 0], 5));
+        assert!(validate_set_data(0x69, &[0x03, 0, 0, 0], 4));
+        assert!(validate_set_data(0x69, &[0x0F, 0, 0, 0], 4));
+        assert!(!validate_set_data(0x69, &[0x03, 0, 0, 1], 4));
 
         let camera = [1u8, 0, 0, 0];
         assert!(validate_set_data(34, &camera, 4));
@@ -395,9 +421,6 @@ mod tests {
         assert!(validate_set_data(70, &[0, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[1, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[0, 0, 0, 1], 4));
-        assert!(validate_set_data(0x69, &[0x03, 0, 0, 0], 4));
-        assert!(validate_set_data(0x69, &[0x0F, 0, 0, 0], 4));
-        assert!(!validate_set_data(0x69, &[0x03, 0, 0, 1], 4));
     }
 
     #[test]

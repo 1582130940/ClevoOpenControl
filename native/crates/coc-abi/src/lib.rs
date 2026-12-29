@@ -2296,7 +2296,8 @@ mod tests {
         assert_eq!(coc_dchu_package_duplicate_window(41), 300);
         assert_eq!(coc_dchu_is_allowed_package(41), 1);
         assert_eq!(coc_dchu_is_allowed_get_integer(70), 1);
-        assert_eq!(coc_dchu_is_allowed_get_integer(99), 0);
+        assert_eq!(coc_dchu_is_allowed_get_integer(99), 1);
+        assert_eq!(coc_dchu_is_allowed_get_integer(100), 1);
         assert_eq!(coc_dchu_is_allowed_get_buffer(12), 1);
         assert_eq!(coc_dchu_is_allowed_get_buffer(19), 0);
         let mut req = [0u8; 256];

@@ -350,11 +350,19 @@ impl Source {
 }
 
 fn enable_key_events(state: &State) -> bool {
-    state
+    // GetAP (0x46) wakes EC Fn-event delivery after cold boot/resume; some builds
+    // only respond to the integer read while others require the legacy write.
+    let read_ok = state
+        .dchu
+        .get_integer(0x46, 0)
+        .map(|(status, value)| status != 0 || value != 0)
+        .unwrap_or(false);
+    let write_ok = state
         .dchu
         .set_data(0x46, &[0, 0, 0, 0], 4)
         .map(|status| status > 0)
-        .unwrap_or(false)
+        .unwrap_or(false);
+    read_ok || write_ok
 }
 
 fn write_ready(state: &State, value: u8) -> bool {
@@ -374,6 +382,7 @@ struct DirectSource {
     path: String,
     device: HANDLE,
     event: HANDLE,
+    claim: Option<ClaimWatcher>,
 }
 
 impl DirectSource {
@@ -398,7 +407,7 @@ impl DirectSource {
             unsafe { CloseHandle(device) };
             return None;
         }
-        Some(Self { path: path.to_string(), device, event })
+        Some(Self { path: path.to_string(), device, event, claim: ClaimWatcher::open() })
     }
 
     fn register(&mut self) -> bool {
@@ -454,6 +463,10 @@ impl DirectSource {
                 }
                 let raw = i32::from_le_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
                 publish_hotkey(state, raw);
+                // Re-arm immediately so rapid Fn keypresses are not missed.
+                if !self.register() {
+                    return false;
+                }
                 return true;
             }
             if wait == WAIT_TIMEOUT {
@@ -467,6 +480,29 @@ impl DirectSource {
                 if !interface_paths().iter().any(|path| path.eq_ignore_ascii_case(&self.path)) {
                     return false;
                 }
+                // DCHUService.exe logs "dchu^110" when it claims the single ACPI wait
+                // slot; reclaim it after its initial IOCTL and keep listening.
+                match self.claim.as_mut().map(|claim| claim.poll()) {
+                    Some(ClaimPoll::Claimed) => {
+                        thread::sleep(Duration::from_millis(300));
+                        if state.hotkeys.stop_requested() {
+                            return false;
+                        }
+                        if !self.register() {
+                            return false;
+                        }
+                    }
+                    Some(ClaimPoll::Stale) => {
+                        if let Some(old) = self.claim.take() {
+                            old.dispose();
+                        }
+                        self.claim = ClaimWatcher::open();
+                    }
+                    Some(ClaimPoll::None) => {}
+                    None => {
+                        self.claim = ClaimWatcher::open();
+                    }
+                }
                 continue;
             }
             return false;
@@ -474,12 +510,101 @@ impl DirectSource {
     }
 
     fn dispose(self) {
+        if let Some(claim) = self.claim {
+            claim.dispose();
+        }
         unsafe {
             if !self.event.is_null() && self.event != INVALID_HANDLE_VALUE {
                 CloseHandle(self.event);
             }
             if !self.device.is_null() && self.device != INVALID_HANDLE_VALUE {
                 CloseHandle(self.device);
+            }
+        }
+    }
+}
+
+/// Future-only OutLog watcher used alongside the direct ACPI listener to notice
+/// CCDCHUService taking over the wait slot ("dchu^110").
+struct ClaimWatcher {
+    handle: HANDLE,
+    cursor: u32,
+    buffer: Vec<u8>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaimPoll {
+    None,
+    Claimed,
+    Stale,
+}
+
+impl ClaimWatcher {
+    fn open() -> Option<Self> {
+        let log_name = wide(LOG_NAME);
+        let handle = unsafe { OpenEventLogW(std::ptr::null(), log_name.as_ptr()) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let Some((_, end)) = try_extent(handle) else {
+            unsafe { CloseEventLog(handle) };
+            return None;
+        };
+        Some(Self { handle, cursor: end, buffer: vec![0u8; 65_536] })
+    }
+
+    fn poll(&mut self) -> ClaimPoll {
+        let Some((oldest, end)) = try_extent(self.handle) else {
+            return ClaimPoll::Stale;
+        };
+        if self.cursor < oldest || self.cursor > end {
+            self.cursor = end;
+        }
+        let mut claimed = false;
+        while self.cursor < end {
+            let mut read = 0u32;
+            let mut needed = 0u32;
+            let ok = unsafe {
+                ReadEventLogW(
+                    self.handle,
+                    EVENT_LOG_SEEK_FORWARDS,
+                    self.cursor,
+                    self.buffer.as_mut_ptr() as *mut core::ffi::c_void,
+                    self.buffer.len() as u32,
+                    &mut read,
+                    &mut needed,
+                )
+            };
+            if ok == 0 {
+                let error = unsafe { GetLastError() };
+                if error != ERROR_INSUFFICIENT_BUFFER
+                    || needed as usize <= self.buffer.len()
+                    || needed > MAX_LOG_BYTES
+                {
+                    return if claimed { ClaimPoll::Claimed } else { ClaimPoll::Stale };
+                }
+                self.buffer.resize(needed as usize, 0);
+                continue;
+            }
+            let before = self.cursor;
+            let read = (read as usize).min(self.buffer.len());
+            parse_records_with_claim(
+                &self.buffer[..read],
+                &mut self.cursor,
+                |_| {},
+                || claimed = true,
+            );
+            if self.cursor <= before {
+                break;
+            }
+        }
+        if claimed { ClaimPoll::Claimed } else { ClaimPoll::None }
+    }
+
+    fn dispose(self) {
+        unsafe {
+            if !self.handle.is_null() && self.handle != INVALID_HANDLE_VALUE {
+                CloseEventLog(self.handle);
             }
         }
     }
@@ -560,9 +685,12 @@ impl LogSource {
             }
             let before = self.cursor;
             let read = (read as usize).min(self.buffer.len());
-            parse_records(&self.buffer[..read], &mut self.cursor, |raw| {
-                publish_hotkey(state, raw);
-            });
+            parse_records_with_claim(
+                &self.buffer[..read],
+                &mut self.cursor,
+                |raw| publish_hotkey(state, raw),
+                || {},
+            );
             if self.cursor <= before {
                 return false;
             }
@@ -643,7 +771,22 @@ fn try_extent(handle: HANDLE) -> Option<(u32, u32)> {
     Some((oldest, oldest.wrapping_add(count)))
 }
 
-fn parse_records(buffer: &[u8], cursor: &mut u32, mut receive: impl FnMut(i32)) {
+#[cfg(test)]
+fn parse_records(buffer: &[u8], cursor: &mut u32, receive: impl FnMut(i32)) {
+    parse_records_with_claim(buffer, cursor, receive, || {});
+}
+
+fn is_dchu_claim(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed == "dchu^110" || value.contains("<Data>dchu^110</Data>")
+}
+
+fn parse_records_with_claim(
+    buffer: &[u8],
+    cursor: &mut u32,
+    mut receive: impl FnMut(i32),
+    mut claimed: impl FnMut(),
+) {
     let mut offset = 0usize;
     let length = buffer.len();
     while length.saturating_sub(offset) >= 56 {
@@ -676,16 +819,24 @@ fn parse_records(buffer: &[u8], cursor: &mut u32, mut receive: impl FnMut(i32)) 
         ]);
         let record_end = offset + record_length;
         if string_offset > 56 && (string_offset as usize) < record_length {
-            if let Some(source) = try_read_wide(buffer, offset + 56, record_end) {
-                if source == LOG_SOURCE && num_strings == 1 {
-                    if let Some(value) = try_read_wide(buffer, offset + string_offset as usize, record_end) {
-                        if let Some(rest) = value.strip_prefix("Arg001^") {
-                            if let Ok(raw) = rest.parse::<i32>() {
-                                if raw.to_string() == rest {
-                                    *cursor = cursor.wrapping_add(1);
-                                    receive(raw);
-                                    offset = record_end;
-                                    continue;
+            if let Some(value) = try_read_wide(buffer, offset + string_offset as usize, record_end) {
+                if is_dchu_claim(&value) {
+                    *cursor = cursor.wrapping_add(1);
+                    claimed();
+                    offset = record_end;
+                    continue;
+                }
+                if num_strings == 1 {
+                    if let Some(source) = try_read_wide(buffer, offset + 56, record_end) {
+                        if source == LOG_SOURCE {
+                            if let Some(rest) = value.strip_prefix("Arg001^") {
+                                if let Ok(raw) = rest.parse::<i32>() {
+                                    if raw.to_string() == rest {
+                                        *cursor = cursor.wrapping_add(1);
+                                        receive(raw);
+                                        offset = record_end;
+                                        continue;
+                                    }
                                 }
                             }
                         }
@@ -761,5 +912,26 @@ mod tests {
         parse_records(&entry, &mut cursor, |raw| events.push(raw));
         assert_eq!(cursor, 2);
         assert_eq!(events, vec![-257]);
+    }
+
+    #[test]
+    fn parses_dchu_claim_record_once() {
+        let mut entry = vec![0u8; 160];
+        entry[0..4].copy_from_slice(&160i32.to_le_bytes());
+        entry[8] = 1;
+        entry[26] = 1;
+        entry[36..40].copy_from_slice(&104i32.to_le_bytes());
+        for (index, byte) in "CCDCHUService\0".encode_utf16().enumerate() {
+            entry[56 + index * 2..58 + index * 2].copy_from_slice(&byte.to_le_bytes());
+        }
+        for (index, byte) in "dchu^110\0".encode_utf16().enumerate() {
+            entry[104 + index * 2..106 + index * 2].copy_from_slice(&byte.to_le_bytes());
+        }
+        let mut cursor = 1u32;
+        let mut claims = 0;
+        parse_records_with_claim(&entry, &mut cursor, |_| {}, || claims += 1);
+        parse_records_with_claim(&entry, &mut cursor, |_| {}, || claims += 1);
+        assert_eq!(cursor, 2);
+        assert_eq!(claims, 1);
     }
 }

@@ -45,6 +45,7 @@ const MAX_RELEASE_CALLS: u32 = 3;
 pub struct ScheduleConfig {
     pub is_legacy: bool,
     pub is_software_only: bool,
+    pub is_integer_fan: bool,
     pub has_discrete_gpu: bool,
     pub has_nvidia_gpu: bool,
     pub has_pawnio: bool,
@@ -251,6 +252,7 @@ struct Inner {
     last_gpu: Option<f64>,
     error: String,
     pending_mask: u32,
+    pending_integer_fan: bool,
 }
 
 pub struct FanScheduler {
@@ -272,6 +274,7 @@ impl FanScheduler {
                 last_gpu: None,
                 error: String::new(),
                 pending_mask: 0,
+                pending_integer_fan: false,
             }),
         }
     }
@@ -286,7 +289,7 @@ impl FanScheduler {
         cpu_name: &str,
         curves_text: &str,
     ) -> Result<ScheduleConfig, String> {
-        if !(0..=63).contains(&layout_flags) {
+        if !(0..=127).contains(&layout_flags) {
             return Err("invalid layout flags".into());
         }
         if !(1..=15).contains(&manual_mask) {
@@ -309,8 +312,12 @@ impl FanScheduler {
         }
         let is_legacy = layout_flags & 1 != 0;
         let is_software_only = layout_flags & 2 != 0;
+        let is_integer_fan = layout_flags & 64 != 0;
         if is_legacy && is_software_only {
             return Err("invalid layout flags".into());
+        }
+        if is_integer_fan && (!is_software_only || !software || manual_mask != 3) {
+            return Err("invalid integer fan layout".into());
         }
         let expected_points = if is_legacy { 4 } else { 10 };
         let mut curves: Vec<(usize, Vec<FanCurvePoint>)> = Vec::new();
@@ -349,6 +356,7 @@ impl FanScheduler {
         Ok(ScheduleConfig {
             is_legacy,
             is_software_only,
+            is_integer_fan,
             has_discrete_gpu: layout_flags & 4 != 0,
             has_nvidia_gpu: layout_flags & 8 != 0,
             has_pawnio: layout_flags & 16 != 0,
@@ -402,10 +410,15 @@ impl FanScheduler {
         };
         if let Err(message) = evaluate_and_apply(state, &mut session, true) {
             if session.release_needed {
-                let released = release_owned_fan_auto(state, session.config.manual_mask);
+                let released = release_owned_fan_auto(
+                    state,
+                    session.config.manual_mask,
+                    session.config.is_integer_fan,
+                );
                 if !released {
                     let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     inner.pending_mask = session.config.manual_mask;
+                    inner.pending_integer_fan = session.config.is_integer_fan;
                     inner.error = format!("{}; firmware auto restore pending", message);
                     return Err(inner.error.clone());
                 }
@@ -464,20 +477,27 @@ impl FanScheduler {
                     // Publish the pending release before the I/O so a concurrent status
                     // or stop cannot observe an idle schedule while C1 is still owned.
                     inner.pending_mask = session.config.manual_mask;
+                    inner.pending_integer_fan = session.config.is_integer_fan;
                 }
             }
             (session, inner.error.clone())
         };
         if let Some(session) = session {
             if session.release_needed {
-                let released = release_owned_fan_auto(state, session.config.manual_mask);
+                let released = release_owned_fan_auto(
+                    state,
+                    session.config.manual_mask,
+                    session.config.is_integer_fan,
+                );
                 let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 if released {
                     if inner.pending_mask == session.config.manual_mask {
                         inner.pending_mask = 0;
+                        inner.pending_integer_fan = false;
                     }
                 } else {
                     inner.pending_mask = session.config.manual_mask;
+                    inner.pending_integer_fan = session.config.is_integer_fan;
                     inner.error.push_str("; firmware auto restore pending");
                 }
                 error = inner.error.clone();
@@ -499,13 +519,18 @@ impl FanScheduler {
             }
         }
         let mut inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if release && inner.pending_mask != 0 && release_owned_fan_auto(state, inner.pending_mask) {
+        let pending_integer = inner.pending_integer_fan;
+        if release && inner.pending_mask != 0 &&
+            release_owned_fan_auto(state, inner.pending_mask, pending_integer)
+        {
             inner.pending_mask = 0;
+            inner.pending_integer_fan = false;
         }
         let Some(session) = inner.session.take() else {
             inner.current_duty = -1.0;
             if !release {
                 inner.pending_mask = 0;
+                inner.pending_integer_fan = false;
             }
             let released = inner.pending_mask == 0;
             if released {
@@ -515,15 +540,18 @@ impl FanScheduler {
         };
         let mut released = true;
         if release && session.release_needed {
-            if release_owned_fan_auto(state, session.config.manual_mask) {
+            if release_owned_fan_auto(state, session.config.manual_mask, session.config.is_integer_fan) {
                 inner.pending_mask = 0;
+                inner.pending_integer_fan = false;
             } else {
                 inner.pending_mask = session.config.manual_mask;
+                inner.pending_integer_fan = session.config.is_integer_fan;
                 released = false;
             }
         } else if !release {
             // Installer handoff keeps the active C1 duties for the next instance.
             inner.pending_mask = 0;
+            inner.pending_integer_fan = false;
         }
         inner.current_duty = -1.0;
         inner.last_cpu = session.last_cpu;
@@ -747,7 +775,7 @@ fn apply_scheduled_duties(state: &State, session: &mut Session, duties: &[i32], 
     if !schedule_still_selected(state, &session.config) {
         return false;
     }
-    if !apply_manual_duties(state, session.config.manual_mask, duties) {
+    if !apply_manual_duties(state, &session.config, duties) {
         // evaluate_and_apply set release_needed; its caller performs the single release.
         return false;
     }
@@ -758,9 +786,28 @@ fn apply_scheduled_duties(state: &State, session: &mut Session, duties: &[i32], 
         schedule_still_selected(state, &session.config)
 }
 
-fn apply_manual_duties(state: &State, mask: u32, duties: &[i32]) -> bool {
+fn apply_manual_duties(state: &State, config: &ScheduleConfig, duties: &[i32]) -> bool {
+    let mask = config.manual_mask;
     if mask == 0 || mask > 0x0F || duties.is_empty() {
         return false;
+    }
+    if config.is_integer_fan {
+        if mask != 3 || duties.len() != 2 {
+            return false;
+        }
+        let to_raw = |percent: i32| -> u8 {
+            ((percent.clamp(20, 100) * 255 + 50) / 100) as u8
+        };
+        let first = to_raw(duties[0]);
+        let second = to_raw(duties[1]);
+        // One whole-group write: both fans plus the mirrored third channel.
+        let payload = [first, second, first.max(second), 0];
+        let status = match state.dchu.set_data(0x68, &payload, 4) {
+            Ok(status) => status,
+            Err(_) => 0,
+        };
+        state.fan.clear();
+        return status > 0;
     }
     let mut index = 0usize;
     for slot in 0..4usize {
@@ -796,14 +843,38 @@ fn should_release_for_mode(live_mode: Option<i32>) -> bool {
     }
 }
 
-fn release_owned_fan_auto(state: &State, mask: u32) -> bool {
+fn release_owned_fan_auto(state: &State, mask: u32, is_integer_fan: bool) -> bool {
     if mask == 0 || mask > 0x0F {
         return false;
+    }
+    if is_integer_fan {
+        return restore_fan_auto_integer(state);
     }
     if !should_release_for_mode(read_live_fan_mode(state)) {
         return true;
     }
     restore_fan_auto(state, mask)
+}
+
+/// Legacy DCHU integer fans return to firmware control with 0x69 / 0x0F. The write
+/// reply only echoes the method ID, so require a fresh 0x63/0x64 readback as well.
+fn restore_fan_auto_integer(state: &State) -> bool {
+    let payload = [0x0F, 0, 0, 0];
+    state.log.write("fan release command integer mask=0xF");
+    for attempt in 0..MAX_RELEASE_CALLS {
+        if attempt != 0 {
+            thread::sleep(Duration::from_millis(25 * attempt as u64));
+        }
+        let status = match state.dchu.set_data(0x69, &payload, 4) {
+            Ok(status) => status,
+            Err(_) => 0,
+        };
+        state.fan.clear();
+        if status > 0 && state.fan.sample(&state.dchu, true).is_some() {
+            return true;
+        }
+    }
+    false
 }
 
 fn restore_fan_auto(state: &State, mask: u32) -> bool {
@@ -959,6 +1030,11 @@ fn software_session_matches(state: &State, config: &ScheduleConfig) -> bool {
 }
 
 fn schedule_still_selected(state: &State, config: &ScheduleConfig) -> bool {
+    if config.is_integer_fan {
+        // The firmware exposes no persistent mode byte for the integer fan channel;
+        // ownership lives in this session and telemetry confirms the EC is responsive.
+        return true;
+    }
     if read_power_mode(state) != Some(config.power_mode) {
         return false;
     }
@@ -1099,6 +1175,11 @@ mod tests {
             .unwrap()
             .cpu_direct_supported);
         assert!(FanScheduler::parse_config(64, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
+        let both = format!("0:{0};1:{0}", encoded);
+        assert!(FanScheduler::parse_config(66, 3, 1, true, 0, 1, "CPU", &both).is_ok());
+        assert!(FanScheduler::parse_config(66, 3, 1, false, 0, 1, "CPU", &both).is_err());
+        assert!(FanScheduler::parse_config(66, 1, 1, true, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
+        assert!(FanScheduler::parse_config(128, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
         let legacy = "0/30,50/40,70/70,90/100";
         assert!(FanScheduler::parse_config(1, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_ok());
         assert!(FanScheduler::parse_config(0, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_err());
@@ -1136,6 +1217,7 @@ mod tests {
         let config = ScheduleConfig {
             is_legacy: false,
             is_software_only: false,
+            is_integer_fan: false,
             has_discrete_gpu: true,
             has_nvidia_gpu: true,
             has_pawnio: true,
