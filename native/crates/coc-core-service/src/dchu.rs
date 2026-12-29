@@ -157,7 +157,7 @@ impl Dchu {
     }
 
     pub fn get_integer(&self, cmd: i32, initial: i32) -> Result<(i32, i32), &'static str> {
-        if !matches!(cmd, 16 | 61 | 70 | 82 | 96 | 119 | 122) {
+        if !coc_protocol::is_allowed_get_integer(cmd) {
             return Err("denied");
         }
         self.allow_read()?;
@@ -169,7 +169,7 @@ impl Dchu {
     }
 
     pub fn get_buffer(&self, cmd: i32) -> Result<(i32, Vec<u8>), &'static str> {
-        if !matches!(cmd, 12 | 13 | 17 | 18) {
+        if !coc_protocol::is_allowed_get_buffer(cmd) {
             return Err("denied");
         }
         self.allow_read()?;

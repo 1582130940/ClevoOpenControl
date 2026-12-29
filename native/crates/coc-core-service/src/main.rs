@@ -67,7 +67,7 @@ use nvml::NvmlClient;
 use pawnio::PawnIo;
 use protocol::{
     b64_decode, b64_encode, b64_text, bool_field, err, format_response, ok, parse_b64_text, parse_bool,
-    parse_i32, parse_u64, Response, MAX_LINE_BYTES, PROTOCOL_VERSION,
+    parse_i32, parse_u64, sanitize, Response, MAX_LINE_BYTES, PROTOCOL_VERSION,
 };
 use settings::{wide, ReadResult, SettingsStore, MAX_SETTINGS_BYTES};
 
@@ -78,6 +78,7 @@ const MAX_HANDSHAKE_BYTES: usize = 1024;
 const MAX_ENCODED_DCHU_BYTES: usize = 512;
 const MAX_ENCODED_SETTINGS_BYTES: usize = 6_000_000;
 const HANDSHAKE_TIMEOUT_MS: u64 = 5000;
+const SLOW_REQUEST_LOG_MS: u128 = 5_000;
 const PIPE_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)";
 
 enum Action {
@@ -512,7 +513,13 @@ fn serve_client(handle: HANDLE, state: Arc<State>) {
             }
             let line = String::from_utf8_lossy(&line_bytes[..line_length]);
             let line = line.trim_end_matches('\r');
+            let op = line.split('\t').next().unwrap_or("?");
+            let started = Instant::now();
             let (response, next) = dispatch(line, &state, &mut authenticated);
+            let elapsed_ms = started.elapsed().as_millis();
+            if elapsed_ms >= SLOW_REQUEST_LOG_MS {
+                state.log.write(&format!("slow request op={} elapsed_ms={}", sanitize(op), elapsed_ms));
+            }
             let output = format!("{}\n", format_response(response));
             action = next;
             if !write_all(handle, output.as_bytes()) {

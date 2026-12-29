@@ -292,6 +292,16 @@ pub unsafe extern "C" fn coc_dchu_validate_set_data(cmd: i32, payload: *const u8
 }
 
 #[no_mangle]
+pub extern "C" fn coc_dchu_is_allowed_get_integer(cmd: i32) -> i32 {
+    if protocol::is_allowed_get_integer(cmd) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "C" fn coc_dchu_is_allowed_get_buffer(cmd: i32) -> i32 {
+    if protocol::is_allowed_get_buffer(cmd) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub extern "C" fn coc_dchu_is_allowed_package(sub_command: i32) -> i32 {
     if protocol::is_allowed_package(sub_command) { 1 } else { 0 }
 }
@@ -2285,6 +2295,10 @@ mod tests {
         assert_eq!(coc_dchu_validate_linear_range(4096, 1), 0);
         assert_eq!(coc_dchu_package_duplicate_window(41), 300);
         assert_eq!(coc_dchu_is_allowed_package(41), 1);
+        assert_eq!(coc_dchu_is_allowed_get_integer(70), 1);
+        assert_eq!(coc_dchu_is_allowed_get_integer(99), 0);
+        assert_eq!(coc_dchu_is_allowed_get_buffer(12), 1);
+        assert_eq!(coc_dchu_is_allowed_get_buffer(19), 0);
         let mut req = [0u8; 256];
         req[0] = 1;
         req[1] = 1;

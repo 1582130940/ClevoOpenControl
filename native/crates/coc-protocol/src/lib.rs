@@ -9,6 +9,19 @@
 pub const APP_SETTINGS_CAPACITY: i32 = 4096;
 pub const PACKET_SIZE: i32 = 256;
 
+/// Integer-read allow-list shared by the managed DCHU wrapper and the core service.
+/// 61 = white keyboard brightness, 70 = GetAP/capability warm-up, 82 = legacy white
+/// brightness, 119 = legacy packed charge policy; other command IDs are hardware probes.
+pub fn is_allowed_get_integer(cmd: i32) -> bool {
+    matches!(cmd, 16 | 61 | 70 | 82 | 96 | 119 | 122)
+}
+
+/// Buffer-read allow-list: 12 fan telemetry, 13 fan info/keyboard type, 17 charge
+/// thresholds, 18 reported power.
+pub fn is_allowed_get_buffer(cmd: i32) -> bool {
+    matches!(cmd, 12 | 13 | 17 | 18)
+}
+
 pub fn validate_app_range(page: i32, offset: i32, length: i32) -> bool {
     let page_count = APP_SETTINGS_CAPACITY / PACKET_SIZE;
     if !(0..page_count).contains(&page) {
@@ -317,6 +330,19 @@ mod tests {
         assert!(validate_linear_range(4095, 1));
         assert!(!validate_linear_range(4095, 2));
         assert!(!validate_linear_range(4096, 1));
+    }
+
+    #[test]
+    fn read_allow_lists_are_exact() {
+        assert!(is_allowed_get_integer(16));
+        assert!(is_allowed_get_integer(70));
+        assert!(is_allowed_get_integer(119));
+        assert!(!is_allowed_get_integer(0));
+        assert!(!is_allowed_get_integer(99));
+        assert!(is_allowed_get_buffer(12));
+        assert!(is_allowed_get_buffer(17));
+        assert!(!is_allowed_get_buffer(11));
+        assert!(!is_allowed_get_buffer(19));
     }
 
     #[test]
