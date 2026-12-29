@@ -239,7 +239,7 @@ internal static class WinUiRegressionTests
         string app = Read("ClevoOpenControl", "App.xaml.cs");
         string settings = Read("ClevoOpenControl.Core", "Services", "SettingsService.cs");
         string runtime = Read("ClevoOpenControl.UI", "Services", "AppRuntimeController.cs");
-        string dchu = Read("ClevoOpenControl.Core", "Services", "Hardware", "DchuProtocol.Native.cs");
+        string dchu = Read("ClevoOpenControl.Core", "Services", "Hardware", "Platforms", "Dchu", "Transport", "DchuProtocol.Native.cs");
         string pawn = Read("ClevoOpenControl.Core", "Services", "Hardware", "PawnIoDevice.cs");
         string coreProject = Read("ClevoOpenControl.Core", "ClevoOpenControl.Core.csproj");
         string installer = Read("installer", "fluentsetup.json");

@@ -89,5 +89,67 @@ internal static class CapabilityTests
             CapabilityRules.BrightnessSteps(KeyboardBackend.WhiteOnly, 0) != 2 ||
             CapabilityRules.BrightnessSteps(KeyboardBackend.WhiteOnly, 0x4000) != 5)
             throw new Exception("Keyboard backend or brightness does not match its transport");
+
+        if (PlatformDetector.SelectTransport(false, true, true, false, 0) != PlatformTransport.None ||
+            PlatformDetector.SelectTransport(true, true, true, false, 0) != PlatformTransport.Dchu ||
+            PlatformDetector.SelectTransport(true, true, false, false, 0) != PlatformTransport.LegacyWmi ||
+            PlatformDetector.SelectTransport(true, false, false, false, 0) != PlatformTransport.LegacyEc ||
+            PlatformDetector.SelectTransport(true, false, false, true, 0) != PlatformTransport.None ||
+            PlatformDetector.SelectTransport(true, false, false, false, 1) != PlatformTransport.None)
+            throw new Exception("Transport selection must require the Clevo gate and follow DCHU, WMI, legacy EC order");
+
+        var capabilityPacket = new byte[DchuConstants.PacketSize];
+        capabilityPacket[0] = 1;
+        capabilityPacket[2] = 1; // non-zero flag block
+        capabilityPacket[6] = 0x00;
+        capabilityPacket[7] = 0x40; // keyboard flags 0x4000
+        capabilityPacket[10] = 0x00;
+        capabilityPacket[11] = 0x80; // platform flags 0x8000
+        capabilityPacket[13] = 0x34;
+        capabilityPacket[14] = 0x12; // CPU flags 0x1234
+        capabilityPacket[16] = (byte)(CapabilityMasks.Cap16PcieAspm | CapabilityMasks.Cap16TurboFan);
+        capabilityPacket[17] = 0x0A;
+        capabilityPacket[18] = CapabilityMasks.Cap18GpuSwitch;
+        capabilityPacket[20] = CapabilityMasks.Cap20Noiseless;
+        capabilityPacket[21] = CapabilityMasks.Cap21Touchpad;
+        capabilityPacket[23] = (byte)(CapabilityMasks.Cap23LightBar | CapabilityMasks.Cap23MultiZoneSix | CapabilityMasks.Cap23MultiZoneFive);
+        var liveCap = new DchuCapabilitySnapshot(capabilityPacket, fromCache: false);
+        var liveFlags = DchuCapabilities.ResolveFlags(liveCap);
+        if (!liveCap.IsExtended || !liveCap.HasFlagBlock || liveCap.FromCache ||
+            liveCap.PowerModeBits != 0x0A || !liveCap.PcieAspmPageFlag || !liveCap.TurboFanPageFlag ||
+            !liveCap.GpuSwitchPageFlag || !liveCap.NoiselessPageFlag || !liveCap.TouchpadPageFlag ||
+            !liveCap.LightBarPageFlag || liveCap.MultiZoneBits != capabilityPacket[23] ||
+            liveFlags.Wmi16 != 0x1234 || liveFlags.Wmi96 != 0x8000 || liveFlags.Wmi122 != 0x4000 ||
+            !liveFlags.CpuKnown || !liveFlags.PlatformKnown || !liveFlags.KeyboardKnown)
+            throw new Exception("DCHU capability packet decoding changed");
+        var cachedCap = new DchuCapabilitySnapshot(capabilityPacket, fromCache: true);
+        var cachedFlags = DchuCapabilities.ResolveFlags(cachedCap);
+        if (!cachedCap.FromCache || cachedFlags.Wmi16 != 0x1234 || cachedFlags.Wmi96 != 0x8000 ||
+            cachedFlags.Wmi122 != 0x4000 || cachedFlags.CpuKnown || cachedFlags.PlatformKnown || cachedFlags.KeyboardKnown)
+            throw new Exception("Cached capability values must remain compatibility hints, not live declarations");
+        var legacyPacket = new byte[DchuConstants.PacketSize];
+        legacyPacket[17] = 3;
+        var legacyCap = new DchuCapabilitySnapshot(legacyPacket, fromCache: false);
+        if (legacyCap.IsExtended || legacyCap.HasFlagBlock || legacyCap.PowerModeBits != 3 ||
+            legacyCap.MultiZoneBits != 0 || legacyCap.LightBarPageFlag)
+            throw new Exception("Legacy v0 capability packet must not gain v1 feature flags");
+
+        var emptyCap = new DchuCapabilitySnapshot(null, fromCache: false);
+        int hidQueries = 0;
+        var whiteProfile = KeyboardProfile.Resolve(1, true, true, () => { hidQueries++; return true; },
+            false, false, 0, emptyCap, 0);
+        if (whiteProfile.Backend != KeyboardBackend.WhiteOnly || whiteProfile.BrightnessMax != 2 ||
+            whiteProfile.PerKeyCustomColors || hidQueries != 0)
+            throw new Exception("White keyboard profile must not query the per-key HID");
+        var perKeyProfile = KeyboardProfile.Resolve(3, true, true, () => { hidQueries++; return true; },
+            false, false, 0, emptyCap, 0);
+        if (perKeyProfile.Backend != KeyboardBackend.PerKey || !perKeyProfile.PerKeyCustomColors || hidQueries != 1)
+            throw new Exception("Per-key keyboard profile must require the HID collection");
+        var legacyWhite = KeyboardProfile.Resolve(1, false, false, () => true, true, true, 0x4000, emptyCap, 0);
+        var legacyMulti = KeyboardProfile.Resolve(2, false, false, () => true, true, true, 0x4000, emptyCap, 0);
+        var modernMulti = KeyboardProfile.Resolve(23, true, true, () => true, false, false, 0, liveCap, 0);
+        if (legacyWhite.BrightnessMax != 5 || legacyMulti.Backend != KeyboardBackend.LegacyMultiZone ||
+            legacyMulti.LegacyZoneCount != 3 || modernMulti.MultiZoneCount != 6)
+            throw new Exception("Keyboard profile must follow the selected transport and capability bits");
     }
 }

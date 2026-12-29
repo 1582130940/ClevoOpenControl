@@ -208,19 +208,48 @@ internal static class NormalizationTests
     {
         string root = FindRoot();
         string Read(params string[] parts) => File.ReadAllText(Path.Combine(new[] { root }.Concat(parts).ToArray()));
-        string dchu = Read("ClevoOpenControl.Core", "Services", "Hardware", "DchuConstants.cs");
+        string dchu = Read("ClevoOpenControl.Core", "Services", "Hardware", "Platforms", "Dchu", "DchuConstants.cs");
         string cooling = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs");
         string lighting = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Lighting.cs");
         string system = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.System.cs");
         string power = Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Power.cs");
+        string Platform(params string[] parts) => Read(
+            new[] { "ClevoOpenControl.Core", "Services", "Hardware", "Platforms" }.Concat(parts).ToArray());
+        string dchuCapabilities = Platform("Dchu", "DchuCapabilities.cs");
+        string dchuSystem = Platform("Dchu", "System", "DchuSystemBackend.cs");
+        string[] platformSources =
+        [
+            Platform("PlatformProfile.cs"),
+            dchuCapabilities,
+            dchuSystem,
+            Platform("Dchu", "Fan", "DchuClassicFanCodec.cs"),
+            Platform("Dchu", "Fan", "DchuPackageFanCodec.cs"),
+            Platform("Dchu", "Charge", "DchuChargeBackend.cs"),
+            Platform("Dchu", "Lighting", "KeyboardProfile.cs"),
+            Platform("Dchu", "Lighting", "WhiteKeyboardBackend.cs"),
+            Platform("Dchu", "Lighting", "Legacy103KeyboardBackend.cs"),
+            Platform("Dchu", "Lighting", "MultiZone44KeyboardBackend.cs"),
+            Platform("Dchu", "Lighting", "PerKeyHidBackend.cs"),
+            Platform("Dchu", "Lighting", "LightBarBackend.cs"),
+            Platform("Dchu", "Lighting", "LightBarService.cs"),
+            Platform("Dchu", "Transport", "DchuProtocol.cs"),
+            Platform("LegacyEc", "LegacyEcRules.cs"),
+            Platform("LegacyEc", "ClevoEcService.cs"),
+            Platform("LegacyWmi", "LegacyWmiRules.cs"),
+            Platform("LegacyWmi", "ClevoWmiService.cs"),
+            Platform("LegacyWmi", "LegacyWmiFanCodec.cs"),
+            Platform("Quirks", "X58xWNx", "X58xWNxLightBarProfile.cs"),
+            Platform("Quirks", "X58xWNx", "X58xWNxKeyboardWakeQuirk.cs"),
+        ];
         if (!dchu.Contains("PageOffset", StringComparison.Ordinal) ||
             !cooling.Contains("DchuConstants.Pages.Fan", StringComparison.Ordinal) ||
             !cooling.Contains("DchuConstants.SubCommands.AntiDust", StringComparison.Ordinal) ||
             !lighting.Contains("DchuConstants.Packages.RgbZones", StringComparison.Ordinal) ||
-            !system.Contains("DchuConstants.Addresses.CameraLinear", StringComparison.Ordinal) ||
+            !dchuSystem.Contains("DchuConstants.Addresses.CameraLinear", StringComparison.Ordinal) ||
             !power.Contains("DchuConstants.Pages.Power", StringComparison.Ordinal) ||
-            Regex.IsMatch(cooling + lighting + system + power, @"TryReadApp\(\s*[46]\s*,|SetSubCommand\(\s*121\s*,|TryPackage\(\s*(24|25)\s*,"))
-            throw new Exception("Hardware partials must use named DCHU page/address/command/package constants");
+            Regex.IsMatch(string.Join("\n", platformSources.Concat([cooling, lighting, system, power])),
+                @"TryReadApp\(\s*[46]\s*,|SetSubCommand\(\s*121\s*,|TryPackage\(\s*(24|25)\s*,"))
+            throw new Exception("Hardware platform backends must use named DCHU page/address/command/package constants");
         string process = Read("ClevoOpenControl.Core", "Services", "ProcessOutput.cs");
         string discrete = Read("ClevoOpenControl.Core", "Services", "Hardware", "DiscreteGpuService.cs");
         string gpu = Read("ClevoOpenControl.Core", "Services", "Hardware", "OsHardwareProvider.Gpu.cs");
