@@ -1448,24 +1448,9 @@ public sealed partial class HardwareService
                 foreach (int slot in FanLayout.Slots(layout.FirmwareMask))
                     if (table.Present[slot] && table.Curve(slot).NormalizeLegacy() is { } curve) curves[slot] = curve;
             }
-            else
+            else if (DchuPackageFanCodec.TryReadCurves(layout.FirmwareMask, out var modern))
             {
-                for (int first = 0; first < 4; first += 2)
-                {
-                    int mask = layout.FirmwareMask & (3 << first);
-                    if (mask == 0 || !DchuProtocol.TryPackage(DchuConstants.Packages.FanTableReadBase + first, null, out var pair)) continue;
-                    foreach (int slot in FanLayout.Slots(mask))
-                    {
-                        int offset = (slot - first) * 128;
-                        if (!FanTableNative.IsValidTable(pair, offset) ||
-                            !FanTableNative.TryDecodeCurve(pair[offset..(offset + FanTableNative.TableSize)],
-                                out var temps, out var duties)) continue;
-                        var points = new List<FanCurvePoint>(FanCurve.PointCount);
-                        for (int i = 0; i < FanCurve.PointCount; i++)
-                            points.Add(new FanCurvePoint { Temperature = temps[i], Duty = duties[i] });
-                        curves[slot] = new FanCurve(points);
-                    }
-                }
+                foreach (var pair in modern) curves[pair.Key] = pair.Value;
             }
             return curves.Count == 0 ? null : curves;
         }
@@ -1500,75 +1485,17 @@ public sealed partial class HardwareService
                     if (selected[slot].Points is not { Count: FanCurve.PointCount }) return false;
                     selected[slot] = selected[slot].Normalized();
                 }
-                if (!AppEnvironment.IsSafeMode && !WriteModernFanCurvesCore(selected, power.ToHardware())) return false;
+                if (!AppEnvironment.IsSafeMode && !DchuPackageFanCodec.WriteCurves(selected, power.ToHardware())) return false;
             }
             applied = selected;
             return true;
         }
     }
 
-    // Packages 40/42 return two blocks at 0 and 128. Packages 41/43 expect them at 16 and
-    // 128. Preserve the entire sibling block, including a confirmed all-zero absent channel.
-    private static bool TryReadFanPair(int first, out byte[] payload)
-    {
-        if (!DchuProtocol.TryPackage(DchuConstants.Packages.FanTableReadBase + first, null, out payload)) return false;
-        Array.Copy(payload, 0, payload, 16, FanTableNative.TableSize);
-        Array.Clear(payload, 0, 16);
-        Array.Clear(payload, 240, 16);
-        return DchuProtocolRulesNative.ValidateFanTablePair(payload);
-    }
-
-    private static bool WriteModernFanCurvesCore(Dictionary<int, FanCurve> curves, byte power)
-    {
-        var pairs = new List<(int First, byte[] Before, byte[] After)>(2);
-        for (int first = 0; first < 4; first += 2)
-        {
-            if (!curves.ContainsKey(first) && !curves.ContainsKey(first + 1)) continue;
-            if (!TryReadFanPair(first, out var before)) return false;
-            var after = (byte[])before.Clone();
-            for (int slot = first; slot < first + 2; slot++)
-            {
-                if (!curves.TryGetValue(slot, out var curve)) continue;
-                int offset = slot == first ? 16 : 128;
-                if (!FanTableNative.IsValidTable(before, offset)) return false;
-                var table = before[offset..(offset + FanTableNative.TableSize)];
-                if (FanTableNative.ApplyCurve(table, slot, power,
-                        curve.Points.Select(p => p.Temperature).ToArray(),
-                        curve.Points.Select(p => p.Duty).ToArray()) != 0) return false;
-                table.CopyTo(after, offset);
-            }
-            if (!DchuProtocolRulesNative.ValidateFanTablePair(after)) return false;
-            if (!after.AsSpan().SequenceEqual(before)) pairs.Add((first, before, after));
-        }
-
-        static bool Matches(int first, byte[] expected) =>
-            TryReadFanPair(first, out var actual) && actual.AsSpan().SequenceEqual(expected);
-
-        int attempted = 0;
-        foreach (var pair in pairs)
-        {
-            attempted++;
-            if (DchuProtocol.TryPackage(DchuConstants.Packages.FanTableWriteBase + pair.First, pair.After, out _) && Matches(pair.First, pair.After)) continue;
-            // A failure can happen after transmission. Verify the failed pair too.
-            bool restored = true;
-            for (int i = attempted - 1; i >= 0; i--)
-            {
-                var original = pairs[i];
-                DchuProtocol.TryPackage(DchuConstants.Packages.FanTableWriteBase + original.First, original.Before, out _);
-                restored &= Matches(original.First, original.Before);
-            }
-            AppEnvironment.Log($"Fan curve package {41 + pair.First} failed; rollback verified={restored}");
-            return false;
-        }
-        return true;
-    }
-
     private bool TryReadLegacyTable(out LegacyFanNative.DecodedCurves table)
     {
-        byte[]? payload = null;
-        if (Capabilities.HasDchu && DchuProtocol.TryGetBuffer(13, out var dchuBytes)) payload = dchuBytes;
-        else if (Capabilities.HasLegacyClevoWmi && ClevoWmiService.TryReadLegacyBuffer(13, out var wmiBytes)) payload = wmiBytes;
-        if (payload is not null) return LegacyFanNative.TryDecode(payload, out table);
+        if (Capabilities.HasDchu) return DchuClassicFanCodec.TryReadTable(out table);
+        if (Capabilities.HasLegacyClevoWmi) return LegacyWmiFanCodec.TryReadTable(out table);
         table = null!;
         return false;
     }
@@ -1576,58 +1503,8 @@ public sealed partial class HardwareService
     /// <summary>Command 14 replaces the whole set. Edit T2/D2/T3/D3 only, using live command 13 endpoints.</summary>
     private bool WriteLegacyFanCurvesCore(Dictionary<int, FanCurve> curves)
     {
-        bool legacyWmi = Capabilities.HasLegacyClevoWmi && !Capabilities.HasDchu;
-        if (!TryReadLegacyTable(out var current)) return false;
-        byte[] restore;
-        if (legacyWmi)
-        {
-            if (!current.TryBuildWmiPayload(out restore)) return false;
-        }
-        else if (!current.TryBuildRestorePayload(out restore) ||
-                 !DchuProtocolRulesNative.ValidateSetData(14, restore, restore.Length))
-            return false;
-
-        var temperatures = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
-        var duties = new int[LegacyFanNative.ChannelCount, FanCurve.LegacyPointCount];
-        var edited = new bool[LegacyFanNative.ChannelCount];
-        foreach (int slot in curves.Keys)
-        {
-            if (!current.Present[slot] || curves[slot].WithLegacyEndpoints(current.Curve(slot)) is not { } merged)
-                return false;
-            curves[slot] = merged;
-            edited[slot] = true;
-            for (int i = 1; i <= 2; i++)
-            {
-                temperatures[slot, i] = merged.Points[i].Temperature;
-                duties[slot, i] = merged.Points[i].Duty;
-            }
-        }
-        if (!LegacyFanNative.TryEncode(temperatures, duties, edited, out var changes, out _)) return false;
-        var payload = (byte[])restore.Clone();
-        foreach (int slot in curves.Keys)
-        {
-            current.PreserveRawDuties(changes, slot, duties[slot, 1], duties[slot, 2]);
-            int pos = 2 + slot * 4, slope = 16 + slot * 6;
-            Array.Copy(changes, pos, payload, pos, 4);
-            if (legacyWmi) current.WriteWmiSlopes(payload, slot);
-            else Array.Copy(changes, slope, payload, slope, 2);
-        }
-        if (payload.AsSpan().SequenceEqual(restore)) return true;
-        if (legacyWmi)
-        {
-            if (ClevoWmiService.TryWriteLegacyFanTable(payload) && TryReadLegacyTable(out var wmiResult) &&
-                wmiResult.Matches(payload, current)) return true;
-            ClevoWmiService.TryWriteLegacyFanTable(restore);
-            bool rollback = TryReadLegacyTable(out var wmiReadBack) && wmiReadBack.Matches(restore, current);
-            AppEnvironment.Log($"Legacy CLEVO_GET fan curve write failed; rollback verified={rollback}");
-            return false;
-        }
-        if (DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanTable, payload, payload.Length) && TryReadLegacyTable(out var dchuResult) &&
-            dchuResult.Matches(payload, current)) return true;
-
-        DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanTable, restore, restore.Length);
-        bool dchuRestored = TryReadLegacyTable(out var dchuReadBack) && dchuReadBack.Matches(restore, current);
-        AppEnvironment.Log($"Legacy fan curve command 14 failed; rollback verified={dchuRestored}");
+        if (Capabilities.HasDchu) return DchuClassicFanCodec.WriteCurves(curves);
+        if (Capabilities.HasLegacyClevoWmi) return LegacyWmiFanCodec.WriteCurves(curves);
         return false;
     }
 }

@@ -53,7 +53,6 @@ public static class DchuConstants
         public const int ChargeLegacy = 119;
         public const int ChargeLegacyWrite = 118;
         public const int WhiteKeyboardBrightness = 61;
-        public const int WhiteBrightnessLegacy = 82;
         public const int PrimeRead = 70;
         public const int Camera = 34;
         public const int LegacyLighting = 103;

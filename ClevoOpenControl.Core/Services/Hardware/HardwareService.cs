@@ -17,21 +17,21 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 public sealed partial class HardwareService : IDisposable
 {
-    private const int AppKeyMode = 544;
-    private const int AppKeySpeed = 546;
-    private const int AppKeyBrightness = 547;
-    private const int AppKeyEnabled = 592;
-    private const int AppKeySleepEnabled = 548;
-    private const int AppKeySleepTime = 549;
-    private const int AppBreatheStatus = 564;
-    private const int AppBreatheColor = 565;
-    private const int AppBlinkStatus = 568;
-    private const int AppBlinkColor = 569;
-    private const int AppRippleStatus = 560;
-    private const int AppRippleColor = 561;
-    private const int AppFnColor = 557;
-    private const int AppFadeStatus = 553;
-    private const int AppFadeColor = 554;
+    private const int AppKeyMode = LightingAppSettings.Mode;
+    private const int AppKeySpeed = LightingAppSettings.Speed;
+    private const int AppKeyBrightness = LightingAppSettings.Brightness;
+    private const int AppKeyEnabled = LightingAppSettings.Enabled;
+    private const int AppKeySleepEnabled = LightingAppSettings.SleepEnabled;
+    private const int AppKeySleepTime = LightingAppSettings.SleepTime;
+    private const int AppBreatheStatus = LightingAppSettings.BreatheStatus;
+    private const int AppBreatheColor = LightingAppSettings.BreatheColor;
+    private const int AppBlinkStatus = LightingAppSettings.BlinkStatus;
+    private const int AppBlinkColor = LightingAppSettings.BlinkColor;
+    private const int AppRippleStatus = LightingAppSettings.RippleStatus;
+    private const int AppRippleColor = LightingAppSettings.RippleColor;
+    private const int AppFnColor = LightingAppSettings.FnColor;
+    private const int AppFadeStatus = LightingAppSettings.FadeStatus;
+    private const int AppFadeColor = LightingAppSettings.FadeColor;
 
     // Power-mode fan memory slots: AppSettings page 4 offsets 70..77 (linear 1094..1101).
     // Index 0 = quiet/quiet+, 1 = power-saving, 2 = performance, 3 = entertainment.
@@ -42,6 +42,7 @@ public sealed partial class HardwareService : IDisposable
     public HardwareService(SettingsService settings)
     {
         _settings = settings;
+        _perKeyBackend = new PerKeyHidBackend(() => IsLightingAsleep, EnsureKeyboardAwake);
         DiscreteGpu = new DiscreteGpuService(this);
     }
 
@@ -59,8 +60,6 @@ public sealed partial class HardwareService : IDisposable
     private readonly object _capabilityUpdateGate = new();
     private volatile bool _manualFanOverride;
     private volatile bool _manualFanOverrideFromCustom;
-    private readonly object _perKeyEngineGate = new();
-    private PerKeyEffectEngine? _perKeyEngine;
     private long _memoryTempCheckedMs;
     private double? _memoryTempCached;
     private List<MemoryTemperatureReading>? _memoryTempListCached;
@@ -74,7 +73,7 @@ public sealed partial class HardwareService : IDisposable
 
     /// <summary>
     /// True when the keyboard idle-off timer has elapsed. The light bar follows the same timer
-    /// (it has no independent sleep timer on X58), so UI previews pause for both together.
+    /// (it has no independent sleep timer on X58xWNx), so UI previews pause for both together.
     /// </summary>
     public bool IsLightingAsleep
     {
@@ -372,18 +371,8 @@ public sealed partial class HardwareService : IDisposable
             if (!fanInfo) fanInfo = DchuProtocol.TryGetBuffer(13, out b13);
             if (!dchu && fanInfo) dchu = true;
             if (!dchu && !fanInfo) b12 = new byte[256];
-            byte[]? capValue = null;
-            bool cachedCapability = false;
-            if (DchuProtocol.TryGetCapabilities(out var liveCap))
-            {
-                capValue = liveCap;
-            }
-            else if (DchuProtocol.TryGetCachedCapabilities(out var cachedCap))
-            {
-                capValue = cachedCap;
-                cachedCapability = true;
-            }
-            return (dchu, b12, b13, fanInfo, capValue, cachedCapability);
+            var capabilities = DchuCapabilities.Read();
+            return (dchu, b12, b13, fanInfo, capabilities);
         });
         var pawnIoTask = Task.Run(() =>
         {
@@ -480,8 +469,8 @@ public sealed partial class HardwareService : IDisposable
         byte[] buf12 = dchuRaw.Item2;
         byte[] buf13 = dchuRaw.Item3;
         bool hasFanInfo = dchuRaw.Item4;
-        byte[]? cap = dchuRaw.Item5;
-        bool usesCachedCapabilityPage = dchuRaw.Item6;
+        var dchuCap = dchuRaw.Item5;
+        bool usesCachedCapabilityPage = dchuCap.FromCache;
         bool legacyWmi = hasClevoWmi && !hasDchu;
         uint legacyFlags82 = 0;
         bool legacyHas82 = false;
@@ -506,8 +495,8 @@ public sealed partial class HardwareService : IDisposable
         }
         // Oldest Clevo platforms have no CLV0001/CLV0002 ACPI devices, no DCHU and no CLEVO_GET.
         // Keep the platform gated on the PCI subsystem signature so other OEMs never touch the EC.
-        bool legacyEc = isClevoPlatform && !hasDchu && !legacyWmi && !identity.acpiQueryFailed &&
-            acpiDevices.Count == 0;
+        bool legacyEc = PlatformDetector.SelectTransport(isClevoPlatform, hasClevoWmi, hasDchu,
+            identity.acpiQueryFailed, acpiDevices.Count) == PlatformTransport.LegacyEc;
         bool legacyEcAccess = false;
         ClevoEcStatus legacyEcStatus = default;
         if (legacyEc)
@@ -519,24 +508,16 @@ public sealed partial class HardwareService : IDisposable
         }
         if (usesCachedCapabilityPage)
             AppEnvironment.Log("DCHU live capability packet unavailable; using cached AppSettings page 7");
-        bool extendedCap = cap is not null && cap[0] == 1;
         // Firmware feature flags (WMI 16/82/96/122). v1.0 capability packets carry live copies
         // at the same offsets as the cached page-7 layout; fall back to GetDCHU_Data_Integer.
         // A cached flag can select a compatible path, but cannot disprove a saved capability.
-        bool flagBlock = cap is { Length: >= 15 } && cap[0] == 1 && cap[1] == 0 &&
-            cap.AsSpan(2, 13).ContainsAnyExcept((byte)0);
-        uint? Flag(int command, int offset, bool wide = false)
-        {
-            if (flagBlock && !usesCachedCapabilityPage)
-                return wide ? BitConverter.ToUInt32(cap!, offset) : BitConverter.ToUInt16(cap!, offset);
-            return DchuProtocol.TryGetInteger(command, out int value) ? (uint)value : null;
-        }
-        uint? cpuFlags = Flag(DchuConstants.Commands.CapabilityCpuFlags, 13),
-            platformFlags = Flag(DchuConstants.Commands.CapabilityPlatformFlags, 10),
-            keyboardFlags = Flag(DchuConstants.Commands.CapabilityKeyboardFlags, 6, true);
-        uint wmi16 = cpuFlags ?? (flagBlock ? BitConverter.ToUInt16(cap!, 13) : 0u);
-        uint wmi96 = platformFlags ?? (flagBlock ? BitConverter.ToUInt16(cap!, 10) : 0u);
-        uint wmi122 = keyboardFlags ?? (flagBlock ? BitConverter.ToUInt32(cap!, 6) : 0u);
+        var dchuFlags = DchuCapabilities.ResolveFlags(dchuCap);
+        uint? cpuFlags = dchuFlags.CpuKnown ? dchuFlags.Wmi16 : null;
+        uint? platformFlags = dchuFlags.PlatformKnown ? dchuFlags.Wmi96 : null;
+        uint? keyboardFlags = dchuFlags.KeyboardKnown ? dchuFlags.Wmi122 : null;
+        uint wmi16 = dchuFlags.Wmi16;
+        uint wmi96 = dchuFlags.Wmi96;
+        uint wmi122 = dchuFlags.Wmi122;
         bool fanless = legacyWmi
             ? legacyHas122 && LegacyWmiRules.FanLess(legacyFlags122)
             : (wmi122 & CapabilityMasks.Wmi122FanLess) != 0;
@@ -574,23 +555,18 @@ public sealed partial class HardwareService : IDisposable
         if (legacyWmi && rawKbType == 0 && legacyHas82)
             rawKbType = LegacyWmiRules.KeyboardTypeFromBiosFeatures(legacyFlags82);
         _legacyKbType = rawKbType;
-        bool perKeyCustom = !legacyWmi && (rawKbType is 3 or 19 or 35 or 51 or 243) && PerKeyHidService.IsPresent();
-        var backend = CapabilityRules.Keyboard(rawKbType, hasDchu, packages, perKeyCustom, legacyWmi);
-        bool legacyRgb = backend is KeyboardBackend.LegacySingleZone or KeyboardBackend.LegacyMultiZone;
-        int legacyZones = legacyRgb ? (rawKbType == 2 ? 3 : 1) : 0;
-        int multiZoneCount = 0;
-        if (backend == KeyboardBackend.MultiZone)
-        {
-            int bits = extendedCap && cap is { Length: > 23 } ? cap[23] : 0;
-            multiZoneCount = (bits & CapabilityMasks.Cap23MultiZoneSix) != 0 ? 6 : (bits & CapabilityMasks.Cap23MultiZoneFive) != 0 ? 5 : 4;
-        }
-        int keyboardBrightnessMax = legacyWmi && backend == KeyboardBackend.WhiteOnly
-            ? (legacyHas122 ? LegacyWmiRules.WhiteBrightnessStepCount(legacyFlags122) : 5)
-            : CapabilityRules.BrightnessSteps(backend, wmi122);
+        var keyboard = KeyboardProfile.Resolve(rawKbType, hasDchu, packages, () => PerKeyHidService.IsPresent(),
+            legacyWmi, legacyHas122, legacyFlags122, dchuCap, wmi122);
+        var backend = keyboard.Backend;
+        bool perKeyCustom = keyboard.PerKeyCustomColors;
+        bool legacyRgb = keyboard.IsLegacyRgb;
+        int legacyZones = keyboard.LegacyZoneCount;
+        int multiZoneCount = keyboard.MultiZoneCount;
+        int keyboardBrightnessMax = keyboard.BrightnessMax;
         bool timerSupported = !legacyWmi && backend is not (KeyboardBackend.None or KeyboardBackend.WhiteOnly) &&
             DchuProtocol.TryReadAppLinear(AppKeySleepEnabled, 4, out var timer) && CapabilityRules.HasTimer(backend, timer);
         bool lightBar = hasDchu && LightBarService.IsHardwarePresent();
-        bool barDeclared = extendedCap && cap is { Length: > 23 } && (cap[23] & CapabilityMasks.Cap23LightBar) != 0;
+        bool barDeclared = dchuCap.LightBarPageFlag;
 
         // Command 12 is telemetry, not authority to address a fan. Validate each table
         // separately; a missing firmware table does not preclude manual cooling.
@@ -607,21 +583,11 @@ public sealed partial class HardwareService : IDisposable
             fanMask = CapabilityRules.PhysicalSlots(
                 legacyFanSpeedSupport && !fanless && !legacyFanAbsent && legacyCount > 0, legacyCount, 0);
             fanControl = fanMask != 0 && legacySystemControl;
-            if (fanControl && hasFanInfo && legacyCustomFanSupport &&
-                ClevoWmiService.HasMethod("PackageWriteEC") &&
-                LegacyFanNative.TryDecode(buf13, out var legacyTable))
+            if (fanControl && hasFanInfo &&
+                LegacyWmiFanCodec.TrySelectMask(buf13, fanMask, legacyCustomFanSupport, out var legacyCurveMask))
             {
-                int classicMask = 0;
-                for (int slot = 0; slot < LegacyFanNative.ChannelCount; slot++)
-                {
-                    if (!legacyTable.Present[slot] || (fanMask & (1 << slot)) == 0) continue;
-                    if (legacyTable.Curve(slot).NormalizeLegacy() is not null) classicMask |= 1 << slot;
-                }
-                if (classicMask != 0)
-                {
-                    curveMask = classicMask;
-                    hasLegacyFanTable = true;
-                }
+                curveMask = legacyCurveMask;
+                hasLegacyFanTable = true;
             }
         }
         else if (legacyEc)
@@ -637,25 +603,20 @@ public sealed partial class HardwareService : IDisposable
             fanControl = fanMask != 0;
             (curveMask, incomplete) = packages ? CapabilityRules.ReadTables(fanMask,
                 command => DchuProtocol.TryPackage(command, null, out var table) ? table : null) : (0, false);
-            if (fanControl && curveMask == 0 && LegacyFanNative.TryDecode(buf13, out var legacy))
+            if (fanControl && curveMask == 0)
             {
-                int classicMask = 0;
-                for (int slot = 0; slot < LegacyFanNative.ChannelCount; slot++)
-                {
-                    if (!legacy.Present[slot] || (fanMask & (1 << slot)) == 0) continue;
-                    if (legacy.Curve(slot).NormalizeLegacy() is not null) classicMask |= 1 << slot;
-                    else incomplete = true;
-                }
-                // CC3 may reject the package interface. Require a complete classic reply;
-                // never infer a protocol change solely from a failed package read.
-                if (classicMask != 0 && classicMask == (fanMask & 7) &&
-                    CapabilityRules.AcceptClassic(previous, incomplete, model, boardName))
+                bool hasClassic = DchuClassicFanCodec.TrySelectMask(buf13, fanMask, previous, model, boardName,
+                    out var classicMask, out bool classicIncomplete);
+                if (hasClassic)
                 {
                     curveMask = classicMask;
                     hasLegacyFanTable = true;
                     incomplete = false;
                 }
-                else if (classicMask != 0) incomplete = true;
+                else if (classicIncomplete)
+                {
+                    incomplete = true;
+                }
             }
             if (fanControl && curveMask == 0 && CapabilityRules.HadFirmwareTable(previous)) incomplete = true;
         }
@@ -679,9 +640,8 @@ public sealed partial class HardwareService : IDisposable
             fanTurbo = hasFanInfo && LegacyWmiRules.SupportsMaxQ(buf13);
 
         bool antiDustFan = CapabilityRules.AntiDustFan(hasDchu, fanMask, wmi96);
-        bool pcieAspm = CapabilityRules.PcieAspm(hasDchu, wmi96,
-            extendedCap && cap is { Length: > 16 } && (cap[16] & CapabilityMasks.Cap16PcieAspm) != 0);
-        bool noiselessMode = hasDchu && cap is not null && extendedCap && (cap[20] & CapabilityMasks.Cap20Noiseless) != 0;
+        bool pcieAspm = CapabilityRules.PcieAspm(hasDchu, wmi96, dchuCap.PcieAspmPageFlag);
+        bool noiselessMode = hasDchu && dchuCap.NoiselessPageFlag;
         bool pl1Pl2 = hasDchu && cpuOcSupported;
         bool hasPowerModes = hasDchu || (legacyWmi && legacySystemControl);
 
@@ -689,10 +649,10 @@ public sealed partial class HardwareService : IDisposable
         // The integrated adapter may be hidden from Windows while the MUX is in Discrete mode,
         // so the firmware package 21 mask remains the authority for the available modes.
         bool hasDiscreteGpu = discreteGpuName is not null;
-        bool gpuSwitchCap = isClevoPlatform && hasDchu && cap is not null && (cap[18] & CapabilityMasks.Cap18GpuSwitch) != 0 && hasDiscreteGpu;
-        bool touchpad = hasDchu && ((cap is not null && (cap[21] & CapabilityMasks.Cap21Touchpad) != 0) || Os.HasPrecisionTouchpad());
+        bool gpuSwitchCap = isClevoPlatform && hasDchu && dchuCap.GpuSwitchPageFlag && hasDiscreteGpu;
+        bool touchpad = hasDchu && (dchuCap.TouchpadPageFlag || Os.HasPrecisionTouchpad());
         bool camera = hasDchu && Os.HasCameraDevice();
-        bool winFn = hasDchu && TryReadLiveKeyboard(out _);
+        bool winFn = hasDchu && DchuSystemBackend.TryReadLiveKeyboard(out _);
         bool airplane = hasWireless && RadioManagementService.TryGetAirplaneMode(out _);
         bool airplaneHotkeyCheck = CapabilityRules.AirplaneHotkeyCheck(hasDchu, wmi122);
         bool microphone = Os.HasMicrophone();
@@ -711,11 +671,11 @@ public sealed partial class HardwareService : IDisposable
         bool hasFanOffset = hasDchu && fanOffsetAllowed && DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.OffsetOffset, 1, out _);
         // Turbo fan switch requires the v1.0 capability packet flag byte 16 bit 4 and a readable
         // AppSettings slot; a readable AppSettings byte alone does not prove firmware support.
-        bool turboSwitchCap = extendedCap && cap is not null && cap.Length > 16 && (cap[16] & CapabilityMasks.Cap16TurboFan) != 0;
+        bool turboSwitchCap = dchuCap.TurboFanPageFlag;
         bool hasTurboSwitch = hasDchu && turboSwitchCap && DchuProtocol.TryReadApp(DchuConstants.Pages.Fan, DchuConstants.Fan.TurboOffset, 1, out _);
-        int modeBits = hasDchu && cap is { Length: > 17 } ? cap[17] & 15 : 0;
+        int modeBits = dchuCap.PowerModeBits;
         var (powerModeMask, modesKnown) = CapabilityRules.PowerModes(hasDchu, modeBits, usesCachedCapabilityPage,
-            cpuFlags, flagBlock ? wmi16 : null);
+            cpuFlags, dchuCap.HasFlagBlock ? wmi16 : null);
         bool hasPowerSaving = (powerModeMask & (1 << PowerMode.PowerSaving.ToHardware())) != 0;
         // Only fall back to the slower ACPI thermal-zone WMI query when no EC/MSR reading exists.
         bool cpuTempAvailable = msrCpuTemp || amdCpuTemp || ecCpuTemp.HasValue;
@@ -770,7 +730,7 @@ public sealed partial class HardwareService : IDisposable
             KeyboardTimerSupportKnown = timerSupported || backend is KeyboardBackend.WhiteOnly or KeyboardBackend.None,
             CanMigrateKeyboardSettings = hasFanInfo && (backend != KeyboardBackend.None || rawKbType == 0) &&
                 (backend != KeyboardBackend.WhiteOnly || keyboardFlags.HasValue),
-            CanMigrateLightBarSettings = lightBar || (extendedCap && !barDeclared && !usesCachedCapabilityPage),
+            CanMigrateLightBarSettings = lightBar || (dchuCap.IsExtended && !barDeclared && !usesCachedCapabilityPage),
             CanMigrateChargeSettings = _chargeChannel is ChargeChannel.FlexiCharger or ChargeChannel.Legacy119 or ChargeChannel.Unsupported,
             ChargeStartCandidates = chargeInfo?.AllowedStarts.ToArray() ?? [],
             ChargeStopCandidates = chargeInfo?.AllowedStops.ToArray() ?? [],

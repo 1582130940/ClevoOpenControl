@@ -18,23 +18,8 @@ public sealed partial class HardwareService
     public (bool WinKeyLock, bool SwapWinFn, bool FnKeyLock) ReadKeyboardSettings()
     {
         if (AppEnvironment.IsSafeMode) return (_mockWinLock, false, _mockFnLock);
-        if (!TryReadLiveKeyboard(out var live)) return (false, false, false);
-        // live[0] Fn lock (1 = on), live[1] Win lock (2 = on), live[2] Fn/Win swap (1 = on)
-        if (!HardwareRulesNative.TryDecodeKeyboardSettings(live, out bool fnLock, out bool winLock, out bool swapWinFn))
-            return (false, false, false);
-        return (winLock, swapWinFn, fnLock);
-    }
-
-    private static bool TryReadLiveKeyboard(out byte[] live)
-    {
-        live = new byte[5];
-        if (AppEnvironment.IsSafeMode) return false;
-        if (!DchuProtocol.TryPackage(DchuConstants.Packages.KeyboardSettingsRead, null, out var packet)) return false;
-        // Package 24 uses 0 to mark an unsupported lock feature and 1/2 for its two states.
-        // Require all three lock features to be declared supported before exposing the card.
-        if (!HardwareRulesNative.TryDecodeKeyboardSettings(packet, out _, out _, out _)) return false;
-        Array.Copy(packet, live, 5);
-        return true;
+        return DchuSystemBackend.TryReadKeyboardSettings(out bool winLock, out bool swapWinFn, out bool fnLock)
+            ? (winLock, swapWinFn, fnLock) : (false, false, false);
     }
 
     public bool WriteKeyboardSettings(bool winLock, bool swapWinFn, bool fnLock)
@@ -46,20 +31,7 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockWinLock = winLock; _mockFnLock = fnLock; return true; }
         if (!Capabilities.HasKeyboardSettings) return false;
-        if (!TryReadLiveKeyboard(out var live)) return false;
-        if (!HardwareRulesNative.BuildKeyboardRequest(winLock, swapWinFn, fnLock, live[3], live[4],
-                out var target, out var requestPrefix))
-            return false;
-        // Package 25 carries five live bytes; preserve the two trailing firmware states from the snapshot.
-        var request = new byte[256];
-        Array.Copy(requestPrefix, request, requestPrefix.Length);
-        bool ok = DchuProtocol.TryPackage(DchuConstants.Packages.KeyboardSettingsWrite, request, out _);
-        if (ok && TryReadLiveKeyboard(out var verify))
-            ok = verify.Take(3).SequenceEqual(target);
-        bool saved = DchuProtocol.TryWriteAppLinear(DchuConstants.Addresses.KeyboardSettingsLinear, target);
-        if (saved && DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.KeyboardSettingsLinear, 3, out var savedBack))
-            saved = savedBack.Take(3).SequenceEqual(target);
-        return ok && saved;
+        return DchuSystemBackend.WriteKeyboardSettings(winLock, swapWinFn, fnLock);
     }
 
     private static bool ReadTouchpadRegistry(out bool enabled)
@@ -87,9 +59,7 @@ public sealed partial class HardwareService
     private static bool TryReadTouchpad(out bool enabled)
     {
         if (ReadTouchpadRegistry(out enabled)) return true;
-        if (DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.TouchpadLinear, 1, out var d)) { enabled = d[0] == 1; return true; }
-        enabled = false;
-        return false;
+        return DchuSystemBackend.TryReadTouchpad(out enabled);
     }
 
     public bool SetTouchpad(bool enabled)
@@ -126,7 +96,7 @@ public sealed partial class HardwareService
             if (registryAvailable && !verified) return false;
         }
         // Persist the Clevo preference byte; the Windows registry is only read, never written.
-        DchuProtocol.WriteAppLinearByte(266, enabled ? (byte)1 : (byte)0);
+        DchuSystemBackend.SaveTouchpadPreference(enabled);
         return true;
     }
 
@@ -173,8 +143,7 @@ public sealed partial class HardwareService
     public bool ReadCamera()
     {
         if (AppEnvironment.IsSafeMode) return _mockCamera;
-        if (DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.CameraLinear, 1, out var d)) return d[0] == 1;
-        return true;
+        return DchuSystemBackend.TryReadCamera(out var enabled) ? enabled : true;
     }
 
     public bool SetCamera(bool enabled)
@@ -186,12 +155,7 @@ public sealed partial class HardwareService
     {
         if (AppEnvironment.IsSafeMode) { _mockCamera = enabled; return true; }
         if (!Capabilities.HasCameraControl) return false;
-        byte value = enabled ? (byte)1 : (byte)0;
-        bool saved = DchuProtocol.WriteAppLinearByte(DchuConstants.Addresses.CameraLinear, value);
-        // DCHU command 34 (SetCCD): 4-byte little-endian 0/1 via SetDCHU_Data.
-        bool command = DchuProtocol.SetSubCommand(DchuConstants.Commands.Camera, 0, value);
-        if (!command) AppEnvironment.Log($"Camera command 34 failed (saved={saved})");
-        return command;
+        return DchuSystemBackend.SetCamera(enabled);
     }
 
     public bool ToggleCamera(out bool enabled)
@@ -237,7 +201,7 @@ public sealed partial class HardwareService
             if (!Capabilities.HasDchu || !Capabilities.HasAirplaneHotkeyCheck) return false;
             bool enabled = Capabilities.HasWirelessAdapter;
             if (AppEnvironment.IsSafeMode) return true;
-            if (DchuProtocol.SetAirplaneHotkey(enabled)) return true;
+            if (DchuSystemBackend.SetAirplaneHotkey(enabled)) return true;
             AppEnvironment.Log($"DCHU airplane hotkey: could not set enable={enabled}");
             return false;
         }
@@ -430,19 +394,11 @@ public sealed partial class HardwareService
     // Battery charge protection. Only the startup probe chooses a protocol.
     // ---------------------------------------------------------------------
     private ChargeChannel _chargeChannel;
-    private static readonly BatteryChargeProtocol ChargeProtocol = new(
-        hasPackageChannel: () => DchuProtocol.HasPackageChannel,
-        read30: () => DchuProtocol.TryPackage(DchuConstants.Packages.ChargeRead, null, out var packet) ? packet : null,
-        read119: () => DchuProtocol.TryGetInteger(DchuConstants.Commands.ChargeLegacy, out var packed) ? packed : null,
-        read17: () => DchuProtocol.TryGetBuffer(17, out var buffer) ? buffer : null,
-        write31: payload => DchuProtocol.TryPackage(DchuConstants.Packages.ChargeWrite, payload, out _),
-        write118: (sub, value) => DchuProtocol.SetSubCommand(DchuConstants.Commands.ChargeLegacyWrite, sub, value),
-        waitForUpdate: () => Thread.Sleep(30));
 
     internal static ChargeChannel ProbeChargeChannel(out ChargeModeInfo? info)
     {
         info = null;
-        return AppEnvironment.IsSafeMode ? ChargeChannel.Unknown : ChargeProtocol.Probe(out info);
+        return AppEnvironment.IsSafeMode ? ChargeChannel.Unknown : DchuChargeBackend.Probe(out info);
     }
 
     public bool HasReadOnlyChargeThresholds => _chargeChannel == ChargeChannel.Legacy17;
@@ -452,7 +408,7 @@ public sealed partial class HardwareService
         lock (_hardwareWriteGate)
         {
             if (AppEnvironment.IsSafeMode) return BatteryChargeProtocol.MockSnapshot(_mockCharge);
-            return ChargeProtocol.Read(_chargeChannel);
+            return DchuChargeBackend.Read(_chargeChannel);
         }
     }
 
@@ -468,7 +424,7 @@ public sealed partial class HardwareService
             if (!caps.HasBatteryChargeMode || caps.BatteryChargeModeIsLegacy != (_chargeChannel == ChargeChannel.Legacy119))
                 return new(false, null);
 
-            var result = ChargeProtocol.Apply(_chargeChannel, mode, start, stop, current, cancellationToken);
+            var result = DchuChargeBackend.Apply(_chargeChannel, mode, start, stop, current, cancellationToken);
             if (!result.Success)
                 AppEnvironment.Log($"Charge mode rejected or unverified ({_chargeChannel}); rollback: {result.Rollback}");
             // Commit under the write gate, never from a delayed UI continuation.

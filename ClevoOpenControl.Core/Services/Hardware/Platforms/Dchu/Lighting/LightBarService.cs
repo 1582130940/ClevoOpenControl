@@ -15,12 +15,12 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 public sealed class LightBarService : IDisposable
 {
-    public const int AppLightBarStateAddress = DchuConstants.Addresses.LightBarState;
-    private const byte ReportId = 0xCD;
-    private const byte Command = 0xE2;
+    public const int AppLightBarStateAddress = X58xWNxLightBarProfile.StateAddress;
+    private const byte ReportId = X58xWNxLightBarProfile.ReportId;
+    private const byte Command = X58xWNxLightBarProfile.Command;
     // The OEM light bar DLL always sends a 64-byte feature report. The HID descriptor on
-    // some X58 units advertises a shorter length (here 9) but the MCU expects 64 bytes.
-    private const int ReportLength = 64;
+    // some X58xWNx units advertises a shorter length (here 9) but the MCU expects 64 bytes.
+    private const int ReportLength = X58xWNxLightBarProfile.ReportLength;
     private const int ErrorNoMoreItems = 259;
     private const uint DigcfPresent = 0x00000002;
     private const uint DigcfDeviceInterface = 0x00000010;
@@ -184,22 +184,22 @@ public sealed class LightBarService : IDisposable
     }
 
     /// <summary>
-    /// Reads the 19-byte X58 light bar block from AppSettings page 2 offset 108:
+    /// Reads the 19-byte X58xWNx light bar block from AppSettings page 2 offset 108:
     /// [0] effect 0..5, [1] speed 1..3, [2] brightness 0..4, [3] static color 1..7,
     /// [4] scan color 1..7. Older app versions wrote a different layout; invalid blocks
     /// return false so the caller can use its own saved fallback.
     /// </summary>
     public bool TryReadPersistedState(out byte[] state)
     {
-        state = new byte[19];
+        state = new byte[X58xWNxLightBarProfile.StateLength];
         if (AppEnvironment.IsSafeMode) return false;
-        if (!DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var raw)) return false;
+        if (!DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, X58xWNxLightBarProfile.StateLength, out var raw)) return false;
         state = raw;
-        return LightingRulesNative.LightBarStateValid(state);
+        return X58xWNxLightBarProfile.IsStateValid(state);
     }
 
     /// <summary>
-    /// Applies an X58 light bar state. The firmware command order is speed (1), effect (5..10),
+    /// Applies an X58xWNx light bar state. The firmware command order is speed (1), effect (5..10),
     /// color for static/scan modes (3), then brightness (2, encoded as brightness+1). All
     /// feature reports are 64 bytes (report ID 0xCD, command 0xE2, payload at bytes 2..).
     /// </summary>
@@ -211,7 +211,7 @@ public sealed class LightBarService : IDisposable
             if (!TryInitialize()) return false;
             try
             {
-                byte[]? existing = DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, 19, out var raw)
+                byte[]? existing = DchuProtocol.TryReadAppLinear(AppLightBarStateAddress, X58xWNxLightBarProfile.StateLength, out var raw)
                     ? raw
                     : null;
                 var plan = LightingRulesNative.BuildLightBarPlan(firmwareMode, brightness, speed, colorId, existing);

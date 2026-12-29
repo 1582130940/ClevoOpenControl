@@ -29,8 +29,8 @@ public sealed class LightingHardwareSnapshot
 
 public sealed partial class HardwareService
 {
-    private const int LightingPageSize = 256;
-    private const int LightingPageBase = 2 * LightingPageSize;
+    private const int LightingPageSize = LightingAppSettings.PageSize;
+    private const int LightingPageBase = LightingAppSettings.PageBase;
 
     private static byte[]? ReadLightingPage(int page) =>
         DchuProtocol.TryReadApp(page, 0, LightingPageSize, out var data) ? data : null;
@@ -94,7 +94,8 @@ public sealed partial class HardwareService
                 bool needMatrix = includeMatrix || (state.Effect == KeyboardEffect.Blink && state.BlinkCustom && state.Enabled);
                 if (needMatrix && readPage(3) is { Length: LightingPageSize } second)
                 {
-                    var colors = DecodePerKeyColors(page.AsSpan(AppPerKeyMatrixAddress - LightingPageBase), second);
+                    var colors = PerKeyHidBackend.DecodeColors(
+                        page.AsSpan(LightingAppSettings.PerKeyMatrix - LightingPageBase), second);
                     if (colors.Any(c => c != 0)) state.PerKeyColors = colors;
                 }
             }
@@ -117,8 +118,8 @@ public sealed partial class HardwareService
         }
 
         if (!caps.HasLightBar) return;
-        var bar = page.AsSpan(LightBarService.AppLightBarStateAddress - LightingPageBase, 19).ToArray();
-        if (!LightingRulesNative.LightBarStateValid(bar)) return;
+        var bar = page.AsSpan(X58xWNxLightBarProfile.StateAddress - LightingPageBase, X58xWNxLightBarProfile.StateLength).ToArray();
+        if (!X58xWNxLightBarProfile.IsStateValid(bar)) return;
         state.LightBarEffect = bar[0] == 5 ? LightBarEffect.Color : (LightBarEffect)bar[0];
         state.LightBarSpeed = bar[1];
         state.LightBarBrightness = bar[2];

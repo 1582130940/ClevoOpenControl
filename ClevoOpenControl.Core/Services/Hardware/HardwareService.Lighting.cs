@@ -43,15 +43,14 @@ public sealed partial class HardwareService
         ReadLightingPages(state, Capabilities, whiteLevel, includeMatrix, ReadLightingPage);
     }
 
-    private bool LegacyKeyboardType38 => AppEnvironment.IsSafeMode
-        ? false
-        : Capabilities.LegacyRgbKeyboard && _legacyKbType == 38;
     private int _legacyKbType;
 
     private bool IsWhiteOnlyKeyboard => !AppEnvironment.IsSafeMode &&
         Capabilities.KeyboardBackend == KeyboardBackend.WhiteOnly;
 
     private int WhiteKeyboardBrightnessMax => SettingRanges.KeyboardBrightnessMax.Clamp(Capabilities.KeyboardBrightnessMax);
+
+    private WhiteKeyboardBackend WhiteBackend => new(Capabilities.HasLegacyClevoWmi, WhiteKeyboardBrightnessMax);
 
     /// <summary>
     /// Reads the white-only keyboard brightness through DCHU 0x3D or legacy CLEVO_GET
@@ -62,57 +61,28 @@ public sealed partial class HardwareService
     {
         level = 0;
         if (!IsWhiteOnlyKeyboard) return false;
-        int max = WhiteKeyboardBrightnessMax;
-        if (Capabilities.HasLegacyClevoWmi)
-        {
-            if (ClevoWmiService.TryReadLegacyWhiteBrightness(out var legacy) && legacy >= 0 && legacy <= max)
-            {
-                level = legacy;
-                return true;
-            }
-            return false;
-        }
-        if (DchuProtocol.TryGetInteger(DchuConstants.Commands.WhiteKeyboardBrightness, out var raw) && raw >= 0 && raw <= max)
-        {
-            level = raw;
-            return true;
-        }
-        return false;
+        return WhiteBackend.TryRead(out level);
     }
 
     private bool SendWhiteKeyboardBrightness(int level)
     {
         int clamped = Math.Clamp(level, SettingRanges.KeyboardBrightness.Min, WhiteKeyboardBrightnessMax);
-        bool ok = Capabilities.HasLegacyClevoWmi
-            ? ClevoWmiService.TrySetLegacyWhiteBrightness(clamped)
-            : DchuProtocol.SetWhiteKeyboardBrightness(clamped);
-        if (!ok) AppEnvironment.Log($"White keyboard brightness write failed (level={clamped})");
-        return ok;
+        if (!Capabilities.HasDchu && !Capabilities.HasLegacyClevoWmi)
+        {
+            AppEnvironment.Log($"White keyboard brightness write failed (level={clamped})");
+            return false;
+        }
+        return WhiteBackend.Send(clamped);
     }
 
     private bool ApplyWhite(LightingWrite write, int level)
     {
         if (!Capabilities.HasDchu && !Capabilities.HasLegacyClevoWmi) return false;
-        int max = WhiteKeyboardBrightnessMax;
-        level = Math.Clamp(level, SettingRanges.KeyboardBrightness.Min, max);
-        int? ReadLevel() => write.Io.ReadWhite() is int value && value >= 0 && value <= max ? value : null;
-        int? previous = ReadLevel();
-        bool Restore()
-        {
-            int old = previous!.Value;
-            bool sent = write.Io.SetWhite(old);
-            bool confirmed = ReadLevel() == old;
-            return sent && confirmed;
-        }
-        if (!write.Send("white brightness", () => write.Io.SetWhite(level), previous.HasValue ? Restore : null))
-            return false;
-        // Some white controllers support the setter only. A missing getter is not a
-        // brightness of zero, and the user's saved preference is not a device sample.
-        int? actual = ReadLevel();
-        return actual == level || (previous is null && actual is null);
+        return WhiteBackend.Apply(write, level);
     }
 
     private readonly ILightingTransport? _lightingTransport;
+    private readonly PerKeyHidBackend _perKeyBackend;
     private readonly Func<Action<AppSettings>, bool>? _saveLighting;
     private bool PreviewLighting => AppEnvironment.IsSafeMode && _lightingTransport is null;
 
@@ -149,9 +119,10 @@ public sealed partial class HardwareService
         public int? ReadWhite() => owner.TryReadWhiteKeyboardBrightness(out int level) ? level : null;
         public bool SetWhite(int level) => owner.SendWhiteKeyboardBrightness(level);
         public bool SetPerKey(KeyboardState state) => state.Effect == KeyboardEffect.Custom
-            ? owner.SendStatic(state) : owner.TryApplyPerKeyEffect(state);
+            ? owner._perKeyBackend.SendStatic(state)
+            : owner._perKeyBackend.TryApplyEffect(state, owner.Capabilities.HasPerKeyCustomColors);
         public bool SetLevel(int brightness, int speedIndex, bool enabled) =>
-            owner.TrySendPerKeyLevel(brightness, speedIndex, enabled);
+            owner._perKeyBackend.TrySendLevel(owner.Capabilities.HasPerKeyCustomColors, brightness, speedIndex, enabled);
         public bool SetZones(byte[] payload) => DchuProtocol.TryPackage(DchuConstants.Packages.RgbZones, payload, out _);
         public bool SetLegacyDchu(uint packet) => DchuProtocol.SetSubCommand(DchuConstants.Commands.LegacyLighting, (byte)(packet >> 24), packet & 0xFFFFFF);
         public bool SetLegacyWmi(uint packet) => ClevoWmiService.TrySendKbLed(packet);
@@ -457,167 +428,16 @@ public sealed partial class HardwareService
             ? ChangeLevel(write, state) : ApplyKeyboardStateCore(write, state);
     }
 
-    private static byte PerKeyBrightnessRaw(int brightness) =>
-        (byte)LightingRulesNative.PerKeyBrightnessRaw(brightness);
-
-    /// <summary>Sends only the per-key brightness/speed command [9, level, speed, 0, 0].</summary>
-    private bool TrySendPerKeyLevel(int brightness, int speedIndex, bool enabled)
-    {
-        if (!Capabilities.HasPerKeyCustomColors) return false;
-        EnsureKeyboardAwake();
-        using var hid = PerKeyHidService.TryOpen(out var error);
-        if (hid is null)
-        {
-            AppEnvironment.Log("Per-key HID open failed: " + error);
-            return false;
-        }
-        byte level = enabled ? PerKeyBrightnessRaw(SettingRanges.LightBarBrightness.Clamp(brightness)) : (byte)0;
-        byte speed = enabled ? (byte)SettingRanges.KeyboardSpeedIndex.Clamp(speedIndex) : (byte)0;
-        bool ok = hid.TrySend(9, level, speed, 0, 0);
-        if (!ok) AppEnvironment.Log($"Per-key level command failed (brightness={brightness}, speed={speedIndex}, enabled={enabled})");
-        return ok;
-    }
-
-    private void StopPerKeyEffect()
-    {
-        PerKeyEffectEngine? engine;
-        lock (_perKeyEngineGate) engine = _perKeyEngine;
-        try { engine?.Stop(); } catch (Exception ex) { AppEnvironment.Log("Per-key effect stop failed", ex); }
-    }
-
-    private PerKeyEffectEngine EnsurePerKeyEngine()
-    {
-        lock (_perKeyEngineGate)
-        {
-            _perKeyEngine ??= new PerKeyEffectEngine(() => IsLightingAsleep);
-            return _perKeyEngine;
-        }
-    }
-
     /// <summary>Exposes the host-driven blink frame to the lighting preview for frame-accurate sync.</summary>
-    public bool TryGetPerKeyBlinkFrame(out bool on, out int[] colors)
-    {
-        PerKeyEffectEngine? engine;
-        lock (_perKeyEngineGate) engine = _perKeyEngine;
-        if (engine is null)
-        {
-            on = false;
-            colors = [];
-            return false;
-        }
-        return engine.TryGetBlinkFrame(out on, out colors);
-    }
+    public bool TryGetPerKeyBlinkFrame(out bool on, out int[] colors) =>
+        _perKeyBackend.TryGetBlinkFrame(out on, out colors);
 
     /// <summary>Copies the hardware blink frame into the preview buffer without allocating.</summary>
-    public bool TryCopyPerKeyBlinkFrame(int[] destination, out bool on)
-    {
-        PerKeyEffectEngine? engine;
-        lock (_perKeyEngineGate) engine = _perKeyEngine;
-        if (engine is null)
-        {
-            on = false;
-            return false;
-        }
-        return engine.TryCopyBlinkFrame(destination, out on);
-    }
+    public bool TryCopyPerKeyBlinkFrame(int[] destination, out bool on) =>
+        _perKeyBackend.TryCopyBlinkFrame(destination, out on);
 
-    private static bool WritePerKeyColorMatrix(LightingWrite write, int[] colors)
-    {
-        if (colors.Length != 120 || write.Page(3) is null) return false;
-        var matrix = LightingRulesNative.BuildPerKeyMatrix(colors);
-        return write.Write(AppPerKeyMatrixAddress, matrix[..128]) && write.Write(768, matrix[128..]);
-    }
-
-    /// <summary>
-    /// Applies the per-key dynamic effect. MCU-native effects are sent directly as before.
-    /// Blink is driven on the host with per-LED frames (matrix colors or random per-LED colors),
-    /// and Ripple / FadeInOut are event-driven: a low-level keyboard hook forwards key presses to
-    /// MCU commands 7/8 so the firmware animates the ripple/fade.
-    /// </summary>
-    private bool TryApplyPerKeyEffect(KeyboardState state)
-    {
-        if (!Capabilities.HasPerKeyCustomColors) return false;
-        EnsureKeyboardAwake();
-        StopPerKeyEffect();
-        int brightness = SettingRanges.LightBarBrightness.Clamp(state.Brightness);
-        int speedIndex = SettingRanges.KeyboardSpeedIndex.Clamp(state.Speed - 1);
-        bool enabled = state.Enabled && brightness > 0;
-
-        if (state.Effect == KeyboardEffect.Blink)
-        {
-            var engine = EnsurePerKeyEngine();
-            bool engineOk = engine.StartBlink(state.PerKeyColors, randomPerKey: !state.BlinkCustom, brightness, state.Speed, enabled);
-            if (!engineOk)
-                AppEnvironment.Log($"Per-key blink engine failed: random={!state.BlinkCustom} brightness={brightness} speed={state.Speed} enabled={enabled}");
-            return engineOk;
-        }
-
-        if (state.Effect is KeyboardEffect.Ripple or KeyboardEffect.FadeInOut)
-        {
-            if (!enabled)
-            {
-                using var offHid = PerKeyHidService.TryOpen(out var offError);
-                if (offHid is null)
-                {
-                    AppEnvironment.Log("Per-key HID open failed: " + offError);
-                    return false;
-                }
-                return offHid.TrySend(9, 0, 0, 0, 0);
-            }
-            bool custom = state.Effect == KeyboardEffect.Ripple ? state.RippleCustom : state.FadeCustom;
-            int color = state.Effect == KeyboardEffect.Ripple ? state.RippleColor : state.FadeColor;
-            var engine = EnsurePerKeyEngine();
-            bool engineOk = engine.StartReactive(state.Effect, custom, color, brightness, state.Speed, enabled);
-            if (!engineOk)
-                AppEnvironment.Log($"Per-key {state.Effect} reactive engine failed: custom={custom} brightness={brightness} speed={state.Speed}");
-            return engineOk;
-        }
-
-        using var hid = PerKeyHidService.TryOpen(out var error);
-        if (hid is null)
-        {
-            AppEnvironment.Log("Per-key HID open failed: " + error);
-            return false;
-        }
-        if (!enabled) return hid.TrySend(9, 0, 0, 0, 0);
-        if (state.Effect == KeyboardEffect.Fn)
-        {
-            bool fnOk = hid.ApplyFnHighlight(state.FnColor, brightness, speedIndex, enabled: true);
-            if (!fnOk) AppEnvironment.Log($"Per-key Fn highlight failed: brightness={brightness}, speed={state.Speed}");
-            return fnOk;
-        }
-
-        bool ok = true;
-        switch (state.Effect)
-        {
-            case KeyboardEffect.Wave:
-                ok = hid.TrySend(0, 4, 0, 0, 0);
-                break;
-            case KeyboardEffect.Breathe:
-                if (state.BreatheCustom)
-                {
-                    var c = RgbBytes(state.BreatheColor);
-                    ok = hid.TrySend(10, 170, c[0], c[1], c[2]);
-                }
-                else ok = hid.TrySend(10, 0, 0, 0, 0);
-                break;
-            case KeyboardEffect.Random:
-                ok = hid.TrySend(0, 9, 0, 0, 0);
-                break;
-            case KeyboardEffect.Scan:
-                ok = hid.TrySend(0, 10, 0, 0, 0);
-                break;
-            case KeyboardEffect.Snake:
-                ok = hid.TrySend(0, 11, 0, 0, 0);
-                break;
-            default:
-                ok = hid.TrySend(0, 12, 0, 0, 0);
-                break;
-        }
-        ok &= hid.TrySend(9, PerKeyBrightnessRaw(brightness), (byte)speedIndex, 0, 0);
-        if (!ok) AppEnvironment.Log($"Per-key effect command failed: effect={state.Effect} brightness={brightness} speed={state.Speed}");
-        return ok;
-    }
+    private static bool WritePerKeyColorMatrix(LightingWrite write, int[] colors) =>
+        PerKeyHidBackend.WriteColorMatrix(write, colors);
 
     public bool SetKeyboardSleepTimer(bool enabled, int seconds)
     {
@@ -626,7 +446,7 @@ public sealed partial class HardwareService
 
     // The live command has no getter. Only a valid cached H:M:S tuple can supply a
     // previous timeout; the disabled command is known from the switch alone.
-    private static uint TimerCommand(bool enabled, int seconds) => enabled ? ((uint)seconds << 8) | 255u : 0u;
+    private static uint TimerCommand(bool enabled, int seconds) => X58xWNxKeyboardWakeQuirk.TimerCommand(enabled, seconds);
 
     private static uint? PreviousTimer(byte[] page)
     {
@@ -655,7 +475,7 @@ public sealed partial class HardwareService
     /// <summary>
     /// Re-sends the saved keyboard idle-off timer command (cmd121/sub24). Besides programming
     /// the timer, this wakes the keyboard lighting MCU from its idle sleep; HID feature writes
-    /// alone are ignored while the MCU is asleep (observed on X58: keyboard stays dark until
+    /// alone are ignored while the MCU is asleep (observed on X58xWNx: keyboard stays dark until
     /// this command is sent again). FnKey sends the same command at startup.
     /// </summary>
     public bool ReapplyKeyboardSleepTimer()
@@ -669,8 +489,8 @@ public sealed partial class HardwareService
         if (!Capabilities.HasKeyboardLed || !Capabilities.HasKeyboardSleepTimer) return false;
         var kb = _settings.Current.Keyboard;
         int seconds = SettingRanges.KeyboardSleepSeconds.Clamp(kb.SleepTimerSeconds);
-        uint command = kb.SleepTimerEnabled ? (uint)((seconds << 8) + 255) : 0u;
-        return DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.KeyboardSleepTimer, command);
+        return X58xWNxKeyboardWakeQuirk.Reapply(kb.SleepTimerEnabled, seconds,
+            (command, sub, value) => DchuProtocol.SetSubCommand(command, sub, value));
     }
 
     private void EnsureKeyboardAwake()
@@ -683,10 +503,6 @@ public sealed partial class HardwareService
     // ---------------------------------------------------------------------
     // Per-key RGB (HID PID 8910 + AppSettings page 2/3 matrix)
     // ---------------------------------------------------------------------
-    private const int AppPerKeyMatrixAddress = DchuConstants.Addresses.PerKeyMatrix; // page 2 offset 128
-
-    private static int PerKeyMatrixOffset(int ledIndex) => LightingRulesNative.PerKeyMatrixOffset(ledIndex);
-
     /// <summary>Reads the saved 120-LED static color matrix (page2 128..255 + page3 0..255).</summary>
     public bool TryReadPerKeyColors(out int[] colors)
     {
@@ -702,32 +518,7 @@ public sealed partial class HardwareService
             colors = _mockKeyboard.PerKeyColors.ToArray();
             return true;
         }
-        if (!DchuProtocol.TryReadApp(DchuConstants.Pages.KeyboardMatrixFirst, 128, 128, out var first) ||
-            !DchuProtocol.TryReadApp(DchuConstants.Pages.KeyboardMatrixSecond, 0, DchuConstants.PacketSize, out var second))
-            return false;
-        colors = DecodePerKeyColors(first, second);
-        return true;
-    }
-
-    private static int[] DecodePerKeyColors(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
-    {
-        // The split is exactly at row 2. Each 64-byte row includes the MCU's padding.
-        var colors = new int[120];
-        for (int i = 0; i < colors.Length; i++)
-        {
-            int offset = PerKeyMatrixOffset(i);
-            colors[i] = offset < first.Length ? Rgb(first, offset) : Rgb(second, offset - first.Length);
-        }
-        return colors;
-    }
-
-    private bool SendStatic(KeyboardState state)
-    {
-        EnsureKeyboardAwake();
-        StopPerKeyEffect();
-        using var hid = PerKeyHidService.TryOpen(out var error);
-        if (hid is null) { AppEnvironment.Log("Per-key HID open failed: " + error); return false; }
-        return hid.ApplyStatic(state.PerKeyColors, state.Brightness, state.Speed - 1, state.Enabled);
+        return PerKeyHidBackend.TryReadColors(out colors);
     }
 
     public bool ApplyKeyboardState(KeyboardState state)
@@ -775,7 +566,7 @@ public sealed partial class HardwareService
         if (state.Effect == KeyboardEffect.Custom || (state.Effect == KeyboardEffect.Blink && state.BlinkCustom))
         {
             if (write.Page(3) is not { } second) return null;
-            state.PerKeyColors = DecodePerKeyColors(page.AsSpan(128), second);
+            state.PerKeyColors = PerKeyHidBackend.DecodeColors(page.AsSpan(128), second);
         }
         return state;
     }
@@ -814,72 +605,19 @@ public sealed partial class HardwareService
     }
 
     private static KeyboardEffect MapLegacyEffectFromByte(byte value) =>
-        LightingRulesNative.LegacyEffectFromByte(value);
+        Legacy103KeyboardBackend.MapEffectFromByte(value);
 
     private static byte MapLegacyEffectToByte(KeyboardEffect effect) =>
-        LightingRulesNative.LegacyEffectToByte(effect);
+        Legacy103KeyboardBackend.MapEffectToByte(effect);
 
-    private int[] GetLegacyZoneColors(KeyboardState state) =>
-        Capabilities.KeyboardBackend == KeyboardBackend.LegacySingleZone
-            ? [state.ZoneColors.ElementAtOrDefault(0)]
-            : [state.ZoneColors.ElementAtOrDefault(0), state.ZoneColors.ElementAtOrDefault(1), state.ZoneColors.ElementAtOrDefault(2)];
+    private bool ApplyClassic(LightingWrite write, KeyboardState state, KeyboardState? previous) =>
+        Legacy103KeyboardBackend.Apply(write, state, previous, Capabilities.LegacyRgbKeyboard,
+            Capabilities.HasDchu, Capabilities.HasClevoWmi, Capabilities.HasLegacyRgbEffects,
+            _legacyKbType, Capabilities.KeyboardBackend);
 
-    private bool ApplyClassic(LightingWrite write, KeyboardState state, KeyboardState? previous)
-    {
-        if (!Capabilities.LegacyRgbKeyboard || (!Capabilities.HasDchu && !Capabilities.HasClevoWmi)) return false;
-        if (state.Effect != KeyboardEffect.Custom && MapLegacyEffectToByte(state.Effect) == 0) return false;
-        if (Capabilities.HasDchu)
-        {
-            bool on = state.Enabled && state.Brightness > 0;
-            if (!write.Write(AppKeyEnabled, on ? (byte)1 : (byte)0)) return false;
-            if (!on)
-            {
-                if (!write.Write(AppKeyBrightness, 0)) return false;
-            }
-            else
-            {
-                var colors = GetLegacyZoneColors(state);
-                if (!write.Write(AppKeyMode, MapLegacyEffectToByte(state.Effect)) ||
-                    !write.Write(AppKeySpeed, (byte)state.Speed, (byte)state.Brightness) ||
-                    !write.Write(593, RgbBytes(colors[0]))) return false;
-                for (int i = 0; i < colors.Length; i++)
-                    if (!write.Write(596 + i * 4, [1, .. RgbBytes(colors[i])])) return false;
-            }
-        }
-        // Use the same validated command set for the previous effect. Never invent a WMI-only snapshot.
-        bool Send(uint word) => (Capabilities.HasDchu && write.Io.SetLegacyDchu(word)) ||
-            (Capabilities.HasClevoWmi && write.Io.SetLegacyWmi(word));
-        bool Apply(KeyboardState kb)
-        {
-            if (!kb.Enabled || kb.Brightness == 0) return Send(0xF4000000u) && Send(0xE0000007u);
-            byte level = LightingRulesNative.LegacyBrightnessLevel(kb.Brightness, LegacyKeyboardType38);
-            if (!Send(0xF4000000u | level)) return false;
-            bool effect = Capabilities.HasLegacyRgbEffects && kb.Effect != KeyboardEffect.Custom;
-            if (!effect || kb.Effect == KeyboardEffect.Breathe)
-            {
-                var colors = GetLegacyZoneColors(kb);
-                for (int i = 0; i < colors.Length; i++)
-                    if (!Send(LightingRulesNative.LegacyZonePacket((byte)(0xF0 + i), colors[i] & 0xFFFFFF,
-                        _legacyKbType is 6 or 22))) return false;
-            }
-            if (effect && !Send(LightingRulesNative.LegacyEffectPacket(kb.Effect, kb.Speed))) return false;
-            return Send(0xE007B007u);
-        }
-        return write.Send("classic keyboard", () => Apply(state), previous is null ? null : () => Apply(previous));
-    }
-
-    private bool ApplyZones(LightingWrite write, KeyboardState state, KeyboardState? previous)
-    {
-        bool Build(KeyboardState value, out byte[] bytes) => LightingRulesNative.TryBuildMultizonePayload(
-            value.Effect, value.Speed, value.Brightness, value.Enabled, Capabilities.MultiZoneCount,
-            Enumerable.Range(0, 6).Select(i => value.ZoneColors.ElementAtOrDefault(i)).ToArray(), out bytes);
-        if (!Capabilities.HasPackageChannel || !Build(state, out var payload)) return false;
-        Func<bool>? restore = previous is not null && Build(previous, out var original)
-            ? () => write.Io.SetZones(original) : null;
-        return write.Send("multi-zone keyboard", () => write.Io.SetZones(payload), restore);
-    }
-
-    private static int MapMultiZoneEffect(KeyboardEffect effect) => LightingRulesNative.MultizoneEffect(effect);
+    private bool ApplyZones(LightingWrite write, KeyboardState state, KeyboardState? previous) =>
+        MultiZone44KeyboardBackend.Apply(write, state, previous, Capabilities.HasPackageChannel,
+            Capabilities.MultiZoneCount);
 
     /// <summary>Applies light bar settings through the OEM HID light bar device.</summary>
     public bool ApplyLightBar(LightBarEffect effect, int brightness, int speed, int color)
@@ -897,22 +635,11 @@ public sealed partial class HardwareService
             StoreLightBar(_mockKeyboard, effect, brightness, speed, color);
             return true;
         }
-        const int address = LightBarService.AppLightBarStateAddress;
-        if (!Capabilities.HasDchu || write.Page(2) is not { } page) return false;
-        var original = page.AsSpan(address - LightingPageBase, 19).ToArray();
-        int mode = MapLightBarEffect(effect);
-        int palette = LightBarService.ColorToPaletteId(color);
-        var plan = LightingRulesNative.BuildLightBarPlan(mode, brightness, speed, palette, original);
-        if (!write.Expect(address, plan.State)) return false;
-        // Only static and scan send a color packet. For other modes the palette argument
-        // is ignored by the HID plan. Restore the raw block afterwards, including both slots.
-        bool Restore() => write.Io.SetBar(original[0], original[2], original[1],
-            original[0] == 4 ? original[4] : original[3], restoring: true);
-        return write.Send("light bar", () => write.Io.SetBar(mode, brightness, speed, palette, restoring: false),
-            LightingRulesNative.LightBarStateValid(original) ? Restore : null);
+        return LightBarBackend.Apply(write, effect, brightness, speed, color,
+            Capabilities.HasDchu, Capabilities.IsClevoPlatform, Capabilities.HasLightBar);
     }
 
-    public static int MapLightBarEffect(LightBarEffect effect) => LightingRulesNative.LightBarEffectMode(effect);
+    public static int MapLightBarEffect(LightBarEffect effect) => LightBarBackend.MapEffect(effect);
 
     private static int Rgb(ReadOnlySpan<byte> data, int offset) =>
         (data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2];
@@ -956,14 +683,7 @@ public sealed partial class HardwareService
 
     public void Dispose(bool restoreFanAuto)
     {
-        PerKeyEffectEngine? perKeyEngine;
-        lock (_perKeyEngineGate)
-        {
-            perKeyEngine = _perKeyEngine;
-            _perKeyEngine = null;
-        }
-        try { perKeyEngine?.Dispose(); } catch { }
-        try { StopPerKeyEffect(); } catch { }
+        try { _perKeyBackend.Dispose(); } catch { }
         try { StopAntiDustForDispose(); } catch { }
         // Never leave a manual C1 override behind for the next process or after exiting, except
         // during an installer handoff where the next instance re-adopts the current fan duty.
