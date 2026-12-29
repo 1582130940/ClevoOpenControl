@@ -41,7 +41,9 @@ public static class AppServices
     public static FnHotkeyService FnHotkeys { get; } = new(() =>
         !AppEnvironment.IsSafeMode &&
         Hardware.Capabilities is { IsClevoPlatform: true, AcpiQueryFailed: false } caps &&
-        (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc));
+        (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc || caps.HasLegacyDchuIntegerFan),
+        () => !AppEnvironment.IsSafeMode &&
+              Hardware.Capabilities is { IsClevoPlatform: true, AcpiQueryFailed: false, HasLegacyClevoWmi: true });
     public static CcCompatibilityService CcCompatibility { get; } = new();
     public static CcCleanupService CcCleanup { get; } = new();
     public static CcShieldGuard CcGuard { get; } = new(CcCleanup, Settings);

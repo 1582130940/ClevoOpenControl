@@ -34,6 +34,9 @@ public partial class LightingPage : UserControl
     private bool _reading, _ready, _binding;
     private int _visit, _keyboardRevision, _barRevision;
     private int? _keyboardOffRevision, _barOffRevision;
+    // Tracks in-flight keyboard reset so queued boot-light/sleep-timer completions cannot
+    // re-enable controls while reset has disabled those cards.
+    private bool _bootLightBinding, _resettingKeyboard;
 
     // Editable UI drafts never alias settings or a request already on the worker thread.
     private KeyboardState _keyboard = new();
@@ -59,6 +62,7 @@ public partial class LightingPage : UserControl
     private static bool PerKey => Caps.KeyboardBackend == KeyboardBackend.PerKey && Caps.HasPerKeyCustomColors;
     private static bool HasEffects => HasKeyboard && !WhiteOnly && (!Legacy || Caps.HasLegacyRgbEffects);
     private static bool HasTimer => HasKeyboard && !WhiteOnly && Caps.HasKeyboardSleepTimer;
+    private static bool HasBootLight => HasKeyboard && Caps.HasKeyboardBootLight;
     private static int ZoneCount => Caps.KeyboardBackend switch
     {
         KeyboardBackend.LegacySingleZone => 1,
@@ -96,7 +100,7 @@ public partial class LightingPage : UserControl
             FlushKeyboardEdit();
             FlushBarEdit();
             ++_visit;
-            _ready = _reading = false;
+            _ready = _reading = _resettingKeyboard = false;
             UpdateEditorVisibility();
         };
     }
@@ -194,6 +198,7 @@ public partial class LightingPage : UserControl
         SetSectionEnabled(KeyboardCard, true);
         SetSectionEnabled(LightBarCard, true);
         SetSectionEnabled(SleepTimerCard, true);
+        SetSectionEnabled(BootLightCard, true);
         SleepApplyButton.IsEnabled = true;
         var state = snapshot.Keyboard;
         if (HasKeyboard)
@@ -201,13 +206,15 @@ public partial class LightingPage : UserControl
             _keyboard = NormalizeKeyboard(state);
             _appliedKeyboard = _keyboard.Clone();
             if (HasTimer) ShowTimer(state.SleepTimerEnabled, state.SleepTimerSeconds);
+            if (HasBootLight) ShowBootLight(state.BootLightEnabled);
         }
         if (Caps.HasLightBar)
         {
             _barColors = state.LightBarColorsByEffect;
             _bar = new LightBarSnapshot
             {
-                Effect = Enum.IsDefined(state.LightBarEffect) ? state.LightBarEffect : LightBarEffect.Static,
+                Effect = Caps.HasDchuLightBar ? LightBarEffect.Static
+                    : Enum.IsDefined(state.LightBarEffect) ? state.LightBarEffect : LightBarEffect.Static,
                 Brightness = SettingRanges.LightBarBrightness.Clamp(state.LightBarBrightness),
                 Speed = SettingRanges.LightBarSpeed.Clamp(state.LightBarSpeed),
                 Color = state.LightBarColor & 0xFFFFFF,
@@ -225,6 +232,7 @@ public partial class LightingPage : UserControl
         KeyboardCard.Visibility = VisibleIf(_ready && HasKeyboard);
         LightBarCard.Visibility = VisibleIf(_ready && Caps.HasLightBar);
         SleepTimerCard.Visibility = VisibleIf(_ready && HasTimer);
+        BootLightCard.Visibility = VisibleIf(_ready && HasBootLight);
         UpdateColorVisibility(ColorState);
         UpdateOffButtons();
         UpdateMemoryButtons();
@@ -392,22 +400,31 @@ public partial class LightingPage : UserControl
         }
         if (Caps.HasLightBar)
         {
-            foreach (var effect in Enum.GetValues<LightBarEffect>())
+            bool hidBar = !Caps.HasDchuLightBar;
+            LightBarPresetRow.Visibility = VisibleIf(hidBar);
+            LightBarSpeedPanel.Visibility = VisibleIf(hidBar);
+            LightBarEffectHeader.Visibility = VisibleIf(hidBar);
+            LightBarEffectPanel.Visibility = VisibleIf(hidBar);
+            Grid.SetColumnSpan(LightBarBrightnessPanel, hidBar ? 1 : 3);
+            if (hidBar)
             {
-                var radio = EffectButton("LightBarEffect", effect, LightBarIcon(effect), loc[$"Lighting.LightBarEffect.{effect}"]);
-                radio.Checked += (_, _) =>
+                foreach (var effect in Enum.GetValues<LightBarEffect>())
                 {
-                    if (!CanEdit || _bar.Effect == effect) return;
-                    _bar.Effect = effect;
-                    _bar.Color = RememberedBarColor(effect);
-                    UpdateBarPreview();
-                    if (IsLoaded) _ = ApplyBarAsync(showOsd: true);
-                };
-                LightBarEffectPanel.Children.Add(radio);
+                    var radio = EffectButton("LightBarEffect", effect, LightBarIcon(effect), loc[$"Lighting.LightBarEffect.{effect}"]);
+                    radio.Checked += (_, _) =>
+                    {
+                        if (!CanEdit || _bar.Effect == effect) return;
+                        _bar.Effect = effect;
+                        _bar.Color = RememberedBarColor(effect);
+                        UpdateBarPreview();
+                        if (IsLoaded) _ = ApplyBarAsync(showOsd: true);
+                    };
+                    LightBarEffectPanel.Children.Add(radio);
+                }
+                int preset = LightBarPresetCombo.SelectedIndex;
+                LightBarPresetCombo.ItemsSource = LightBarPresets.Select(s => loc[$"Lighting.LightBarPreset.{s.Key}"]).ToList();
+                LightBarPresetCombo.SelectedIndex = Math.Clamp(preset, 0, LightBarPresets.Length - 1);
             }
-            int preset = LightBarPresetCombo.SelectedIndex;
-            LightBarPresetCombo.ItemsSource = LightBarPresets.Select(s => loc[$"Lighting.LightBarPreset.{s.Key}"]).ToList();
-            LightBarPresetCombo.SelectedIndex = Math.Clamp(preset, 0, LightBarPresets.Length - 1);
             if (LightBarPalettePanel.Children.Count == 0) BuildBarPalette();
             Bind(ShowBar);
         }
@@ -794,18 +811,32 @@ public partial class LightingPage : UserControl
         _keyboardApplyTimer.Cancel();
         int visit = _visit;
         ++_keyboardRevision;
+        _resettingKeyboard = true;
         SetSectionEnabled(KeyboardCard, false);
         SetSectionEnabled(SleepTimerCard, false);
-        var defaults = await RunAsync(AppServices.Hardware.ResetKeyboardDefaults);
+        SetSectionEnabled(BootLightCard, false);
+        KeyboardState? defaults;
+        try
+        {
+            defaults = await RunAsync(AppServices.Hardware.ResetKeyboardDefaults);
+        }
+        finally
+        {
+            if (visit == _visit) _resettingKeyboard = false;
+        }
         if (visit != _visit) return;
         SetSectionEnabled(KeyboardCard, true);
         SetSectionEnabled(SleepTimerCard, true);
+        SetSectionEnabled(BootLightCard, true);
         if (defaults is not null)
         {
+            bool bootLight = _appliedKeyboard.BootLightEnabled;
             _appliedKeyboard = NormalizeKeyboard(defaults);
+            _appliedKeyboard.BootLightEnabled = bootLight;
             _lastLitKeyboard = null;
             _paintColor = 0x0000FF;
             if (HasTimer) ShowTimer(defaults.SleepTimerEnabled, defaults.SleepTimerSeconds);
+            if (HasBootLight) ShowBootLight(bootLight);
         }
         UpdateMemoryButtons();
         UpdateOffButtons();
@@ -840,8 +871,36 @@ public partial class LightingPage : UserControl
         SleepApplyButton.IsEnabled = false;
         bool ok = await RunAsync(() => AppServices.Hardware.ApplyKeyboardSleepTimerAndSave(enabled, total));
         if (visit != _visit) return;
-        SleepApplyButton.IsEnabled = true;
+        if (!_resettingKeyboard) SleepApplyButton.IsEnabled = true;
         if (!ok) ShowFailure();
+    }
+
+    private void ShowBootLight(bool enabled)
+    {
+        _bootLightBinding = true;
+        try { BootLightToggle.IsOn = enabled; }
+        finally { _bootLightBinding = false; }
+    }
+
+    private async void BootLightToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!CanEdit || _bootLightBinding || !HasBootLight) return;
+        bool enabled = BootLightToggle.IsOn;
+        int visit = _visit;
+        BootLightToggle.IsEnabled = false;
+        bool ok = await RunAsync(() => AppServices.Hardware.ApplyKeyboardBootLightAndSave(enabled));
+        if (visit != _visit) return;
+        if (!_resettingKeyboard) BootLightToggle.IsEnabled = true;
+        if (!ok)
+        {
+            ShowBootLight(!enabled);
+            ShowFailure();
+        }
+        else
+        {
+            _keyboard.BootLightEnabled = enabled;
+            _appliedKeyboard.BootLightEnabled = enabled;
+        }
     }
 
     private int RememberedBarColor(LightBarEffect effect) =>
@@ -1077,6 +1136,8 @@ public partial class LightingPage : UserControl
         SleepMinutesLabel.Text = loc["Lighting.SleepTimer.Minutes"];
         SleepSecondsLabel.Text = loc["Lighting.SleepTimer.Seconds"];
         SleepApplyButton.Content = loc["Common.Apply"];
+        BootLightTitle.Text = loc["Lighting.BootLight"];
+        BootLightNote.Text = loc["Lighting.BootLight.Note"];
         LightBarTitle.Text = loc["Lighting.LightBar"];
         LightBarEffectTitle.Text = loc["Lighting.Effect"];
         LightBarBrightnessLabel.Text = loc["Lighting.Brightness"];

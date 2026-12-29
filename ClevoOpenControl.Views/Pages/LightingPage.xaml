@@ -165,7 +165,7 @@
                             </Border>
                             <TextBlock x:Name="LightBarSummary" x:FieldModifier="internal" Grid.Row="2" Style="{StaticResource CaptionTextStyle}" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
                             <Border Grid.Row="3" Style="{StaticResource SectionDividerStyle}" Margin="0,12" />
-                            <Grid Grid.Row="4" Margin="0,0,0,16">
+                            <Grid x:Name="LightBarPresetRow" x:FieldModifier="internal" Grid.Row="4" Margin="0,0,0,16">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -187,7 +187,7 @@
                                     <ColumnDefinition Width="16" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
+                                <StackPanel x:Name="LightBarBrightnessPanel" x:FieldModifier="internal" Grid.Column="0">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -200,7 +200,7 @@
                                             AutomationProperties.LabeledBy="{x:Bind LightBarBrightnessLabel}"
                                             ValueChanged="LightBarBrightnessSlider_ValueChanged" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="2">
+                                <StackPanel x:Name="LightBarSpeedPanel" x:FieldModifier="internal" Grid.Column="2">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -215,7 +215,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <StackPanel Orientation="Horizontal" Margin="{StaticResource LightingHeadingGap}" VerticalAlignment="Center">
+                            <StackPanel x:Name="LightBarEffectHeader" x:FieldModifier="internal" Orientation="Horizontal" Margin="{StaticResource LightingHeadingGap}" VerticalAlignment="Center">
                                 <controls:VectorIcon Style="{StaticResource SubSectionTitleIconStyle}" Kind="Sparkles" />
                                 <TextBlock x:Name="LightBarEffectTitle" x:FieldModifier="internal" Style="{StaticResource SubSectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                             </StackPanel>
@@ -287,6 +287,31 @@
                             </StackPanel>
                             <controls:AppButton x:Name="SleepApplyButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="SleepApplyButton_Click" Margin="12,0,0,0" />
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Keyboard power-on backlight -->
+                <Border x:Name="BootLightCard" x:FieldModifier="internal" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8" MinHeight="{StaticResource CardHeaderHeight}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Lightbulb" />
+                                <TextBlock x:Name="BootLightTitle" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </Grid>
+                            <ToggleSwitch x:Name="BootLightToggle" x:FieldModifier="internal" Grid.Column="1" VerticalAlignment="Center" MinWidth="0"
+                                          OnContent="" OffContent=""
+                                          AutomationProperties.LabeledBy="{x:Bind BootLightTitle}"
+                                          Toggled="BootLightToggle_Toggled" />
+                        </Grid>
+                        <TextBlock x:Name="BootLightNote" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,0,0,0" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

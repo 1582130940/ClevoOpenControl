@@ -261,7 +261,7 @@ public partial class App : Application
             bool identityChanged = hardwareReport.ModelChanged || hardwareReport.BoardChanged;
             bool capabilityChanged = HardwareConfigMigrator.HasCapabilityChanged(settings, caps);
             bool supportedHardware = caps.IsClevoPlatform &&
-                (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc) &&
+                (caps.HasDchu || caps.HasLegacyClevoWmi || caps.HasLegacyClevoEc || caps.HasLegacyDchuIntegerFan) &&
                 hardwareReport.AcpiComplete;
             if (supportedHardware && !settings.CcConfigImported && !hardwareReport.HadPreviousSnapshot)
             {
@@ -892,8 +892,8 @@ public partial class App : Application
                 {
                     if (_exitRequested || generation != _powerGeneration) return;
                     // The core service re-arms its hosted Fn listener from its own power
-                    // broadcast; only restart the in-process fallback.
-                    if (!CoreServiceClient.IsActive)
+                    // broadcast; restart any in-process listener (fallback or legacy WMI).
+                    if (!AppServices.FnHotkeys.UsesCoreService)
                     {
                         try { AppServices.FnHotkeys.Restart(); }
                         catch (Exception ex) { AppEnvironment.Log("Fn hotkey listener resume failed", ex); }
