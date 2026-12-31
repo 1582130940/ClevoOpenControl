@@ -65,8 +65,26 @@ internal static class DchuSystemBackend
     internal static void SaveTouchpadPreference(bool enabled) =>
         DchuProtocol.WriteAppLinearByte(DchuConstants.Addresses.TouchpadLinear, enabled ? (byte)1 : (byte)0);
 
+    // Unwired Clevo _DSM 0x06 handlers can return 0 (Zero) even when the camera is on.
+    // Only treat 0 from GCMD 0x06 as authoritative after we have observed 0x06 return 1.
+    private static bool _camera06Confirmed;
+
     internal static bool TryReadCamera(out bool enabled)
     {
+        if (DchuProtocol.TryGetInteger(DchuConstants.Commands.CameraState, out int hw))
+        {
+            if (hw == 1)
+            {
+                _camera06Confirmed = true;
+                enabled = true;
+                return true;
+            }
+            if (hw == 0 && _camera06Confirmed)
+            {
+                enabled = false;
+                return true;
+            }
+        }
         if (DchuProtocol.TryReadAppLinear(DchuConstants.Addresses.CameraLinear, 1, out var data))
         {
             enabled = data[0] == 1;

@@ -47,6 +47,7 @@ public static class DchuConstants
 
     public static class Commands
     {
+        public const int CameraState = 6;
         public const int CapabilityCpuFlags = 16;
         public const int CapabilityPlatformFlags = 96;
         public const int CapabilityKeyboardFlags = 122;
@@ -54,6 +55,7 @@ public static class DchuConstants
         public const int ChargeLegacyWrite = 118;
         public const int WhiteKeyboardBrightness = 61;
         public const int PrimeRead = 70;
+        public const int EnergyStar = 79;
         public const int Camera = 34;
         public const int LegacyLighting = 103;
         public const int FanControl = 121;
@@ -62,6 +64,7 @@ public static class DchuConstants
         public const int LegacyFanInfoGpu = 0x64;
         public const int LegacyFanDuty = 0x68;
         public const int ManualFanDuty = 0x69;
+        public const int LegacyFanRpm = 0x70;
         public const int LegacyFanTable = 14;
         public const int WhiteKeyboardBrightnessSet = 0x27;
         public const int AirplaneHotkey = 19;

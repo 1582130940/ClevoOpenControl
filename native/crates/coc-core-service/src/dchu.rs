@@ -10,11 +10,13 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
+use crate::acpi_bridge::AcpiBridge;
 use crate::settings::wide;
 
 const SCRATCH_SIZE: usize = 4096;
@@ -37,10 +39,16 @@ struct Funcs {
     set_data_ex: Option<SetDataExFn>,
 }
 
+#[derive(Clone)]
+enum Transport {
+    Direct(Arc<AcpiBridge>),
+    Dll(Funcs),
+}
+
 struct DchuState {
     module: usize,
     path: String,
-    funcs: Option<Funcs>,
+    transport: Option<Transport>,
     attempted: bool,
     retry_after: Instant,
 }
@@ -115,6 +123,7 @@ pub struct Dchu {
     state: Mutex<DchuState>,
     fence: Mutex<Fence>,
     call_gate: Mutex<()>,
+    manual_fan_mask: AtomicU32,
 }
 
 pub struct DchuInfo {
@@ -131,12 +140,13 @@ impl Dchu {
             state: Mutex::new(DchuState {
                 module: 0,
                 path: String::new(),
-                funcs: None,
+                transport: None,
                 attempted: false,
                 retry_after: Instant::now(),
             }),
             fence: Mutex::new(Fence::new()),
             call_gate: Mutex::new(()),
+            manual_fan_mask: AtomicU32::new(0),
         }
     }
 
@@ -146,8 +156,13 @@ impl Dchu {
         }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let loaded = ensure_loaded(&self.app_dir, &mut state);
-        match state.funcs {
-            Some(funcs) if loaded => DchuInfo {
+        match &state.transport {
+            Some(Transport::Direct(_)) if loaded => DchuInfo {
+                loaded: true,
+                has_package: true,
+                path: state.path.clone(),
+            },
+            Some(Transport::Dll(funcs)) if loaded => DchuInfo {
                 loaded: true,
                 has_package: funcs.set_data_ex.is_some(),
                 path: state.path.clone(),
@@ -161,11 +176,16 @@ impl Dchu {
             return Err("denied");
         }
         self.allow_read()?;
-        let funcs = self.ensure_funcs()?;
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut value = initial;
-        let status = unsafe { (funcs.get_integer)(cmd, &mut value) };
-        Ok((status, value))
+        match transport {
+            Transport::Direct(bridge) => Ok(bridge.get_integer(cmd).unwrap_or((0, initial))),
+            Transport::Dll(funcs) => {
+                let mut value = initial;
+                let status = unsafe { (funcs.get_integer)(cmd, &mut value) };
+                Ok((status, value))
+            }
+        }
     }
 
     pub fn get_buffer(&self, cmd: i32) -> Result<(i32, Vec<u8>), &'static str> {
@@ -173,10 +193,13 @@ impl Dchu {
             return Err("denied");
         }
         self.allow_read()?;
-        let funcs = self.ensure_funcs()?;
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut scratch = reset_scratch();
-        let status = unsafe { (funcs.get_buffer)(cmd, scratch.as_mut_ptr()) };
+        let status = match transport {
+            Transport::Direct(bridge) => bridge.get_buffer(cmd, &mut scratch).unwrap_or(0),
+            Transport::Dll(funcs) => unsafe { (funcs.get_buffer)(cmd, scratch.as_mut_ptr()) },
+        };
         Ok((status, scratch))
     }
 
@@ -185,10 +208,13 @@ impl Dchu {
             return Err("range");
         }
         self.allow_read()?;
-        let funcs = self.ensure_funcs()?;
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut scratch = reset_scratch();
-        let status = unsafe { (funcs.read_settings)(page, offset, length, scratch.as_mut_ptr()) };
+        let status = match transport {
+            Transport::Direct(bridge) => bridge.read_settings(page, offset, length, &mut scratch).unwrap_or(0),
+            Transport::Dll(funcs) => unsafe { (funcs.read_settings)(page, offset, length, scratch.as_mut_ptr()) },
+        };
         Ok((status, scratch))
     }
 
@@ -200,9 +226,12 @@ impl Dchu {
             return Err("payload");
         }
         self.allow_app_write()?;
-        let funcs = self.ensure_funcs()?;
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let status = unsafe { (funcs.write_settings)(page, offset, length, payload.as_ptr()) };
+        let status = match transport {
+            Transport::Direct(bridge) => bridge.write_settings(page, offset, payload).unwrap_or(0),
+            Transport::Dll(funcs) => unsafe { (funcs.write_settings)(page, offset, length, payload.as_ptr()) },
+        };
         Ok(status)
     }
 
@@ -211,9 +240,22 @@ impl Dchu {
             return Err("denied");
         }
         self.allow_write()?;
-        let funcs = self.ensure_funcs()?;
+        self.set_data_unthrottled(cmd, payload, length)
+    }
+
+    fn set_data_unthrottled(&self, cmd: i32, payload: &[u8], length: i32) -> Result<i32, &'static str> {
+        if length <= 0 || length as usize != payload.len() || !coc_protocol::validate_set_data(cmd, payload, length) {
+            return Err("denied");
+        }
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let status = unsafe { (funcs.set_data)(cmd, payload.as_ptr(), length) };
+        let status = match transport {
+            Transport::Direct(bridge) => bridge.set_data(cmd, payload).unwrap_or(0),
+            Transport::Dll(funcs) => unsafe { (funcs.set_data)(cmd, payload.as_ptr(), length) },
+        };
+        if status > 0 {
+            self.track_manual_fan_write(cmd, payload);
+        }
         Ok(status)
     }
 
@@ -232,16 +274,73 @@ impl Dchu {
         } else {
             self.allow_read()?;
         }
-        let funcs = self.ensure_funcs()?;
-        let Some(set_data_ex) = funcs.set_data_ex else {
-            return Err("no_package_channel");
-        };
+        let transport = self.ensure_transport()?;
         let _call = self.call_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut input = [0u8; PACKET_SIZE];
-        input.copy_from_slice(&payload[..PACKET_SIZE]);
         let mut scratch = reset_scratch();
-        let status = unsafe { set_data_ex(cmd, input.as_mut_ptr(), PACKET_SIZE as i32, scratch.as_mut_ptr()) };
+        let status = match transport {
+            Transport::Direct(bridge) => bridge.set_data_ex(cmd, payload, &mut scratch).unwrap_or(0),
+            Transport::Dll(funcs) => {
+                let Some(set_data_ex) = funcs.set_data_ex else {
+                    return Err("no_package_channel");
+                };
+                let mut input = [0u8; PACKET_SIZE];
+                input.copy_from_slice(&payload[..PACKET_SIZE]);
+                unsafe { set_data_ex(cmd, input.as_mut_ptr(), PACKET_SIZE as i32, scratch.as_mut_ptr()) }
+            }
+        };
         Ok((status, scratch))
+    }
+
+    pub fn manual_fan_mask(&self) -> u32 {
+        self.manual_fan_mask.load(Ordering::Relaxed)
+    }
+
+    /// Releases any tracked manual fan duty channels back to EC automatic control via `0x69`,
+    /// bypassing the rate-limit fence so safety-critical release on crash/suspend/shutdown
+    /// cannot be blocked. Returns `(mask, succeeded)`.
+    pub fn restore_manual_fans(&self) -> (u32, bool) {
+        let mask = self.manual_fan_mask.load(Ordering::Relaxed) & 0x0F;
+        if mask == 0 {
+            return (0, true);
+        }
+        let payload = [mask as u8, 0, 0, 0];
+        for attempt in 0..3u64 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(25 * attempt));
+            }
+            if let Ok(status) = self.set_data_unthrottled(0x69, &payload, 4) {
+                if status > 0 {
+                    self.manual_fan_mask.fetch_and(!mask, Ordering::Relaxed);
+                    return (mask, true);
+                }
+            }
+        }
+        (mask, false)
+    }
+
+    fn track_manual_fan_write(&self, cmd: i32, payload: &[u8]) {
+        match cmd {
+            // PK04(1)/0xC1 manual fan duty write for 1-based channel slot in payload[1].
+            4 if payload.len() >= 7 && payload[0] == 1 && (1..=4).contains(&payload[1]) && payload[6] == 0xC1 => {
+                let bit = 1u32 << (payload[1] - 1);
+                self.manual_fan_mask.fetch_or(bit, Ordering::Relaxed);
+            }
+            // Legacy integer fan duty write (0x68) takes manual control of channels 1..3.
+            0x68 => {
+                self.manual_fan_mask.fetch_or(0x0F, Ordering::Relaxed);
+            }
+            // Explicit release to automatic firmware control (0x69).
+            0x69 if !payload.is_empty() => {
+                let cleared = (payload[0] as u32) & 0x0F;
+                self.manual_fan_mask.fetch_and(!cleared, Ordering::Relaxed);
+            }
+            // Any non-Custom fan mode switch (Auto=0, Max=1, Silent=2, MaxQ=5) hands control
+            // back to EC firmware so the disconnect watchdog must not override it later.
+            121 if payload.len() >= 4 && payload[3] == 1 && matches!(payload[0], 0 | 1 | 2 | 5) => {
+                self.manual_fan_mask.store(0, Ordering::Relaxed);
+            }
+            _ => {}
+        }
     }
 
     fn allow_read(&self) -> Result<(), &'static str> {
@@ -259,7 +358,7 @@ impl Dchu {
         if fence.app_write() { Ok(()) } else { Err("fence") }
     }
 
-    fn ensure_funcs(&self) -> Result<Funcs, &'static str> {
+    fn ensure_transport(&self) -> Result<Transport, &'static str> {
         if self.safe_mode {
             return Err("safe_mode");
         }
@@ -267,7 +366,7 @@ impl Dchu {
         if !ensure_loaded(&self.app_dir, &mut state) {
             return Err("not_loaded");
         }
-        state.funcs.ok_or("not_loaded")
+        state.transport.clone().ok_or("not_loaded")
     }
 }
 
@@ -278,13 +377,20 @@ fn reset_scratch() -> Vec<u8> {
 }
 
 fn ensure_loaded(app_dir: &str, state: &mut DchuState) -> bool {
-    if state.funcs.is_some() && state.module != 0 {
+    if state.transport.is_some() {
         return true;
     }
     if state.attempted && Instant::now() < state.retry_after {
         return false;
     }
     state.attempted = true;
+    // Prefer direct AcpiBridge.sys IOCTL (0x322400 / 0x32240C) to avoid InsydeDCHU.dll's
+    // off-by-one trailing write and handle/heap leaks; fall back to bundled DLL if absent.
+    if let Some(bridge) = AcpiBridge::try_discover() {
+        state.path = "AcpiBridge IOCTL (direct)".to_string();
+        state.transport = Some(Transport::Direct(Arc::new(bridge)));
+        return true;
+    }
     let candidates = [
         Path::new(app_dir).join("DCHU").join("InsydeDCHU.dll"),
         Path::new(app_dir).join("InsydeDCHU.dll"),
@@ -311,7 +417,7 @@ fn ensure_loaded(app_dir: &str, state: &mut DchuState) -> bool {
         };
         state.module = module as usize;
         state.path = path_text;
-        state.funcs = Some(funcs);
+        state.transport = Some(Transport::Dll(funcs));
         return true;
     }
     state.retry_after = Instant::now() + Duration::from_secs(5);

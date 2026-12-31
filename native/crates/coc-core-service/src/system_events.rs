@@ -60,7 +60,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     state.fan.clear();
                     state.nvml.invalidate();
                     let released = state.fan_scheduler.stop(state, true);
-                    state.log.write(&format!("system suspend broadcast fan_released={}", released));
+                    let (_, dchu_ok) = state.dchu.restore_manual_fans();
+                    state.log.write(&format!("system suspend broadcast fan_released={} dchu_released={}", released, dchu_ok));
                     state.events.publish("event\tsystem\tpower\t0");
                 } else if code == PBT_APMRESUMESUSPEND || code == PBT_APMRESUMEAUTOMATIC {
                     state.fan.clear();
@@ -80,8 +81,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     state.fan.clear();
                     state.nvml.invalidate();
                     let released = state.fan_scheduler.stop(state, true);
+                    let (_, dchu_ok) = state.dchu.restore_manual_fans();
                     state.hotkeys.stop();
-                    state.log.write(&format!("session ending fan_released={}", released));
+                    state.log.write(&format!("session ending fan_released={} dchu_released={}", released, dchu_ok));
                     state.events.publish("event\tsystem\tsession\t1");
                 }
             }

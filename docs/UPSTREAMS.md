@@ -6,7 +6,7 @@ Community, vendor and Control Center references for Clevo Open Control.
 
 | Reference | License | Used For |
 |---|---|---|
-| [ClevoControlPanel](https://github.com/xukuncai-hub/ClevoControlPanel) | MIT | DCHU AppSettings and capability bits, fan offset/turbo flags, `CLEVO_GET` WMI fallback, 15-color keyboard routing, idle sleep |
+| [ClevoControlPanel](https://github.com/xukuncai-hub/ClevoControlPanel) | MIT | DCHU AppSettings and capability bits, fan offset/turbo flags, `CMD 79` EnergyStar sync, `CLEVO_GET` WMI fallback, 15-color keyboard routing, idle sleep |
 | [ClevoFanControl](https://github.com/XiaoQing235/ClevoFanControl) | Apache-2.0 | PK04(1)/`0xC1` per-fan duty protocol, firmware auto restore, write safety rules |
 | [Colorful Control Center](https://github.com/y4Nkk/colorful-control-center) | GPL-3.0-or-later | Per-key keycap geometry and 120-LED layout facts, keyboard protocol notes |
 | [CppKeyboardColour](https://github.com/DeviceIoControl/CppKeyboardColour) | No license file | Legacy DCHU command 103 keyboard protocol and keyboard type identification |
@@ -41,7 +41,9 @@ Community, vendor and Control Center references for Clevo Open Control.
 | [clevo-xsm-wmi](https://github.com/rafaelgieschke/clevo-xsm-wmi) / [clevo-indicator](https://github.com/SkyLandTW/clevo-indicator) | GPL-2.0 / Unlicense | Legacy Clevo EC register map (`0x07`, `0xCD`–`0xD3`, `0xE0`/`0xE1`) and `0x99` fan duty/auto packet (no code included) |
 | [clevo-panel](https://github.com/feng-fei/clevo-panel) | No license file | Legacy `CLEVO_GET` `CLEVO_EVENT`/`GetEvent` Fn hotkeys and `GetChargingStatus`/`TalkECTime` charge limits |
 | [Project-CCCAA7P](https://github.com/hilalglitchly/Project-CCCAA7P) | MIT | `0x46` GetAP Fn wake, `dchu^110` OutLog claim detection, `121/0x1E` boot backlight |
-| [G6-Control-Center](https://github.com/shadowcode12/G6-Control-Center) | No license file | `121/0x1E` boot backlight cross-check |
+| [G6-Control-Center](https://github.com/shadowcode12/G6-Control-Center) | No license file | Direct `AcpiBridge.sys` `CLV0001` IOCTL `0x322400` transport and `121/0x1E` boot backlight cross-check |
+| [gigabyte-g6-mf-reverse](https://github.com/Kaonaci/gigabyte-g6-mf-reverse) | MIT | `AcpiBridge.sys` IOCTL `0x322400`/`0x32240C` layouts, `0x06` live camera getter, `0x70` integer-fan RPM getter, `cmd13[14]` `0x40` (`AUX_BOOST`) |
+| [Clevo-Fan-Control](https://github.com/wangmancang520/Clevo-Fan-Control) | GPL-3.0 | Fan auto-restore watchdog design on UI abnormal exit |
 | [clevo-nh58af1-fan-control](https://github.com/ladishash/clevo-nh58af1-fan-control) | MIT | Legacy DCHU `0x63`/`0x64` fan info, `0x68` duty write and `0x69` auto restore (`NH5xAx`) |
 | [tuxedo-drivers](https://github.com/tuxedocomputers/tuxedo-drivers) / [tuxedo-control-center](https://github.com/tuxedocomputers/tuxedo-control-center) | GPL-2.0-or-later / GPL-3.0 | Clevo WMI GUIDs, ACPI `_DSM` IDs, BIOS keyboard flags, Fn event codes, fan hysteresis reference |
 | Control Center 2.0 v1.0.79 & OBSIDIAN-PC | Proprietary | Legacy `CLEVO_GET` WMI transport, packages 12/13/14, `SystemControlFunction`, legacy lighting |

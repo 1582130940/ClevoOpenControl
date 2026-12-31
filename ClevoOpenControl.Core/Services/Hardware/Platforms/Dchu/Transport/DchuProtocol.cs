@@ -91,15 +91,30 @@ public static partial class DchuProtocol
             {
                 if (!AllowCommandReadLocked()) return false;
                 if (cmd is DchuConstants.Commands.PrimeRead or DchuConstants.Commands.LegacyFanInfoCpu or
-                    DchuConstants.Commands.LegacyFanInfoGpu)
+                    DchuConstants.Commands.LegacyFanInfoGpu or DchuConstants.Commands.LegacyFanRpm)
                 {
-                    // GetAP (0x46) and the legacy integer fan info pair (0x63/0x64) return the
-                    // value in the scratch integer; several DLL builds also echo 0 as status.
+                    // GetAP (0x46), legacy integer fan info (0x63/0x64) and legacy RPM (0x70) return
+                    // the value in the scratch integer; several DLL builds also echo 0 as status.
                     int raw = 0;
                     int rawStatus = _getInteger(cmd, ref raw);
                     if (rawStatus == 0 && raw == 0) return false;
                     value = raw;
                     return true;
+                }
+                if (cmd == DchuConstants.Commands.CameraState)
+                {
+                    // Direct AcpiBridge IOCTL echoes cmd (6) on success so 0 (off) is unambiguous.
+                    // Legacy InsydeDCHU.dll echoes value (0 on both off and error), so only 1/2 are
+                    // unambiguous when coming from the DLL; 0 falls back to AppSettings.
+                    int raw = int.MinValue;
+                    int rawStatus = _getInteger(cmd, ref raw);
+                    if (raw is not (0 or 1 or 2)) return false;
+                    if (rawStatus == cmd || (rawStatus > 0 && rawStatus == raw))
+                    {
+                        value = raw;
+                        return true;
+                    }
+                    return false;
                 }
                 int result = cmd is DchuConstants.Commands.WhiteKeyboardBrightness or DchuConstants.Commands.ChargeLegacy ? int.MinValue : value;
                 int status = _getInteger(cmd, ref result);
@@ -119,7 +134,7 @@ public static partial class DchuProtocol
                     return true;
                 }
                 // Verified contract: GetDCHU_Data_Integer echoes the payload; 0 means failure.
-                if (status == 0 || status == cmd || status != result) return false;
+                if (status == 0 || result == int.MinValue || status != result) return false;
                 value = result;
                 return true;
             }
@@ -217,6 +232,7 @@ public static partial class DchuProtocol
                     121 => $"sys121:{payload[3]}",
                     39 => "kbWhite",
                     70 => "events",
+                    79 => "energy79",
                     34 => "cmd34",
                     0x68 => "fan68",
                     0x69 => "cmd69",
@@ -231,6 +247,7 @@ public static partial class DchuProtocol
                     121 => 40,
                     39 => 50,
                     70 => 100,
+                    79 => 80,
                     34 => 100,
                     0x68 => 80,
                     0x69 => 60,

@@ -19,6 +19,7 @@ public static partial class DchuProtocol
     private static bool _loadAttempted;
     private static long _loadRetryAfterTicks;
     private static IntPtr _module;
+    private static DchuAcpiBridge? _directBridge;
     private static bool _remoteLoaded;
     private static string? _loadedPath;
     private static GetIntegerFn? _getInteger;
@@ -35,7 +36,7 @@ public static partial class DchuProtocol
     {
         lock (LoadGate)
         {
-            if (_module != IntPtr.Zero) return true;
+            if (_module != IntPtr.Zero || _directBridge is not null) return true;
             if (CoreServiceClient.IsActive)
             {
                 if (_remoteLoaded) return true;
@@ -57,6 +58,19 @@ public static partial class DchuProtocol
             long now = Environment.TickCount64;
             if (_loadAttempted && now < _loadRetryAfterTicks) return false;
             _loadAttempted = true;
+            // Prefer direct AcpiBridge.sys IOCTL (0x322400 / 0x32240C) without InsydeDCHU.dll.
+            if (DchuAcpiBridge.TryDiscover() is { } bridge)
+            {
+                _directBridge = bridge;
+                _getInteger = bridge.GetInteger;
+                _getBuffer = bridge.GetBuffer;
+                _readSettings = bridge.ReadSettings;
+                _writeSettings = bridge.WriteSettings;
+                _setData = bridge.SetData;
+                _setDataEx = bridge.SetDataEx;
+                _loadedPath = "AcpiBridge IOCTL (direct)";
+                return true;
+            }
             foreach (var candidate in EnumerateCandidates())
             {
                 if (!File.Exists(candidate)) continue;

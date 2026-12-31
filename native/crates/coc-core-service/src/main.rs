@@ -10,6 +10,7 @@
 //! own executable in the same user session and must authenticate with the user-scoped
 //! token created by the client before any request is accepted.
 
+mod acpi_bridge;
 mod cpu_temp;
 mod dchu;
 mod events;
@@ -139,7 +140,7 @@ struct State {
 
 impl State {
     fn touch(&self) {
-        self.last_activity_ms.store(unix_ms(), Ordering::Relaxed);
+        self.last_activity_ms.store(uptime_ms(self), Ordering::Relaxed);
     }
 }
 
@@ -194,7 +195,7 @@ fn main() {
         token,
         expected_client,
         active_clients: AtomicUsize::new(0),
-        last_activity_ms: AtomicU64::new(unix_ms()),
+        last_activity_ms: AtomicU64::new(0),
         background: AtomicBool::new(false),
         log: logger,
     });
@@ -308,21 +309,73 @@ fn acquire_single_instance(pipe_name: &str, logger: &Logger) -> Option<usize> {
     Some(handle as usize)
 }
 
+const FAN_DISCONNECT_GRACE_MS: u64 = 15_000;
+
 fn spawn_idle_watchdog(state: Arc<State>, timeout_ms: u64) {
-    if timeout_ms == 0 {
-        return;
-    }
     thread::Builder::new()
         .name("coc-core-service-watchdog".to_string())
-        .spawn(move || loop {
-            thread::sleep(Duration::from_millis(1000));
-            if state.active_clients.load(Ordering::Relaxed) == 0 {
-                let last = state.last_activity_ms.load(Ordering::Relaxed);
-                if unix_ms().saturating_sub(last) >= timeout_ms {
-                    state.log.write("no UI client within idle timeout; exiting");
-                    state.fan_scheduler.stop(&state, true);
-                    state.hotkeys.stop();
-                    std::process::exit(0);
+        .spawn(move || {
+            let mut empty_since: Option<Instant> = None;
+            let mut next_restore_retry: Option<Instant> = None;
+            let mut restore_failures: u32 = 0;
+            loop {
+                thread::sleep(Duration::from_millis(1000));
+                if state.active_clients.load(Ordering::Relaxed) == 0 {
+                    let since = *empty_since.get_or_insert_with(Instant::now);
+                    // If every UI client exits or crashes without releasing manual fan control,
+                    // hand fans back to the EC after a short reconnect grace period so they
+                    // never stay pinned at a stale duty. Back off on failure instead of hammering.
+                    let retry_due = next_restore_retry.map(|t| Instant::now() >= t).unwrap_or(true);
+                    if since.elapsed() >= Duration::from_millis(FAN_DISCONNECT_GRACE_MS) && retry_due {
+                        let sched = state.fan_scheduler.status();
+                        let sched_needs_release = sched.active || sched.release_pending;
+                        let manual_mask = state.dchu.manual_fan_mask();
+                        if sched_needs_release || manual_mask != 0 {
+                            let sched_released = if sched_needs_release {
+                                state.fan_scheduler.stop(&state, true)
+                            } else {
+                                true
+                            };
+                            // Only call direct 0x69 restore for channels not owned by fan_scheduler.
+                            let (dchu_mask, dchu_ok) = if !sched_needs_release && state.dchu.manual_fan_mask() != 0 {
+                                state.dchu.restore_manual_fans()
+                            } else {
+                                (0, true)
+                            };
+                            if sched_released && dchu_ok {
+                                restore_failures = 0;
+                                next_restore_retry = None;
+                                state.log.write(&format!(
+                                    "no UI client for {}ms; restored EC automatic fan control (scheduler_released={} manual_mask=0x{:X})",
+                                    FAN_DISCONNECT_GRACE_MS, sched_released, dchu_mask
+                                ));
+                            } else {
+                                restore_failures = restore_failures.saturating_add(1);
+                                let backoff_secs = (5u64 << restore_failures.min(4)).min(60);
+                                next_restore_retry = Some(Instant::now() + Duration::from_secs(backoff_secs));
+                                if restore_failures <= 2 {
+                                    state.log.write(&format!(
+                                        "no UI client; EC fan restore incomplete (scheduler_released={} manual_mask=0x{:X} dchu_ok={} retry_s={})",
+                                        sched_released, dchu_mask, dchu_ok, backoff_secs
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    if timeout_ms > 0 {
+                        let last = state.last_activity_ms.load(Ordering::Relaxed);
+                        if uptime_ms(&state).saturating_sub(last) >= timeout_ms {
+                            state.log.write("no UI client within idle timeout; exiting");
+                            state.fan_scheduler.stop(&state, true);
+                            let _ = state.dchu.restore_manual_fans();
+                            state.hotkeys.stop();
+                            std::process::exit(0);
+                        }
+                    }
+                } else {
+                    empty_since = None;
+                    next_restore_retry = None;
+                    restore_failures = 0;
                 }
             }
         })
@@ -1006,6 +1059,9 @@ fn dispatch(line: &str, state: &Arc<State>, authenticated: &mut bool) -> (Respon
                 return bad("shutdown takes at most one release flag");
             };
             let released = state.fan_scheduler.stop(state, release);
+            if release {
+                let _ = state.dchu.restore_manual_fans();
+            }
             state.hotkeys.stop();
             state.log.write(&format!("shutdown release={} fan_released={}", release, released));
             (ok(vec![]), Action::Exit)

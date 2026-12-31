@@ -10,11 +10,11 @@ pub const APP_SETTINGS_CAPACITY: i32 = 4096;
 pub const PACKET_SIZE: i32 = 256;
 
 /// Integer-read allow-list shared by the managed DCHU wrapper and the core service:
-/// capability flags (16/96/122), white keyboard brightness (61), GetAP/capability
-/// warm-up (70), BIOS special feature list (82), legacy integer fan info (99/100)
-/// and legacy packed charge policy (119).
+/// live camera power state (6), capability flags (16/96/122), white keyboard brightness (61),
+/// GetAP/capability warm-up (70), BIOS special feature list (82), legacy integer fan info
+/// (99/100), legacy integer fan RPM (112), and legacy packed charge policy (119).
 pub fn is_allowed_get_integer(cmd: i32) -> bool {
-    matches!(cmd, 16 | 61 | 70 | 82 | 96 | 99 | 100 | 119 | 122)
+    matches!(cmd, 6 | 16 | 61 | 70 | 82 | 96 | 99 | 100 | 112 | 119 | 122)
 }
 
 /// Buffer-read allow-list: 12 fan telemetry, 13 fan info/keyboard type, 17 charge
@@ -162,6 +162,8 @@ pub fn validate_set_data(cmd: i32, payload: &[u8], length: i32) -> bool {
         39 => length == 4 && sub == 0 && payload[1] == 0 && payload[2] == 0 && value <= 5,
         // Fn key event delivery enable (Clevo 0x46): always zero.
         70 => length == 4 && value == 0 && sub == 0,
+        // Energy Star power-mode sync (Clevo 0x4F): 0 Performance, 1 PowerSaving/Quiet+, 2 Quiet/Entertainment.
+        79 => length == 4 && sub == 0 && payload[1] == 0 && payload[2] == 0 && value <= 2,
         0x69 => length == 4 && sub == 0 && (1..=0x0F).contains(&value),
         _ => false,
     }
@@ -339,10 +341,12 @@ mod tests {
 
     #[test]
     fn read_allow_lists_are_exact() {
+        assert!(is_allowed_get_integer(6));
         assert!(is_allowed_get_integer(16));
         assert!(is_allowed_get_integer(70));
         assert!(is_allowed_get_integer(99));
         assert!(is_allowed_get_integer(100));
+        assert!(is_allowed_get_integer(112));
         assert!(is_allowed_get_integer(119));
         assert!(!is_allowed_get_integer(0));
         assert!(!is_allowed_get_integer(98));
@@ -421,6 +425,12 @@ mod tests {
         assert!(validate_set_data(70, &[0, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[1, 0, 0, 0], 4));
         assert!(!validate_set_data(70, &[0, 0, 0, 1], 4));
+        assert!(validate_set_data(79, &[0, 0, 0, 0], 4));
+        assert!(validate_set_data(79, &[1, 0, 0, 0], 4));
+        assert!(validate_set_data(79, &[2, 0, 0, 0], 4));
+        assert!(!validate_set_data(79, &[3, 0, 0, 0], 4));
+        assert!(!validate_set_data(79, &[1, 1, 0, 0], 4));
+        assert!(!validate_set_data(79, &[1, 0, 0, 1], 4));
     }
 
     #[test]
