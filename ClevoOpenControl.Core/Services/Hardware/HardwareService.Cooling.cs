@@ -24,6 +24,8 @@ public sealed partial class HardwareService
     private int _legacyPowerMode = (int)PowerMode.Entertainment;
     private int _legacyFanMode;
 
+    private bool _integerFanRpmSeen;
+
     public bool TryGetPowerMode(out PowerMode mode)
     {
         if (AppEnvironment.IsSafeMode) { mode = _mockMode; return true; }
@@ -104,9 +106,28 @@ public sealed partial class HardwareService
             (offset, data) => DchuProtocol.WriteAppByte(1, offset, data),
             () => DchuProtocol.SetSubCommand(DchuConstants.Commands.FanControl, DchuConstants.SubCommands.FanStatus, payload));
         Volatile.Write(ref _acceptedPowerMode, accepted ? (int)mode : -1);
-        if (accepted) ApplyPcieAspmCore(_settings.Current.PcieAspm, mode);
+        if (accepted)
+        {
+            if (Capabilities.HasEnergyStarSync &&
+                !DchuProtocol.SetSubCommand(DchuConstants.Commands.EnergyStar, 0, EnergyStarValue(mode, Capabilities.HasQuietPlus)))
+                AppEnvironment.Log($"EnergyStar CMD 79 sync not accepted for {mode}");
+            ApplyPcieAspmCore(_settings.Current.PcieAspm, mode);
+        }
         return accepted;
     }
+
+    /// <summary>
+    /// Maps a power mode to the FnKey <c>SetEnergyStarMode</c> (CMD 79 / 0x4F) value when
+    /// firmware does not declare WMI 122 bit 30 (<c>SupportHW_P_state</c>): Performance = 0,
+    /// PowerSaving or Quiet+ = 1, standard Quiet or Entertainment = 2.
+    /// </summary>
+    internal static uint EnergyStarValue(PowerMode mode, bool hasQuietPlus) => mode switch
+    {
+        PowerMode.Performance => 0u,
+        PowerMode.PowerSaving => 1u,
+        PowerMode.Quiet when hasQuietPlus => 1u,
+        _ => 2u,
+    };
 
     internal static bool ChangePowerMode(byte value, Func<int, byte?> read, Func<int, byte, bool> write,
         Func<bool> apply)
@@ -732,10 +753,11 @@ public sealed partial class HardwareService
         _manualFanMask |= mask;
         _manualFanOverride = true;
         _manualFanOverrideFromCustom = fromCustomScheduler;
-        // 0x68 writes both fans as one group; verify the raw info readback before keeping control.
+        // 0x68 writes both fans as one group; verify readback on direct overrides (scheduler
+        // ticks rely on initial VerifyDuties and MaxFeedbackMisses to avoid blocking every second).
         if (DchuProtocol.TrySetData(DchuConstants.Commands.LegacyFanDuty,
                 DchuIntegerFanCodec.BuildDutyPayload(first, second)) &&
-            WaitForIntegerFanDuty(first, second))
+            (fromCustomScheduler || WaitForIntegerFanDuty(first, second)))
             return true;
         AppEnvironment.Log($"Integer fan duty write failed or unverified target={first},{second}");
         bool restored = RestoreFirmwareFanAutoCore(invalidateScheduler: false);
@@ -1207,12 +1229,14 @@ public sealed partial class HardwareService
             // deduplication cache; the UI only wraps the sample for its generation tracking.
             if (CoreServiceClient.TryGetFanSample(fresh, out var core))
             {
+                if (Capabilities.HasLegacyDchuIntegerFan && (core.Fan1Rpm > 0 || core.Fan2Rpm > 0))
+                    _integerFanRpmSeen = true;
                 return new FanStatus
                 {
                     Generation = generation,
                     FromDchu = true,
                     ReportedMask = reportedMask,
-                    HasRpm = !Capabilities.HasLegacyDchuIntegerFan,
+                    HasRpm = !Capabilities.HasLegacyDchuIntegerFan || _integerFanRpmSeen,
                     Fan1Rpm = core.Fan1Rpm,
                     Fan2Rpm = core.Fan2Rpm,
                     Fan3Rpm = core.Fan3Rpm,
@@ -1235,10 +1259,11 @@ public sealed partial class HardwareService
         if (!fromDchu)
         {
             if (Capabilities.HasLegacyDchuIntegerFan &&
-                DchuIntegerFanCodec.TryReadTelemetry(out b, out reportedMask))
+                DchuIntegerFanCodec.TryReadTelemetry(out b, out reportedMask, out hasRpm))
             {
+                if (hasRpm) _integerFanRpmSeen = true;
+                hasRpm = _integerFanRpmSeen;
                 fromDchu = true;
-                hasRpm = false;
             }
             else if (allowWmi && Capabilities.HasClevoWmi &&
                 ClevoWmiService.TryReadFanTelemetry(out b, out reportedMask, out hasRpm))

@@ -23,6 +23,7 @@ internal static class CapabilityMasks
     internal const uint Wmi122FanLess = 0x8000;
     internal const uint Wmi122LogoColor = 0x40000;
     internal const uint Wmi122KeyboardSleepTimer = 0x10000000;
+    internal const uint Wmi122HwPState = 0x40000000;
 
     // Extended capability page bytes (page 7)
     internal const byte Cap16PcieAspm = 0x08;

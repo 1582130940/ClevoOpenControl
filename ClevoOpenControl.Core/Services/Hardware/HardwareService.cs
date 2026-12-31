@@ -788,6 +788,8 @@ public sealed partial class HardwareService : IDisposable
             HasPawnIo = hasPawnIo,
             HasPowerModes = hasPowerModes,
             HasPowerSavingMode = legacyWmi && hasPowerModes ? true : hasPowerSaving,
+            HasEnergyStarSync = keyboardFlags.HasValue && (wmi122 & CapabilityMasks.Wmi122HwPState) == 0,
+            HasQuietPlus = dchuCap.QuietPlusPageFlag,
             PowerModesKnown = legacyWmi ? hasPowerModes : modesKnown,
             PowerModeMask = legacyWmi && hasPowerModes ? 0x0F : powerModeMask,
             HasPStateControl = pStates,

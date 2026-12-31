@@ -36,9 +36,13 @@ pub fn is_fan_mode_allowed(power_mode: i32, fan_mode: i32) -> bool {
 }
 
 /// Decodes the cmd13[14] fan-mode bitmap: Auto 0x02, Max 0x10, Silent 0x08, MaxQ 0x01,
-/// Custom 0x04. Unknown values return None.
+/// Custom 0x04, and AUX_BOOST 0x40 (reported by CC 4.0 firmware alone or combined with a
+/// mode bit). Unknown values return None.
 pub fn decode_fan_mode_bits(bits: u8) -> Option<i32> {
-    match bits {
+    if bits == 0x40 {
+        return Some(FAN_MODE_AUTO);
+    }
+    match bits & !0x40 {
         0x02 => Some(FAN_MODE_AUTO),
         0x10 => Some(FAN_MODE_MAX),
         0x08 => Some(FAN_MODE_SILENT),
@@ -147,6 +151,8 @@ mod tests {
     #[test]
     fn mode_decoding_and_slot_values() {
         assert_eq!(decode_fan_mode_bits(0x02), Some(FAN_MODE_AUTO));
+        assert_eq!(decode_fan_mode_bits(0x40), Some(FAN_MODE_AUTO));
+        assert_eq!(decode_fan_mode_bits(0x44), Some(FAN_MODE_CUSTOM));
         assert_eq!(decode_fan_mode_bits(0x10), Some(FAN_MODE_MAX));
         assert_eq!(decode_fan_mode_bits(0x08), Some(FAN_MODE_SILENT));
         assert_eq!(decode_fan_mode_bits(0x01), Some(FAN_MODE_MAXQ));

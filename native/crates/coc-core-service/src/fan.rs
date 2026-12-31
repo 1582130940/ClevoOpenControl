@@ -10,6 +10,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use coc_core::fan_rules::rpm_from_counter;
 use coc_core::fan_telemetry::{decode_fan_status, FanStatusData};
 
 use crate::dchu::Dchu;
@@ -78,14 +79,33 @@ fn decode_integer_fan(value: i32) -> Option<(i32, i32)> {
     Some(((duty * 100 + 127) / 255, temp))
 }
 
+/// Decodes the packed `0x70` (`GetFan12RPM`) tachometer periods into `(fan1_rpm, fan2_rpm)`.
+/// Rejects `0xFFFF` error/stalled sentinels so they report 0 instead of bogus ~33 RPM.
+fn decode_integer_fan_rpm(packed: i32) -> (i32, i32) {
+    if packed == -1 {
+        return (0, 0);
+    }
+    let raw1 = (packed as u32) & 0xFFFF;
+    let raw2 = ((packed as u32) >> 16) & 0xFFFF;
+    let rpm1 = if raw1 == 0 || raw1 >= 0xFFFF { 0 } else { rpm_from_counter(raw1 as i32) };
+    let rpm2 = if raw2 == 0 || raw2 >= 0xFFFF { 0 } else { rpm_from_counter(raw2 as i32) };
+    (rpm1, rpm2)
+}
+
 fn sample_integer_fan(dchu: &Dchu) -> Option<FanStatusData> {
     let (_, cpu) = dchu.get_integer(0x63, 0).ok()?;
     let (_, gpu) = dchu.get_integer(0x64, 0).ok()?;
     let (cpu_duty, cpu_temp) = decode_integer_fan(cpu)?;
     let (gpu_duty, gpu_temp) = decode_integer_fan(gpu)?;
+    let (fan1_rpm, fan2_rpm) = dchu
+        .get_integer(0x70, 0)
+        .ok()
+        .filter(|&(status, val)| (status != 0 || val != 0) && val != -1)
+        .map(|(_, packed)| decode_integer_fan_rpm(packed))
+        .unwrap_or((0, 0));
     Some(FanStatusData {
-        fan1_rpm: 0,
-        fan2_rpm: 0,
+        fan1_rpm,
+        fan2_rpm,
         fan3_rpm: 0,
         fan4_rpm: 0,
         fan1_duty: cpu_duty,
@@ -114,5 +134,16 @@ mod tests {
         assert_eq!(decode_integer_fan((50 << 16) | 51), Some((20, 50)));
         assert_eq!(decode_integer_fan(50_000), None); // byte2 = 0
         assert_eq!(decode_integer_fan((200 << 16) | 128), None);
+    }
+
+    #[test]
+    fn integer_fan_rpm_decodes_both_16bit_periods() {
+        let packed = (600i32 << 16) | 500i32;
+        let (rpm1, rpm2) = decode_integer_fan_rpm(packed);
+        assert!(rpm1 > 4000 && rpm1 < 4600);
+        assert!(rpm2 > 3400 && rpm2 < 3800);
+        assert_eq!(decode_integer_fan_rpm(0), (0, 0));
+        assert_eq!(decode_integer_fan_rpm(-1), (0, 0));
+        assert_eq!(decode_integer_fan_rpm(0xFFFF), (0, 0));
     }
 }

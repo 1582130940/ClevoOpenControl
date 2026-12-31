@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using ClevoOpenControl.Models;
 using ClevoOpenControl.Services.Hardware;
 
 namespace ClevoOpenControl.Tests;
@@ -76,5 +77,40 @@ internal static class ProtocolTests
             DchuIntegerFanCodec.TryDecodeInfo(0, out _, out _) ||
             !DchuIntegerFanCodec.BuildDutyPayload(100, 20).SequenceEqual(new byte[] { 255, 51, 255, 0 }))
             throw new Exception("Legacy DCHU integer fan codec changed");
+
+        var rpmBuf = new byte[DchuConstants.PacketSize];
+        DchuIntegerFanCodec.WritePackedRpmPeriods(rpmBuf, (0x0258 << 16) | 0x01F4);
+        if (rpmBuf[2] != 0x01 || rpmBuf[3] != 0xF4 || rpmBuf[4] != 0x02 || rpmBuf[5] != 0x58)
+            throw new Exception("Legacy DCHU integer fan RPM packing changed");
+
+        if (!DchuProtocolRulesNative.IsAllowedGetInteger(DchuConstants.Commands.CameraState) ||
+            !DchuProtocolRulesNative.IsAllowedGetInteger(DchuConstants.Commands.LegacyFanRpm) ||
+            !DchuProtocolRulesNative.ValidateSetData(DchuConstants.Commands.EnergyStar, [0, 0, 0, 0], 4) ||
+            !DchuProtocolRulesNative.ValidateSetData(DchuConstants.Commands.EnergyStar, [2, 0, 0, 0], 4) ||
+            DchuProtocolRulesNative.ValidateSetData(DchuConstants.Commands.EnergyStar, [3, 0, 0, 0], 4))
+            throw new Exception("DCHU protocol allow-list for camera/RPM/EnergyStar changed");
+
+        if (HardwareService.EnergyStarValue(PowerMode.Performance, false) != 0u ||
+            HardwareService.EnergyStarValue(PowerMode.PowerSaving, false) != 1u ||
+            HardwareService.EnergyStarValue(PowerMode.Quiet, false) != 2u ||
+            HardwareService.EnergyStarValue(PowerMode.Quiet, true) != 1u ||
+            HardwareService.EnergyStarValue(PowerMode.Entertainment, false) != 2u)
+            throw new Exception("EnergyStar power-mode mapping changed");
+
+        var dsmIn = DchuAcpiBridge.BuildDsmInput(0x79, [0x02, 0x00, 0x00, 0x19]);
+        if (dsmIn.Length != 0x420 || dsmIn[0x14] != (byte)'_' || dsmIn[0x18] != 0x79 ||
+            dsmIn[0x1C] != 0x04 || dsmIn[0x1D] != 0x01 || dsmIn[0x1E] != 0x02 || dsmIn[0x22] != 0x02 || dsmIn[0x25] != 0x19)
+            throw new Exception("AcpiBridge DSM input layout changed");
+
+        var intOut = new byte[20];
+        intOut[8] = 1;
+        intOut[14] = 4;
+        intOut[16] = 1;
+        if (!DchuAcpiBridge.TryParseAcpiInteger(intOut, intOut.Length, out uint acpiInt) || acpiInt != 1u)
+            throw new Exception("AcpiBridge integer output parser failed");
+
+        var writeAppIn = DchuAcpiBridge.BuildWriteSettingsInput(1, 6, [1]);
+        if (writeAppIn is null || writeAppIn.Length != 0x1008 || writeAppIn[0] != 1 || writeAppIn[4] != 6 || writeAppIn[5] != 1 || writeAppIn[8] != 1)
+            throw new Exception("AcpiBridge AppSettings write layout changed");
     }
 }

@@ -73,6 +73,10 @@ public sealed class HardwareCapabilities
     public bool HasPawnIo { get; set; }
     public bool HasPowerModes { get; set; }
     public bool HasPowerSavingMode { get; set; }
+    /// <summary>Firmware WMI 122 flags were readable and bit 30 (SupportHW_P_state) is clear, so CMD 79 (EnergyStar) should sync on mode switches.</summary>
+    public bool HasEnergyStarSync { get; set; }
+    /// <summary>Extended capability packet v1.0 declares Quiet+ mode (byte 17 bit 7).</summary>
+    public bool HasQuietPlus { get; set; }
     /// <summary>Firmware-declared power mode mask (bit 0 Quiet, 1 PowerSaving, 2 Performance, 3 Entertainment).</summary>
     public int PowerModeMask { get; set; } = 0x0F;
     // An unreadable capability packet permits the legacy mode list, a confirmed zero does not.
