@@ -246,11 +246,48 @@ public sealed class TelemetryService : IDisposable
             }
             ApplyFanStatus(snap, caps, _hardware.IsCurrentFanSample(_cachedFans) ? _cachedFans : null);
             if (_disposed || !_paused || !_backgroundPolling) return;
-            // A lightweight sample is for the tray and other background subscribers; it never
-            // replaces the last full foreground snapshot in Current.
+            // Keep Current warm with fresh fast-sensor readings (while preserving IsBackground = false
+            // and all full-poll metadata) so reopening the window never flashes stale pre-hide values.
+            RefreshCurrentFromBackgroundLocked(snap);
             Updated?.Invoke(this, snap);
         }
         finally { _gate.Release(); }
+    }
+
+    private void RefreshCurrentFromBackgroundLocked(TelemetrySnapshot bg)
+    {
+        var merged = Volatile.Read(ref _current).Clone();
+        bool sleeping = IsSleeping(bg.GpuPowerState);
+        merged.Timestamp = bg.Timestamp;
+        merged.IsBackground = false;
+        if (bg.CpuTemperatureC.HasValue) merged.CpuTemperatureC = bg.CpuTemperatureC;
+        if (bg.CpuPowerW.HasValue) merged.CpuPowerW = bg.CpuPowerW;
+        merged.GpuPowerState = bg.GpuPowerState;
+        if (sleeping)
+        {
+            merged.GpuTemperatureC = null;
+            merged.GpuHotspotTemperatureC = null;
+            merged.GpuMemoryTemperatureC = null;
+            merged.GpuUsagePercent = null;
+            merged.GpuClockMhz = null;
+            merged.GpuMemoryClockMhz = null;
+            merged.GpuMemoryClockEffectiveMhz = null;
+            merged.GpuMemoryUsedMb = null;
+            merged.GpuPowerW = null;
+            merged.GpuAuxPowerW = null;
+        }
+        else
+        {
+            if (bg.GpuTemperatureC.HasValue) merged.GpuTemperatureC = bg.GpuTemperatureC;
+            if (bg.GpuPowerW.HasValue) merged.GpuPowerW = bg.GpuPowerW;
+        }
+        merged.CpuFanRpm = bg.CpuFanRpm;
+        merged.GpuFanRpm = bg.GpuFanRpm;
+        merged.GpuFan2Rpm = bg.GpuFan2Rpm;
+        merged.SystemFanRpm = bg.SystemFanRpm;
+        merged.FanReadings = bg.FanReadings;
+        merged.FanChannels = [.. bg.FanChannels];
+        Volatile.Write(ref _current, merged);
     }
 
     private void PollFanStatus(HardwareCapabilities caps)

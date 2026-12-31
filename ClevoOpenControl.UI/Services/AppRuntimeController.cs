@@ -28,6 +28,7 @@ public sealed class AppRuntimeController : IDisposable
     private bool? _lastBackgroundMode;
     private DateTime _lastIdleTrimUtc = DateTime.MinValue;
     private int _trimBusy;
+    private int _remoteEvalVersion;
     private bool _disposed;
 
     public bool IsBackground { get; private set; }
@@ -60,6 +61,13 @@ public sealed class AppRuntimeController : IDisposable
         _lastBackgroundMode = false;
         IsBackground = false;
         ProcessPowerService.SetBackgroundMode(false);
+        // Unpause and kick off a fresh telemetry poll in parallel with window reconstruction
+        // so live readings arrive without waiting for ShowFromTray to finish.
+        if (AppServices.Telemetry is { Paused: true } telemetry)
+        {
+            telemetry.Paused = false;
+            _ = System.Threading.Tasks.Task.Run(() => telemetry.PollOnceAsync());
+        }
     }
 
     /// <summary>Called when fan control or a pending fan handoff needs normal scheduling; may run off the UI thread.</summary>
@@ -111,10 +119,27 @@ public sealed class AppRuntimeController : IDisposable
             StartupComplete: _isStartupComplete(),
             IdleTime: LightingIdleState.GetIdleTime(),
             SinceLastTrim: DateTime.UtcNow - _lastIdleTrimUtc);
-        var plan = CoreServiceClient.IsActive && CoreServiceClient.TryEvaluateRuntime(input, out var remotePlan)
-            ? remotePlan
-            : RuntimePolicy.Evaluate(input);
+        bool visibilityChanged = _lastVisible != visible;
+        var plan = RuntimePolicy.Evaluate(input);
+        ApplyPlan(plan, visible);
+        if (visibilityChanged && CoreServiceClient.IsActive)
+        {
+            int version = Interlocked.Increment(ref _remoteEvalVersion);
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                if (!CoreServiceClient.TryEvaluateRuntime(input, out var remotePlan) || remotePlan == plan) return;
+                UiThread.Post(() =>
+                {
+                    if (_disposed || _isExiting() || version != Volatile.Read(ref _remoteEvalVersion)) return;
+                    ApplyPlan(remotePlan, visible);
+                });
+            });
+        }
+        return plan;
+    }
 
+    private void ApplyPlan(RuntimePolicyPlan plan, bool visible)
+    {
         if (!AppEnvironment.IsSafeMode && _lastBackgroundMode != plan.BackgroundThrottle)
         {
             _lastBackgroundMode = plan.BackgroundThrottle;
@@ -122,12 +147,12 @@ public sealed class AppRuntimeController : IDisposable
             ProcessPowerService.SetBackgroundMode(plan.BackgroundThrottle);
             if (plan.BackgroundThrottle) ScheduleWorkingSetTrim();
         }
-        if (_lastVisible == visible) return plan;
+        if (_lastVisible == visible) return;
         _lastVisible = visible;
+        bool wasPaused = AppServices.Telemetry.Paused;
         AppServices.Telemetry.Paused = plan.PauseTelemetry;
         AppServices.TrayStatus?.SetForeground(visible);
-        if (visible) _ = System.Threading.Tasks.Task.Run(() => AppServices.Telemetry.PollOnceAsync());
-        return plan;
+        if (visible && wasPaused) _ = System.Threading.Tasks.Task.Run(() => AppServices.Telemetry.PollOnceAsync());
     }
 
     private void TrimAfterBackground()

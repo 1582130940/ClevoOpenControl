@@ -29,7 +29,7 @@ pub struct RuntimePolicyPlan {
 }
 
 pub const IDLE_TRIM_DELAY_MS: u64 = 60_000;
-pub const IDLE_TRIM_INTERVAL_MS: u64 = 5 * 60_000;
+pub const IDLE_TRIM_INTERVAL_MS: u64 = 30 * 60_000;
 
 pub fn should_throttle(
     window_visible: bool,
@@ -54,7 +54,7 @@ pub fn should_trim_after_background(
 }
 
 pub fn should_trim_idle(input: &RuntimePolicyInput) -> bool {
-    let app_inactive = !input.window_visible || !input.app_foreground;
+    let app_inactive = !input.window_visible;
     input.efficiency_enabled
         && !input.safe_mode
         && input.startup_complete
@@ -99,7 +99,7 @@ mod tests {
             safe_mode: false,
             startup_complete: true,
             idle_time_ms: 120_000,
-            since_last_trim_ms: 600_000,
+            since_last_trim_ms: IDLE_TRIM_INTERVAL_MS,
         }
     }
 

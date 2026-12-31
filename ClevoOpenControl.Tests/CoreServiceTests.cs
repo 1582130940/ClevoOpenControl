@@ -160,7 +160,7 @@ internal static class CoreServiceTests
             var hidden = new RuntimePolicyInput(
                 WindowVisible: false, EfficiencyEnabled: true, FanWorkActive: false, TelemetryIdle: true,
                 AppForeground: false, SafeMode: false, StartupComplete: true,
-                IdleTime: TimeSpan.FromMinutes(2), SinceLastTrim: TimeSpan.FromMinutes(6));
+                IdleTime: TimeSpan.FromMinutes(2), SinceLastTrim: RuntimePolicy.IdleTrimInterval);
             Check(CoreServiceClient.TryEvaluateRuntime(hidden, out var plan) &&
                   plan.BackgroundThrottle && plan.PauseTelemetry && plan.TrimAfterBackground && plan.TrimIdle,
                 "The core service must evaluate the shared runtime policy for hidden idle UI activity.");

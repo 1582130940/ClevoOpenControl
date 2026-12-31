@@ -276,6 +276,17 @@ public sealed class TelemetrySnapshot
     /// <summary>True for a lightweight hidden/tray sample that does not replace the full foreground snapshot.</summary>
     public bool IsBackground { get; set; }
     public DateTime Timestamp { get; set; } = DateTime.Now;
+
+    internal TelemetrySnapshot Clone()
+    {
+        var copy = (TelemetrySnapshot)MemberwiseClone();
+        copy.FanChannels = [.. FanChannels];
+        copy.CpuCoreTemperaturesC = [.. CpuCoreTemperaturesC];
+        copy.GpuReadings = [.. GpuReadings];
+        copy.MemoryModules = [.. MemoryModules];
+        copy.Disks = [.. Disks];
+        return copy;
+    }
 }
 
 public sealed class MemoryModuleTelemetry

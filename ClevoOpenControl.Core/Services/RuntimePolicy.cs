@@ -32,7 +32,7 @@ public readonly record struct RuntimePolicyPlan(
 public static class RuntimePolicy
 {
     public static readonly TimeSpan IdleTrimDelay = TimeSpan.FromSeconds(60);
-    public static readonly TimeSpan IdleTrimInterval = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan IdleTrimInterval = TimeSpan.FromMinutes(30);
 
     /// <summary>Throttle only when hidden/minimized, efficiency mode is enabled and no cooling work needs normal scheduling.</summary>
     public static bool ShouldThrottle(bool windowVisible, bool efficiencyEnabled, bool fanWorkActive, bool safeMode) =>
@@ -57,7 +57,7 @@ public static class RuntimePolicy
         bool background = ShouldThrottle(input.WindowVisible, input.EfficiencyEnabled, input.FanWorkActive, input.SafeMode);
         bool trimAfterBackground = ShouldTrimAfterBackground(input.WindowVisible, input.EfficiencyEnabled,
             input.FanWorkActive, input.TelemetryIdle, input.SafeMode);
-        bool appInactive = !input.WindowVisible || !input.AppForeground;
+        bool appInactive = !input.WindowVisible;
         bool trimIdle = ShouldTrimIdle(input.EfficiencyEnabled, input.SafeMode, input.StartupComplete,
             input.FanWorkActive, input.TelemetryIdle, appInactive, input.IdleTime, input.SinceLastTrim);
         return new RuntimePolicyPlan(
