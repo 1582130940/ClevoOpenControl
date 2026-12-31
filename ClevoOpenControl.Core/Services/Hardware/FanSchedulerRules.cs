@@ -110,7 +110,7 @@ internal sealed class FanSchedulerRules
 
     /// <summary>Missing readings never become zero. The caller can hold, but not renew, the last good output.</summary>
     internal int[]? Evaluate(FanStatus status, bool gpuSleeping, long sampleMs, int softwareOffset = 0,
-        bool guardMissingGpu = false)
+        bool guardMissingGpu = false, bool crossFanAssist = true)
     {
         double? cpu = Temperature(status.CpuTemperatureC);
         double? gpu = gpuSleeping ? null : Temperature(status.GpuTemperatureC);
@@ -141,7 +141,24 @@ internal sealed class FanSchedulerRules
                 : channel.Evaluate(sensors[channel.Slot]!.Value, hottest, dt);
             duties[i] = SettingRanges.FanCurveDuty.Clamp(target + SettingRanges.FanOffsetPercent.Clamp(softwareOffset));
         }
+        if (crossFanAssist) ApplyCrossFanAssist(duties, hottest);
         _lastSampleMs = sampleMs;
         return duties;
+    }
+
+    internal static void ApplyCrossFanAssist(int[] duties, double hottest = 0)
+    {
+        if (duties.Length < 2) return;
+        int peak = 0;
+        for (int i = 0; i < duties.Length; i++)
+            if (duties[i] > peak) peak = duties[i];
+        if (peak <= 45) return;
+        double t = Math.Clamp((peak - 45.0) / 55.0, 0.0, 1.0);
+        double ratio = 0.65 + 0.25 * t;
+        if (hottest >= 80) ratio = Math.Max(ratio, 0.85);
+        else if (hottest >= 75) ratio = Math.Max(ratio, 0.75);
+        int floor = (int)Math.Round(peak * ratio, MidpointRounding.ToEven);
+        for (int i = 0; i < duties.Length; i++)
+            duties[i] = Math.Clamp(Math.Max(duties[i], floor), FanCurve.MinDutyPercent, 100);
     }
 }

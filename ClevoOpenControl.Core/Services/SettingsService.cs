@@ -177,10 +177,12 @@ public sealed class SettingsService
         bool schemaPresent = false;
         bool retiredPresent = false;
         bool efficiencyPresent = false;
+        bool crossFanAssistPresent = false;
         if (document.RootElement.ValueKind == JsonValueKind.Object)
         {
             schemaPresent = document.RootElement.TryGetProperty(nameof(AppSettings.SettingsSchema), out _);
             efficiencyPresent = document.RootElement.TryGetProperty(nameof(AppSettings.EfficiencyMode), out _);
+            crossFanAssistPresent = document.RootElement.TryGetProperty(nameof(AppSettings.CrossFanAssist), out _);
             foreach (string key in RetiredProfileKeys)
             {
                 if (!document.RootElement.TryGetProperty(key, out _)) continue;
@@ -188,8 +190,9 @@ public sealed class SettingsService
                 break;
             }
         }
-        // Efficiency mode is on by default for profiles saved before the field existed.
+        // Efficiency mode and cross-fan assist are on by default for profiles saved before the fields existed.
         if (!efficiencyPresent) loaded.EfficiencyMode = true;
+        if (!crossFanAssistPresent) loaded.CrossFanAssist = true;
         // Profiles from before schema 2 omitted SettingsSchema and inherited the current
         // default from the property initializer. Treat a missing marker as schema 1 so
         // the one-time migrations below still run instead of being skipped.
@@ -297,7 +300,7 @@ public sealed class SettingsService
         if (loaded.SettingsSchema < AppSettings.CurrentSettingsSchema)
             loaded.SettingsSchema = AppSettings.CurrentSettingsSchema;
 
-        bool dirty = retiredPresent || !efficiencyPresent || originalSchema != loaded.SettingsSchema;
+        bool dirty = retiredPresent || !efficiencyPresent || !crossFanAssistPresent || originalSchema != loaded.SettingsSchema;
 
         string language = LanguageCatalog.NormalizePreference(loaded.Language);
         if (!string.Equals(language, loaded.Language, StringComparison.Ordinal))

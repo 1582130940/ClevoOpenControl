@@ -48,6 +48,8 @@ public sealed class AppSettings : IJsonOnDeserializing
     public PowerMode LastPowerMode { get; set; } = PowerMode.Entertainment;
     public FanSelectionByMode FanModeByPowerMode { get; set; } = new();
     public bool ActiveFanControl { get; set; } = true;
+    /// <summary>Boost other fans smoothly when one channel runs near full load under software fan control.</summary>
+    public bool CrossFanAssist { get; set; } = true;
     public bool FanOffsetEnabled { get; set; }
     public int FanOffsetPercent { get; set; }
     /// <summary>Custom fan curves stored separately per power mode and per fan (CC profile_Fan.xml layout).</summary>

@@ -494,6 +494,8 @@
   "Lighting.Legacy.Applied": "RGB 顏色已套用",
   "Fan.Offset": "風扇轉速補償",
   "Fan.Offset.Desc": "提高自訂曲線的目標佔空比",
+  "Fan.CrossAssist": "多風扇聯動",
+  "Fan.CrossAssist.Desc": "任一風扇高負載時聯動抬升其餘風扇轉速協助散熱",
   "Fan.TurboFan": "渦輪風扇",
   "Fan.TurboFan.Desc": "僅自動風扇模式下可用",
   "Lighting.LegacyEffect.Static": "常亮 / 分區",

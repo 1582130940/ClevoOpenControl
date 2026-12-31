@@ -246,11 +246,12 @@ public sealed class FanController : IDisposable
                     .Append(curve.Points[i].Duty.ToString(CultureInfo.InvariantCulture));
             }
         }
+        var settings = _settings.Current;
         bool cpuDirectSupported = CpuIdentity.IsIntel || CpuIdentity.SupportsAmdFamily17Module;
         flags = (layout.IsLegacy ? 1 : 0) | (layout.IsSoftwareOnly ? 2 : 0) |
                 (caps.HasDiscreteGpu ? 4 : 0) | (caps.HasNvidiaGpu ? 8 : 0) | (caps.HasPawnIo ? 16 : 0) |
-                (cpuDirectSupported ? 32 : 0) | (caps.HasLegacyDchuIntegerFan ? 64 : 0);
-        var settings = _settings.Current;
+                (cpuDirectSupported ? 32 : 0) | (caps.HasLegacyDchuIntegerFan ? 64 : 0) |
+                (settings.CrossFanAssist ? 128 : 0);
         offset = software && caps.HasFanOffsetControl && settings.FanOffsetEnabled
             ? SettingRanges.FanOffsetPercent.Clamp(settings.FanOffsetPercent) : 0;
         encoded = builder.ToString();
@@ -391,7 +392,7 @@ public sealed class FanController : IDisposable
         // firmware curve already has its own independent 121/14 offset.
         var settings = _settings.Current;
         int offset = _software && caps.HasFanOffsetControl && settings.FanOffsetEnabled ? settings.FanOffsetPercent : 0;
-        var duties = rules.Evaluate(status, sleeping, started, offset, guardMissingGpu);
+        var duties = rules.Evaluate(status, sleeping, started, offset, guardMissingGpu, settings.CrossFanAssist);
         if (duties is null) return MissingSampleLocked(rules);
         LastCpuTemperatureC = cpu;
         LastGpuTemperatureC = sleeping ? null : FanSchedulerRules.Temperature(

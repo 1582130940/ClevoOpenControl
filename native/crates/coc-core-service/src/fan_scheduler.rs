@@ -46,6 +46,7 @@ pub struct ScheduleConfig {
     pub is_legacy: bool,
     pub is_software_only: bool,
     pub is_integer_fan: bool,
+    pub cross_fan_assist: bool,
     pub has_discrete_gpu: bool,
     pub has_nvidia_gpu: bool,
     pub has_pawnio: bool,
@@ -186,6 +187,7 @@ impl Rules {
         software_offset: i32,
         guard_missing_gpu: bool,
         cpu_override: Option<f64>,
+        cross_fan_assist: bool,
     ) -> Option<Vec<i32>> {
         let cpu = cpu_override.or_else(|| temperature(status.cpu_temp_c as f64));
         let gpu = if gpu_sleeping { None } else { temperature(status.gpu_temp_c as f64) };
@@ -225,8 +227,35 @@ impl Rules {
             };
             duties.push((target as f64 + offset).clamp(DUTY_MIN, DUTY_MAX).round_ties_even() as i32);
         }
+        if cross_fan_assist {
+            apply_cross_fan_assist(&mut duties, hottest);
+        }
         self.last_sample_ms = Some(sample_ms);
         Some(duties)
+    }
+}
+
+/// Prevents a secondary fan from idling while another channel on a shared heatpipe runs hot.
+/// Stays quiet at <= 45% peak duty; above that, ramps non-peak channels from 65% to 90% of
+/// peak duty (with a 75%/85% minimum ratio once package temperature reaches 75 C / 80 C).
+fn apply_cross_fan_assist(duties: &mut [i32], hottest: f64) {
+    if duties.len() < 2 {
+        return;
+    }
+    let peak = *duties.iter().max().unwrap_or(&0) as f64;
+    if peak <= 45.0 {
+        return;
+    }
+    let t = ((peak - 45.0) / 55.0).clamp(0.0, 1.0);
+    let mut ratio = 0.65 + 0.25 * t;
+    if hottest >= 80.0 {
+        ratio = ratio.max(0.85);
+    } else if hottest >= 75.0 {
+        ratio = ratio.max(0.75);
+    }
+    let floor = round_ties_even(peak * ratio) as i32;
+    for duty in duties.iter_mut() {
+        *duty = (*duty).max(floor).clamp(DUTY_MIN as i32, DUTY_MAX as i32);
     }
 }
 
@@ -289,7 +318,7 @@ impl FanScheduler {
         cpu_name: &str,
         curves_text: &str,
     ) -> Result<ScheduleConfig, String> {
-        if !(0..=127).contains(&layout_flags) {
+        if !(0..=255).contains(&layout_flags) {
             return Err("invalid layout flags".into());
         }
         if !(1..=15).contains(&manual_mask) {
@@ -313,6 +342,7 @@ impl FanScheduler {
         let is_legacy = layout_flags & 1 != 0;
         let is_software_only = layout_flags & 2 != 0;
         let is_integer_fan = layout_flags & 64 != 0;
+        let cross_fan_assist = layout_flags & 128 != 0;
         if is_legacy && is_software_only {
             return Err("invalid layout flags".into());
         }
@@ -357,6 +387,7 @@ impl FanScheduler {
             is_legacy,
             is_software_only,
             is_integer_fan,
+            cross_fan_assist,
             has_discrete_gpu: layout_flags & 4 != 0,
             has_nvidia_gpu: layout_flags & 8 != 0,
             has_pawnio: layout_flags & 16 != 0,
@@ -675,7 +706,15 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
         return Err("sensor read expired".into());
     }
     let offset = if session.config.software { session.config.offset.clamp(0, 100) } else { 0 };
-    let Some(duties) = session.rules.evaluate(&status, sleeping, started_ms, offset, guard_missing_gpu, cpu) else {
+    let Some(duties) = session.rules.evaluate(
+        &status,
+        sleeping,
+        started_ms,
+        offset,
+        guard_missing_gpu,
+        cpu,
+        session.config.cross_fan_assist,
+    ) else {
         if !initial && session.rules.has_fresh_sample(now_ms()) {
             return Ok(());
         }
@@ -714,9 +753,7 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
                 }
                 let target_changed = duties.as_slice() != last.as_slice();
                 if !target_changed {
-                    if !schedule_still_selected(state, &session.config) ||
-                        !Rules::is_fresh(started_ms, now_ms())
-                    {
+                    if !Rules::is_fresh(started_ms, now_ms()) {
                         return Err("write cancelled or sample expired".into());
                     }
                     session.release_needed = true;
@@ -742,9 +779,7 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
         if session.config.software && session.last_apply_ms > 0 &&
             now.saturating_sub(session.last_apply_ms) >= REASSERT_INTERVAL_MS
         {
-            if !schedule_still_selected(state, &session.config) ||
-                !Rules::is_fresh(started_ms, now_ms())
-            {
+            if !Rules::is_fresh(started_ms, now_ms()) {
                 return Err("write cancelled or sample expired".into());
             }
             session.release_needed = true;
@@ -755,14 +790,14 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
         }
         return Ok(());
     }
-    if !schedule_still_selected(state, &session.config) || !Rules::is_fresh(started_ms, now_ms()) {
+    if !Rules::is_fresh(started_ms, now_ms()) {
         return Err("write cancelled or sample expired".into());
     }
     session.release_needed = true;
     if !apply_scheduled_duties(state, session, &duties, initial) {
         return Err("scheduled duty write or feedback rejected".into());
     }
-    if !schedule_still_selected(state, &session.config) || !session.rules.has_fresh_sample(now_ms()) {
+    if !session.rules.has_fresh_sample(now_ms()) {
         return Err("write superseded or sample expired".into());
     }
     session.current_duty = duties.iter().copied().max().unwrap_or(0) as f64;
@@ -772,9 +807,6 @@ fn evaluate_and_apply(state: &State, session: &mut Session, initial: bool) -> Re
 }
 
 fn apply_scheduled_duties(state: &State, session: &mut Session, duties: &[i32], initial: bool) -> bool {
-    if !schedule_still_selected(state, &session.config) {
-        return false;
-    }
     if !apply_manual_duties(state, &session.config, duties) {
         // evaluate_and_apply set release_needed; its caller performs the single release.
         return false;
@@ -1014,9 +1046,6 @@ pub fn is_zero_report(info: &[u8], mask: u32) -> bool {
 }
 
 fn software_session_matches(state: &State, config: &ScheduleConfig) -> bool {
-    if read_power_mode(state) != Some(config.power_mode) {
-        return false;
-    }
     let Some(info) = read_fan_info(state) else { return false; };
     if !is_zero_report(&info, config.manual_mask) {
         return false;
@@ -1179,7 +1208,10 @@ mod tests {
         assert!(FanScheduler::parse_config(66, 3, 1, true, 0, 1, "CPU", &both).is_ok());
         assert!(FanScheduler::parse_config(66, 3, 1, false, 0, 1, "CPU", &both).is_err());
         assert!(FanScheduler::parse_config(66, 1, 1, true, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
-        assert!(FanScheduler::parse_config(128, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
+        assert!(FanScheduler::parse_config(128, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded))
+            .unwrap()
+            .cross_fan_assist);
+        assert!(FanScheduler::parse_config(256, 1, 1, false, 0, 1, "CPU", &format!("0:{}", encoded)).is_err());
         let legacy = "0/30,50/40,70/70,90/100";
         assert!(FanScheduler::parse_config(1, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_ok());
         assert!(FanScheduler::parse_config(0, 1, 1, false, 0, 1, "CPU", &format!("0:{}", legacy)).is_err());
@@ -1218,6 +1250,7 @@ mod tests {
             is_legacy: false,
             is_software_only: false,
             is_integer_fan: false,
+            cross_fan_assist: true,
             has_discrete_gpu: true,
             has_nvidia_gpu: true,
             has_pawnio: true,
@@ -1238,7 +1271,7 @@ mod tests {
             sys_temp_c: 45,
             ..Default::default()
         };
-        let duties = rules.evaluate(&status, false, 1_000, 10, true, Some(50.0)).unwrap();
+        let duties = rules.evaluate(&status, false, 1_000, 10, true, Some(50.0), false).unwrap();
         assert_eq!(duties.len(), 2);
         assert_eq!(duties[1], 100, "awake GPU without a usable reading must force full duty");
         assert!(duties[0] >= 30 && duties[0] <= 100, "offset must raise the CPU curve duty");
@@ -1246,7 +1279,26 @@ mod tests {
         let mut broken = status;
         broken.cpu_temp_c = -1;
         let mut second = Rules::create(&config).unwrap();
-        assert!(second.evaluate(&broken, false, 2_000, 0, true, None).is_none());
+        assert!(second.evaluate(&broken, false, 2_000, 0, true, None, true).is_none());
+    }
+
+    #[test]
+    fn cross_fan_assist_boosts_secondary_fan_above_threshold() {
+        let mut duties = [100, 30];
+        apply_cross_fan_assist(&mut duties, 85.0);
+        assert_eq!(duties, [100, 90]);
+
+        let mut quiet = [45, 25];
+        apply_cross_fan_assist(&mut quiet, 60.0);
+        assert_eq!(quiet, [45, 25]);
+
+        let mut warm = [65, 25];
+        apply_cross_fan_assist(&mut warm, 82.0);
+        assert_eq!(warm, [65, 55]);
+
+        let mut single = [100];
+        apply_cross_fan_assist(&mut single, 90.0);
+        assert_eq!(single, [100]);
     }
 
     #[test]

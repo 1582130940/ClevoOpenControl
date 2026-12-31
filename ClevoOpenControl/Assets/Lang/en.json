@@ -494,6 +494,8 @@
   "Lighting.Legacy.Applied": "RGB color applied",
   "Fan.Offset": "Fan speed offset",
   "Fan.Offset.Desc": "Increase the target duty of the custom curve",
+  "Fan.CrossAssist": "Cross-fan assist",
+  "Fan.CrossAssist.Desc": "Boost other fans smoothly when one channel runs near full load",
   "Fan.TurboFan": "Turbo fan",
   "Fan.TurboFan.Desc": "Automatic fan mode only",
   "Lighting.LegacyEffect.Static": "Static / zones",

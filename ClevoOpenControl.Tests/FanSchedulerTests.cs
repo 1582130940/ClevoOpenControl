@@ -56,7 +56,7 @@ internal static class FanSchedulerTests
             var layout = Layout(mask);
             var rules = FanSchedulerRules.Create(layout, curves, null);
             if (!layout.IsSoftwareOnly || rules is null) throw new Exception("Missing firmware tables must allow local curves");
-            Expect(rules.Evaluate(Sample(), false, 0), Enumerable.Range(0, 4)
+            Expect(rules.Evaluate(Sample(), false, 0, crossFanAssist: false), Enumerable.Range(0, 4)
                 .Where(slot => (mask & (1 << slot)) != 0).Select(slot => expected[slot]).ToArray());
         }
 
@@ -70,10 +70,10 @@ internal static class FanSchedulerTests
             throw new Exception("Incomplete firmware tables cannot receive automatic defaults");
         var sparse = FanSchedulerRules.Create(Layout(0b1101, 0b1101), curves, null)!;
         curves[2].Points[2].Duty = 99;
-        Expect(sparse.Evaluate(Sample(), false, 100), 20, 48, 62);
+        Expect(sparse.Evaluate(Sample(), false, 100, crossFanAssist: false), 20, 48, 62);
         var warmer = Sample();
         warmer.Gpu2TemperatureC = 80;
-        var next = sparse.Evaluate(warmer, false, 1100);
+        var next = sparse.Evaluate(warmer, false, 1100, crossFanAssist: false);
         if (next is not [20, > 48, 62]) throw new Exception("GPU2 filtering must not change CPU or SYS duty");
     }
 
@@ -95,7 +95,7 @@ internal static class FanSchedulerTests
         Expect(rules.Evaluate(Sample(), false, 0), 20, 33);
         var middle = Sample();
         middle.Gpu2TemperatureC = 60;
-        Expect(FanSchedulerRules.Create(layout, saved, live)!.Evaluate(middle, false, 0), 20, 52);
+        Expect(FanSchedulerRules.Create(layout, saved, live)!.Evaluate(middle, false, 0, crossFanAssist: false), 20, 52);
         if (saved[0].Points[0].Duty != 50 || live[2].Points[1].Duty != 60)
             throw new Exception("Endpoint merging modified a source curve");
         live[2].Points[3].Temperature = 79;
@@ -157,7 +157,8 @@ internal static class FanSchedulerTests
         var guarded = FanSchedulerRules.Create(Layout(3), curves, null)!;
         sample = Sample();
         sample.GpuTemperatureC = null;
-        Expect(guarded.Evaluate(sample, false, 0, guardMissingGpu: true), 20, 100);
+        Expect(guarded.Evaluate(sample, false, 0, guardMissingGpu: true, crossFanAssist: false), 20, 100);
+        Expect(FanSchedulerRules.Create(Layout(3), curves, null)!.Evaluate(sample, false, 0, guardMissingGpu: true, crossFanAssist: true), 90, 100);
         sample.GpuTemperatureC = 37;
         Expect(guarded.Evaluate(sample, false, 1000, guardMissingGpu: true), 20, 24);
         sample.CpuTemperatureC = null;
@@ -167,5 +168,15 @@ internal static class FanSchedulerTests
         sample.GpuTemperatureC = null;
         var sleepingGuard = FanSchedulerRules.Create(Layout(3), curves, null)!;
         Expect(sleepingGuard.Evaluate(sample, true, 0, guardMissingGpu: true), 20, 20);
+
+        int[] boosted = [100, 30];
+        FanSchedulerRules.ApplyCrossFanAssist(boosted, 85);
+        Expect(boosted, 100, 90);
+        int[] quiet = [45, 25];
+        FanSchedulerRules.ApplyCrossFanAssist(quiet, 60);
+        Expect(quiet, 45, 25);
+        int[] warm = [65, 25];
+        FanSchedulerRules.ApplyCrossFanAssist(warm, 82);
+        Expect(warm, 65, 55);
     }
 }
