@@ -181,8 +181,11 @@ public partial class BatteryPage : UserControl
     {
         try
         {
-            SetChargeOptionsEnabled(false);
-            ChargeApplyButton.IsEnabled = false;
+            if (_batteryInfo is null && _chargeInfo is null)
+            {
+                SetChargeOptionsEnabled(false);
+                ChargeApplyButton.IsEnabled = false;
+            }
             var cap = AppServices.Hardware.Capabilities;
             if (!cap.HasBattery)
             {
@@ -233,6 +236,16 @@ public partial class BatteryPage : UserControl
         finally { FinishRequest(request); }
     }
 
+    private double _levelPercent;
+
+    private void LevelBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateLevelBarWidth();
+
+    private void UpdateLevelBarWidth()
+    {
+        double width = LevelBar.ActualWidth;
+        LevelBarFill.Width = width > 0 ? Math.Round(width * Math.Clamp(_levelPercent, 0, 100) / 100.0) : 0;
+    }
+
     internal void RenderBattery(BatteryDetailedInfo? info)
     {
         var loc = AppServices.Loc;
@@ -241,7 +254,8 @@ public partial class BatteryPage : UserControl
             PercentText.Text = loc["Common.Dash"];
             StatusText.Text = loc["Battery.Unknown"];
             LevelValue.Text = loc["Common.Dash"];
-            LevelBar.Value = 0;
+            _levelPercent = 0;
+            UpdateLevelBarWidth();
             BatteryGauge.Visibility = LevelBar.Visibility = Visibility.Collapsed;
             BatteryGauge.Level = 0;
             BatteryGauge.Charging = false;
@@ -280,7 +294,7 @@ public partial class BatteryPage : UserControl
             : info.Percent <= 15
                 ? Color.FromArgb(255, 0xC4, 0x2B, 0x1C)
                 : ThemeResources.IsDark(LevelBar) ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 0x2C, 0x2C, 0x2C);
-        LevelBar.Foreground = ThemeResources.Brush(LevelBar, brushKey, fallback);
+        LevelBarFill.Background = ThemeResources.Brush(LevelBar, brushKey, fallback);
         StatusText.Text = info.StatusText switch
         {
             "Charging" => loc["Battery.Charging"],
@@ -291,7 +305,8 @@ public partial class BatteryPage : UserControl
         };
         BatteryDeviceText.Text = FormatBatteryName(info, loc);
         LevelValue.Text = PercentText.Text;
-        LevelBar.Value = info.Percent ?? 0;
+        _levelPercent = info.Percent ?? 0;
+        UpdateLevelBarWidth();
         CurrentCapValue.Text = FormatCapacity(info.CurrentCapacityWh, info.CurrentCapacityMah, loc);
         FullCapValue.Text = FormatCapacity(info.FullChargeCapacityWh, info.FullChargeCapacityMah, loc);
         DesignCapValue.Text = FormatCapacity(info.DesignCapacityWh, info.DesignCapacityMah, loc);

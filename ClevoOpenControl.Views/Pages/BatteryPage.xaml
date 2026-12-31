@@ -43,9 +43,12 @@
                         <TextBlock Grid.Column="2" x:Name="PercentText" Style="{StaticResource MetricValueLargeStyle}"
                                    FontSize="32" VerticalAlignment="Center" HorizontalAlignment="Right" />
                     </Grid>
-                    <ProgressBar x:Name="LevelBar" Height="6" Minimum="0" Maximum="100" Margin="{StaticResource CardGap}"
-                                 Background="{ThemeResource ControlStrongFillColorDefaultBrush}"
-                                 Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                    <Grid x:Name="LevelBar" Height="6" Margin="{StaticResource CardGap}" Visibility="Collapsed" SizeChanged="LevelBar_SizeChanged">
+                        <Border Height="1" VerticalAlignment="Center" CornerRadius="0.5"
+                                Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                        <Border x:Name="LevelBarFill" Height="4" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="2"
+                                Width="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                    </Grid>
                     <StackPanel>
                         <Grid Style="{StaticResource MetricRowStyle}">
                             <Grid.ColumnDefinitions>

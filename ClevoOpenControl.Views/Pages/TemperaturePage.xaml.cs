@@ -13,6 +13,7 @@ public partial class TemperaturePage : UserControl
 {
     private TelemetrySnapshot _snapshot = new();
     private string _rowSignature = string.Empty;
+    private string? _appliedLanguage;
     private bool _trendRangeInitializing;
     private bool _trendToggleUpdating;
     private (bool Cpu, bool Gpu, bool CpuFan, bool GpuFan)? _trendChannels;
@@ -148,7 +149,8 @@ public partial class TemperaturePage : UserControl
 
     public void OnNavigatedTo()
     {
-        ApplyLanguage();
+        if (!string.Equals(_appliedLanguage, AppServices.Loc.CurrentLanguage, StringComparison.Ordinal))
+            ApplyLanguage();
         UpdateTelemetry(AppServices.Telemetry?.Current ?? _snapshot);
         PageScroll.ChangeView(null, 0, null, true);
     }
@@ -448,6 +450,7 @@ public partial class TemperaturePage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
+        _appliedLanguage = loc.CurrentLanguage;
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;

@@ -30,20 +30,23 @@ public partial class MiscPage : UserControl
     private bool _fnLocked;
     private bool _firmwareLoading;
     private int _firmwareReadVersion;
+    private string? _appliedLanguage;
 
     public MiscPage()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            ApplyLanguage();
+            if (!string.Equals(_appliedLanguage, AppServices.Loc.CurrentLanguage, StringComparison.Ordinal))
+                ApplyLanguage();
             _ = ReadFirmwareAsync();
         };
     }
 
     public void OnNavigatedTo()
     {
-        ApplyLanguage();
+        if (!string.Equals(_appliedLanguage, AppServices.Loc.CurrentLanguage, StringComparison.Ordinal))
+            ApplyLanguage();
         PageScroll.ChangeView(null, 0, null, true);
         _ = ReadFirmwareAsync();
     }
@@ -136,6 +139,7 @@ public partial class MiscPage : UserControl
     public void ApplyLanguage()
     {
         var loc = AppServices.Loc;
+        _appliedLanguage = loc.CurrentLanguage;
         SafeModeBar.Title = loc["Common.SafeMode"];
         SafeModeBar.Message = loc["Overview.SafeMode"];
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;

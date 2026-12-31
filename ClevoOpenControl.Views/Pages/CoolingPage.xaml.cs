@@ -179,18 +179,21 @@ public partial class CoolingPage : UserControl
             running && hw.UsingSoftwareCurve, running, handedBack, hw.AntiDustActive);
     }
 
+    private bool _hasSnapshot;
+
     private async void ReloadAll()
     {
         if (!IsLoaded) return;
         int revision = ++_revision;
         _loading = true;
-        CoolingPanel.IsEnabled = false;
+        if (!_hasSnapshot) CoolingPanel.IsEnabled = false;
         await _operations.WaitAsync();
         try
         {
             if (revision != _revision) return;
             var cap = AppServices.Hardware.Capabilities;
             bool hasCooling = cap.HasCoolingControls;
+            if (!hasCooling) _hasSnapshot = false;
             CoolingPanel.Visibility = hasCooling ? Visibility.Visible : Visibility.Collapsed;
             UnsupportedCard.Visibility = hasCooling ? Visibility.Collapsed : Visibility.Visible;
             UpdateRestoreWarning();
@@ -198,6 +201,7 @@ public partial class CoolingPage : UserControl
             var snapshot = await Task.Run(ReadCooling);
             if (revision != _revision || !IsLoaded) return;
             ShowCooling(snapshot);
+            _hasSnapshot = true;
         }
         catch (Exception ex)
         {

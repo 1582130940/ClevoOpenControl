@@ -272,7 +272,7 @@ public partial class MainWindow : Window, IShellWindow
         (Application.Current as App)?.RequestExit();
     }
 
-    public void Initialize()
+    public void Initialize(string? initialTag = null)
     {
         if (_initialized) return;
         _initialized = true;
@@ -288,11 +288,12 @@ public partial class MainWindow : Window, IShellWindow
         AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
         AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
         Closed += (_, _) => AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
-        var snapshot = AppServices.Telemetry.Current;
-        Dashboard.UpdateTelemetry(snapshot);
-        NavList.SelectedItem = NavDashboard;
+        string target = !string.IsNullOrEmpty(initialTag) && FindNavItem(initialTag) is not null ? initialTag : "dashboard";
+        if (string.Equals(target, "dashboard", StringComparison.Ordinal))
+            Dashboard.UpdateTelemetry(AppServices.Telemetry.Current);
+        NavList.SelectedItem = FindNavItem(target) ?? NavDashboard;
         UpdateNavItemForegrounds();
-        if (PageHost.Content is null) Navigate("dashboard");
+        if (PageHost.Content is null) Navigate(target);
     }
 
     private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
@@ -370,6 +371,7 @@ public partial class MainWindow : Window, IShellWindow
         }
         ApplyPageLanguage(visiblePage);
         if (visiblePage is not null) _pendingLanguagePages.Remove(visiblePage);
+        _appliedPageFonts.Clear();
         UiFontService.ApplyToWindow(this);
         if (_initialized && visiblePage is DashboardPage && WindowHelper.IsShown(this) && !WindowHelper.IsMinimized(this))
             DispatcherQueue.TryEnqueue(() => ApplyPreferredHeight(force: true));
@@ -378,6 +380,7 @@ public partial class MainWindow : Window, IShellWindow
 
     private static void OnPageFontLoaded(object sender, RoutedEventArgs e)
     {
+        if (sender is FrameworkElement fe) fe.Loaded -= OnPageFontLoaded;
         if (sender is DependencyObject page) UiFontService.ApplyToTree(page);
     }
 
@@ -620,9 +623,14 @@ public partial class MainWindow : Window, IShellWindow
             _ => Dashboard,
         };
         PageHost.Content = page;
-        UiFontService.ApplyToTree(page);
-        page.Loaded -= OnPageFontLoaded;
-        page.Loaded += OnPageFontLoaded;
+        var currentFont = UiFontService.Current;
+        if (!_appliedPageFonts.TryGetValue(page, out var appliedFont) || !ReferenceEquals(appliedFont, currentFont))
+        {
+            _appliedPageFonts[page] = currentFont;
+            UiFontService.ApplyToTree(page);
+            page.Loaded -= OnPageFontLoaded;
+            page.Loaded += OnPageFontLoaded;
+        }
         if (hadPage) _pageTransition.Play(page, nextIndex < previousIndex ? -1 : 1);
         else _pageTransition.Reset(page);
         if (page.FindName("PageScroll") is ScrollViewer pageScroll)
@@ -657,6 +665,7 @@ public partial class MainWindow : Window, IShellWindow
     }
 
     private readonly PageTransition _pageTransition = new();
+    private readonly Dictionary<UserControl, Microsoft.UI.Xaml.Media.FontFamily> _appliedPageFonts = new();
 
     private void OnTelemetryUpdated(object? sender, TelemetrySnapshot snapshot)
     {
@@ -688,7 +697,8 @@ public partial class MainWindow : Window, IShellWindow
         if (IsClosed) return;
         if (AppServices.Runtime is { } runtime) runtime.RestoreForeground();
         else ProcessPowerService.SetBackgroundMode(false);
-        if (!_initialized) Initialize();
+        string? initialTag = state is not null && !resetPlacement ? state.Tag : null;
+        if (!_initialized) Initialize(initialTag);
         if (state is not null && !resetPlacement)
         {
             // The window was destroyed when closing to the tray; restore the saved page,
@@ -773,6 +783,7 @@ public partial class MainWindow : Window, IShellWindow
         _settingsPage = null;
         _aboutPage = null;
         _pendingLanguagePages.Clear();
+        _appliedPageFonts.Clear();
         Close();
     }
 

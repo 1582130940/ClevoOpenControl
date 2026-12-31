@@ -100,8 +100,7 @@ public partial class LightingPage : UserControl
             FlushKeyboardEdit();
             FlushBarEdit();
             ++_visit;
-            _ready = _reading = _resettingKeyboard = false;
-            UpdateEditorVisibility();
+            _reading = _resettingKeyboard = false;
         };
     }
 
@@ -137,6 +136,8 @@ public partial class LightingPage : UserControl
     private void OnCapabilitiesChanged(object? sender, EventArgs e)
     {
         if (!UiThread.HasAccess) { UiThread.Post(() => OnCapabilitiesChanged(sender, e)); return; }
+        _ready = false;
+        UpdateEditorVisibility();
         if (!IsLoaded || _reading) return;
         OnNavigatedTo();
     }
@@ -168,14 +169,18 @@ public partial class LightingPage : UserControl
         FlushKeyboardEdit();
         FlushBarEdit();
         int visit = ++_visit;
-        _ready = false;
         _reading = true;
         try
         {
-            UpdateEditorVisibility();
+            if (!_ready) UpdateEditorVisibility();
             bool unsupported = !HasKeyboard && !Caps.HasLightBar;
             UnsupportedCard.Visibility = VisibleIf(unsupported);
-            if (unsupported) return;
+            if (unsupported)
+            {
+                _ready = false;
+                UpdateEditorVisibility();
+                return;
+            }
 
             var snapshot = await RunAsync(AppServices.Hardware.ReadLightingSnapshot);
             if (visit != _visit) return;

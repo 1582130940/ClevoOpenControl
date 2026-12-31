@@ -133,9 +133,14 @@ public partial class PowerPage : UserControl
         if (IsLoaded && _limitReasons is { HasAny: true }) ShowLimitReasons(_limitReasons);
     }
 
+    private bool _policiesLoaded;
+
     private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
     {
-        if (!UiThread.HasAccess) { UiThread.Post(ReloadAll); return; }
+        if (!UiThread.HasAccess) { UiThread.Post(() => OnHardwareCapabilitiesChanged(sender, e)); return; }
+        _profile = null;
+        _gpuInfo = null;
+        _policiesLoaded = false;
         ReloadAll();
     }
 
@@ -313,16 +318,19 @@ public partial class PowerPage : UserControl
     {
         int generation = _generation;
         var previous = _profile;
-        _profile = null;
-        Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
-        PlApplyButton.IsEnabled = PlRefreshButton.IsEnabled = false;
-        _reportedPl1 = _reportedPl2 = null;
-        _reportedPl1Time = null;
-        _registerPl1 = _registerPl2 = _registerPl1Time = null;
-        UpdateLimitHints();
-        string na = AppServices.Loc["Common.NotAvailable"];
-        DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
-        FwReportedPl1Value.Text = FwReportedPl2Value.Text = FwReportedPl1TimeValue.Text = na;
+        PlRefreshButton.IsEnabled = false;
+        if (previous is null)
+        {
+            Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
+            PlApplyButton.IsEnabled = false;
+            _reportedPl1 = _reportedPl2 = null;
+            _reportedPl1Time = null;
+            _registerPl1 = _registerPl2 = _registerPl1Time = null;
+            UpdateLimitHints();
+            string na = AppServices.Loc["Common.NotAvailable"];
+            DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
+            FwReportedPl1Value.Text = FwReportedPl2Value.Text = FwReportedPl1TimeValue.Text = na;
+        }
         var hardware = AppServices.Hardware;
         var snapshot = await Task.Run(() =>
         {
@@ -754,10 +762,11 @@ public partial class PowerPage : UserControl
         var hardware = AppServices.Hardware;
         var cap = hardware.Capabilities;
         _policiesBusy = true;
-        CpuFeatureCard.IsHitTestVisible = false;
-        WindowsFeaturesCard.IsHitTestVisible = false;
-        _switches = null;
-        _hags = null;
+        if (!_policiesLoaded)
+        {
+            CpuFeatureCard.IsHitTestVisible = false;
+            WindowsFeaturesCard.IsHitTestVisible = false;
+        }
         bool aspmSupported = cap.HasPcieAspmControl;
         try
         {
@@ -788,6 +797,7 @@ public partial class PowerPage : UserControl
             UnsupportedCard.Visibility = VisibleIf(!available);
             PowerPanel.Visibility = VisibleIf(available);
             ShowPolicyEditors(data.policies, cap, applied);
+            _policiesLoaded = true;
         }
         catch (Exception ex)
         {
@@ -1002,9 +1012,12 @@ public partial class PowerPage : UserControl
         }
         // Keep the card collapsed while the first read is in flight; only configurable
         // dynamic-TDP hardware may reveal it.
-        if (_gpuInfo is null) GpuLimitCard.Visibility = Visibility.Collapsed;
-        GpuLimitCard.IsHitTestVisible = false;
-        GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = GpuDefaultButton.IsEnabled = GpuApplyButton.IsEnabled = false;
+        if (_gpuInfo is null)
+        {
+            GpuLimitCard.Visibility = Visibility.Collapsed;
+            GpuLimitCard.IsHitTestVisible = false;
+            GpuLimitSlider.IsEnabled = GpuLimitBox.IsEnabled = GpuDefaultButton.IsEnabled = GpuApplyButton.IsEnabled = false;
+        }
         GpuPowerLimitInfo? found = null;
         try { found = await Task.Run(() => hardware.TryGetGpuPowerLimit(out var info) ? info : null); }
         catch (Exception ex) { AppEnvironment.Log("GPU limit read failed", ex); }
