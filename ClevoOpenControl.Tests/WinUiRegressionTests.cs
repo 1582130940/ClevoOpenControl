@@ -53,6 +53,7 @@ internal static class WinUiRegressionTests
         BundledFontContracts();
         IconsAndTimersShareOnePipeline();
         SharedRangesAndLayoutAreCentralized();
+        SpdxLicenseHeadersPresent();
     }
 
     private static string FindRoot()
@@ -2134,6 +2135,49 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.SetupHelper", "SetupEngine.cs")
                   .Contains("AppFile.AppendTextRotating", StringComparison.Ordinal),
             "Settings validation, pages, hardware limits, feature wrappers and document storage must use the shared ranges, limits, storage and IFeature contracts.");
+    }
+
+    private static void SpdxLicenseHeadersPresent()
+    {
+        HashSet<string> skipDirs = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".git", ".vs", ".tools", "bin", "obj", "target", "publish", "dist", "artifacts",
+        };
+        List<string> missing = [];
+        Stack<string> pending = new();
+        pending.Push(Root);
+        while (pending.Count > 0)
+        {
+            string dir = pending.Pop();
+            foreach (string sub in Directory.EnumerateDirectories(dir))
+            {
+                string name = Path.GetFileName(sub);
+                if (!skipDirs.Contains(name)) pending.Push(sub);
+            }
+            foreach (string file in Directory.EnumerateFiles(dir))
+            {
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext is not (".cs" or ".rs" or ".xaml" or ".ps1")) continue;
+                string text = File.ReadAllText(file).TrimStart('\uFEFF').Replace("\r\n", "\n", StringComparison.Ordinal);
+                bool ok = ext switch
+                {
+                    ".cs" or ".rs" => text.StartsWith(
+                        "// SPDX-FileCopyrightText: 1582130940\n// SPDX-License-Identifier: GPL-3.0-or-later\n",
+                        StringComparison.Ordinal),
+                    ".ps1" => text.StartsWith(
+                        "# SPDX-FileCopyrightText: 1582130940\n# SPDX-License-Identifier: GPL-3.0-or-later\n",
+                        StringComparison.Ordinal),
+                    ".xaml" => text.StartsWith(
+                        "<!--\n  SPDX-FileCopyrightText: 1582130940\n  SPDX-License-Identifier: GPL-3.0-or-later\n-->\n",
+                        StringComparison.Ordinal),
+                    _ => true,
+                };
+                if (!ok) missing.Add(Path.GetRelativePath(Root, file));
+            }
+        }
+        Check(missing.Count == 0,
+            "Source files missing SPDX license headers: " + string.Join(", ", missing.Take(10)) +
+            (missing.Count > 10 ? $" (+{missing.Count - 10} more)" : string.Empty));
     }
 
 }
