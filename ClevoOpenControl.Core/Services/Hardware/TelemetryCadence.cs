@@ -47,6 +47,7 @@ public static class TelemetryCadence
     // Page-side slow reads.
     public const int SystemStatePollMs = 5_000;   // brightness/volume fallback poll
     public const int PowerRegisterPollMs = 5_000; // read-only MSR PL1/PL2/PL4 limits
+    public const int LimitReasonsPollMs = 1_000;  // read-only Intel MSR + NVML throttle flags
 
     // Background services (core timers and one-shot settle delays).
     public const int TelemetryInitialDelayMs = 300;
@@ -80,4 +81,5 @@ public static class TelemetryCadence
     public const int OsdFadeFrameMs = 15;
     public const int PreviewFrameMs = 33;
     public const int PreviewIdlePollMs = 500;
+    public const int DisplayReconcileDelayMs = 150;
 }

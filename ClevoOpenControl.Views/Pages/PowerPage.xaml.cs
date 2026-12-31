@@ -38,6 +38,10 @@ public partial class PowerPage : UserControl
     private bool _syncingToggles;
     private int _liveRequest;
     private bool _liveBusy;
+    private int _limitReasonsRequest;
+    private bool _limitReasonsBusy;
+    private long _nextLimitReasonsReadMs;
+    private LimitReasonsSnapshot? _limitReasons;
     private DchuPowerProfile? _profile;
     private ProcessorSwitchReading? _switches;
     private ProcessorPolicyEditor[] _editors = [];
@@ -92,6 +96,8 @@ public partial class PowerPage : UserControl
             AppServices.Trends.Updated += OnTrendsUpdated;
             AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
             AppServices.Hardware.CapabilitiesChanged += OnHardwareCapabilitiesChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
+            ThemeService.ThemeApplied += OnThemeApplied;
             _lastGpuPowerState = (int)(AppServices.Telemetry?.Current.GpuPowerState ?? GpuPowerState.Unknown);
             ReloadAll();
         };
@@ -100,6 +106,7 @@ public partial class PowerPage : UserControl
             ++_generation;
             AppServices.Trends.Updated -= OnTrendsUpdated;
             AppServices.Hardware.CapabilitiesChanged -= OnHardwareCapabilitiesChanged;
+            ThemeService.ThemeApplied -= OnThemeApplied;
         };
     }
 
@@ -119,6 +126,12 @@ public partial class PowerPage : UserControl
 
     private static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private bool Current(int generation) => IsLoaded && generation == _generation;
+
+    private void OnThemeApplied(object? sender, EventArgs e)
+    {
+        if (!UiThread.HasAccess) { UiThread.Post(() => OnThemeApplied(sender, e)); return; }
+        if (IsLoaded && _limitReasons is { HasAny: true }) ShowLimitReasons(_limitReasons);
+    }
 
     private void OnHardwareCapabilitiesChanged(object? sender, EventArgs e)
     {
@@ -149,8 +162,9 @@ public partial class PowerPage : UserControl
         UnsupportedCard.Visibility = Visibility.Collapsed;
         if (cap.HasPl1Pl2) _ = RefreshProfileAsync(keepDraft: false);
         ShowLivePower(AppServices.Telemetry?.Current);
-        _nextRegisterReadMs = 0;
+        _nextRegisterReadMs = Environment.TickCount64 + TelemetryCadence.PowerRegisterPollMs;
         if (cap.HasPl1Pl2) _ = RefreshRegisterLimitsAsync();
+        _ = RefreshLimitReasonsAsync();
         _ = RefreshPoliciesAsync();
         _ = RefreshGpuAsync();
         UpdatePowerTrend();
@@ -237,8 +251,10 @@ public partial class PowerPage : UserControl
         bool cpu = caps.HasCpuPower;
         bool gpu = caps.HasGpuPower && caps.HasDiscreteGpu;
         bool hasChannels = cpu || gpu;
-        PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || (caps.HasPowerReadings && hasChannels));
+        bool showLimitReasons = _limitReasons is { HasAny: true };
+        PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || (caps.HasPowerReadings && hasChannels) || showLimitReasons);
         PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
+        LimitReasonsCard.Visibility = VisibleIf(showLimitReasons);
         LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings && hasChannels);
         PowerTrendCpuItem.Visibility = VisibleIf(cpu);
         PowerTrendGpuItem.Visibility = VisibleIf(gpu);
@@ -455,6 +471,7 @@ public partial class PowerPage : UserControl
         if (_writing) return;
         _ = RefreshProfileAsync(keepDraft: true);
         _ = RefreshRegisterLimitsAsync();
+        _ = RefreshLimitReasonsAsync();
     }
 
     private async void PlApplyButton_Click(object sender, RoutedEventArgs e)
@@ -479,10 +496,98 @@ public partial class PowerPage : UserControl
         ShowLivePower(snapshot);
         HandleGpuPowerState(snapshot);
         long now = Environment.TickCount64;
-        if (!_liveBusy && now >= _nextRegisterReadMs && AppServices.Hardware.Capabilities.HasPl1Pl2)
+        if (now >= _nextLimitReasonsReadMs)
+        {
+            _nextLimitReasonsReadMs = now + TelemetryCadence.LimitReasonsPollMs;
+            if (!_limitReasonsBusy)
+                _ = RefreshLimitReasonsAsync();
+        }
+        if (now >= _nextRegisterReadMs)
         {
             _nextRegisterReadMs = now + TelemetryCadence.PowerRegisterPollMs;
-            _ = RefreshRegisterLimitsAsync();
+            if (!_liveBusy && AppServices.Hardware.Capabilities.HasPl1Pl2)
+                _ = RefreshRegisterLimitsAsync();
+        }
+    }
+
+    private async Task RefreshLimitReasonsAsync()
+    {
+        if (!IsLoaded) return;
+        var hardware = AppServices.Hardware;
+        bool gpuAsleep = AppServices.Telemetry?.Current.GpuPowerState is GpuPowerState.D3Sleep or GpuPowerState.Disabled;
+        int generation = _generation, request = ++_limitReasonsRequest;
+        _limitReasonsBusy = true;
+        try
+        {
+            var result = await Task.Run(() =>
+                hardware.TryReadLimitReasons(gpuAsleep, out var snap) ? snap : (LimitReasonsSnapshot?)null);
+            if (!Current(generation) || request != _limitReasonsRequest) return;
+            ShowLimitReasons(result);
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Limit reasons read failed", ex);
+            if (!Current(generation) || request != _limitReasonsRequest) return;
+            ShowLimitReasons(null);
+        }
+        finally { if (request == _limitReasonsRequest) _limitReasonsBusy = false; }
+    }
+
+    internal void ShowLimitReasons(LimitReasonsSnapshot? snapshot)
+    {
+        _limitReasons = snapshot;
+        ShowPowerChannels(AppServices.Hardware.Capabilities);
+        if (snapshot is not { HasAny: true } snap) return;
+
+        var loc = AppServices.Loc;
+        string none = loc["Power.LimitNone"];
+        var normalBrush = ThemeResources.SecondaryText(this);
+        var activeBrush = ThemeResources.Brush(this, "SystemFillColorCautionBrush",
+            Windows.UI.Color.FromArgb(255, 0x9D, 0x5D, 0x00));
+
+        LimitCoreRow.Visibility = VisibleIf(snap.HasCpu);
+        LimitRingRow.Visibility = VisibleIf(snap.HasCpu);
+        LimitGtRow.Visibility = VisibleIf(snap.HasCpu && snap.HasGt);
+        LimitProchotRow.Visibility = VisibleIf(snap.HasCpu && snap.ProchotTempC.HasValue);
+        if (snap.HasCpu)
+        {
+            var core = LimitReasonsSnapshot.FormatIntelReasons(snap.CoreActive, snap.PackageThermalActive, snap.PackagePowerActive);
+            LimitCoreValue.Text = core.Count > 0 ? string.Join(" · ", core) : none;
+            LimitCoreValue.Foreground = core.Count > 0 ? activeBrush : normalBrush;
+
+            var ring = LimitReasonsSnapshot.FormatIntelReasons(snap.RingActive);
+            LimitRingValue.Text = ring.Count > 0 ? string.Join(" · ", ring) : none;
+            LimitRingValue.Foreground = ring.Count > 0 ? activeBrush : normalBrush;
+
+            if (snap.HasGt)
+            {
+                var gt = LimitReasonsSnapshot.FormatIntelGtReasons(snap.GtActive);
+                LimitGtValue.Text = gt.Count > 0 ? string.Join(" · ", gt) : none;
+                LimitGtValue.Foreground = gt.Count > 0 ? activeBrush : normalBrush;
+            }
+
+            if (snap.ProchotTempC is int prochotTemp)
+            {
+                bool thermalHit = (snap.CoreActive & 0x0003u) != 0 || snap.PackageThermalActive;
+                LimitProchotValue.Text = $"{prochotTemp} °C";
+                LimitProchotValue.Foreground = thermalHit ? activeBrush : normalBrush;
+            }
+        }
+
+        LimitGpuRow.Visibility = VisibleIf(snap.HasGpu);
+        if (snap.HasGpu)
+        {
+            if (snap.GpuAsleep)
+            {
+                LimitGpuValue.Text = loc["Power.LimitGpuAsleep"];
+                LimitGpuValue.Foreground = normalBrush;
+            }
+            else
+            {
+                var gpu = LimitReasonsSnapshot.FormatNvidiaReasons(snap.GpuThrottleReasons);
+                LimitGpuValue.Text = gpu.Count > 0 ? string.Join(" · ", gpu) : none;
+                LimitGpuValue.Foreground = gpu.Count > 0 ? activeBrush : normalBrush;
+            }
         }
     }
 
@@ -679,7 +784,7 @@ public partial class PowerPage : UserControl
             WindowsFeaturesCard.Visibility = VisibleIf(windows);
             HagsRow.Visibility = VisibleIf(data.hagsSupported);
             WindowsFeaturesDivider.Visibility = VisibleIf(data.hagsSupported && parking);
-            bool available = windows || cap.HasPowerControls || cap.HasPowerReadings;
+            bool available = windows || cap.HasPowerControls || cap.HasPowerReadings || _limitReasons is { HasAny: true };
             UnsupportedCard.Visibility = VisibleIf(!available);
             PowerPanel.Visibility = VisibleIf(available);
             ShowPolicyEditors(data.policies, cap, applied);
@@ -700,7 +805,7 @@ public partial class PowerPage : UserControl
             HagsRow.Visibility = Visibility.Collapsed;
             WindowsFeaturesDivider.Visibility = Visibility.Collapsed;
             WindowsFeaturesCard.Visibility = VisibleIf(parking || aspmSupported);
-            bool available = parking || aspmSupported || cap.HasPowerControls || cap.HasPowerReadings;
+            bool available = parking || aspmSupported || cap.HasPowerControls || cap.HasPowerReadings || _limitReasons is { HasAny: true };
             UnsupportedCard.Visibility = VisibleIf(!available);
             PowerPanel.Visibility = VisibleIf(available);
         }
@@ -1012,6 +1117,13 @@ public partial class PowerPage : UserControl
         SafeModeBar.IsOpen = AppEnvironment.IsSafeMode;
         UnsupportedText.Text = loc["Fan.PowerUnsupported"];
         PlRefreshButton.Content = PolicyRefreshButton.Content = GpuRefreshButton.Content = loc["Common.Refresh"];
+        LimitReasonsTitle.Text = loc["Power.LimitReasons"];
+        LimitCoreLabel.Text = loc["Power.LimitCore"];
+        LimitRingLabel.Text = loc["Power.LimitRing"];
+        LimitGtLabel.Text = loc["Power.LimitGt"];
+        LimitGpuLabel.Text = loc["Power.LimitGpu"];
+        LimitProchotLabel.Text = loc["Power.LimitProchot"];
+        ShowLimitReasons(_limitReasons);
         PowerStatusTitle.Text = loc["Power.StatusTitle"];
         PlTitle.Text = loc["Power.Title"];
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;

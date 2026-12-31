@@ -31,6 +31,9 @@ public sealed class PawnIoIntelMsr : IDisposable
     private const uint MsrVrCurrentConfig = 0x601;
     private const uint MsrTurboRatioLimit = 0x1AD;
     private const uint MsrSecondaryTurboRatioLimit = 0x650;
+    private const uint MsrPerfLimitReasons = 0x64F;
+    private const uint MsrGtPerfLimitReasons = 0x6B0;
+    private const uint MsrRingPerfLimitReasons = 0x6B1;
 
     private sealed class EnergyDomain
     {
@@ -510,6 +513,67 @@ public sealed class PawnIoIntelMsr : IDisposable
         if (!double.IsFinite(watts) || watts is < 0 or >= SensorPlausibility.MaxCpuPackagePowerW) return null;
         domain.LastWatts = watts;
         return watts;
+    }
+
+    /// <summary>
+    /// Reads live (non-sticky) performance limit reasons from Intel MSRs 0x64F (CORE),
+    /// 0x6B0 (GT/iGPU), 0x6B1 (RING), 0x19C/0x1B1 (thermal/power status) and 0x1A2
+    /// (PROCHOT activation temperature = TjMax - TCC offset). Read-only; no MSR writes.
+    /// </summary>
+    public bool TryReadLimitReasons(
+        out uint coreActive,
+        out uint ringActive,
+        out uint gtActive,
+        out bool hasGt,
+        out bool pkgThermal,
+        out bool pkgPower,
+        out int? prochotTempC)
+    {
+        coreActive = 0;
+        ringActive = 0;
+        gtActive = 0;
+        hasGt = false;
+        pkgThermal = false;
+        pkgPower = false;
+        prochotTempC = null;
+        if (AppEnvironment.IsSafeMode || !CpuIdentity.IsIntel) return false;
+        lock (_gate)
+        {
+            if (_device is null && !TryInitialize()) return false;
+            bool coreOk = TryReadMsrLocked(MsrPerfLimitReasons, out ulong coreRaw);
+            bool ringOk = TryReadMsrLocked(MsrRingPerfLimitReasons, out ulong ringRaw);
+            bool gtOk = TryReadMsrLocked(MsrGtPerfLimitReasons, out ulong gtRaw);
+            bool pkgOk = TryReadMsrLocked(MsrPackageThermStatus, out ulong pkgRaw);
+            bool thermOk = TryReadMsrLocked(MsrThermStatus, out ulong thermRaw);
+            if (!coreOk && !ringOk && !gtOk && !pkgOk && !thermOk) return false;
+            if (coreOk) coreActive = (uint)(coreRaw & 0xFFFFUL);
+            // MSR_RING_PERF_LIMIT_REASONS (0x6B1) only defines bits 0, 1, 6, 7, 8, 10, 11.
+            if (ringOk) ringActive = (uint)(ringRaw & 0x0DC3UL);
+            if (gtOk)
+            {
+                hasGt = true;
+                gtActive = (uint)(gtRaw & 0x0DC3UL);
+            }
+            if (pkgOk)
+            {
+                pkgThermal = (pkgRaw & 1UL) != 0;
+                pkgPower = (pkgRaw & (1UL << 10)) != 0;
+            }
+            if (thermOk)
+            {
+                if ((thermRaw & 1UL) != 0) pkgThermal = true;
+                if ((thermRaw & (1UL << 2)) != 0) coreActive |= 0x0001u; // Active PROCHOT#
+            }
+            if (TryReadMsrLocked(MsrTempTarget, out ulong targetRaw))
+            {
+                int tjMax = (int)((targetRaw >> 16) & 0xFF);
+                int tccOffset = (int)((targetRaw >> 24) & 0x3F);
+                int trigger = tjMax - tccOffset;
+                if (tjMax is >= 60 and <= 125 && trigger is >= 50 and <= 125)
+                    prochotTempC = trigger;
+            }
+            return true;
+        }
     }
 
     public void Dispose()

@@ -85,6 +85,62 @@ public sealed partial class HardwareService
         return Msr.TryReadRapPl4PowerLimit(out pl4);
     }
 
+    private readonly object _limitReasonsGate = new();
+    private long _limitReasonsCheckedMs;
+    private LimitReasonsSnapshot _limitReasonsCached;
+    private bool _limitReasonsHasCached;
+
+    /// <summary>
+    /// Reads live (non-sticky) CPU and GPU throttling reasons from read-only Intel MSRs
+    /// (0x64F/0x6B1/0x1B1) and NVML without waking a sleeping discrete GPU.
+    /// </summary>
+    public bool TryReadLimitReasons(bool gpuAsleep, out LimitReasonsSnapshot snapshot)
+    {
+        if (AppEnvironment.IsSafeMode)
+        {
+            snapshot = new LimitReasonsSnapshot(true, 0, 0, false, false, true, false, 0, 0, true, 100);
+            return true;
+        }
+        lock (_limitReasonsGate)
+        {
+            long now = Environment.TickCount64;
+            if (_limitReasonsHasCached && now - _limitReasonsCheckedMs < TelemetryCadence.LimitReasonsPollMs)
+            {
+                snapshot = _limitReasonsCached;
+                return snapshot.HasAny;
+            }
+            uint coreActive = 0, ringActive = 0, gtActive = 0;
+            bool hasGt = false, pkgThermal = false, pkgPower = false;
+            int? prochotTempC = null;
+            bool hasCpu = CpuIdentity.IsIntel &&
+                Msr.TryReadLimitReasons(out coreActive, out ringActive, out gtActive, out hasGt,
+                    out pkgThermal, out pkgPower, out prochotTempC);
+            bool hasNvidia = Capabilities.HasNvidiaGpu;
+            bool asleep = gpuAsleep ||
+                (Capabilities.HasDiscreteGpu && DiscreteGpu.GetDiscretePowerState() is GpuPowerState.D3Sleep or GpuPowerState.Disabled);
+            ulong gpuReasons = 0;
+            bool hasGpu = false;
+            if (hasNvidia)
+            {
+                if (asleep)
+                    hasGpu = true;
+                else
+                {
+                    int nvidiaIndex = Capabilities.Gpus
+                        .FirstOrDefault(g => g.Vendor == GpuVendor.Nvidia && g.NvidiaIndex >= 0)?.NvidiaIndex ?? 0;
+                    if (Os.TryReadNvidiaThrottleReasons(nvidiaIndex, out gpuReasons))
+                        hasGpu = true;
+                }
+            }
+            snapshot = new LimitReasonsSnapshot(hasCpu, coreActive, ringActive, pkgThermal, pkgPower,
+                hasNvidia && hasGpu, asleep, gpuReasons, gtActive, hasGt, prochotTempC);
+            _limitReasonsCached = snapshot;
+            _limitReasonsCheckedMs = Environment.TickCount64;
+            _limitReasonsHasCached = true;
+            return snapshot.HasAny;
+        }
+    }
+
     /// <summary>Confirms only the saved DCHU page. Null time preserves all four original bytes.</summary>
     public PowerWriteResult SavePl1Pl2(int pl1, int pl2, float? plTime, DchuPowerProfile expected)
     {
@@ -214,8 +270,9 @@ public sealed partial class HardwareService
             if (!PowerRulesNative.ValidateGpuPowerLimit(watts, before.MinW, before.MaxW))
                 return new(PowerWriteStatus.NotWritten);
             if (AppEnvironment.IsSafeMode) _previewGpuLimit = watts;
-            bool ok = AppEnvironment.IsSafeMode || Os.SetNvidiaPowerLimit(watts);
-            current = TryGetGpuPowerLimit(out var after) ? after : before;
+            GpuPowerLimitInfo? readback = null;
+            bool ok = AppEnvironment.IsSafeMode || Os.SetNvidiaPowerLimit(watts, before, out readback);
+            current = readback ?? (TryGetGpuPowerLimit(out var after) ? after : before);
             if (ok)
             {
                 _softwareGpuLimitW = watts;

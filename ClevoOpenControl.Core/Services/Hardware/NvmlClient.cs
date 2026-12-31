@@ -113,6 +113,9 @@ internal sealed class NvmlClient : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int GetPowerManagementLimitDelegate(IntPtr device, out uint milliwatts);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int GetClocksThrottleReasonsDelegate(IntPtr device, out ulong reasons);
+
     internal struct NvmlSample
     {
         public double? Usage;
@@ -150,6 +153,7 @@ internal sealed class NvmlClient : IDisposable
     private SetPowerLimitDelegate? _setPowerLimit;
     private GetPowerManagementModeDelegate? _getPowerManagementMode;
     private GetPowerManagementLimitDelegate? _getPowerManagementLimit;
+    private GetClocksThrottleReasonsDelegate? _getClocksThrottleReasons;
     private bool _initialized;
     private bool _disposed;
     private DateTime _nextAttemptUtc = DateTime.MinValue;
@@ -233,6 +237,26 @@ internal sealed class NvmlClient : IDisposable
                 }
                 names = result;
                 return true;
+            }
+            catch
+            {
+                InvalidateInitialized();
+                return false;
+            }
+        }
+    }
+
+    internal bool TryGetThrottleReasons(int index, out ulong reasons)
+    {
+        reasons = 0;
+        lock (_gate)
+        {
+            if (_disposed || index < 0 || !EnsureInitialized() || _getHandle is null || _getClocksThrottleReasons is null)
+                return false;
+            try
+            {
+                if (_getHandle((uint)index, out var device) != 0 || device == IntPtr.Zero) return false;
+                return _getClocksThrottleReasons(device, out reasons) == 0;
             }
             catch
             {
@@ -341,6 +365,7 @@ internal sealed class NvmlClient : IDisposable
             _setPowerLimit = BindFirst<SetPowerLimitDelegate>(library, "nvmlDeviceSetPowerManagementLimit");
             _getPowerManagementMode = BindFirst<GetPowerManagementModeDelegate>(library, "nvmlDeviceGetPowerManagementMode");
             _getPowerManagementLimit = BindFirst<GetPowerManagementLimitDelegate>(library, "nvmlDeviceGetPowerManagementLimit");
+            _getClocksThrottleReasons = BindFirst<GetClocksThrottleReasonsDelegate>(library, "nvmlDeviceGetCurrentClocksThrottleReasons");
             if (_init is null || _getHandle is null || _init() != 0)
             {
                 ReleaseLibrary();
@@ -430,6 +455,7 @@ internal sealed class NvmlClient : IDisposable
         _setPowerLimit = null;
         _getPowerManagementMode = null;
         _getPowerManagementLimit = null;
+        _getClocksThrottleReasons = null;
         if (_library != IntPtr.Zero)
         {
             try { NativeLibrary.Free(_library); } catch { }

@@ -212,7 +212,7 @@ public partial class MainWindow : Window, IShellWindow
         {
             _deferredDisplayRetries++;
             _deferredDisplayReconcile?.Stop();
-            _deferredDisplayReconcile = new UiOneShot(TimeSpan.FromMilliseconds(150), ReconcileForDisplayChange);
+            _deferredDisplayReconcile = new UiOneShot(TimeSpan.FromMilliseconds(TelemetryCadence.DisplayReconcileDelayMs), ReconcileForDisplayChange);
             _deferredDisplayReconcile.Start();
         }
     }

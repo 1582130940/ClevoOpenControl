@@ -82,6 +82,39 @@
                                                             Spacing="12" StretchRows="True" Margin="0,0,0,-8" />
                             </StackPanel>
                         </Border>
+                        <Border x:Name="LimitReasonsCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}" VerticalAlignment="Center">
+                                    <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Gauge" />
+                                    <TextBlock x:Name="LimitReasonsTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Grid x:Name="LimitCoreRow" Visibility="Collapsed" MinHeight="{StaticResource MetricRowHeight}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LimitCoreLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LimitCoreValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid x:Name="LimitRingRow" Visibility="Collapsed" MinHeight="{StaticResource MetricRowHeight}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LimitRingLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LimitRingValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid x:Name="LimitGtRow" Visibility="Collapsed" MinHeight="{StaticResource MetricRowHeight}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LimitGtLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LimitGtValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid x:Name="LimitGpuRow" Visibility="Collapsed" MinHeight="{StaticResource MetricRowHeight}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LimitGpuLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LimitGpuValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid x:Name="LimitProchotRow" Visibility="Collapsed" MinHeight="{StaticResource MetricRowHeight}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LimitProchotLabel" Style="{StaticResource MetricLabelStyle}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LimitProchotValue" Grid.Column="1" Style="{StaticResource MetricValueStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="PowerStatusCard" Style="{StaticResource CardStyle}" Visibility="Collapsed">
                             <StackPanel>
                                 <Grid Margin="0,0,0,8" MinHeight="{StaticResource ControlHeight}">

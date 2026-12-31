@@ -228,13 +228,23 @@ public sealed partial class OsHardwareProvider
         }
     }
 
+    /// <summary>Reads current NVIDIA clock throttle reasons via NVML without spawning nvidia-smi.</summary>
+    public bool TryReadNvidiaThrottleReasons(int index, out ulong reasons) =>
+        _nvml.TryGetThrottleReasons(index >= 0 ? index : 0, out reasons);
+
     /// <summary>Sets the NVIDIA board power limit with nvidia-smi -pl and verifies the read-back.</summary>
-    public bool SetNvidiaPowerLimit(double watts)
+    public bool SetNvidiaPowerLimit(double watts) => SetNvidiaPowerLimit(watts, null, out _);
+
+    /// <summary>Sets the NVIDIA board power limit, reusing a pre-read baseline and returning the post-write read-back.</summary>
+    public bool SetNvidiaPowerLimit(double watts, GpuPowerLimitInfo? baseline, out GpuPowerLimitInfo? readback)
     {
+        readback = null;
         if (!double.IsFinite(watts) || watts <= 0 || watts > PowerLimits.GpuMaxWatts) return false;
         try
         {
-            if (!TryGetNvidiaPowerLimits(out var before)) return false;
+            GpuPowerLimitInfo before;
+            if (baseline is not null) before = baseline;
+            else if (!TryGetNvidiaPowerLimits(out before)) return false;
             if (!before.IsConfigurable) return false;
             if (watts < before.MinW - PowerLimits.GpuToleranceWatts || watts > before.MaxW + PowerLimits.GpuToleranceWatts) return false;
             // nvidia-smi -pl aborts on some laptop drivers when power.limit is reported as N/A.
@@ -259,6 +269,7 @@ public sealed partial class OsHardwareProvider
                 }
             }
             if (!TryGetNvidiaPowerLimits(out var after)) return nvmlResult == 0;
+            readback = after;
             bool verified = after.Confirms(watts);
             if (!verified && nvmlResult == 0) verified = true;
             if (!verified)

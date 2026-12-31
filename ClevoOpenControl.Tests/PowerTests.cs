@@ -20,6 +20,37 @@ internal static class PowerTests
         PartialClassSupport();
         PolicyPreflightAndRollback();
         GpuReadback();
+        LimitReasonsFormatting();
+    }
+
+    private static void LimitReasonsFormatting()
+    {
+        var none = LimitReasonsSnapshot.FormatIntelReasons(0);
+        Check(none.Count == 0, "Zero Intel limit mask must produce no labels");
+
+        var intel = LimitReasonsSnapshot.FormatIntelReasons(0x0001u | 0x0400u | 0x0800u | 0x0100u, pkgThermal: true, pkgPower: true);
+        Check(intel.SequenceEqual(["PROCHOT", "THERMAL", "PL1", "PL2", "EDP/OTHER"]),
+            "Intel limit reason formatting mismatch: " + string.Join(", ", intel));
+
+        var pkgPowerOnly = LimitReasonsSnapshot.FormatIntelReasons(0, pkgThermal: false, pkgPower: true);
+        Check(pkgPowerOnly.SequenceEqual(["POWER"]), "Package power flag must surface when PL1/PL2 bits are clear");
+
+        var turboAtten = LimitReasonsSnapshot.FormatIntelReasons(0x1000u | 0x2000u | 0x4000u);
+        Check(turboAtten.SequenceEqual(["TURBO ATTEN"]),
+            "Bit 12 (Max Turbo) and reserved bit 14 must be ignored; bit 13 must decode as TURBO ATTEN");
+
+        var gt = LimitReasonsSnapshot.FormatIntelGtReasons(0x0400u | 0x1000u);
+        Check(gt.SequenceEqual(["PL1"]), "GT limit reasons must decode PL1 and ignore non-throttle bits");
+
+        // GpuIdle (0x01) and ApplicationsClocksSetting (0x02) are not throttling.
+        Check(LimitReasonsSnapshot.FormatNvidiaReasons(0x03UL).Count == 0,
+            "Idle/AppClock NVML bits must not report throttling");
+        var gpu = LimitReasonsSnapshot.FormatNvidiaReasons(0x04UL | 0x08UL | 0x40UL | 0x80UL);
+        Check(gpu.SequenceEqual(["PwrCap", "HW Thermal", "Power Brake"]),
+            "NVIDIA throttle reason formatting mismatch (redundant HW Slowdown must be suppressed): " + string.Join(", ", gpu));
+        var hwSlowdownOnly = LimitReasonsSnapshot.FormatNvidiaReasons(0x08UL);
+        Check(hwSlowdownOnly.SequenceEqual(["HW Slowdown"]),
+            "Standalone HW Slowdown must still be reported");
     }
 
     private static void Check(bool condition, string message)
