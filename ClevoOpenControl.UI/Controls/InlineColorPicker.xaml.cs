@@ -107,7 +107,7 @@ public partial class InlineColorPicker : UserControl
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 6, 6),
+                Margin = new Thickness(0, 0, 8, 8),
             };
             ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);

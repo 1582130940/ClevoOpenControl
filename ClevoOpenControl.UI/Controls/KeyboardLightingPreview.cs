@@ -443,9 +443,8 @@ public sealed class KeyboardLightingPreview : Grid
         double drawnH = PerKeyLayout.Height * _scale;
         _offsetX = padX + (availW - drawnW) / 2;
         _offsetY = padY + (availH - drawnH) / 2;
-        // Keep the deck nested inside the card corner radius without collapsing into a
-        // tiny, harsh corner that makes the 1 px border look doubled at fractional DPI.
-        double corner = Math.Clamp(h * 0.04, 4, 8);
+        // Match OverlayCornerRadius (8 px) across both keyboard and light-bar preview frames.
+        double corner = Math.Min(8, h * 0.4);
         _deck.CornerRadius = new CornerRadius(corner);
         EnsureVisuals(w, h);
         Render(CurrentTime);
@@ -496,7 +495,7 @@ public sealed class KeyboardLightingPreview : Grid
             var key = keys[i];
             var visual = _visuals[i];
             var rect = new Rect(_offsetX + key.X * _scale, _offsetY + key.Y * _scale, key.Width * _scale, key.Height * _scale);
-            double radius = Math.Min(8 * _scale, rect.Height * 0.24);
+            double radius = Math.Min(4, Math.Min(8 * _scale, rect.Height * 0.24));
             Canvas.SetLeft(visual.Face, rect.X);
             Canvas.SetTop(visual.Face, rect.Y);
             visual.Face.Width = Math.Max(1, rect.Width);

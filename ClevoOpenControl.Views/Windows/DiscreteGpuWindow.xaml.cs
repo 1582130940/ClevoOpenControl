@@ -33,6 +33,7 @@ public sealed class GpuAppGroupItem : ObservableObject
     public string DetailText { get; init; } = string.Empty;
     public string UsageText { get; init; } = string.Empty;
     public string PidText { get; init; } = string.Empty;
+    public double PidColumnWidth { get; set; } = double.NaN;
     public string PidToolTip { get; init; } = string.Empty;
     public string CloseLabel { get; init; } = string.Empty;
     public string CloseToolTip { get; init; } = string.Empty;
@@ -327,8 +328,11 @@ public partial class DiscreteGpuWindow : Window, IDialogResult
             .OrderByDescending(g => g.SortUsage)
             .ThenBy(g => g.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        double pidWidth = ThemeResources.MeasureMaxTextWidth(groups.Select(g => g.PidText), ThemeResources.Style("MetricLabelStyle"));
+        double pidColWidth = pidWidth > 0 ? pidWidth : double.NaN;
         foreach (var group in groups)
         {
+            group.PidColumnWidth = pidColWidth;
             group.IsSelected = _selectedKeys.Contains(group.Key);
             group.PropertyChanged += (_, e) =>
             {

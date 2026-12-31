@@ -79,7 +79,6 @@ public partial class TrayMenuContent : UserControl
                 Content = BuildRowContent(new Row(loc[$"Mode.{mode}"], icon.Value, mode)),
                 Tag = mode,
             };
-            ToolTipService.SetToolTip(button, loc[$"Mode.{mode}"]);
             AutomationProperties.SetName(button, loc[$"Mode.{mode}"]);
             button.Click += Mode_Click;
             ModePanel.Children.Add(button);
@@ -151,11 +150,10 @@ public partial class TrayMenuContent : UserControl
         var glyph = new VectorIcon
         {
             Kind = row.Icon,
-            Width = 17,
-            Height = 17,
+            Width = 16,
+            Height = 16,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = IconLayout.InlineIconMargin(right: 0),
         };
         var text = new TextBlock
         {
@@ -164,15 +162,15 @@ public partial class TrayMenuContent : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        OpticalText.SetCenter(text, true);
         Grid.SetColumn(text, 1);
         var tick = new VectorIcon
         {
             Kind = VectorIconKind.Check,
-            Width = 15,
-            Height = 15,
+            Width = 14,
+            Height = 14,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = IconLayout.InlineIconMargin(right: 0),
         };
         Grid.SetColumn(tick, 2);
         grid.Children.Add(glyph);

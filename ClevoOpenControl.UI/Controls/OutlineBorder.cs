@@ -38,6 +38,7 @@ public sealed class OutlineBorder : ContentControl
     {
         base.OnApplyTemplate();
         _outline = GetTemplateChild(OutlinePart) as Path;
+        if (_outline is not null) _outline.UseLayoutRounding = false;
         UpdateGeometry();
     }
 

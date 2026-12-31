@@ -103,19 +103,19 @@
                         </StackPanel>
                         <TextBlock x:Name="OpenSourceDesc" x:FieldModifier="internal" Style="{StaticResource SubtleTextStyle}" Margin="0,0,0,10" />
                         <controls:WrapPanel>
-                            <controls:AppButton x:Name="LicenseButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,6,8">
+                            <controls:AppButton x:Name="LicenseButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="LicenseButton_Click" Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="License" />
                                     <TextBlock x:Name="LicenseButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>
-                            <controls:AppButton x:Name="ThirdPartyButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,6,8">
+                            <controls:AppButton x:Name="ThirdPartyButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="ThirdPartyButton_Click" Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Document" />
                                     <TextBlock x:Name="ThirdPartyButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />
                                 </StackPanel>
                             </controls:AppButton>
-                            <controls:AppButton x:Name="UpstreamButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,6,8">
+                            <controls:AppButton x:Name="UpstreamButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Click="UpstreamButton_Click" Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:VectorIcon Style="{StaticResource ButtonIconStyle}" Kind="Link" />
                                     <TextBlock x:Name="UpstreamButtonText" x:FieldModifier="internal" VerticalAlignment="Center" />

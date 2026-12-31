@@ -50,7 +50,7 @@
                         </StackPanel>
                         <TextBlock x:Name="RemapNote" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <controls:AdaptiveCardPanel x:Name="MappingPanel" x:FieldModifier="internal" Spacing="8"
-                                                    MinColumnWidth="170" MaxColumns="5" StretchRows="True" />
+                                                    MinColumnWidth="170" MaxColumns="5" StretchRows="True" Margin="0,-2,0,-2" />
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

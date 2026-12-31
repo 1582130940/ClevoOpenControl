@@ -678,13 +678,13 @@ internal static class WinUiRegressionTests
         string lightBar = Read("ClevoOpenControl.UI", "Controls", "LightBarPreview.cs");
         Check(keyboard.Contains("private readonly Border _deck", StringComparison.Ordinal) &&
               keyboard.Contains("_deck.CornerRadius = new CornerRadius(corner);", StringComparison.Ordinal) &&
-              keyboard.Contains("Math.Clamp(h * 0.04, 4, 8)", StringComparison.Ordinal) &&
+              keyboard.Contains("double corner = Math.Min(8, h * 0.4);", StringComparison.Ordinal) &&
               !keyboard.Contains("_deck.RadiusX", StringComparison.Ordinal) &&
               lightBar.Contains("private static (double InsetX, double InsetY, double Gap) FrameMetrics(double width)", StringComparison.Ordinal) &&
               lightBar.Contains("return (padX + 4.433 * scale, padY + 3.334 * scale, Math.Max(2, w * 0.0095));", StringComparison.Ordinal) &&
-              lightBar.Contains("double trackRadius = Math.Clamp(h * 0.04, 4, 8);", StringComparison.Ordinal) &&
-              lightBar.Contains("Place(_track, new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), trackRadius, trackRadius);", StringComparison.Ordinal) &&
-              lightBar.Contains("double segmentRadius = segmentHeight * 0.212;", StringComparison.Ordinal) &&
+              lightBar.Contains("double trackRadius = Math.Min(8, h * 0.4);", StringComparison.Ordinal) &&
+              lightBar.Contains("Place(_track, new Rect(0, 0, Math.Max(0, w), Math.Max(0, h)), trackRadius, trackRadius);", StringComparison.Ordinal) &&
+              lightBar.Contains("double segmentRadius = Math.Min(4, segmentHeight * 0.24);", StringComparison.Ordinal) &&
               lightBar.Contains("Color.FromArgb(255, 233, 237, 243)", StringComparison.Ordinal) &&
               !lightBar.Contains("13 * scale", StringComparison.Ordinal),
             "The light-bar preview must use the keyboard preview frame metrics, deck radius and colors.");
@@ -1316,7 +1316,7 @@ internal static class WinUiRegressionTests
               Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
                   .Contains("VectorIconKind.OsdCaps => IconGlyph.Fill(\"M 13.53 14", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
-                  .Contains("VectorIconKind.OsdNum => IconGlyph.Fill(\"M 9.55 0", StringComparison.Ordinal) &&
+                  .Contains("VectorIconKind.OsdNum => IconGlyph.Fill(\"M 8.1 0", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.UI", "Controls", "VectorIconData.cs")
                   .Contains("VectorIconKind.OsdScroll => IconGlyph.Fill(\"M 2.67 13.23", StringComparison.Ordinal),
             "The OSD card must keep a fixed height, hug content width, render lock glyphs from the unified vector table and keep the render host root transparent for per-pixel alpha corners.");
@@ -1855,10 +1855,10 @@ internal static class WinUiRegressionTests
             "Power and temperature rows must use the MetricRowHeight token and responsive dashboard card gaps must reuse UiLayout.CardGap.");
 
         string setup = Read("ClevoOpenControl.SetupHelper", "SetupWindow.xaml");
-        Check(CountIn(setup, "controls:OpticalText.Center=\"True\"") == 4 &&
+        Check(CountIn(setup, "controls:OpticalText.Center=\"True\"") == 8 &&
               !setup.Contains("TranslateTransform", StringComparison.Ordinal) &&
               CountIn(setup, "Margin=\"0\" VerticalAlignment=\"Center\"") == 3,
-            "Setup Helper rows must use the metric optical helper for titles while keeping icons on the row centre line.");
+            "Setup Helper rows must use the metric optical helper for titles and status text while keeping icons on the row centre line.");
     }
 
     private static void BundledFontContracts()

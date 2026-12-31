@@ -172,7 +172,7 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,8" MinHeight="{StaticResource CardHeaderHeight}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -196,7 +196,7 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,8" MinHeight="{StaticResource CardHeaderHeight}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -225,7 +225,7 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" MinHeight="{StaticResource CardHeaderHeight}" VerticalAlignment="Center">
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Power" />
                             <TextBlock x:Name="WinPowerTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                         </StackPanel>
@@ -427,7 +427,7 @@
                                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Switches" />
                                         <TextBlock x:Name="SystemTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <Grid x:Name="SystemTogglePanel">
+                                    <Grid x:Name="SystemTogglePanel" Margin="0,-3,0,-3">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="16" />
@@ -442,7 +442,7 @@
                                         <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Lock" />
                                         <TextBlock x:Name="LockKeysTitle" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <controls:UniformGrid x:Name="LockKeyPanel" Columns="3" />
+                                    <controls:UniformGrid x:Name="LockKeyPanel" Columns="3" Margin="0,-4,0,-4" />
                                 </StackPanel>
                             </Border>
                 </StackPanel>

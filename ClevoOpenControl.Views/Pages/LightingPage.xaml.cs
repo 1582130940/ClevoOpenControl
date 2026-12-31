@@ -916,6 +916,7 @@ public partial class LightingPage : UserControl
             {
                 Style = ThemeResources.Style("SwatchButtonStyle"),
                 Background = ColorBrush(color),
+                Margin = new Thickness(0, 0, 8, 8),
             };
             ToolTipService.SetToolTip(button, hex);
             AutomationProperties.SetName(button, hex);

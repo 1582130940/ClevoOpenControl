@@ -235,7 +235,7 @@
                                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1" Margin="0,0,8,0" Background="#0000FF" />
                                 <TextBlock x:Name="LightBarColorHint" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
-                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False" />
+                            <controls:WrapPanel x:Name="LightBarPalettePanel" x:FieldModifier="internal" Margin="0,0,0,-8" Visibility="Collapsed" IsHitTestVisible="False" />
                             <controls:UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,16,0,0">
                                 <controls:AppButton x:Name="LightBarOffButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarOffButton_Click" Margin="0,0,8,0" />
                                 <controls:AppButton x:Name="LightBarRestoreButton" x:FieldModifier="internal" IsEnabled="False" Style="{StaticResource AppButtonStyle}" Click="LightBarRestoreButton_Click" Margin="0,0,8,0" />

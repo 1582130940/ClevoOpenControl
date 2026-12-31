@@ -24,13 +24,13 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Width="233" Margin="0" Background="{ThemeResource ContextMenuBackground}" CornerRadius="{ThemeResource OverlayCornerRadius}">
+    <Grid Width="232" Margin="0" Background="{ThemeResource ContextMenuBackground}" CornerRadius="{ThemeResource OverlayCornerRadius}">
         <Border Background="{ThemeResource ContextMenuBackground}"
                 BorderThickness="0" CornerRadius="{ThemeResource OverlayCornerRadius}" />
-        <StackPanel Margin="5">
-            <Grid Margin="9,6,9,5">
+        <StackPanel Margin="4">
+            <Grid Margin="8,6,8,4">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="29" />
+                    <ColumnDefinition Width="28" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -38,16 +38,19 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Image Grid.RowSpan="2" Source="ms-appx:///Assets/logo.png" Width="21" Height="21"
+                <Image Grid.RowSpan="2" Source="ms-appx:///Assets/logo.png" Width="20" Height="20"
                        HorizontalAlignment="Left" VerticalAlignment="Center" />
                 <TextBlock x:Name="HeaderTitle" Grid.Column="1" Grid.ColumnSpan="2"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                           FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                           FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"
+                           controls:OpticalText.Center="True" />
                 <TextBlock x:Name="HeaderModel" Grid.Row="1" Grid.Column="1"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           FontSize="11" TextTrimming="CharacterEllipsis" />
+                           FontSize="11" TextTrimming="CharacterEllipsis"
+                           controls:OpticalText.Center="True" />
                 <TextBlock x:Name="HeaderVersion" Grid.Row="1" Grid.Column="2" Margin="6,0,0,0"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" />
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11"
+                           controls:OpticalText.Center="True" />
             </Grid>
             <Border Style="{StaticResource TrayDivider}" />
             <StackPanel x:Name="ModeGroup" Visibility="Collapsed">

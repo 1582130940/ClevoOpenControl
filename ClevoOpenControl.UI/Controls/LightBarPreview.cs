@@ -232,14 +232,15 @@ public sealed class LightBarPreview : Grid
     private void LayoutGeometry(double w, double h)
     {
         var (insetX, insetY, gap) = FrameMetrics(w);
-        // The outer track uses the same nested frame radius as the keyboard deck.
-        double trackRadius = Math.Clamp(h * 0.04, 4, 8);
-        Place(_track, new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), trackRadius, trackRadius);
+        // Match OverlayCornerRadius (8 px) so the light-bar frame aligns with the keyboard deck.
+        double trackRadius = Math.Min(8, h * 0.4);
+        Place(_track, new Rect(0, 0, Math.Max(0, w), Math.Max(0, h)), trackRadius, trackRadius);
 
         double segmentWidth = Math.Max(4, (w - insetX * 2 - (SegmentCount - 1) * gap) / SegmentCount);
         double segmentHeight = Math.Min(segmentWidth * SegmentHeightRatio, Math.Max(4, h - insetY * 2));
         segmentHeight = Math.Max(4, segmentHeight);
-        double segmentRadius = segmentHeight * 0.212;
+        // Keep inner segment corners concentric with the 8 px frame and keyboard keycaps.
+        double segmentRadius = Math.Min(4, segmentHeight * 0.24);
         double y = Math.Max(0, (h - segmentHeight) / 2);
         for (int i = 0; i < SegmentCount; i++)
         {

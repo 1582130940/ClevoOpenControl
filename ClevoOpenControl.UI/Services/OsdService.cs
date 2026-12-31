@@ -405,6 +405,7 @@ public sealed class OsdWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = OsdLayout.TextMaxWidthDip,
         };
+        OpticalText.SetCenter(_title, true);
         _subtitle = new TextBlock
         {
             FontSize = 12,
@@ -413,6 +414,7 @@ public sealed class OsdWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = OsdLayout.TextMaxWidthDip,
         };
+        OpticalText.SetCenter(_subtitle, true);
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(_title);
         texts.Children.Add(_subtitle);

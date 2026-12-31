@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using ClevoOpenControl.Services;
@@ -189,5 +190,25 @@ public static class ThemeResources
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Measures the widest single-line rendered width among a set of labels using the given
+    /// style so multi-row lists align columns automatically across locales and DPI scales.
+    /// </summary>
+    public static double MeasureMaxTextWidth(IEnumerable<string> texts, Style? style,
+        double minWidth = 0, double padding = 2)
+    {
+        double max = 0;
+        var probe = new TextBlock { Style = style, TextWrapping = TextWrapping.NoWrap };
+        var infinite = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        foreach (string text in texts)
+        {
+            if (string.IsNullOrEmpty(text)) continue;
+            probe.Text = text;
+            probe.Measure(infinite);
+            if (probe.DesiredSize.Width > max) max = probe.DesiredSize.Width;
+        }
+        return max > 0 ? Math.Max(minWidth, Math.Ceiling(max) + padding) : minWidth;
     }
 }

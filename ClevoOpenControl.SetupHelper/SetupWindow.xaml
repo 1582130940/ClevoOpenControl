@@ -37,7 +37,8 @@
                 <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                     <StackPanel>
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="Medium"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,10" />
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,10"
+                                   controls:OpticalText.Center="True" />
                         <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="{StaticResource CardGap}" />
                         <Grid MinHeight="24">
                             <Grid.ColumnDefinitions>
@@ -51,7 +52,8 @@
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
                             <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                       controls:OpticalText.Center="True" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
                         <Grid MinHeight="24">
@@ -66,7 +68,8 @@
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
                             <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                       controls:OpticalText.Center="True" />
                         </Grid>
                         <Border Style="{StaticResource OptionDividerStyle}" />
                         <Grid MinHeight="24">
@@ -81,7 +84,8 @@
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
                             <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                       controls:OpticalText.Center="True" />
                         </Grid>
                     </StackPanel>
                 </Border>
