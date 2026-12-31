@@ -79,3 +79,4 @@ Models named by referenced upstream projects or firmware releases:
 | 0.0.8.0–0.0.8.1 | Unified Fluent UI System Icons (monochrome + color SVG) and bundled Source Han Sans 2.005R CN/TW variable fonts |
 | 0.0.9.3–0.0.9.4 | Resident Rust core service (`coc-core-service.exe`), IPC timeouts/bounded queues, hidden-window trend markers and LHM supervision |
 | 0.0.9.5–0.0.9.6 | Platform backend layering, legacy `CLEVO_GET` Fn hotkeys and charge limits, boot backlight (`121/0x1E`, `103/0xF7`), legacy DCHU integer fan channel (`0x63`–`0x69`) and Fn wake/claim recovery |
+| 0.0.9.7 | Direct `AcpiBridge.sys` IOCTL (`0x322400`/`0x32240C`), `0x06` live camera getter, `0x70` integer-fan RPM, `AUX_BOOST` (`0x40`), `CMD 79` EnergyStar sync and fan disconnect watchdog |

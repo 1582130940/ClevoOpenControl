@@ -1,3 +1,8 @@
+## 0.0.9.7
+- Added a read-only Hardware Info page, live CPU/GPU throttle status, draggable fan curve nodes with cross-fan assist, and selectable power/temperature/fan trend charts.
+- Added direct ACPI bridge transport, 4095 W PL1/PL2 ceiling with Intel DTT detection, legacy fan telemetry, and automatic firmware fan fallback on disconnect.
+- Reorganized the install layout under `app/` and `shared/` with a native launcher, unified UI spacing and logs, and improved tab-switch and tray-restore responsiveness.
+
 ## 0.0.9.6
 - Added legacy WMI fallback support for Fn hotkeys, battery charge limits, fan telemetry and manual control, touchpad/camera toggles, and power modes.
 - Added keyboard power-on backlight toggle, non-HID light bar support, refined capability detection, and legacy integer-fan fallback.
