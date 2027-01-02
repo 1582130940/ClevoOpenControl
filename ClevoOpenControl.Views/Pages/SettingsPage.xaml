@@ -118,12 +118,16 @@
                                       SelectionChanged="UpdateIntervalCombo_SelectionChanged" />
                         </Grid>
                         <TextBlock x:Name="UpdateStatusText" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,8" />
-                        <controls:WrapPanel>
-                            <controls:AppButton x:Name="CheckUpdateButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" Appearance="Primary"
-                                                Click="CheckUpdateButton_Click" Margin="0,0,8,0" />
-                            <controls:AppButton x:Name="OpenUpdateButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}"
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <controls:AppButton x:Name="CheckUpdateButton" x:FieldModifier="internal" Grid.Column="0" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Appearance="Primary"
+                                                Click="CheckUpdateButton_Click" />
+                            <controls:AppButton x:Name="OpenUpdateButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch"
                                                 Click="OpenUpdateButton_Click" />
-                        </controls:WrapPanel>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -179,12 +183,16 @@
                                           AutomationProperties.LabeledBy="{x:Bind CcShieldLabel}"
                                           Toggled="CcShieldToggle_Click" />
                         </Grid>
-                        <controls:WrapPanel>
-                            <controls:AppButton x:Name="ImportCcButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" IsEnabled="False"
-                                                Click="ImportCcButton_Click" Margin="0,0,8,0" />
-                            <controls:AppButton x:Name="CleanCcButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" IsEnabled="False"
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <controls:AppButton x:Name="ImportCcButton" x:FieldModifier="internal" Grid.Column="0" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" IsEnabled="False"
+                                                Click="ImportCcButton_Click" />
+                            <controls:AppButton x:Name="CleanCcButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" IsEnabled="False"
                                                 Click="CleanCcButton_Click" />
-                        </controls:WrapPanel>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -214,10 +222,14 @@
                             <StackPanel x:Name="AcpiDevicePanel" x:FieldModifier="internal" />
                         </StackPanel>
 
-                        <controls:WrapPanel Margin="0,10,0,0">
-                            <controls:AppButton x:Name="SetupHelperButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" Click="SetupHelperButton_Click" Margin="0,0,8,0" />
-                            <controls:AppButton x:Name="OpenDriversButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" Click="OpenDriversButton_Click" />
-                        </controls:WrapPanel>
+                        <Grid Margin="0,10,0,0" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <controls:AppButton x:Name="SetupHelperButton" x:FieldModifier="internal" Grid.Column="0" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Click="SetupHelperButton_Click" />
+                            <controls:AppButton x:Name="OpenDriversButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Click="OpenDriversButton_Click" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -234,10 +246,16 @@
                             <ComboBox x:Name="LogRetentionCombo" x:FieldModifier="internal" Grid.Column="1" Width="{StaticResource SettingsFieldWidth}" AutomationProperties.LabeledBy="{x:Bind LogRetentionLabel}"
                                       SelectionChanged="LogRetentionCombo_SelectionChanged" />
                         </Grid>
-                        <controls:WrapPanel Margin="0,10,0,0">
-                            <controls:AppButton x:Name="OpenLogsButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" Click="OpenLogsButton_Click" Margin="0,0,8,0" />
-                            <controls:AppButton x:Name="ExportDiagnosticsButton" x:FieldModifier="internal" Style="{StaticResource CompactAppButtonStyle}" Width="{StaticResource SettingsActionWidth}" Click="ExportDiagnosticsButton_Click" />
-                        </controls:WrapPanel>
+                        <Grid Margin="0,10,0,0" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <controls:AppButton x:Name="OpenLogsButton" x:FieldModifier="internal" Grid.Column="0" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Click="OpenLogsButton_Click" />
+                            <controls:AppButton x:Name="ClearLogsButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Click="ClearLogsButton_Click" />
+                            <controls:AppButton x:Name="ExportDiagnosticsButton" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource CompactAppButtonStyle}" HorizontalAlignment="Stretch" Click="ExportDiagnosticsButton_Click" />
+                        </Grid>
                     </StackPanel>
                 </Border>
             </controls:AdaptiveCardPanel>

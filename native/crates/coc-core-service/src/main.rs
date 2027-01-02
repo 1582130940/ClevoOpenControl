@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use coc_core::runtime_policy::{self, RuntimePolicyInput};
 use windows_sys::Win32::Foundation::{
@@ -89,6 +89,37 @@ enum Action {
     EventStream(u64, Receiver<String>),
 }
 
+const MAX_LOG_BYTES: u64 = 512 * 1024;
+
+#[repr(C)]
+struct WinSystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLocalTime(lp_system_time: *mut WinSystemTime);
+}
+
+fn local_timestamp() -> String {
+    let mut st = WinSystemTime {
+        year: 0, month: 0, day_of_week: 0, day: 0,
+        hour: 0, minute: 0, second: 0, milliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+        st.year, st.month, st.day, st.hour, st.minute, st.second, st.milliseconds
+    )
+}
+
 struct Logger {
     path: Option<String>,
     gate: Mutex<()>,
@@ -109,8 +140,15 @@ impl Logger {
     fn write(&self, message: &str) {
         let Some(path) = &self.path else { return; };
         let _guard = self.gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Ok(meta) = fs::metadata(path) {
+            if meta.len() >= MAX_LOG_BYTES {
+                let backup = format!("{path}.1");
+                let _ = fs::remove_file(&backup);
+                let _ = fs::rename(path, &backup);
+            }
+        }
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(file, "{} ms={} {}", unix_ms(), std::process::id(), message);
+            let _ = writeln!(file, "{} [pid={}] {}", local_timestamp(), std::process::id(), message);
         }
     }
 }
@@ -1165,13 +1203,6 @@ fn handle_settings_put(args: &[&str], state: &State) -> Response {
 
 fn uptime_ms(state: &State) -> u64 {
     state.start.elapsed().as_millis().min(u64::MAX as u128) as u64
-}
-
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
-        .unwrap_or(0)
 }
 
 fn bad(field: &str) -> (Response, Action) {

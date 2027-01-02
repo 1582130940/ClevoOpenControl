@@ -401,6 +401,8 @@
   "Fan.AntiDust.Running": "正在除塵",
   "Fan.AntiDust.Failed": "韌體拒絕了除塵請求。",
   "Settings.OpenLogsFolder": "開啟日誌目錄",
+  "Settings.ClearLogs": "清理日誌",
+  "Settings.LogsCleared": "日誌已清理",
   "Fan.Mode.SavedOnly": "已儲存，未讀到即時模式",
   "Fan.Mode.HandedBack": "已結束手動控制，已要求自動模式",
   "Fan.Mode.EnablingSwitchesCustom": "開啟時自動切換到自訂模式",

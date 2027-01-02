@@ -401,6 +401,8 @@
   "Fan.AntiDust.Running": "正在除尘",
   "Fan.AntiDust.Failed": "固件拒绝了除尘请求。",
   "Settings.OpenLogsFolder": "打开日志目录",
+  "Settings.ClearLogs": "清理日志",
+  "Settings.LogsCleared": "日志已清理",
   "Fan.Mode.SavedOnly": "已保存，未读到实时模式",
   "Fan.Mode.HandedBack": "已退出手动控制，已请求自动模式",
   "Fan.Mode.EnablingSwitchesCustom": "开启时自动切换到自定义模式",

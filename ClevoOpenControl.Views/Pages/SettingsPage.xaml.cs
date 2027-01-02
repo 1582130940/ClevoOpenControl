@@ -838,6 +838,13 @@ public partial class SettingsPage : UserControl
             ShowResult(false, AppServices.Loc["Common.Failed"], AppEnvironment.LogDir);
     }
 
+    private void ClearLogsButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool ok = AppLog.ClearAll();
+        ShowResult(ok, AppServices.Loc[ok ? "Settings.LogsCleared" : "Common.Failed"],
+            ok ? AppEnvironment.LogDir : string.Empty);
+    }
+
     private async void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
     {
         var loc = AppServices.Loc;
@@ -942,6 +949,7 @@ public partial class SettingsPage : UserControl
         LogRetentionLabel.Text = loc["Settings.LogRetention"];
         OpenLogsButton.Content = loc["Settings.OpenLogsFolder"];
         ToolTipService.SetToolTip(OpenLogsButton, AppEnvironment.LogDir);
+        ClearLogsButton.Content = loc["Settings.ClearLogs"];
         ExportDiagnosticsButton.Content = loc["Settings.ExportDiagnostics"];
         ToolTipService.SetToolTip(ExportDiagnosticsButton, loc["Settings.ExportDiagnosticsTip"]);
 

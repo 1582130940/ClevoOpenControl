@@ -220,7 +220,7 @@ public static class AppLog
         catch { /* logging must never break startup */ }
     }
 
-    /// <summary>Removes stale rotated logs and logs older than the retention window.</summary>
+    /// <summary>Removes stale rotated logs and trims log lines older than the retention window.</summary>
     public static void Cleanup()
     {
         try
@@ -228,23 +228,133 @@ public static class AppLog
             string logDir = AppEnvironment.LogDir;
             if (!Directory.Exists(logDir) || AppEnvironment.IsReparsePoint(logDir) ||
                 AppEnvironment.IsReparsePoint(AppEnvironment.AppDataDir)) return;
-            var cutoff = DateTime.UtcNow.AddDays(-Math.Clamp(AppEnvironment.LogRetentionDays, 1, 30));
+            int days = Math.Clamp(AppEnvironment.LogRetentionDays, 1, 30);
+            var cutoffUtc = DateTime.UtcNow.AddDays(-days);
+            var cutoffLocalDate = DateTime.Now.Date.AddDays(-days);
             foreach (var file in Directory.EnumerateFiles(logDir, "*.log*"))
             {
                 string name = Path.GetFileName(file);
-                if (!name.StartsWith("app.log", StringComparison.OrdinalIgnoreCase) &&
-                    !name.StartsWith("setup-helper.log", StringComparison.OrdinalIgnoreCase) &&
-                    !name.StartsWith("core-service.log", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!IsManagedLogFile(name)) continue;
                 var info = new FileInfo(file);
                 bool rotated = name.EndsWith(".1", StringComparison.OrdinalIgnoreCase);
-                bool tooOld = info.LastWriteTimeUtc < cutoff;
+                bool tooOld = info.LastWriteTimeUtc < cutoffUtc;
                 if (tooOld || (rotated && info.Length > MaxLogBytes))
                 {
                     try { info.Delete(); } catch { }
+                    continue;
                 }
+                if (!rotated && info.Length > 0)
+                    TrimExpiredLines(file, cutoffLocalDate);
             }
         }
         catch { }
+    }
+
+    /// <summary>Deletes rotated logs and empties active managed log files immediately.</summary>
+    public static bool ClearAll()
+    {
+        try
+        {
+            string logDir = AppEnvironment.LogDir;
+            if (!Directory.Exists(logDir) || AppEnvironment.IsReparsePoint(logDir) ||
+                AppEnvironment.IsReparsePoint(AppEnvironment.AppDataDir)) return true;
+            lock (Gate)
+            {
+                RecentKeys.Clear();
+                foreach (var file in Directory.EnumerateFiles(logDir, "*.log*"))
+                {
+                    string name = Path.GetFileName(file);
+                    if (!IsManagedLogFile(name) || AppEnvironment.IsReparsePoint(file)) continue;
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            using var stream = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                            stream.SetLength(0);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static bool IsManagedLogFile(string name) =>
+        name.StartsWith("app.log", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("setup-helper.log", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("core-service.log", StringComparison.OrdinalIgnoreCase);
+
+    internal static void TrimExpiredLines(string path, DateTime cutoffLocalDate)
+    {
+        try
+        {
+            if (AppEnvironment.IsReparsePoint(path)) return;
+            string[] lines;
+            lock (Gate)
+            {
+                using var readStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(readStream, Encoding.UTF8);
+                var list = new List<string>();
+                while (reader.ReadLine() is { } line) list.Add(line);
+                lines = [.. list];
+            }
+            if (lines.Length == 0) return;
+
+            var kept = new List<string>(lines.Length);
+            bool keepCurrent = true;
+            bool dropped = false;
+            foreach (var line in lines)
+            {
+                if (TryParseLogLineDate(line, out var lineDate))
+                    keepCurrent = lineDate >= cutoffLocalDate;
+                if (keepCurrent) kept.Add(line);
+                else dropped = true;
+            }
+            if (!dropped) return;
+
+            lock (Gate)
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                stream.SetLength(0);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                foreach (var line in kept) writer.WriteLine(line);
+            }
+        }
+        catch { }
+    }
+
+    internal static bool TryParseLogLineDate(string line, out DateTime localDate)
+    {
+        localDate = default;
+        if (string.IsNullOrEmpty(line)) return false;
+        // Standard format: "yyyy-MM-dd ..." or "[yyyy-MM-dd ...]"
+        int start = line[0] == '[' ? 1 : 0;
+        if (line.Length >= start + 10 &&
+            DateTime.TryParseExact(line.AsSpan(start, 10), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var parsed))
+        {
+            localDate = parsed.Date;
+            return true;
+        }
+        // Legacy core-service.log format: "<unix_ms> ms=<pid> ..."
+        int space = line.IndexOf(' ');
+        if (space >= 12 && space <= 15 && long.TryParse(line.AsSpan(0, space), out long ms) && ms > 1_000_000_000_000L)
+        {
+            try
+            {
+                localDate = DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime.Date;
+                return true;
+            }
+            catch { }
+        }
+        return false;
     }
 
     public static void Log(string message, Exception? ex = null, string? member = null, int line = 0)

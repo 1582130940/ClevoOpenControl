@@ -401,6 +401,8 @@
   "Fan.AntiDust.Running": "Dust cleaning in progress",
   "Fan.AntiDust.Failed": "Firmware rejected the dust-cleaning request.",
   "Settings.OpenLogsFolder": "Open log folder",
+  "Settings.ClearLogs": "Clear logs",
+  "Settings.LogsCleared": "Logs cleared",
   "Fan.Mode.SavedOnly": "Saved · Live mode unavailable",
   "Fan.Mode.HandedBack": "Manual control released · Automatic requested",
   "Fan.Mode.EnablingSwitchesCustom": "Switches to Custom when enabled",
