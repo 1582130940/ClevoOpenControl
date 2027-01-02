@@ -347,7 +347,7 @@ public sealed class PawnIoIntelMsr : IDisposable
             if (pl1Raw <= 0 && pl2Raw <= 0) return false;
             double p1 = pl1Raw * powerUnit;
             double p2 = pl2Raw * powerUnit;
-            if (p1 is < 1 or > 1000 || p2 is < 1 or > 1000) return false;
+            if (p1 is < 1 or > 4096 || p2 is < 1 or > 4096) return false;
             // Time windows are 7-bit fields encoded as 2^Y * (1 + F/4) * time_unit,
             // where F is bits 6:5 and Y is bits 4:0 of the field (Intel SDM Vol. 3B 14.9.3).
             int t1Raw = (int)((limitMsr >> 17) & 0x7F);

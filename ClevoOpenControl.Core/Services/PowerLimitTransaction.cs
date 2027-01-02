@@ -33,7 +33,8 @@ public sealed class DchuPowerProfile
 /// <summary>Named hardware limits shared by power pages, validation and vendor I/O.</summary>
 public static class PowerLimits
 {
-    public const int DchuMaxWatts = 330;
+    public const int DchuMaxWatts = 4095;
+    public const double LivePlMaxWatts = 4096.0;
     public const int PlTimeMaxSeconds = 128;
     public const int GpuMaxWatts = 1000;
     public const double GpuToleranceWatts = 0.5;

@@ -40,6 +40,7 @@ public partial class PowerPage : UserControl
     private bool _liveBusy;
     private int _limitReasonsRequest;
     private bool _limitReasonsBusy;
+    private bool _profileRefreshing;
     private long _nextLimitReasonsReadMs;
     private LimitReasonsSnapshot? _limitReasons;
     private DchuPowerProfile? _profile;
@@ -345,36 +346,44 @@ public partial class PowerPage : UserControl
     // settings cache nor an MSR sample is a substitute for a rollback snapshot.
     private async Task RefreshProfileAsync(bool keepDraft)
     {
+        if (_profileRefreshing) return;
+        _profileRefreshing = true;
         int generation = _generation;
         var previous = _profile;
-        PlRefreshButton.IsEnabled = false;
-        if (previous is null)
+        try
         {
-            Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
-            PlApplyButton.IsEnabled = false;
-            _reportedPl1 = _reportedPl2 = null;
-            _reportedPl1Time = null;
-            _registerPl1 = _registerPl2 = _registerPl1Time = null;
-            UpdateLimitHints();
-            string na = AppServices.Loc["Common.NotAvailable"];
-            DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
-            FwReportedPl1Value.Text = FwReportedPl2Value.Text = FwReportedPl1TimeValue.Text = na;
+            if (previous is null)
+            {
+                Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = false;
+                PlApplyButton.IsEnabled = false;
+                _reportedPl1 = _reportedPl2 = null;
+                _reportedPl1Time = null;
+                _registerPl1 = _registerPl2 = _registerPl1Time = null;
+                UpdateLimitHints();
+                string na = AppServices.Loc["Common.NotAvailable"];
+                DchuPl1Value.Text = DchuPl2Value.Text = DchuPl1TimeValue.Text = na;
+                FwReportedPl1Value.Text = FwReportedPl2Value.Text = FwReportedPl1TimeValue.Text = na;
+            }
+            var hardware = AppServices.Hardware;
+            var snapshot = await Task.Run(() =>
+            {
+                DchuPowerProfile? saved = null;
+                int p1 = 0, p2 = 0;
+                float time = 0;
+                bool timeSet = false;
+                try { saved = hardware.ReadDchuPowerProfile(); }
+                catch (Exception ex) { AppEnvironment.Log("DCHU page 6 read failed", ex); }
+                try { hardware.TryReadDchuPowerReported(out p1, out p2, out time, out _, out timeSet, out _); }
+                catch (Exception ex) { AppEnvironment.Log("DCHU package 18 read failed", ex); }
+                return (saved, p1, p2, time, timeSet);
+            });
+            if (!Current(generation)) return;
+            ShowProfile(snapshot.saved, (snapshot.p1, snapshot.p2, snapshot.time, snapshot.timeSet), keepDraft ? previous : null);
         }
-        var hardware = AppServices.Hardware;
-        var snapshot = await Task.Run(() =>
+        finally
         {
-            DchuPowerProfile? saved = null;
-            int p1 = 0, p2 = 0;
-            float time = 0;
-            bool timeSet = false;
-            try { saved = hardware.ReadDchuPowerProfile(); }
-            catch (Exception ex) { AppEnvironment.Log("DCHU page 6 read failed", ex); }
-            try { hardware.TryReadDchuPowerReported(out p1, out p2, out time, out _, out timeSet, out _); }
-            catch (Exception ex) { AppEnvironment.Log("DCHU package 18 read failed", ex); }
-            return (saved, p1, p2, time, timeSet);
-        });
-        if (!Current(generation)) return;
-        ShowProfile(snapshot.saved, (snapshot.p1, snapshot.p2, snapshot.time, snapshot.timeSet), keepDraft ? previous : null);
+            _profileRefreshing = false;
+        }
     }
 
     internal void ShowProfile(DchuPowerProfile? profile, (int Pl1, int Pl2, float Time, bool TimeSet) reported,
@@ -400,7 +409,6 @@ public partial class PowerPage : UserControl
         _reportedPl1Time = reported.TimeSet ? reported.Time : null;
         UpdateLimitHints();
         Pl1Box.IsEnabled = Pl2Box.IsEnabled = Pl1TimeBox.IsEnabled = profile is not null;
-        PlRefreshButton.IsEnabled = true;
         UpdatePlApplyState();
     }
 
@@ -491,16 +499,19 @@ public partial class PowerPage : UserControl
 
     private void UpdatePlApplyState()
     {
-        PlApplyButton.IsEnabled = TryPlInput(out _, out _, out _, out var error);
+        bool valid = TryPlInput(out _, out _, out _, out var error);
+        PlApplyButton.IsEnabled = valid;
+        bool hasInput = Pl1Box.Text.Length > 0 || Pl2Box.Text.Length > 0 || Pl1TimeBox.Text.Length > 0;
+        string visibleError = hasInput ? (error ?? string.Empty) : string.Empty;
         ToolTipService.SetToolTip(PlApplyButton, error);
         if (PlErrorText is not null)
         {
-            PlErrorText.Text = error ?? string.Empty;
-            PlErrorText.Visibility = string.IsNullOrWhiteSpace(error) ? Visibility.Collapsed : Visibility.Visible;
+            PlErrorText.Text = visibleError;
+            PlErrorText.Visibility = string.IsNullOrWhiteSpace(visibleError) ? Visibility.Collapsed : Visibility.Visible;
         }
-        AutomationProperties.SetHelpText(Pl1Box, error ?? string.Empty);
-        AutomationProperties.SetHelpText(Pl2Box, error ?? string.Empty);
-        AutomationProperties.SetHelpText(Pl1TimeBox, error ?? string.Empty);
+        AutomationProperties.SetHelpText(Pl1Box, visibleError);
+        AutomationProperties.SetHelpText(Pl2Box, visibleError);
+        AutomationProperties.SetHelpText(Pl1TimeBox, visibleError);
     }
 
     private void PlRefreshButton_Click(object sender, RoutedEventArgs e)
@@ -739,6 +750,18 @@ public partial class PowerPage : UserControl
         }
         tile.Value.Text = FormatWatts(watts);
         tile.Root.Visibility = Visibility.Visible;
+    }
+
+    private static bool IsDttServiceRunning()
+    {
+        try
+        {
+            var procs = System.Diagnostics.Process.GetProcessesByName("esif_uf");
+            bool running = procs.Length > 0;
+            foreach (var p in procs) p.Dispose();
+            return running;
+        }
+        catch { return false; }
     }
 
     private static string FormatWatts(double? watts) => watts is double w && double.IsFinite(w) && w >= 0
@@ -1169,6 +1192,9 @@ public partial class PowerPage : UserControl
         ShowLimitReasons(_limitReasons);
         PowerStatusTitle.Text = loc["Power.StatusTitle"];
         PlTitle.Text = loc["Power.Title"];
+        PlDttNote.Text = loc["Power.DttActiveNote"];
+        bool dttRunning = AppServices.Hardware.Capabilities.HasDtt && IsDttServiceRunning();
+        PlDttNote.Visibility = VisibleIf(dttRunning);
         bool intel = AppServices.Hardware.Capabilities.CpuVendor == CpuVendor.Intel;
         DchuCurrentTitle.Text = loc["Power.DchuCurrent"];
         ToolTipService.SetToolTip(DchuCurrentTitle, loc[intel ? "Power.DchuCurrentTip" : "Power.DchuCurrentTip.Generic"]);

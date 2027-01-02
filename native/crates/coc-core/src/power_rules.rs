@@ -5,8 +5,8 @@
 //! DCHU/MSR/PawnIO transport stays managed.
 
 pub const POWER_LIMIT_MIN_WATTS: i32 = 1;
-pub const POWER_LIMIT_MAX_WATTS: i32 = 330;
-pub const LIVE_POWER_LIMIT_MAX_WATTS: f64 = 1000.0;
+pub const POWER_LIMIT_MAX_WATTS: i32 = 4095;
+pub const LIVE_POWER_LIMIT_MAX_WATTS: f64 = 4096.0;
 pub const POWER_MODE_QUIET: i32 = 0;
 pub const POWER_MODE_ENTERTAINMENT: i32 = 1;
 pub const POWER_MODE_PERFORMANCE: i32 = 2;
@@ -294,7 +294,7 @@ mod tests {
         assert_eq!(state.pl2_time_set, 0);
 
         a[0] = 0;
-        b = 400i32.to_le_bytes().to_vec();
+        b = 5000i32.to_le_bytes().to_vec();
         t = f32::NAN.to_le_bytes().to_vec();
         let state = decode_app_state(&a, &b, &t).unwrap();
         assert_eq!(state.pl1_set, 0);
@@ -339,13 +339,13 @@ mod tests {
         assert_eq!(validate_pl_set(55, 90, 1, f32::NAN), 0);
         assert_eq!(validate_pl_set(55, 90, 1, 128.0), 1);
         assert_eq!(validate_pl_set(55, 90, 1, 129.0), 0);
-        assert_eq!(validate_pl_set(1, 330, 1, 1.0), 1);
-        assert_eq!(validate_pl_set(1, 331, 1, 1.0), 0);
-        assert_eq!(validate_pl_set(1, 330, 1, 9.0), 0);
-        assert_eq!(validate_pl_set(1, 330, 1, 28.5), 0);
-        assert_eq!(validate_pl_set(1, 330, 2, 28.0), 0);
+        assert_eq!(validate_pl_set(1, 4095, 1, 1.0), 1);
+        assert_eq!(validate_pl_set(1, 4096, 1, 1.0), 0);
+        assert_eq!(validate_pl_set(1, 4095, 1, 9.0), 0);
+        assert_eq!(validate_pl_set(1, 4095, 1, 28.5), 0);
+        assert_eq!(validate_pl_set(1, 4095, 2, 28.0), 0);
         for t in PL_TIME_OPTIONS {
-            assert_eq!(validate_pl_set(1, 330, 1, f32::from(t)), 1);
+            assert_eq!(validate_pl_set(1, 4095, 1, f32::from(t)), 1);
         }
 
         let mut block = [0u8; 13];
@@ -363,7 +363,8 @@ mod tests {
         assert_eq!(verify_pl_readback(&block, 55, 90, 0, 0.0), 0);
         assert_eq!(plausible_live_pl(55.0, 90.0), 1);
         assert_eq!(plausible_live_pl(0.0, 90.0), 0);
-        assert_eq!(plausible_live_pl(55.0, 1001.0), 0);
+        assert_eq!(plausible_live_pl(55.0, 4095.875), 1);
+        assert_eq!(plausible_live_pl(55.0, 4097.0), 0);
     }
 
     #[test]

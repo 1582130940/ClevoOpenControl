@@ -146,7 +146,7 @@ internal static class NormalizationTests
             RustInt(rust, "POWER_LIMIT_MAX_WATTS") != PowerLimits.DchuMaxWatts ||
             RustInt(rust, "POWER_LIMIT_MAX_WATTS") != PowerLimitTransaction.MaxWatts ||
             RustDouble(rust, "PL_TIME_MAX") != PowerLimits.PlTimeMaxSeconds ||
-            RustDouble(rust, "LIVE_POWER_LIMIT_MAX_WATTS") != PowerLimits.GpuMaxWatts ||
+            RustDouble(rust, "LIVE_POWER_LIMIT_MAX_WATTS") != PowerLimits.LivePlMaxWatts ||
             RustDouble(rust, "GPU_POWER_LIMIT_TOLERANCE_W") != PowerLimits.GpuToleranceWatts ||
             !rustOptions.SequenceEqual(PowerLimitTransaction.TimeOptions.ToArray()))
             throw new Exception("Managed and Rust power-limit constants or time options drifted apart");

@@ -222,6 +222,8 @@
                                 <TextBlock x:Name="PlErrorText" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
                                            Foreground="{ThemeResource SystemFillColorCautionBrush}" Margin="0,6,0,0"
                                            Visibility="Collapsed" />
+                                <TextBlock x:Name="PlDttNote" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap"
+                                           Margin="0,6,0,0" Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
                     </controls:AdaptiveCardPanel>

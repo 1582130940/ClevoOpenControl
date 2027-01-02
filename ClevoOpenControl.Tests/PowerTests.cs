@@ -95,9 +95,9 @@ internal static class PowerTests
     {
         int[] times = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128];
         for (int t = 0; t <= 129; ++t)
-            Check(PowerLimitTransaction.ValidRequest(1, 330, t) == times.Contains(t), $"Unexpected PL1 time option: {t}");
-        Check(PowerLimitTransaction.ValidRequest(330, 330, null) && !PowerLimitTransaction.ValidRequest(0, 1, 1) &&
-            !PowerLimitTransaction.ValidRequest(1, 331, 1) && !PowerLimitTransaction.ValidRequest(90, 55, 28) &&
+            Check(PowerLimitTransaction.ValidRequest(1, 4095, t) == times.Contains(t), $"Unexpected PL1 time option: {t}");
+        Check(PowerLimitTransaction.ValidRequest(4095, 4095, null) && !PowerLimitTransaction.ValidRequest(0, 1, 1) &&
+            !PowerLimitTransaction.ValidRequest(1, 4096, 1) && !PowerLimitTransaction.ValidRequest(90, 55, 28) &&
             !PowerLimitTransaction.ValidRequest(55, 90, 28.5f) && !PowerLimitTransaction.ValidRequest(55, 90, float.NaN) &&
             !PowerLimitTransaction.ValidRequest(55, 90, float.PositiveInfinity), "Invalid PL tuple accepted");
         int writes = 0;
