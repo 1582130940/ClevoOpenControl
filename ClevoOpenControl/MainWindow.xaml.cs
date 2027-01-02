@@ -32,6 +32,7 @@ public partial class MainWindow : Window, IShellWindow
     private TemperaturePage? _temperaturePage;
     private BatteryPage? _batteryPage;
     private MiscPage? _miscPage;
+    private HardwareInfoPage? _hardwareInfoPage;
     private SettingsPage? _settingsPage;
     private AboutPage? _aboutPage;
     private DashboardPage Dashboard => Ensure(ref _dashboardPage);
@@ -41,6 +42,7 @@ public partial class MainWindow : Window, IShellWindow
     private TemperaturePage Temperature => Ensure(ref _temperaturePage);
     private BatteryPage Battery => Ensure(ref _batteryPage);
     private MiscPage Misc => Ensure(ref _miscPage);
+    private HardwareInfoPage HardwareInfo => Ensure(ref _hardwareInfoPage);
     private SettingsPage Settings => Ensure(ref _settingsPage);
     private AboutPage About => Ensure(ref _aboutPage);
 
@@ -58,6 +60,7 @@ public partial class MainWindow : Window, IShellWindow
                 case TemperaturePage p: p.ApplyLanguage(); break;
                 case BatteryPage p: p.ApplyLanguage(); break;
                 case MiscPage p: p.ApplyLanguage(); break;
+                case HardwareInfoPage p: p.ApplyLanguage(); break;
                 case SettingsPage p: p.ApplyLanguage(); break;
                 case AboutPage p: p.ApplyLanguage(); break;
             }
@@ -343,6 +346,7 @@ public partial class MainWindow : Window, IShellWindow
         NavTemperatureText.Text = loc["Nav.Temperature"];
         NavBatteryText.Text = loc["Nav.Battery"];
         NavMiscText.Text = loc["Nav.Misc"];
+        NavHardwareInfoText.Text = loc["Nav.HardwareInfo"];
         NavSettingsText.Text = loc["Nav.Settings"];
         NavAboutText.Text = loc["Nav.About"];
         AutomationProperties.SetName(NavDashboard, loc["Nav.Dashboard"]);
@@ -352,6 +356,7 @@ public partial class MainWindow : Window, IShellWindow
         AutomationProperties.SetName(NavTemperature, loc["Nav.Temperature"]);
         AutomationProperties.SetName(NavBattery, loc["Nav.Battery"]);
         AutomationProperties.SetName(NavMisc, loc["Nav.Misc"]);
+        AutomationProperties.SetName(NavHardwareInfo, loc["Nav.HardwareInfo"]);
         AutomationProperties.SetName(NavSettings, loc["Nav.Settings"]);
         AutomationProperties.SetName(NavAbout, loc["Nav.About"]);
         // Refresh only the visible page during a live language switch. Hidden pages can
@@ -362,7 +367,7 @@ public partial class MainWindow : Window, IShellWindow
         foreach (var page in new FrameworkElement?[]
                  {
                      _dashboardPage, _coolingPage, _powerPage, _lightingPage,
-                     _temperaturePage, _batteryPage, _miscPage, _settingsPage, _aboutPage,
+                     _temperaturePage, _batteryPage, _miscPage, _hardwareInfoPage, _settingsPage, _aboutPage,
                  })
         {
             if (page is null) continue;
@@ -395,6 +400,7 @@ public partial class MainWindow : Window, IShellWindow
             case TemperaturePage p: p.ApplyLanguage(); break;
             case BatteryPage p: p.ApplyLanguage(); break;
             case MiscPage p: p.ApplyLanguage(); break;
+            case HardwareInfoPage p: p.ApplyLanguage(); break;
             case SettingsPage p: p.ApplyLanguage(); break;
             case AboutPage p: p.ApplyLanguage(); break;
         }
@@ -618,6 +624,7 @@ public partial class MainWindow : Window, IShellWindow
             "temperature" => Temperature,
             "battery" => Battery,
             "misc" => Misc,
+            "hwinfo" => HardwareInfo,
             "settings" => Settings,
             "about" => About,
             _ => Dashboard,
@@ -649,6 +656,7 @@ public partial class MainWindow : Window, IShellWindow
             case TemperaturePage p: p.OnNavigatedTo(); break;
             case BatteryPage p: p.OnNavigatedTo(); break;
             case MiscPage p: p.OnNavigatedTo(); break;
+            case HardwareInfoPage p: p.OnNavigatedTo(); break;
             case SettingsPage p: p.OnNavigatedTo(); break;
             case AboutPage p: p.OnNavigatedTo(); break;
         }
@@ -780,6 +788,7 @@ public partial class MainWindow : Window, IShellWindow
         _temperaturePage = null;
         _batteryPage = null;
         _miscPage = null;
+        _hardwareInfoPage = null;
         _settingsPage = null;
         _aboutPage = null;
         _pendingLanguagePages.Clear();

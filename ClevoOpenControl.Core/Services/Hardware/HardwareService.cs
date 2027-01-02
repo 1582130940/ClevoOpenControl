@@ -55,6 +55,11 @@ public sealed partial class HardwareService : IDisposable
     public PawnIoSmbusMemoryTemperature MemoryTemp { get; } = new();
     public LightBarService LightBar { get; } = new();
     internal ClevoEcService LegacyEc { get; } = new();
+    private HardwareInventoryService? _inventory;
+
+    /// <summary>Captures an on-demand read-only hardware inventory snapshot.</summary>
+    public HardwareInventorySnapshot CaptureInventory(LocalizationService loc) =>
+        (_inventory ??= new HardwareInventoryService(this)).Capture(loc);
     private readonly object _memoryTempGate = new();
     private readonly object _hardwareWriteGate = new();
     private readonly object _capabilityUpdateGate = new();

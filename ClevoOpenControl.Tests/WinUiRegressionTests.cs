@@ -1638,8 +1638,8 @@ internal static class WinUiRegressionTests
               !FileExists("ClevoOpenControl.UI", "Controls", "FluentIcon.cs") &&
               !FileExists("ClevoOpenControl.UI", "Controls", "FluentIconData.cs"),
             "Every icon must render through the single VectorIcon artboard with the SVG nonzero fill rule; no second icon control may exist.");
-        Check(CountIn(vectorData, "IconGlyph.Fill(\"") == 89 && CountIn(vectorData, "IconGlyph.Stroke(\"") == 3,
-            "The unified icon table must hold 89 fill glyphs and 3 retained stroke glyphs.");
+        Check(CountIn(vectorData, "IconGlyph.Fill(\"") == 93 && CountIn(vectorData, "IconGlyph.Stroke(\"") == 3,
+            "The unified icon table must hold 93 fill glyphs and 3 retained stroke glyphs.");
         foreach (string kind in new[] { "Gpu", "Fan", "Wind" })
             Check(vectorData.Contains($"VectorIconKind.{kind} => IconGlyph.Stroke(", StringComparison.Ordinal),
                 $"VectorIcon.{kind} must keep its stroke glyph because Fluent has no matching shape.");
@@ -1679,7 +1679,7 @@ internal static class WinUiRegressionTests
         // Every glyph path is therefore stored pre-normalized as absolute, space-separated commands.
         var glyphPaths = System.Text.RegularExpressions.Regex.Matches(vectorData, @"IconGlyph\.(?:Fill|Stroke)\(""([^""]*)""")
             .Select(match => match.Groups[1].Value).ToArray();
-        Check(glyphPaths.Length == 92 &&
+        Check(glyphPaths.Length == 96 &&
               glyphPaths.All(path => !System.Text.RegularExpressions.Regex.IsMatch(path, "[a-z]")) &&
               glyphPaths.All(path => System.Text.RegularExpressions.Regex.IsMatch(path, "^M [0-9A-Za-z .,-]+$")) &&
               glyphPaths.All(path => System.Text.RegularExpressions.Regex.IsMatch(path, "^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$")),
@@ -1694,7 +1694,7 @@ internal static class WinUiRegressionTests
                 .Select(entry => entry.Split('=')[0].Trim()).Where(name => name != "None").ToArray();
         }
         string[] vectorKinds = EnumNames(vector, "public enum VectorIconKind");
-        Check(vectorKinds.Length == 92 && vectorKinds.All(k => vectorData.Contains($"VectorIconKind.{k} => IconGlyph.", StringComparison.Ordinal)),
+        Check(vectorKinds.Length == 96 && vectorKinds.All(k => vectorData.Contains($"VectorIconKind.{k} => IconGlyph.", StringComparison.Ordinal)),
             "Every VectorIconKind needs a glyph entry.");
         Check(!mainXaml.Contains("FluentIcon", StringComparison.Ordinal) &&
               !mainCode.Contains("FluentIcon", StringComparison.Ordinal) &&
@@ -1997,6 +1997,7 @@ internal static class WinUiRegressionTests
                      "CcWatchMs", "EfficiencyTickMs", "StartupTrimDelayMs", "LockKeyPollMs", "DeviceDebounceMs",
                      "GpuActivityPollMs", "KeyboardApplyDebounceMs", "LightBarApplyDebounceMs", "CopyResetMs",
                      "DiscreteGpuRefreshMs", "OsdFadeFrameMs", "PreviewFrameMs", "PreviewIdlePollMs",
+                     "DisplayReconcileDelayMs", "LimitReasonsPollMs",
                      "AntiDustDurationMs", "DiscreteGpuSettleMs", "WorkingSetTrimDelayMs", "HotkeyAirplaneSettleMs",
                  })
         {
@@ -2006,8 +2007,22 @@ internal static class WinUiRegressionTests
         Check(!Read("ClevoOpenControl.Core", "Services", "Hardware", "FanController.cs").Contains("const int SampleIntervalMs", StringComparison.Ordinal) &&
               !Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Cooling.cs").Contains("const int AntiDustDurationMs", StringComparison.Ordinal) &&
               Read("ClevoOpenControl.Core", "Services", "CcShieldGuard.cs").Contains("TelemetryCadence.CcShieldInitialDelayMs", StringComparison.Ordinal) &&
-              Read("ClevoOpenControl.Core", "Services", "UpdateCheckScheduler.cs").Contains("TelemetryCadence.UpdateCheckPollMs", StringComparison.Ordinal),
+              Read("ClevoOpenControl.Core", "Services", "UpdateCheckScheduler.cs").Contains("TelemetryCadence.UpdateCheckPollMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl", "MainWindow.xaml.cs").Contains("TelemetryCadence.DisplayReconcileDelayMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml.cs").Contains("TelemetryCadence.LimitReasonsPollMs", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Core", "Services", "Hardware", "HardwareService.Power.cs").Contains("TelemetryCadence.LimitReasonsPollMs", StringComparison.Ordinal),
             "Core timers must read their intervals from TelemetryCadence instead of keeping local magic numbers.");
+        string shared = Read("ClevoOpenControl.UI", "Themes", "SharedResources.xaml");
+        Check(shared.Contains("x:Key=\"AppDropDownButtonStyle\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "HardwareInfoPage.xaml").Contains("Margin=\"{StaticResource PagePadding}\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "HardwareInfoPage.xaml").Contains("Style=\"{StaticResource AppDropDownButtonStyle}\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "PowerPage.xaml").Contains("Style=\"{StaticResource AppDropDownButtonStyle}\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "CoolingPage.xaml").Contains("Style=\"{StaticResource AppDropDownButtonStyle}\"", StringComparison.Ordinal) &&
+              Read("ClevoOpenControl.Views", "Pages", "TemperaturePage.xaml").Contains("Style=\"{StaticResource AppDropDownButtonStyle}\"", StringComparison.Ordinal),
+            "Pages must share PagePadding and AppDropDownButtonStyle from SharedResources.xaml.");
+        Check(!File.Exists(Path.Combine(Root, "ClevoOpenControl.Core", "Services", "Hardware", "EdidPanelReader.cs")) &&
+              !Read("ClevoOpenControl.Views", "Pages", "HardwareInfoPage.xaml.cs").Contains("new HardwareInventoryService", StringComparison.Ordinal),
+            "HardwareInfoPage must route inventory capture through HardwareService and remove dead EdidPanelReader.");
     }
 
     private static void OsdAndAboutContracts()

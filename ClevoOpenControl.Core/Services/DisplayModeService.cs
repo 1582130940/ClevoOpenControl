@@ -173,6 +173,46 @@ public static class DisplayModeService
     internal static DisplayModeSnapshot ReadSnapshotFor(InternalDisplay display) =>
         ReadSnapshot(display, ReadCurrentMode, EnumerateModes);
 
+    /// <summary>Returns every active display target (internal and external) with its device path and live mode.</summary>
+    internal static List<InternalDisplay> FindAllActiveDisplays()
+    {
+        var results = new List<InternalDisplay>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out uint pathCount, out uint modeCount) != 0 ||
+                pathCount == 0 || pathCount > 256 || modeCount > 4096) return results;
+            var paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new DISPLAYCONFIG_MODE_INFO[modeCount];
+            int result = QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (result == ErrorInsufficientBuffer) continue;
+            if (result != 0 || pathCount > paths.Length || modeCount > modes.Length) return results;
+            for (int i = 0; i < pathCount; i++)
+            {
+                var path = paths[i];
+                if ((path.flags & DisplayConfigPathActive) == 0) continue;
+                var target = new DisplayId(path.targetInfo.adapterId, path.targetInfo.id);
+                var name = new DISPLAYCONFIG_TARGET_DEVICE_NAME
+                {
+                    header = Header<DISPLAYCONFIG_TARGET_DEVICE_NAME>(DisplayConfigDeviceInfoGetTargetName, target),
+                };
+                string friendly = string.Empty, devicePath = string.Empty;
+                if (DisplayConfigGetTargetName(ref name) == 0)
+                {
+                    friendly = name.monitorFriendlyDeviceName?.Trim() ?? string.Empty;
+                    devicePath = name.monitorDevicePath?.Trim() ?? string.Empty;
+                }
+                string key = devicePath.Length > 0 ? devicePath : $"{target.Adapter.HighPart}:{target.Adapter.LowPart}:{target.Id}";
+                if (!seen.Add(key)) continue;
+                var signal = ReadSignal(path.targetInfo, modes, modeCount);
+                var preferred = ReadPreferredMode(target);
+                results.Add(new InternalDisplay(string.Empty, PanelName(friendly, devicePath), signal, preferred, devicePath));
+            }
+            return results;
+        }
+        return results;
+    }
+
     internal static InternalDisplay? FindInternalDisplay(bool activeOnly)
     {
         uint flags = activeOnly ? QdcOnlyActivePaths : QdcAllPaths;

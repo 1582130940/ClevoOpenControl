@@ -67,6 +67,12 @@
             <Border Grid.Column="0" Background="Transparent" BorderThickness="0">
                 <ListBox x:Name="NavList" Style="{StaticResource NavListStyle}" SelectionChanged="NavList_SelectionChanged"
                          ItemContainerStyle="{StaticResource NavItemStyle}" Margin="4,8,4,8">
+                    <ListBoxItem x:Name="NavHardwareInfo" Tag="hwinfo">
+                        <StackPanel HorizontalAlignment="Center">
+                            <controls:VectorIcon Kind="Board" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Width="20" Height="20" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="NavHardwareInfoText" Style="{StaticResource NavLabelStyle}" />
+                        </StackPanel>
+                    </ListBoxItem>
                     <ListBoxItem x:Name="NavDashboard" Tag="dashboard">
                         <StackPanel HorizontalAlignment="Center">
                             <controls:VectorIcon Kind="NavHome" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Width="20" Height="20" HorizontalAlignment="Center" />

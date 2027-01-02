@@ -1,0 +1,107 @@
+<!--
+  SPDX-FileCopyrightText: 1582130940
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<UserControl x:Class="ClevoOpenControl.Views.HardwareInfoPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:ClevoOpenControl.Controls"
+             UseLayoutRounding="True">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  IsTabStop="False">
+        <StackPanel Style="{StaticResource PageContentStyle}" Margin="{StaticResource PagePadding}">
+            <InfoBar Visibility="{x:Bind ResultBar.IsOpen, Mode=OneWay, Converter={StaticResource BoolToVis}}"
+                     x:Name="ResultBar" IsOpen="False" IsClosable="True" Severity="Success" Margin="{StaticResource CardGap}" />
+
+            <!-- Page header + toolbar (TubaTools CE layout) -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock x:Name="PageTitle" FontSize="22" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="PageSubtitle" Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,2,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                    <controls:AppButton x:Name="ToggleDetailsButton" Style="{StaticResource AppButtonStyle}" Click="ToggleDetailsButton_Click" />
+                    <controls:AppButton x:Name="RefreshButton" Style="{StaticResource AppButtonStyle}" Click="RefreshButton_Click" />
+                    <DropDownButton x:Name="CopyDropDownButton" Style="{StaticResource AppDropDownButtonStyle}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft" AreOpenCloseAnimationsEnabled="False">
+                                <MenuFlyoutItem x:Name="CopyTextMenuItem" Click="CopyTextButton_Click" />
+                                <MenuFlyoutItem x:Name="CopyMarkdownMenuItem" Click="CopyMarkdownButton_Click" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                </StackPanel>
+            </Grid>
+
+            <!-- 3-column summary highlight cards: Model, OS, Uptime -->
+            <Grid ColumnSpacing="12" Margin="{StaticResource CardGap}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:VectorIcon Kind="Board" Width="22" Height="22" VerticalAlignment="Center"
+                                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="HeroModelLabel" Style="{StaticResource CaptionTextStyle}" />
+                            <TextBlock x:Name="HeroModelValue" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                       TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:VectorIcon Kind="MonitorCog" Width="22" Height="22" VerticalAlignment="Center"
+                                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="HeroOsLabel" Style="{StaticResource CaptionTextStyle}" />
+                            <TextBlock x:Name="HeroOsValue" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                       TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,2,0,0" />
+                            <TextBlock x:Name="HeroOsSubValue" Style="{StaticResource CaptionTextStyle}"
+                                       IsTextSelectionEnabled="True" Margin="0,2,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:VectorIcon Kind="Clock" Width="22" Height="22" VerticalAlignment="Center"
+                                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="HeroUptimeLabel" Style="{StaticResource CaptionTextStyle}" />
+                            <TextBlock x:Name="HeroUptimeValue" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                       TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Unified hardware summary table (click any row for expanded details) -->
+            <Border Style="{StaticResource CardStyle}" Padding="0,4,0,4">
+                <StackPanel x:Name="TableRowsPanel" Spacing="0" />
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

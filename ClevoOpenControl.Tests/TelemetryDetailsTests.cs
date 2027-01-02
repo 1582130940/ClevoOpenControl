@@ -77,6 +77,14 @@ internal static class TelemetryDetailsTests
             "Safe mode must provide synthetic display details without reading hardware.");
         Check(SafeModeData.CreateSystemInfo().MeFirmware?.Length > 0,
             "Safe mode must provide synthetic ME firmware information.");
+        Check(JedecVendorRegistry.Normalize("80AD") == "SK Hynix" &&
+              JedecVendorRegistry.Normalize("0x80CE") == "Samsung" &&
+              JedecVendorRegistry.Normalize("AD80") == "SK Hynix" &&
+              JedecVendorRegistry.Normalize("0000") == string.Empty &&
+              JedecVendorRegistry.Normalize("Unknown") == string.Empty,
+            "JEDEC vendor registry must decode standard/byte-swapped IDs and ignore placeholders.");
+        Check(DisplayInfoService.GetAllActiveDisplays().Count > 0,
+            "Active display enumerator must provide synthetic panel data in safe mode.");
     }
 
     private static void Check(bool condition, string message)

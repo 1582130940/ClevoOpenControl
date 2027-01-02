@@ -66,7 +66,7 @@ public sealed partial class OsHardwareProvider
                     {
                         Locator = (obj["DeviceLocator"] as string ?? string.Empty).Trim(),
                         BankLabel = (obj["BankLabel"] as string ?? string.Empty).Trim(),
-                        Manufacturer = (obj["Manufacturer"] as string ?? string.Empty).Trim(),
+                        Manufacturer = JedecVendorRegistry.Normalize(obj["Manufacturer"] as string),
                         PartNumber = (obj["PartNumber"] as string ?? string.Empty).Trim(),
                         CapacityGb = capacityGb,
                         SpeedMts = configured ?? rated,

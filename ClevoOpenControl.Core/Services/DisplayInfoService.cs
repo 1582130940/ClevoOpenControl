@@ -218,6 +218,69 @@ public static class EdidParser
 
 public static class DisplayInfoService
 {
+    /// <summary>Returns decoded EDID and live mode details for every active internal and external display.</summary>
+    public static List<DisplayDetailInfo> GetAllActiveDisplays()
+    {
+        if (AppEnvironment.IsSafeMode) return [CreateSafeModeInfo()];
+        var results = new List<DisplayDetailInfo>();
+        try
+        {
+            var targets = DisplayModeService.FindAllActiveDisplays();
+            var internalDisplay = DisplayModeService.FindInternalDisplay(activeOnly: false);
+            if (internalDisplay is not null && !targets.Any(d =>
+                    (!string.IsNullOrWhiteSpace(d.DevicePath) &&
+                     d.DevicePath.Equals(internalDisplay.DevicePath, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(d.FriendlyName) &&
+                     d.FriendlyName.Equals(internalDisplay.FriendlyName, StringComparison.OrdinalIgnoreCase))))
+            {
+                targets.Add(internalDisplay);
+            }
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var display in targets)
+            {
+                byte[]? edid = ReadEdid(display.DevicePath, display.FriendlyName);
+                EdidParser.TryParse(edid, out var parsed);
+                string friendly = display.FriendlyName.Trim();
+                string model = parsed.Model.Length > 0 ? parsed.Model : friendly;
+                string displayName = parsed.VendorName.Length > 0 && model.Length > 0 &&
+                                     !model.StartsWith(parsed.VendorName, StringComparison.OrdinalIgnoreCase)
+                    ? $"{parsed.VendorName} {model}"
+                    : model.Length > 0 ? model : parsed.DisplayId;
+                string dedupKey = parsed.DisplayId.Length > 0 ? parsed.DisplayId : displayName;
+                if (!string.IsNullOrWhiteSpace(dedupKey) && !seenIds.Add(dedupKey)) continue;
+                int prefWidth = parsed.PreferredWidth > 0 ? parsed.PreferredWidth : display.PreferredMode?.Width ?? display.Signal?.Width ?? 0;
+                int prefHeight = parsed.PreferredHeight > 0 ? parsed.PreferredHeight : display.PreferredMode?.Height ?? display.Signal?.Height ?? 0;
+                int refresh = display.Signal?.RefreshRate > 0
+                    ? display.Signal.RefreshRate
+                    : parsed.PreferredRefreshRate > 0 ? parsed.PreferredRefreshRate : display.PreferredMode?.RefreshRate ?? 0;
+                if (parsed.HasData || displayName.Length > 0 || prefWidth > 0)
+                {
+                    results.Add(parsed with
+                    {
+                        HasData = true,
+                        DisplayName = displayName,
+                        Model = model,
+                        PreferredWidth = prefWidth,
+                        PreferredHeight = prefHeight,
+                        PreferredRefreshRate = refresh,
+                        PixelDensity = parsed.PixelDensity ?? PixelDensity(prefWidth, prefHeight, parsed.DiagonalInch),
+                        AspectRatio = parsed.AspectRatio.Length > 0 ? parsed.AspectRatio : Aspect(prefWidth, prefHeight),
+                    });
+                }
+            }
+            if (results.Count == 0)
+            {
+                var single = GetDisplayInfo();
+                if (single.HasData) results.Add(single);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppEnvironment.Log("Active display enumeration failed", ex);
+        }
+        return results;
+    }
+
     public static DisplayDetailInfo GetDisplayInfo()
     {
         if (AppEnvironment.IsSafeMode) return CreateSafeModeInfo();
