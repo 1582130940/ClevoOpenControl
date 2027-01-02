@@ -284,6 +284,49 @@
                         </Border>
                     </StackPanel>
                 </controls:AdaptiveCardPanel>
+                <Border x:Name="FanTrendCard" Style="{StaticResource CardStyle}" Visibility="Collapsed" Margin="{StaticResource CardGap}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Fan" />
+                                <TextBlock x:Name="FanTrendTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </Grid>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{x:Bind FanTrendBody.Visibility, Mode=OneWay}">
+                                <DropDownButton x:Name="FanTrendSeriesButton" Style="{StaticResource AppDropDownButtonStyle}" Margin="0,0,8,0" Visibility="Collapsed" />
+                            </StackPanel>
+                            <controls:AppButton x:Name="FanTrendResetButton" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="FanTrendResetButton_Click"
+                                                Visibility="{x:Bind FanTrendBody.Visibility, Mode=OneWay}" />
+                            <TextBlock x:Name="FanTrendToggleLabel" Grid.Column="3" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="FanTrendRangeCombo" Grid.Column="4" MinWidth="116" Margin="0,0,10,0" SelectionChanged="FanTrendRangeCombo_SelectionChanged"
+                                      Visibility="{x:Bind FanTrendBody.Visibility, Mode=OneWay}"
+                                      AutomationProperties.LabeledBy="{x:Bind FanTrendToggleLabel}" />
+                            <ToggleSwitch x:Name="FanTrendToggle" Grid.Column="5" VerticalAlignment="Center" MinWidth="0"
+                                          OnContent="" OffContent=""
+                                          Toggled="FanTrendToggle_Click"
+                                          AutomationProperties.LabeledBy="{x:Bind FanTrendToggleLabel}" />
+                        </Grid>
+                        <StackPanel x:Name="FanTrendBody" Margin="0,8,0,0">
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+                                <controls:WrapPanel x:Name="FanTrendLegendPanel" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FanTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextAlignment="Right" TextWrapping="Wrap" />
+                            </Grid>
+                            <controls:TrendChart x:Name="FanTrendChart" Height="{StaticResource TrendChartHeight}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
                 <Border x:Name="FanRepairCard" Visibility="Collapsed" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <TextBlock x:Name="FanRepairText" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}" />

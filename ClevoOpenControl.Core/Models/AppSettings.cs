@@ -33,6 +33,7 @@ public sealed class AppSettings : IJsonOnDeserializing
     public bool ShowPowerTrend { get; set; } = true;
     public PcieAspmPreference PcieAspm { get; set; } = PcieAspmPreference.Auto;
     public bool ShowTemperatureTrend { get; set; } = true;
+    public bool ShowFanTrend { get; set; } = true;
     public bool ShowBatteryTrend { get; set; } = true;
     public int TrendRangeMinutes { get; set; } = 60;
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.GitHubRelease;

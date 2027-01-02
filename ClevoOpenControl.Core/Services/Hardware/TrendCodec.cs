@@ -5,14 +5,15 @@ using ClevoOpenControl.Models;
 
 namespace ClevoOpenControl.Services.Hardware;
 
-/// <summary>Binary record codec for trend history (format version 1 legacy and version 2 stream).</summary>
+/// <summary>Binary record codec for trend history (format version 1 legacy and version 2/3 streams).</summary>
 internal static class TrendCodec
 {
     internal const int FileMagic = 0x54524E44; // "TRND"
     internal const int FileVersionLegacy = 1;
-    internal const int FileVersionStream = 2;
+    internal const int FileVersionStreamV2 = 2;
+    internal const int FileVersionStream = 3;
     internal const int HistoryHeaderSize = 24;
-    private const int PointRecordSize = 81;
+    private const int PointRecordSize = 161;
     internal const int MaxRangeMinutes = 180;
 
     internal static bool TryLoadLegacyV1(byte[] data, List<TrendPoint> points) =>

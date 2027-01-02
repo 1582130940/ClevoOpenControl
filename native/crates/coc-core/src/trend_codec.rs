@@ -8,10 +8,13 @@
 
 pub const FILE_MAGIC: i32 = 0x54524E44; // "TRND"
 pub const FILE_VERSION_LEGACY: i32 = 1;
-pub const FILE_VERSION_STREAM: i32 = 2;
+pub const FILE_VERSION_STREAM_V2: i32 = 2;
+pub const FILE_VERSION_STREAM: i32 = 3;
 pub const HISTORY_HEADER_SIZE: usize = 24;
-pub const POINT_PAYLOAD_SIZE: usize = 72;
+pub const POINT_PAYLOAD_SIZE_V2: usize = 72;
+pub const POINT_PAYLOAD_SIZE: usize = 152;
 pub const RECORD_OVERHEAD: usize = 1 + 4 + 4;
+pub const POINT_RECORD_SIZE_V2: usize = RECORD_OVERHEAD + POINT_PAYLOAD_SIZE_V2;
 pub const POINT_RECORD_SIZE: usize = RECORD_OVERHEAD + POINT_PAYLOAD_SIZE;
 pub const MAX_LEGACY_POINTS: i32 = 24000;
 pub const MAX_RANGE_MINUTES: i32 = 180;
@@ -29,6 +32,17 @@ pub struct TrendPoint {
     pub battery_discharge: f64,
     pub cpu_fan: i32,
     pub gpu_fan: i32,
+    pub cpu_ia_power: f64,
+    pub cpu_gt_power: f64,
+    pub cpu_dram_power: f64,
+    pub gpu_aux_power: f64,
+    pub pch_temperature: f64,
+    pub gpu_hotspot_temperature: f64,
+    pub gpu_memory_temperature: f64,
+    pub memory_temperature: f64,
+    pub disk_temperature: f64,
+    pub gpu_fan2: i32,
+    pub system_fan: i32,
 }
 
 impl Default for TrendPoint {
@@ -44,6 +58,17 @@ impl Default for TrendPoint {
             battery_discharge: f64::NAN,
             cpu_fan: -1,
             gpu_fan: -1,
+            cpu_ia_power: f64::NAN,
+            cpu_gt_power: f64::NAN,
+            cpu_dram_power: f64::NAN,
+            gpu_aux_power: f64::NAN,
+            pch_temperature: f64::NAN,
+            gpu_hotspot_temperature: f64::NAN,
+            gpu_memory_temperature: f64::NAN,
+            memory_temperature: f64::NAN,
+            disk_temperature: f64::NAN,
+            gpu_fan2: -1,
+            system_fan: -1,
         }
     }
 }
@@ -115,7 +140,26 @@ fn write_f64(dst: &mut [u8], offset: usize, value: f64) {
     dst[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
 }
 
-fn read_point_payload(payload: &[u8]) -> Option<TrendPoint> {
+fn read_point_payload_v2(payload: &[u8]) -> Option<TrendPoint> {
+    if payload.len() != POINT_PAYLOAD_SIZE_V2 {
+        return None;
+    }
+    Some(TrendPoint {
+        timestamp_binary: read_i64(payload, 0)?,
+        cpu_temperature: read_f64(payload, 8)?,
+        gpu_temperature: read_f64(payload, 16)?,
+        cpu_power: read_f64(payload, 24)?,
+        gpu_power: read_f64(payload, 32)?,
+        battery_percent: read_f64(payload, 40)?,
+        battery_charge: read_f64(payload, 48)?,
+        battery_discharge: read_f64(payload, 56)?,
+        cpu_fan: read_i32(payload, 64)?,
+        gpu_fan: read_i32(payload, 68)?,
+        ..TrendPoint::default()
+    })
+}
+
+fn read_point_payload_v3(payload: &[u8]) -> Option<TrendPoint> {
     if payload.len() != POINT_PAYLOAD_SIZE {
         return None;
     }
@@ -130,17 +174,28 @@ fn read_point_payload(payload: &[u8]) -> Option<TrendPoint> {
         battery_discharge: read_f64(payload, 56)?,
         cpu_fan: read_i32(payload, 64)?,
         gpu_fan: read_i32(payload, 68)?,
+        cpu_ia_power: read_f64(payload, 72)?,
+        cpu_gt_power: read_f64(payload, 80)?,
+        cpu_dram_power: read_f64(payload, 88)?,
+        gpu_aux_power: read_f64(payload, 96)?,
+        pch_temperature: read_f64(payload, 104)?,
+        gpu_hotspot_temperature: read_f64(payload, 112)?,
+        gpu_memory_temperature: read_f64(payload, 120)?,
+        memory_temperature: read_f64(payload, 128)?,
+        disk_temperature: read_f64(payload, 136)?,
+        gpu_fan2: read_i32(payload, 144)?,
+        system_fan: read_i32(payload, 148)?,
     })
 }
 
-/// Encodes one 81-byte stream record into `out`; returns the encoded length or an error code.
+/// Encodes one 161-byte v3 stream record into `out`; returns the encoded length or an error code.
 pub fn encode_point_record(point: &TrendPoint, out: &mut [u8]) -> i32 {
     if out.len() < POINT_RECORD_SIZE {
         return -1;
     }
     let record = &mut out[..POINT_RECORD_SIZE];
     record.fill(0);
-    record[0] = 1;
+    record[0] = 2;
     write_i32(record, 1, POINT_PAYLOAD_SIZE as i32);
     let payload = &mut record[5..5 + POINT_PAYLOAD_SIZE];
     write_i64(payload, 0, point.timestamp_binary);
@@ -153,12 +208,23 @@ pub fn encode_point_record(point: &TrendPoint, out: &mut [u8]) -> i32 {
     write_f64(payload, 56, point.battery_discharge);
     write_i32(payload, 64, point.cpu_fan);
     write_i32(payload, 68, point.gpu_fan);
+    write_f64(payload, 72, point.cpu_ia_power);
+    write_f64(payload, 80, point.cpu_gt_power);
+    write_f64(payload, 88, point.cpu_dram_power);
+    write_f64(payload, 96, point.gpu_aux_power);
+    write_f64(payload, 104, point.pch_temperature);
+    write_f64(payload, 112, point.gpu_hotspot_temperature);
+    write_f64(payload, 120, point.gpu_memory_temperature);
+    write_f64(payload, 128, point.memory_temperature);
+    write_f64(payload, 136, point.disk_temperature);
+    write_i32(payload, 144, point.gpu_fan2);
+    write_i32(payload, 148, point.system_fan);
     let crc = crc32(&record[..5 + POINT_PAYLOAD_SIZE]);
     record[5 + POINT_PAYLOAD_SIZE..POINT_RECORD_SIZE].copy_from_slice(&crc.to_le_bytes());
     POINT_RECORD_SIZE as i32
 }
 
-/// Decodes a version-2 stream into caller-provided storage.
+/// Decodes a version-2 or version-3 stream into caller-provided storage.
 pub fn decode_stream(data: &[u8], out: &mut [TrendPoint]) -> DecodeResult {
     if data.len() < HISTORY_HEADER_SIZE {
         return DecodeResult {
@@ -187,14 +253,19 @@ pub fn decode_stream(data: &[u8], out: &mut [TrendPoint]) -> DecodeResult {
                 break;
             }
         };
-        if tag != 1
-            || length != POINT_PAYLOAD_SIZE as i32
-            || data.len() - offset < RECORD_OVERHEAD + POINT_PAYLOAD_SIZE
-        {
+        let payload_len = match (tag, length as usize) {
+            (1, POINT_PAYLOAD_SIZE_V2) => POINT_PAYLOAD_SIZE_V2,
+            (2, POINT_PAYLOAD_SIZE) => POINT_PAYLOAD_SIZE,
+            _ => {
+                torn = true;
+                break;
+            }
+        };
+        if data.len() - offset < RECORD_OVERHEAD + payload_len {
             torn = true;
             break;
         }
-        let payload_end = offset + 5 + POINT_PAYLOAD_SIZE;
+        let payload_end = offset + 5 + payload_len;
         let expected = match read_i32(data, payload_end) {
             Some(v) => v as u32,
             None => {
@@ -216,7 +287,12 @@ pub fn decode_stream(data: &[u8], out: &mut [TrendPoint]) -> DecodeResult {
                 error: -2,
             };
         }
-        if let Some(point) = read_point_payload(&data[offset + 5..offset + 5 + POINT_PAYLOAD_SIZE]) {
+        let parsed = if tag == 1 {
+            read_point_payload_v2(&data[offset + 5..payload_end])
+        } else {
+            read_point_payload_v3(&data[offset + 5..payload_end])
+        };
+        if let Some(point) = parsed {
             out[point_count as usize] = point;
             point_count += 1;
         }
@@ -289,6 +365,7 @@ pub fn decode_legacy_v1(data: &[u8], out: &mut [TrendPoint]) -> i32 {
             battery_discharge,
             cpu_fan,
             gpu_fan,
+            ..TrendPoint::default()
         };
         offset += 72;
     }
@@ -339,6 +416,17 @@ mod tests {
             battery_discharge: 12.5,
             cpu_fan: 1850,
             gpu_fan: -1,
+            cpu_ia_power: 32.0,
+            cpu_gt_power: 1.5,
+            cpu_dram_power: 4.5,
+            gpu_aux_power: 2.0,
+            pch_temperature: 49.0,
+            gpu_hotspot_temperature: 54.0,
+            gpu_memory_temperature: 58.0,
+            memory_temperature: 41.0,
+            disk_temperature: 39.0,
+            gpu_fan2: 1920,
+            system_fan: 1500,
         }
     }
 

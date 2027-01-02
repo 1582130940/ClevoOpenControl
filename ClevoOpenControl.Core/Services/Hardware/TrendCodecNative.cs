@@ -13,7 +13,8 @@ namespace ClevoOpenControl.Services.Hardware;
 /// </summary>
 internal static class TrendCodecNative
 {
-    private const int PointRecordSize = 81;
+    private const int PointRecordSizeV2 = 81;
+    private const int PointRecordSize = 161;
     private const int PointLegacySize = 72;
     private const int MaxLegacyPoints = 24000;
     private const string Library = NativeRuntime.Library;
@@ -31,6 +32,17 @@ internal static class TrendCodecNative
         public double BatteryDischarge;
         public int CpuFan;
         public int GpuFan;
+        public double CpuIaPower;
+        public double CpuGtPower;
+        public double CpuDramPower;
+        public double GpuAuxPower;
+        public double PchTemperature;
+        public double GpuHotspotTemperature;
+        public double GpuMemoryTemperature;
+        public double MemoryTemperature;
+        public double DiskTemperature;
+        public int GpuFan2;
+        public int SystemFan;
     }
 
     static TrendCodecNative()
@@ -64,6 +76,17 @@ internal static class TrendCodecNative
         BatteryDischarge = point.BatteryDischargeW ?? double.NaN,
         CpuFan = point.CpuFanRpm ?? -1,
         GpuFan = point.GpuFanRpm ?? -1,
+        CpuIaPower = point.CpuIaPowerW ?? double.NaN,
+        CpuGtPower = point.CpuGtPowerW ?? double.NaN,
+        CpuDramPower = point.CpuDramPowerW ?? double.NaN,
+        GpuAuxPower = point.GpuAuxPowerW ?? double.NaN,
+        PchTemperature = point.PchTemperatureC ?? double.NaN,
+        GpuHotspotTemperature = point.GpuHotspotTemperatureC ?? double.NaN,
+        GpuMemoryTemperature = point.GpuMemoryTemperatureC ?? double.NaN,
+        MemoryTemperature = point.MemoryTemperatureC ?? double.NaN,
+        DiskTemperature = point.DiskTemperatureC ?? double.NaN,
+        GpuFan2 = point.GpuFan2Rpm ?? -1,
+        SystemFan = point.SystemFanRpm ?? -1,
     };
 
     private static TrendPoint FromNative(in NativeTrendPoint point) => new()
@@ -78,6 +101,17 @@ internal static class TrendCodecNative
         BatteryDischargeW = ReadNullable(point.BatteryDischarge),
         CpuFanRpm = point.CpuFan < 0 ? null : point.CpuFan,
         GpuFanRpm = point.GpuFan < 0 ? null : point.GpuFan,
+        CpuIaPowerW = ReadNullable(point.CpuIaPower),
+        CpuGtPowerW = ReadNullable(point.CpuGtPower),
+        CpuDramPowerW = ReadNullable(point.CpuDramPower),
+        GpuAuxPowerW = ReadNullable(point.GpuAuxPower),
+        PchTemperatureC = ReadNullable(point.PchTemperature),
+        GpuHotspotTemperatureC = ReadNullable(point.GpuHotspotTemperature),
+        GpuMemoryTemperatureC = ReadNullable(point.GpuMemoryTemperature),
+        MemoryTemperatureC = ReadNullable(point.MemoryTemperature),
+        DiskTemperatureC = ReadNullable(point.DiskTemperature),
+        GpuFan2Rpm = point.GpuFan2 < 0 ? null : point.GpuFan2,
+        SystemFanRpm = point.SystemFan < 0 ? null : point.SystemFan,
     };
 
     private static double? ReadNullable(double value) =>
@@ -118,7 +152,7 @@ internal static class TrendCodecNative
         retentionMinutes = 0;
         if (data.Length < 12) return;
         int capacity = data.Length > TrendCodec.HistoryHeaderSize
-            ? (data.Length - TrendCodec.HistoryHeaderSize) / PointRecordSize
+            ? (data.Length - TrendCodec.HistoryHeaderSize) / PointRecordSizeV2
             : 0;
         var native = capacity > 0 ? new NativeTrendPoint[capacity] : Array.Empty<NativeTrendPoint>();
         int count;

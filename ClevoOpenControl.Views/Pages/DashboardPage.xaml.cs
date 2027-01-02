@@ -1084,7 +1084,11 @@ public partial class DashboardPage : UserControl
     {
         var gpus = DisplayGpus();
         if (gpus.Count <= 1) return;
-        var flyout = new MenuFlyout();
+        var flyout = new MenuFlyout
+        {
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
+            AreOpenCloseAnimationsEnabled = false,
+        };
         foreach (var gpu in gpus)
         {
             string role = GpuRoleLabel(gpu);

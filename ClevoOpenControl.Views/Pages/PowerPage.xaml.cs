@@ -250,21 +250,50 @@ public partial class PowerPage : UserControl
     }
 
     private TrendSeries[] _powerSeries = [];
+    private int _powerChannelMask = -1;
+    private readonly HashSet<int> _powerEnabledSeries = [0, 1, 2, 3, 4, 5];
 
     internal void ShowPowerChannels(HardwareCapabilities caps)
     {
+        var snap = AppServices.Telemetry?.Current;
         bool cpu = caps.HasCpuPower;
+        bool ia = cpu && snap?.CpuIAPowerW is double iaW && double.IsFinite(iaW);
+        bool gt = cpu && snap?.CpuGtPowerW is double gtW && double.IsFinite(gtW);
+        bool dram = cpu && snap?.CpuDramPowerW is double dramW && double.IsFinite(dramW);
         bool gpu = caps.HasGpuPower && caps.HasDiscreteGpu;
+        bool gpuAux = gpu && snap?.GpuAuxPowerW is double auxW && double.IsFinite(auxW);
         bool hasChannels = cpu || gpu;
         bool showLimitReasons = _limitReasons is { HasAny: true };
         PowerGroup.Visibility = VisibleIf(caps.HasPl1Pl2 || (caps.HasPowerReadings && hasChannels) || showLimitReasons);
         PowerStatusCard.Visibility = PlCard.Visibility = VisibleIf(caps.HasPl1Pl2);
         LimitReasonsCard.Visibility = VisibleIf(showLimitReasons);
         LivePowerCard.Visibility = PowerTrendCard.Visibility = VisibleIf(caps.HasPowerReadings && hasChannels);
-        PowerTrendCpuItem.Visibility = VisibleIf(cpu);
-        PowerTrendGpuItem.Visibility = VisibleIf(gpu);
-        var series = TrendUi.PowerSeries(AppServices.Loc);
-        _powerSeries = cpu && gpu ? series : cpu ? [series[0]] : gpu ? [series[1]] : [];
+
+        int mask = (cpu ? 1 : 0) | (ia ? 2 : 0) | (gt ? 4 : 0) | (dram ? 8 : 0) | (gpu ? 16 : 0) | (gpuAux ? 32 : 0);
+        if (mask == _powerChannelMask) return;
+        _powerChannelMask = mask;
+        RebuildPowerTrendSeries(mask);
+    }
+
+    private void RebuildPowerTrendSeries(int mask)
+    {
+        var all = TrendUi.PowerSeries(AppServices.Loc);
+        var available = new List<(int Key, TrendSeries Series)>(all.Length);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if ((mask & (1 << i)) != 0) available.Add((i, all[i]));
+        }
+        // Keep enabled set aligned with available channels; if empty, default all available on.
+        if (!available.Any(a => _powerEnabledSeries.Contains(a.Key)))
+        {
+            foreach (var a in available) _powerEnabledSeries.Add(a.Key);
+        }
+        TrendUi.BuildSelectableLegend(PowerTrendLegendPanel, PowerTrendSeriesButton, available, _powerEnabledSeries, () =>
+        {
+            _powerSeries = available.Where(a => _powerEnabledSeries.Contains(a.Key)).Select(a => a.Series).ToArray();
+            UpdatePowerTrend();
+        });
+        _powerSeries = available.Where(a => _powerEnabledSeries.Contains(a.Key)).Select(a => a.Series).ToArray();
     }
 
     private void UpdatePowerTrend()
@@ -502,6 +531,7 @@ public partial class PowerPage : UserControl
         if (!UiThread.HasAccess) { UiThread.Post(() => UpdateTelemetry(snapshot)); return; }
         if (!IsLoaded) return;
         ShowLivePower(snapshot);
+        ShowPowerChannels(AppServices.Hardware.Capabilities);
         HandleGpuPowerState(snapshot);
         long now = Environment.TickCount64;
         if (now >= _nextLimitReasonsReadMs)
@@ -1177,8 +1207,8 @@ public partial class PowerPage : UserControl
         GpuDefaultButton.Content = loc["Power.GpuDefault"];
         PowerTrendTitle.Text = loc["Trend.TitlePower"];
         PowerTrendToggleLabel.Text = loc["Trend.Show"];
-        PowerTrendCpuLegend.Text = loc["Trend.CpuPower"];
-        PowerTrendGpuLegend.Text = loc["Trend.GpuPower"];
+        _powerChannelMask = -1;
+        ShowPowerChannels(AppServices.Hardware.Capabilities);
         PowerTrendHint.Text = loc["Trend.DragHint"];
         PowerTrendResetButton.Content = loc["Trend.ResetZoom"];
         PowerTrendResetButton.IsEnabled = PowerTrendChart.IsZoomed;

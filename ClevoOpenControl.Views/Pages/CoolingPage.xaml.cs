@@ -57,6 +57,11 @@ public partial class CoolingPage : UserControl
     private bool _smoothHintShown;
     private bool _applyingCurveChange;
     private int _appliedFanOffset;
+    private bool _fanTrendRangeInitializing;
+    private bool _fanTrendToggleUpdating;
+    private int _fanTrendMask = -1;
+    private readonly HashSet<int> _fanTrendEnabled = [0, 1, 2, 3];
+    private readonly List<TrendSeries> _fanTrendSeries = [];
     private const string FanCurveFileSchema = "coc.fan-curves.v1";
     private bool IsLegacyFan => _layout.IsLegacy;
     private int CurvePointCount => IsLegacyFan ? FanCurve.LegacyPointCount : FanCurve.PointCount;
@@ -66,6 +71,21 @@ public partial class CoolingPage : UserControl
         InitializeComponent();
         FanOffsetLegendLine.StrokeDashArray = new DoubleCollection { 3, 2 };
         FanPointsItems.ItemsSource = _fanRows;
+        _fanTrendRangeInitializing = true;
+        try
+        {
+            TrendUi.InitializeRangeCombo(FanTrendRangeCombo);
+            TrendUi.ApplyLanguage(FanTrendRangeCombo, AppServices.Loc);
+            TrendUi.SelectRange(FanTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
+        }
+        finally { _fanTrendRangeInitializing = false; }
+        _fanTrendToggleUpdating = true;
+        try { FanTrendToggle.IsOn = AppServices.Settings.Current.ShowFanTrend; }
+        finally { _fanTrendToggleUpdating = false; }
+        FanTrendBody.Visibility = FanTrendToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        ConfigureFanTrendChart();
+        FanTrendResetButton.Content = AppServices.Loc["Trend.ResetZoom"];
+        FanTrendChart.ZoomChanged += (_, _) => FanTrendResetButton.IsEnabled = FanTrendChart.IsZoomed;
         Loaded += (_, _) =>
         {
             ThemeService.ThemeApplied -= OnThemeApplied;
@@ -76,6 +96,8 @@ public partial class CoolingPage : UserControl
             AppServices.Hardware.FullDutyStatusChanged += OnFullDutyChanged;
             AppServices.Hardware.AntiDustStateChanged -= OnAntiDustStateChanged;
             AppServices.Hardware.AntiDustStateChanged += OnAntiDustStateChanged;
+            AppServices.Trends.Updated -= OnFanTrendsUpdated;
+            AppServices.Trends.Updated += OnFanTrendsUpdated;
             if (AppServices.FanController is { } controller)
             {
                 controller.ActiveChanged -= OnFanRestoreStateChanged;
@@ -84,6 +106,7 @@ public partial class CoolingPage : UserControl
             UpdateRestoreWarning();
             _initialized = true;
             ReloadAll();
+            RefreshFanTrendChannels();
         };
         Unloaded += (_, _) =>
         {
@@ -92,6 +115,7 @@ public partial class CoolingPage : UserControl
             AppServices.Hardware.FanAutoRestoreStateChanged -= OnFanRestoreStateChanged;
             AppServices.Hardware.FullDutyStatusChanged -= OnFullDutyChanged;
             AppServices.Hardware.AntiDustStateChanged -= OnAntiDustStateChanged;
+            AppServices.Trends.Updated -= OnFanTrendsUpdated;
             if (AppServices.FanController is { } controller) controller.ActiveChanged -= OnFanRestoreStateChanged;
         };
     }
@@ -1739,8 +1763,120 @@ public partial class CoolingPage : UserControl
         ToolTipService.SetToolTip(FanImportButton, loc["Fan.Curve.ImportTip"]);
         FanExportButton.Content = loc["Fan.Curve.Export"];
         ToolTipService.SetToolTip(FanExportButton, loc["Fan.Curve.ExportTip"]);
+        FanTrendTitle.Text = loc["Trend.TitleFan"];
+        FanTrendToggleLabel.Text = loc["Trend.Show"];
+        FanTrendHint.Text = loc["Trend.DragHint"];
+        FanTrendResetButton.Content = loc["Trend.ResetZoom"];
+        FanTrendResetButton.IsEnabled = FanTrendChart.IsZoomed;
+        TrendUi.ApplyLanguage(FanTrendRangeCombo, loc);
+        _fanTrendRangeInitializing = true;
+        TrendUi.SelectRange(FanTrendRangeCombo, SettingRanges.TrendRangeMinutes.Clamp(AppServices.Settings.Current.TrendRangeMinutes));
+        _fanTrendRangeInitializing = false;
+        ConfigureFanTrendChart();
+        _fanTrendMask = -1;
+        RefreshFanTrendChannels();
 
         if (!_initialized) return;
         ReloadAll();
+    }
+
+    private void ConfigureFanTrendChart()
+    {
+        if (FanTrendChart is null) return;
+        FanTrendChart.LeftUnit = " RPM";
+        FanTrendChart.LeftZeroBased = true;
+        FanTrendChart.RightUnit = string.Empty;
+        FanTrendChart.RightZeroBased = false;
+        FanTrendChart.LeftFixedMin = null;
+        FanTrendChart.LeftFixedMax = null;
+        FanTrendChart.RightFixedMin = null;
+        FanTrendChart.RightFixedMax = null;
+        FanTrendChart.EmptyText = AppServices.Loc["Trend.Collecting"];
+    }
+
+    private void FanTrendResetButton_Click(object sender, RoutedEventArgs e) => FanTrendChart.ResetZoom();
+
+    private void OnFanTrendsUpdated(object? sender, EventArgs e)
+    {
+        if (!UiThread.HasAccess) { UiThread.Post(RefreshFanTrendChannels); return; }
+        RefreshFanTrendChannels();
+    }
+
+    private void RefreshFanTrendChannels()
+    {
+        var caps = AppServices.Hardware.Capabilities;
+        var snap = AppServices.Telemetry?.Current;
+        bool cpu = caps.HasCpuFan || snap?.CpuFanRpm is not null;
+        bool gpu = (caps.HasGpuFan && caps.HasDiscreteGpu) || snap?.GpuFanRpm is not null;
+        bool gpu2 = snap?.GpuFan2Rpm is not null || (caps.FanChannelMask & 4) != 0;
+        bool sys = caps.HasSystemFan || snap?.SystemFanRpm is not null || (caps.FanChannelMask & 8) != 0;
+        int mask = (cpu ? 1 : 0) | (gpu ? 2 : 0) | (gpu2 ? 4 : 0) | (sys ? 8 : 0);
+        if (mask != _fanTrendMask)
+        {
+            _fanTrendMask = mask;
+            var all = TrendUi.FanSeries(AppServices.Loc);
+            var available = new List<(int Key, TrendSeries Series)>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if ((mask & (1 << i)) != 0) available.Add((i, all[i]));
+            }
+            if (available.Count > 0 && !available.Any(a => _fanTrendEnabled.Contains(a.Key)))
+            {
+                foreach (var a in available) _fanTrendEnabled.Add(a.Key);
+            }
+            void Sync()
+            {
+                _fanTrendSeries.Clear();
+                foreach (var (key, series) in available)
+                {
+                    if (_fanTrendEnabled.Contains(key)) _fanTrendSeries.Add(series);
+                }
+                UpdateFanTrend();
+            }
+            TrendUi.BuildSelectableLegend(FanTrendLegendPanel, FanTrendSeriesButton, available, _fanTrendEnabled, Sync);
+            FanTrendCard.Visibility = available.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
+            Sync();
+            return;
+        }
+        UpdateFanTrend();
+    }
+
+    private void UpdateFanTrend()
+    {
+        if (!IsLoaded || _fanTrendSeries.Count == 0 || FanTrendBody.Visibility != Visibility.Visible) return;
+        int range = TrendUi.GetSelectedRange(FanTrendRangeCombo, 60);
+        var points = AppServices.Trends.GetPoints(range);
+        FanTrendChart.SetData(points, _fanTrendSeries, range, AppServices.Trends.GetEvents(range));
+    }
+
+    private void FanTrendToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fanTrendToggleUpdating) return;
+        bool show = FanTrendToggle.IsOn;
+        if (!AppServices.Settings.Update(s => s.ShowFanTrend = show))
+        {
+            _fanTrendToggleUpdating = true;
+            try { FanTrendToggle.IsOn = AppServices.Settings.Current.ShowFanTrend; }
+            finally { _fanTrendToggleUpdating = false; }
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
+        FanTrendBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdateFanTrend();
+    }
+
+    private void FanTrendRangeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fanTrendRangeInitializing || FanTrendRangeCombo.SelectedItem is null) return;
+        int range = TrendUi.GetSelectedRange(FanTrendRangeCombo, 60);
+        if (!AppServices.Settings.Update(s => s.TrendRangeMinutes = range))
+        {
+            _fanTrendRangeInitializing = true;
+            try { TrendUi.SelectRange(FanTrendRangeCombo, AppServices.Settings.Current.TrendRangeMinutes); }
+            finally { _fanTrendRangeInitializing = false; }
+            FluentDialog.Warn(AppServices.Loc["Settings.SaveFailed"]);
+            return;
+        }
+        UpdateFanTrend();
     }
 }

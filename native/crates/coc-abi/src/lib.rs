@@ -452,6 +452,17 @@ pub struct CocTrendPoint {
     pub battery_discharge: f64,
     pub cpu_fan: i32,
     pub gpu_fan: i32,
+    pub cpu_ia_power: f64,
+    pub cpu_gt_power: f64,
+    pub cpu_dram_power: f64,
+    pub gpu_aux_power: f64,
+    pub pch_temperature: f64,
+    pub gpu_hotspot_temperature: f64,
+    pub gpu_memory_temperature: f64,
+    pub memory_temperature: f64,
+    pub disk_temperature: f64,
+    pub gpu_fan2: i32,
+    pub system_fan: i32,
 }
 
 impl From<CocTrendPoint> for trend_codec::TrendPoint {
@@ -467,6 +478,17 @@ impl From<CocTrendPoint> for trend_codec::TrendPoint {
             battery_discharge: p.battery_discharge,
             cpu_fan: p.cpu_fan,
             gpu_fan: p.gpu_fan,
+            cpu_ia_power: p.cpu_ia_power,
+            cpu_gt_power: p.cpu_gt_power,
+            cpu_dram_power: p.cpu_dram_power,
+            gpu_aux_power: p.gpu_aux_power,
+            pch_temperature: p.pch_temperature,
+            gpu_hotspot_temperature: p.gpu_hotspot_temperature,
+            gpu_memory_temperature: p.gpu_memory_temperature,
+            memory_temperature: p.memory_temperature,
+            disk_temperature: p.disk_temperature,
+            gpu_fan2: p.gpu_fan2,
+            system_fan: p.system_fan,
         }
     }
 }
@@ -484,6 +506,17 @@ impl From<trend_codec::TrendPoint> for CocTrendPoint {
             battery_discharge: p.battery_discharge,
             cpu_fan: p.cpu_fan,
             gpu_fan: p.gpu_fan,
+            cpu_ia_power: p.cpu_ia_power,
+            cpu_gt_power: p.cpu_gt_power,
+            cpu_dram_power: p.cpu_dram_power,
+            gpu_aux_power: p.gpu_aux_power,
+            pch_temperature: p.pch_temperature,
+            gpu_hotspot_temperature: p.gpu_hotspot_temperature,
+            gpu_memory_temperature: p.gpu_memory_temperature,
+            memory_temperature: p.memory_temperature,
+            disk_temperature: p.disk_temperature,
+            gpu_fan2: p.gpu_fan2,
+            system_fan: p.system_fan,
         }
     }
 }
@@ -2895,13 +2928,14 @@ mod tests {
             battery_discharge: 10.0,
             cpu_fan: 1800,
             gpu_fan: -1,
+            ..CocTrendPoint::default()
         };
-        let mut record = [0u8; 81];
+        let mut record = [0u8; 161];
         assert_eq!(
             unsafe { coc_trend_encode_record(&point, record.as_mut_ptr(), record.len() as i32) },
-            81
+            161
         );
-        let header = [0x44u8, 0x4E, 0x52, 0x54, 2, 0, 0, 0, 60, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let header = [0x44u8, 0x4E, 0x52, 0x54, 3, 0, 0, 0, 60, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let mut snapshot = Vec::new();
         snapshot.extend_from_slice(&header);
         snapshot.extend_from_slice(&record);
@@ -2928,7 +2962,7 @@ mod tests {
         assert_eq!(decoded[0].cpu_fan, 1800);
         assert!(decoded[0].gpu_temperature.is_nan());
 
-        let mut built = vec![0u8; 24 + 81];
+        let mut built = vec![0u8; 24 + 161];
         let written = unsafe {
             coc_trend_build_snapshot(&point, 1, 90, 7, built.as_mut_ptr(), built.len() as i32)
         };
@@ -3248,9 +3282,9 @@ mod tests {
         let point = CocTrendPoint::default();
         let misaligned_point =
             unsafe { (std::ptr::addr_of!(point) as *const u8).add(1) as *const CocTrendPoint };
-        let mut record = [0u8; 81];
+        let mut record = [0u8; 161];
         assert_eq!(
-            unsafe { coc_trend_encode_record(misaligned_point, record.as_mut_ptr(), 81) },
+            unsafe { coc_trend_encode_record(misaligned_point, record.as_mut_ptr(), 161) },
             -1
         );
 

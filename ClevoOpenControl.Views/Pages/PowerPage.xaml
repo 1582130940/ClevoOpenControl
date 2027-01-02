@@ -394,6 +394,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Grid VerticalAlignment="Center">
                                 <Grid.ColumnDefinitions>
@@ -403,11 +404,14 @@
                                 <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="ChartLine" />
                                 <TextBlock x:Name="PowerTrendTitle" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </Grid>
-                            <controls:AppButton x:Name="PowerTrendResetButton" Visibility="{x:Bind PowerTrendBody.Visibility, Mode=OneWay}" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="PowerTrendResetButton_Click" />
-                            <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <ComboBox x:Name="PowerTrendRangeCombo" Visibility="{x:Bind PowerTrendBody.Visibility, Mode=OneWay}" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{x:Bind PowerTrendBody.Visibility, Mode=OneWay}">
+                                <DropDownButton x:Name="PowerTrendSeriesButton" Style="{StaticResource AppDropDownButtonStyle}" Margin="0,0,8,0" Visibility="Collapsed" />
+                            </StackPanel>
+                            <controls:AppButton x:Name="PowerTrendResetButton" Visibility="{x:Bind PowerTrendBody.Visibility, Mode=OneWay}" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="PowerTrendResetButton_Click" />
+                            <TextBlock x:Name="PowerTrendToggleLabel" Grid.Column="3" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="PowerTrendRangeCombo" Visibility="{x:Bind PowerTrendBody.Visibility, Mode=OneWay}" Grid.Column="4" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
                                       AutomationProperties.LabeledBy="{x:Bind PowerTrendToggleLabel}" />
-                            <ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="4" VerticalAlignment="Center"
+                            <ToggleSwitch x:Name="PowerTrendToggle" Grid.Column="5" VerticalAlignment="Center"
                                           MinWidth="0" OnContent="" OffContent=""
                                           Toggled="PowerTrendToggle_Click"
                                           AutomationProperties.LabeledBy="{x:Bind PowerTrendToggleLabel}" />
@@ -415,16 +419,7 @@
                         <StackPanel x:Name="PowerTrendBody" Margin="0,8,0,0">
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
-                                <controls:WrapPanel VerticalAlignment="Center">
-                                    <StackPanel x:Name="PowerTrendCpuItem" Orientation="Horizontal" Margin="0,0,16,0">
-                                        <Border Style="{StaticResource LegendDotStyle}" Background="#8B5CF6" />
-                                        <TextBlock x:Name="PowerTrendCpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="PowerTrendGpuItem" Orientation="Horizontal">
-                                        <Border Style="{StaticResource LegendDotStyle}" Background="#EC4899" />
-                                        <TextBlock x:Name="PowerTrendGpuLegend" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </controls:WrapPanel>
+                                <controls:WrapPanel x:Name="PowerTrendLegendPanel" VerticalAlignment="Center" />
                                 <TextBlock x:Name="PowerTrendHint" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" TextAlignment="Right" />
                             </Grid>
                             <controls:TrendChart x:Name="PowerTrendChart" Height="{StaticResource TrendChartHeight}" />

@@ -16,7 +16,9 @@ public partial class TemperaturePage : UserControl
     private string? _appliedLanguage;
     private bool _trendRangeInitializing;
     private bool _trendToggleUpdating;
-    private (bool Cpu, bool Gpu, bool CpuFan, bool GpuFan)? _trendChannels;
+    private int _trendChannelMask = -1;
+    // Default enabled: CPU (0), GPU (1), PCH (2). Others (Hotspot/VRAM/Memory/Disk) are selectable.
+    private readonly HashSet<int> _trendEnabledSeries = [0, 1, 2];
     private readonly List<TrendSeries> _trendSeries = [];
     private int _corePairs = 2;
     private readonly List<(int CoreIndex, TextBlock Value)> _coreValues = [];
@@ -57,8 +59,10 @@ public partial class TemperaturePage : UserControl
     private void ConfigureTrendChart()
     {
         if (TemperatureTrendChart is null) return;
-        TemperatureTrendChart.RightUnit = " RPM";
-        TemperatureTrendChart.RightZeroBased = true;
+        TemperatureTrendChart.LeftUnit = "°C";
+        TemperatureTrendChart.LeftZeroBased = false;
+        TemperatureTrendChart.RightUnit = string.Empty;
+        TemperatureTrendChart.RightZeroBased = false;
         TemperatureTrendChart.LeftFixedMin = null;
         TemperatureTrendChart.LeftFixedMax = null;
         TemperatureTrendChart.RightFixedMin = null;
@@ -74,38 +78,34 @@ public partial class TemperaturePage : UserControl
         UpdateTrend();
     }
 
-    private void UpdateTrendChannels(bool cpu, bool gpu, bool cpuFan, bool gpuFan)
+    private void UpdateTrendChannels(bool cpu, bool gpu, bool pch, bool hotspot, bool vram, bool memory, bool disk)
     {
-        if (_trendChannels is { } previous && previous == (cpu, gpu, cpuFan, gpuFan)) return;
-        _trendChannels = (cpu, gpu, cpuFan, gpuFan);
-        _trendSeries.Clear();
-        bool fansOnly = !cpu && !gpu;
-        TemperatureTrendChart.LeftUnit = fansOnly ? " RPM" : "°C";
-        TemperatureTrendChart.LeftZeroBased = fansOnly;
-
-        // Filter the actual chart (including hover values and axes) and its key together.
-        var series = TrendUi.TemperatureSeries(AppServices.Loc);
-        Channel(cpu, TrendCpuTempItem, TrendCpuTempLegend, series[0]);
-        Channel(gpu, TrendGpuTempItem, TrendGpuTempLegend, series[1]);
-        Channel(cpuFan, TrendCpuFanItem, TrendCpuFanLegend, series[2]);
-        Channel(gpuFan, TrendGpuFanItem, TrendGpuFanLegend, series[3]);
-        TemperatureTrendCard.Visibility = VisibleIf(_trendSeries.Count != 0);
-        UpdateTrend();
-
-        void Channel(bool show, FrameworkElement item, TextBlock label, TrendSeries source)
+        int mask = (cpu ? 1 : 0) | (gpu ? 2 : 0) | (pch ? 4 : 0) | (hotspot ? 8 : 0) |
+                   (vram ? 16 : 0) | (memory ? 32 : 0) | (disk ? 64 : 0);
+        if (mask == _trendChannelMask) return;
+        _trendChannelMask = mask;
+        var all = TrendUi.TemperatureSeries(AppServices.Loc);
+        var available = new List<(int Key, TrendSeries Series)>(all.Length);
+        for (int i = 0; i < all.Length; i++)
         {
-            item.Visibility = VisibleIf(show);
-            label.Text = source.Name;
-            if (!show) return;
-            // TrendChart always draws its left scale. Do not show a vacant °C axis for RPM alone.
-            _trendSeries.Add(fansOnly ? new TrendSeries
-            {
-                Name = source.Name,
-                Color = source.Color,
-                Value = source.Value,
-                FormatValue = source.FormatValue,
-            } : source);
+            if ((mask & (1 << i)) != 0) available.Add((i, all[i]));
         }
+        if (available.Count > 0 && !available.Any(a => _trendEnabledSeries.Contains(a.Key)))
+            _trendEnabledSeries.Add(available[0].Key);
+
+        void SyncSeries()
+        {
+            _trendSeries.Clear();
+            foreach (var (key, series) in available)
+            {
+                if (_trendEnabledSeries.Contains(key)) _trendSeries.Add(series);
+            }
+            UpdateTrend();
+        }
+
+        TrendUi.BuildSelectableLegend(TemperatureTrendLegendPanel, TemperatureTrendSeriesButton, available, _trendEnabledSeries, SyncSeries);
+        TemperatureTrendCard.Visibility = VisibleIf(available.Count != 0);
+        SyncSeries();
     }
 
     private void UpdateTrend()
@@ -369,8 +369,9 @@ public partial class TemperaturePage : UserControl
         // A two-column CPU card prevents AdaptiveCardPanel's single-span column clamp.
         CardsGrid.MaxColumns = Math.Clamp(CardsGrid.Children.Cast<UIElement>()
             .Where(card => card.Visibility == Visibility.Visible).Sum(card => AdaptiveCardPanel.GetSpan(card)), 1, 4);
-        UpdateTrendChannels(cpuPackage || hasCores, gpuCore, caps.HasFanControl && caps.HasCpuFan,
-            hasGpu && caps.HasFanControl && caps.HasGpuFan);
+        UpdateTrendChannels(cpuPackage || hasCores, gpuCore, pchTemp, gpuHotspot, vramTemp,
+            HasReading(s.MemoryTemperatureC) || s.MemoryModules.Any(m => HasReading(m.TemperatureC)),
+            HasReading(s.DiskTemperatureC) || s.Disks.Any(d => HasReading(d.TemperatureC)));
 
         CpuPackageValue.Text = FormatTemp(s.CpuTemperatureC, loc);
         double? maxCore = null;
@@ -467,7 +468,7 @@ public partial class TemperaturePage : UserControl
         BoardTempLabel.Text = loc["Temperature.MainboardTemp"];
         TemperatureTrendTitle.Text = loc["Trend.TitleTemperature"];
         TemperatureTrendToggleLabel.Text = loc["Trend.Show"];
-        _trendChannels = null;
+        _trendChannelMask = -1;
         TemperatureTrendHint.Text = loc["Trend.DragHint"];
         TemperatureTrendResetButton.Content = loc["Trend.ResetZoom"];
         TemperatureTrendResetButton.IsEnabled = TemperatureTrendChart.IsZoomed;

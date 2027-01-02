@@ -120,6 +120,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Grid Margin="0,0,8,0" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
@@ -129,13 +130,16 @@
                             <controls:VectorIcon Style="{StaticResource CardTitleIconStyle}" Kind="Temperature" />
                             <TextBlock x:Name="TemperatureTrendTitle" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </Grid>
-                        <controls:AppButton x:Name="TemperatureTrendResetButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{x:Bind TemperatureTrendBody.Visibility, Mode=OneWay}">
+                            <DropDownButton x:Name="TemperatureTrendSeriesButton" Style="{StaticResource AppDropDownButtonStyle}" Margin="0,0,8,0" Visibility="Collapsed" />
+                        </StackPanel>
+                        <controls:AppButton x:Name="TemperatureTrendResetButton" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource AppButtonStyle}" Margin="0,0,10,0" VerticalAlignment="Center" IsEnabled="False" Click="TemperatureTrendResetButton_Click"
                                    Visibility="{x:Bind TemperatureTrendBody.Visibility, Mode=OneWay}" />
-                        <TextBlock x:Name="TemperatureTrendToggleLabel" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="TemperatureTrendRangeCombo" x:FieldModifier="internal" Grid.Column="3" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
+                        <TextBlock x:Name="TemperatureTrendToggleLabel" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource MetricLabelStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="TemperatureTrendRangeCombo" x:FieldModifier="internal" Grid.Column="4" MinWidth="116" Margin="0,0,10,0" SelectionChanged="TrendRangeCombo_SelectionChanged"
                                   Visibility="{x:Bind TemperatureTrendBody.Visibility, Mode=OneWay}"
                                   AutomationProperties.LabeledBy="{x:Bind TemperatureTrendToggleLabel}" />
-                        <ToggleSwitch x:Name="TemperatureTrendToggle" x:FieldModifier="internal" Grid.Column="4" VerticalAlignment="Center" MinWidth="0"
+                        <ToggleSwitch x:Name="TemperatureTrendToggle" x:FieldModifier="internal" Grid.Column="5" VerticalAlignment="Center" MinWidth="0"
                                       OnContent="" OffContent=""
                                       Toggled="TrendToggle_Click"
                                       AutomationProperties.LabeledBy="{x:Bind TemperatureTrendToggleLabel}" />
@@ -143,24 +147,7 @@
                     <StackPanel x:Name="TemperatureTrendBody" x:FieldModifier="internal" Margin="0,8,0,0">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
-                            <controls:WrapPanel VerticalAlignment="Center">
-                                <StackPanel x:Name="TrendCpuTempItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Style="{StaticResource LegendDotStyle}" Background="#2B7FFF" />
-                                    <TextBlock x:Name="TrendCpuTempLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="TrendGpuTempItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Style="{StaticResource LegendDotStyle}" Background="#F97316" />
-                                    <TextBlock x:Name="TrendGpuTempLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="TrendCpuFanItem" x:FieldModifier="internal" Orientation="Horizontal" Margin="0,0,16,0">
-                                    <Border Style="{StaticResource LegendDotStyle}" Background="#10B981" />
-                                    <TextBlock x:Name="TrendCpuFanLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="TrendGpuFanItem" x:FieldModifier="internal" Orientation="Horizontal">
-                                    <Border Style="{StaticResource LegendDotStyle}" Background="#06B6D4" />
-                                    <TextBlock x:Name="TrendGpuFanLegend" x:FieldModifier="internal" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </controls:WrapPanel>
+                            <controls:WrapPanel x:Name="TemperatureTrendLegendPanel" x:FieldModifier="internal" VerticalAlignment="Center" />
                             <TextBlock x:Name="TemperatureTrendHint" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" Margin="12,0,0,0" TextAlignment="Right" TextWrapping="Wrap" />
                         </Grid>
                         <controls:TrendChart x:Name="TemperatureTrendChart" x:FieldModifier="internal" Height="{StaticResource TrendChartHeight}" />

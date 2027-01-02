@@ -93,10 +93,21 @@ public sealed class TrendHistoryService
         Timestamp = timestamp,
         CpuTemperatureC = point.CpuTemperatureC,
         GpuTemperatureC = point.GpuTemperatureC,
+        PchTemperatureC = point.PchTemperatureC,
+        GpuHotspotTemperatureC = point.GpuHotspotTemperatureC,
+        GpuMemoryTemperatureC = point.GpuMemoryTemperatureC,
+        MemoryTemperatureC = point.MemoryTemperatureC,
+        DiskTemperatureC = point.DiskTemperatureC,
         CpuPowerW = point.CpuPowerW,
+        CpuIaPowerW = point.CpuIaPowerW,
+        CpuGtPowerW = point.CpuGtPowerW,
+        CpuDramPowerW = point.CpuDramPowerW,
         GpuPowerW = point.GpuPowerW,
+        GpuAuxPowerW = point.GpuAuxPowerW,
         CpuFanRpm = point.CpuFanRpm,
         GpuFanRpm = point.GpuFanRpm,
+        GpuFan2Rpm = point.GpuFan2Rpm,
+        SystemFanRpm = point.SystemFanRpm,
         BatteryPercent = point.BatteryPercent,
         BatteryChargeW = point.BatteryChargeW,
         BatteryDischargeW = point.BatteryDischargeW,
@@ -109,10 +120,21 @@ public sealed class TrendHistoryService
             Timestamp = s.Timestamp,
             CpuTemperatureC = s.CpuTemperatureC,
             GpuTemperatureC = s.GpuTemperatureC,
+            PchTemperatureC = s.PchTemperatureC,
+            GpuHotspotTemperatureC = s.GpuHotspotTemperatureC,
+            GpuMemoryTemperatureC = s.GpuMemoryTemperatureC,
+            MemoryTemperatureC = s.MemoryTemperatureC,
+            DiskTemperatureC = s.DiskTemperatureC,
             CpuPowerW = s.CpuPowerW,
+            CpuIaPowerW = s.CpuIAPowerW,
+            CpuGtPowerW = s.CpuGtPowerW,
+            CpuDramPowerW = s.CpuDramPowerW,
             GpuPowerW = s.GpuPowerW,
+            GpuAuxPowerW = s.GpuAuxPowerW,
             CpuFanRpm = s.CpuFanRpm,
             GpuFanRpm = s.GpuFanRpm,
+            GpuFan2Rpm = s.GpuFan2Rpm,
+            SystemFanRpm = s.SystemFanRpm,
             BatteryPercent = s.BatteryPercent,
             BatteryChargeW = s.BatteryChargeW,
             BatteryDischargeW = s.BatteryDischargeW,
@@ -491,10 +513,10 @@ public sealed class TrendHistoryService
                 fileRecords = loaded.Count;
                 needRewrite = true; // migrate the old whole-snapshot file to the stream format
             }
-            else if (version == TrendCodec.FileVersionStream)
+            else if (version is TrendCodec.FileVersionStreamV2 or TrendCodec.FileVersionStream)
             {
                 TrendCodec.DecodeStream(data, loaded, out fileRecords, out bool torn, out retentionMinutes);
-                if (torn) needRewrite = true;
+                if (torn || version != TrendCodec.FileVersionStream) needRewrite = true;
                 if (fileRecords == 0 && loaded.Count == 0)
                 {
                     DeleteHistoryFile();
