@@ -8,7 +8,7 @@
     <Authors>Clevo Open Control contributors</Authors>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
     <Product>Clevo Open Control</Product>
-    <Copyright>Copyright (c) Clevo Open Control contributors</Copyright>
+    <Copyright>Copyright (c) $([System.DateTime]::UtcNow.Year) 1582130940</Copyright>
     <NeutralLanguage>en-US</NeutralLanguage>
     <SatelliteResourceLanguages>en;zh-CN;zh-Hans;zh-Hant</SatelliteResourceLanguages>
   </PropertyGroup>
