@@ -53,14 +53,14 @@ public static class ProcessorFrequencyService
     {
         var ordered = topology.OrderByDescending(t => t.Id).ToArray();
         var classes = new List<ProcessorCoreClassInfo>(ordered.Length);
-        bool hybrid = intel && ordered.Length > 1;
+        bool hybrid = ordered.Length > 1;
         foreach (var t in ordered)
         {
             bool performance = hybrid && t.Id == ordered[0].Id;
-            bool efficiency = hybrid && t.Id == ordered[^1].Id;
+            bool efficiency = hybrid && !performance;
             int ceiling = 0;
             if (intel && (ordered.Length == 1 || performance)) ceiling = performanceTurbo;
-            else if (efficiency) ceiling = efficiencyTurbo;
+            else if (intel && efficiency) ceiling = efficiencyTurbo;
             classes.Add(new ProcessorCoreClassInfo
             {
                 EfficiencyClass = t.Id,

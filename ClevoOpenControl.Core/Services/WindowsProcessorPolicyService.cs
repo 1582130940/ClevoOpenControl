@@ -8,7 +8,7 @@ namespace ClevoOpenControl.Services;
 
 public sealed record CoreParkingReading(int EfficiencyClass, int? Ac, int? Dc)
 {
-    public bool Editable => EfficiencyClass is 0 or 1 && Ac is >= 0 and <= 100 && Dc is >= 0 and <= 100;
+    public bool Editable => EfficiencyClass is >= 0 and < 3 && Ac is >= 0 and <= 100 && Dc is >= 0 and <= 100;
     public bool Mixed => Editable && Ac != Dc;
     public bool? Preset => Editable && !Mixed ? Ac switch
     {
@@ -47,6 +47,7 @@ public static class WindowsProcessorPolicyService
     [
         new("0cc5b647-c1df-4637-891a-dec35c318583"),
         new("0cc5b647-c1df-4637-891a-dec35c318584"),
+        new("0cc5b647-c1df-4637-891a-dec35c318585"),
     ];
     private static readonly Guid[] PerfEppByClass =
     [
@@ -204,10 +205,10 @@ public static class WindowsProcessorPolicyService
         }
     }
 
-    // Windows can expose the hidden class-1 setting even on a homogeneous CPU.
+    // Windows can expose hidden higher-class settings even on a homogeneous CPU.
     private static IEnumerable<int> ParkingClasses(IReadOnlyList<ProcessorCoreClassInfo> classes) =>
         classes.Count <= 1 ? [0] : classes.Select(c => c.EfficiencyClass)
-            .Where(id => id is 0 or 1).Distinct().OrderDescending();
+            .Where(id => id is >= 0 and < 3).Distinct().OrderDescending();
 
     private static int? Percent(IProcessorPolicyStore store, Guid scheme, Guid setting, bool ac) =>
         scheme != Guid.Empty && store.Read(scheme, setting, ac) is int value && value is >= 0 and <= 100 ? value : null;
@@ -283,7 +284,7 @@ public static class WindowsProcessorPolicyService
     private static PolicyWrite ParkingWrite(Guid scheme, int id, bool enabled)
     {
         int value = enabled ? UnparkOn : UnparkOff;
-        string alias = id == 0 ? "CPMINCORES" : "CPMINCORES1";
+        string alias = id == 0 ? "CPMINCORES" : $"CPMINCORES{id}";
         return new(scheme, ProcMinCoresByClass[id], $"{alias} {scheme}", value, value, MaxIndex: 100);
     }
 
@@ -313,8 +314,11 @@ public static class WindowsProcessorPolicyService
         var result = Commit(store, active, schemes.Select(s => ParkingWrite(s, row.EfficiencyClass, enabled)).ToArray());
         if (!result.Success || save is null) return result;
         if (previous?.Topology != topology) previous = null;
-        var preference = new CoreParkingPreference(topology, row.EfficiencyClass == 0 ? enabled : previous?.Class0,
-            row.EfficiencyClass == 1 ? enabled : previous?.Class1, installation);
+        var preference = new CoreParkingPreference(topology,
+            row.EfficiencyClass == 0 ? enabled : previous?.Class0,
+            row.EfficiencyClass == 1 ? enabled : previous?.Class1,
+            installation,
+            row.EfficiencyClass == 2 ? enabled : previous?.Class2);
         try { return result with { PreferenceNotSaved = !save(preference) }; }
         catch (Exception) { return result with { PreferenceNotSaved = true }; }
     }
@@ -353,7 +357,14 @@ public static class WindowsProcessorPolicyService
         var writes = new List<PolicyWrite>();
         foreach (var row in current.Parking)
         {
-            if (!row.Editable || (row.EfficiencyClass == 0 ? saved.Class0 : saved.Class1) is not bool enabled) continue;
+            bool? target = row.EfficiencyClass switch
+            {
+                0 => saved.Class0,
+                1 => saved.Class1,
+                2 => saved.Class2,
+                _ => null,
+            };
+            if (!row.Editable || target is not bool enabled) continue;
             foreach (var scheme in schemes)
             {
                 var pair = ParkingWrite(scheme, row.EfficiencyClass, enabled);

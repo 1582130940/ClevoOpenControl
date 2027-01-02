@@ -224,4 +224,4 @@ public sealed class FanCurveArchive
     public Dictionary<int, FanCurve> LegacyProjection { get; set; } = [];
 }
 
-public sealed record CoreParkingPreference(string Topology, bool? Class0, bool? Class1, Guid InstallationId);
+public sealed record CoreParkingPreference(string Topology, bool? Class0, bool? Class1, Guid InstallationId, bool? Class2 = null);

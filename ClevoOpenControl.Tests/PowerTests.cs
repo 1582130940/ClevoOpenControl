@@ -42,6 +42,13 @@ internal static class PowerTests
         var gt = LimitReasonsSnapshot.FormatIntelGtReasons(0x0400u | 0x1000u);
         Check(gt.SequenceEqual(["PL1"]), "GT limit reasons must decode PL1 and ignore non-throttle bits");
 
+        var threeTier = ProcessorFrequencyService.DescribeClasses([(0, 2, 1000), (1, 8, 2000), (2, 6, 3000)], true, 5400, 4200);
+        Check(threeTier.Count == 3 && threeTier[0].IsPerformanceClass && threeTier[1].IsEfficiencyClass && threeTier[2].IsEfficiencyClass,
+            "Three-tier Intel topology must classify top tier as performance and lower tiers as efficiency");
+        var amdHybrid = ProcessorFrequencyService.DescribeClasses([(0, 8, 2000), (1, 4, 3000)], false, 0, 0);
+        Check(amdHybrid.Count == 2 && amdHybrid[0].IsPerformanceClass && amdHybrid[1].IsEfficiencyClass,
+            "AMD hybrid topology must classify performance and efficiency tiers");
+
         // GpuIdle (0x01) and ApplicationsClocksSetting (0x02) are not throttling.
         Check(LimitReasonsSnapshot.FormatNvidiaReasons(0x03UL).Count == 0,
             "Idle/AppClock NVML bits must not report throttling");
