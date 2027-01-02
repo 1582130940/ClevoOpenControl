@@ -19,7 +19,7 @@ public static class AutoStartService
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "ClevoOpenControl";
 
-    private static string Executable => Path.Combine(AppEnvironment.BaseDirectory, "ClevoOpenControl.exe");
+    private static string Executable => Path.Combine(AppEnvironment.InstallDirectory, "ClevoOpenControl.exe");
 
     internal static bool IsOwnAction(string? path, string? arguments, string exe) =>
         string.Equals(path, exe, StringComparison.OrdinalIgnoreCase) &&

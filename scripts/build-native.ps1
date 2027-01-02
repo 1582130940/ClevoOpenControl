@@ -47,5 +47,8 @@ $dll = Join-Path $root "native\target\$profile\coc_native.dll"
 if (-not (Test-Path $dll)) { throw "Native library output not found: $dll" }
 $coreService = Join-Path $root "native\target\$profile\coc-core-service.exe"
 if (-not (Test-Path $coreService)) { throw "Core service output not found: $coreService" }
+$launcher = Join-Path $root "native\target\$profile\coc-launcher.exe"
+if (-not (Test-Path $launcher)) { throw "Launcher output not found: $launcher" }
 Write-Host "Native core: $dll"
 Write-Host "Core service: $coreService"
+Write-Host "Launcher: $launcher"

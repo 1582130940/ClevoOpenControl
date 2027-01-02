@@ -83,11 +83,13 @@
     {
       "id": "hardware-check",
       "when": "afterInstall",
-      "run": "ClevoOpenControl.SetupHelper.exe",
+      "run": "ClevoOpenControl.exe",
       "arguments": [
+        "--setup-helper",
         "--check-acpi"
       ],
       "fallbackArguments": [
+        "--setup-helper",
         "--check-acpi",
         "--prompt"
       ],
@@ -105,8 +107,9 @@
     {
       "id": "setuphelper",
       "when": "afterInstall",
-      "run": "ClevoOpenControl.SetupHelper.exe",
+      "run": "ClevoOpenControl.exe",
       "arguments": [
+        "--setup-helper",
         "--silent"
       ],
       "timeoutSeconds": 300,

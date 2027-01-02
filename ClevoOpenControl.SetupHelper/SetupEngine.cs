@@ -67,13 +67,48 @@ public static partial class SetupEngine
     internal static string ResolvePayloadRoot(string appDirectory)
     {
         string baseDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDirectory));
-        if (File.Exists(Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll")) &&
-            Directory.Exists(Path.Combine(baseDir, "drivers"))) return baseDir;
+        if (Directory.Exists(Path.Combine(baseDir, "drivers"))) return baseDir;
         string? parent = Path.GetDirectoryName(baseDir);
         if (!string.IsNullOrEmpty(parent) &&
-            File.Exists(Path.Combine(parent, "DCHU", "InsydeDCHU.dll")) &&
             Directory.Exists(Path.Combine(parent, "drivers"))) return parent;
         return baseDir;
+    }
+
+    /// <summary>
+    /// Removes stale flat-layout binaries left in the install root when upgrading from
+    /// pre-subdirectory installs, without touching user data, app\, drivers\, or launcher.
+    /// </summary>
+    private static void CleanupLegacyFlatRoot(string rootDir, string appDir)
+    {
+        try
+        {
+            if (string.Equals(rootDir, appDir, StringComparison.OrdinalIgnoreCase)) return;
+            if (!Directory.Exists(rootDir) || AppEnvironment.IsReparsePoint(rootDir)) return;
+            string[] legacyFiles = ["ClevoOpenControl.SetupHelper.exe", "coc-core-service.exe"];
+            foreach (var name in legacyFiles)
+            {
+                string path = Path.Combine(rootDir, name);
+                if (File.Exists(path) && !AppEnvironment.IsReparsePoint(path))
+                    try { File.Delete(path); } catch { }
+            }
+            string[] legacyPatterns = ["*.dll", "*.winmd", "*.pri", "*.xbf", "*.deps.json", "*.runtimeconfig.json"];
+            foreach (var pattern in legacyPatterns)
+            {
+                foreach (var file in Directory.EnumerateFiles(rootDir, pattern, SearchOption.TopDirectoryOnly))
+                {
+                    if (!AppEnvironment.IsReparsePoint(file))
+                        try { File.Delete(file); } catch { }
+                }
+            }
+            string[] legacyDirs = ["Assets", "DCHU", "PawnIO", "Changelog", "en", "en-US", "zh-CN", "zh-TW", "zh-Hans", "zh-Hant", "runtimes"];
+            foreach (var dir in legacyDirs)
+            {
+                string path = Path.Combine(rootDir, dir);
+                if (Directory.Exists(path) && !AppEnvironment.IsReparsePoint(path))
+                    try { Directory.Delete(path, recursive: true); } catch { }
+            }
+        }
+        catch { }
     }
 
     private static string GateFailure(BridgeInventory? bridges) => bridges is null
@@ -83,7 +118,9 @@ public static partial class SetupEngine
     public static int Run(SetupOptions options, Action<SetupReport>? report)
     {
         lock (LogGate) LogBuffer.Clear();
-        string baseDir = ResolvePayloadRoot(AppContext.BaseDirectory);
+        string appDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+        string baseDir = ResolvePayloadRoot(appDir);
+        if (!options.DryRun) CleanupLegacyFlatRoot(baseDir, appDir);
         _logFile = Path.Combine(AppEnvironment.LogDir, "setup-helper.log");
         try { Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!); } catch { }
 
@@ -219,7 +256,8 @@ public static partial class SetupEngine
     {
         setStatus(SetupText.T("ComponentsChecking"), null);
         var missing = new List<string>();
-        string dchuPath = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
+        string dchuPath = Path.Combine(AppContext.BaseDirectory, "DCHU", "InsydeDCHU.dll");
+        if (!File.Exists(dchuPath)) dchuPath = Path.Combine(baseDir, "DCHU", "InsydeDCHU.dll");
         if (!File.Exists(dchuPath))
         {
             // The DLL in AcpiBridge1 belongs to the service, not to the application.

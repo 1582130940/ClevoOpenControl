@@ -86,27 +86,29 @@ $stageName = '.build-' + [Guid]::NewGuid().ToString('N')
 $stage = Join-Path $publishRoot $stageName
 # Keep publish intermediates separate from normal builds and their debug symbols.
 $artifacts = Join-Path $stage 'artifacts'
-$appPublish = Join-Path $stage 'app'
-New-Item -ItemType Directory -Path $stage | Out-Null
+$payloadStage = Join-Path $stage 'payload'
+$appPublish = Join-Path $payloadStage 'app'
+New-Item -ItemType Directory -Force -Path $appPublish | Out-Null
 try {
     & $dotnet publish (Join-Path $root "ClevoOpenControl\ClevoOpenControl.csproj") `
-        -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
+        -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
         -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
         -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -nodeReuse:false
     if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
     if (-not $SkipHelper) {
         & $dotnet publish (Join-Path $root "ClevoOpenControl.SetupHelper\ClevoOpenControl.SetupHelper.csproj") `
-            -c $Configuration -r win-x64 --self-contained true --artifacts-path $artifacts -o $appPublish `
+            -c $Configuration -r win-x64 --self-contained false --artifacts-path $artifacts -o $appPublish `
             -p:InformationalVersion=$informational -p:IncludeSourceRevisionInInformationalVersion=false `
             -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -nodeReuse:false
         if ($LASTEXITCODE -ne 0) { throw "Setup helper publish failed" }
     }
 
-    # The app project supplies its private DLL. The service payload must stay separate.
-    Write-Host "Verifying the private DCHU library and copying driver payloads."
+    # Place drivers, NOTICE.md and the thin native launcher at the install root;
+    # keep all WinUI/.NET runtime binaries neatly inside app\.
+    Write-Host "Verifying the private DCHU library and organizing payload layout."
     $payloadDrivers = Join-Path $root "drivers"
-    $publishDrivers = Join-Path $appPublish "drivers"
+    $publishDrivers = Join-Path $payloadStage "drivers"
     New-Item -ItemType Directory -Force -Path $publishDrivers | Out-Null
     if (Test-Path $payloadDrivers) {
         Get-ChildItem $payloadDrivers | Where-Object { $_.Name -ne "DCHU" } | ForEach-Object {
@@ -120,6 +122,15 @@ try {
         }
     } else {
         throw "Drivers payload folder not found: $payloadDrivers"
+    }
+
+    $profileDir = if ($Configuration -ieq "Debug") { "debug" } else { "release" }
+    $launcherExe = Join-Path $root "native\target\$profileDir\coc-launcher.exe"
+    if (-not (Test-Path -LiteralPath $launcherExe)) { throw "Native launcher not found: $launcherExe" }
+    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $payloadStage "ClevoOpenControl.exe") -Force
+    $noticeInApp = Join-Path $appPublish "NOTICE.md"
+    if (Test-Path -LiteralPath $noticeInApp) {
+        Move-Item -LiteralPath $noticeInApp -Destination (Join-Path $payloadStage "NOTICE.md") -Force
     }
 
     # Remove debug symbols and anything not required at runtime.
@@ -158,7 +169,21 @@ try {
         ($name -like 'Microsoft.Windows.*.winmd' -and $name -ne 'Microsoft.Windows.ApplicationModel.Resources.winmd')
     } | Remove-Item -Force
 
-    $payloadBytes = (Get-ChildItem -LiteralPath $appPublish -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    # Bundle the private .NET runtime under <root>\host\ and <root>\shared\ AFTER culture pruning
+    # (CultureInfo.GetCultureInfo treats 3-letter folder names like "fxr" as custom cultures).
+    $fxrRoot = Join-Path $localDotnetRoot "host\fxr"
+    $sharedRoot = Join-Path $localDotnetRoot "shared\Microsoft.NETCore.App"
+    $runtimeVer = (Get-ChildItem -LiteralPath $sharedRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+    if (-not $runtimeVer) { throw "Portable .NET runtime not found under $sharedRoot" }
+    $fxrVer = (Get-ChildItem -LiteralPath $fxrRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+    $dstFxr = Join-Path $payloadStage "host\fxr\$fxrVer"
+    $dstShared = Join-Path $payloadStage "shared\Microsoft.NETCore.App\$runtimeVer"
+    New-Item -ItemType Directory -Force -Path $dstFxr, $dstShared | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fxrRoot "$fxrVer\hostfxr.dll") -Destination (Join-Path $dstFxr "hostfxr.dll") -Force
+    Copy-Item -Path (Join-Path $sharedRoot "$runtimeVer\*") -Destination $dstShared -Recurse -Force
+    Get-ChildItem -LiteralPath $dstShared -Include createdump.exe, mscordbi.dll, mscordaccore*.dll, Microsoft.DiaSymReader*.dll -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+    $payloadBytes = (Get-ChildItem -LiteralPath $payloadStage -Recurse -File | Measure-Object -Property Length -Sum).Sum
     Write-Host ("Payload size: {0:N1} MB" -f ($payloadBytes / 1MB))
 
     if ($Installer) {
@@ -170,7 +195,7 @@ try {
         if (-not (Test-Path $fsDll)) { throw "FluentSetup CLI is missing: $fsDll" }
         $env:DOTNET_ROLL_FORWARD = "Major"
         $project = Join-Path $root "installer\fluentsetup.json"
-        $defines = @('-D', "Version=$version", '-D', "PayloadDir=../publish/$stageName/app",
+        $defines = @('-D', "Version=$version", '-D', "PayloadDir=../publish/$stageName/payload",
             '-D', "SetupDir=../publish/$stageName/dist")
         & $dotnet $fsDll validate $project @defines
         if ($LASTEXITCODE -ne 0) { throw "Installer project validation failed" }
@@ -182,9 +207,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Installer verification failed" }
     }
 
-    # Refresh only files produced by this build. Do not sweep other publish folders.
-    foreach ($file in Get-ChildItem -LiteralPath $appPublish -File -Recurse -Force) {
-        $target = Join-Path $destination $file.FullName.Substring($appPublish.Length + 1)
+    # Replace publish\app cleanly with the organized payload layout.
+    if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+    foreach ($file in Get-ChildItem -LiteralPath $payloadStage -File -Recurse -Force) {
+        $target = Join-Path $destination $file.FullName.Substring($payloadStage.Length + 1)
         for ($item = $target; $item -ne $publishRoot; $item = Split-Path -Parent $item) {
             Assert-NotLink $item
         }

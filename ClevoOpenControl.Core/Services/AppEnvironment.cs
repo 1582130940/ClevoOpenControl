@@ -38,8 +38,20 @@ public static class AppEnvironment
     }
 
     public static string BaseDirectory { get; } = AppContext.BaseDirectory;
-    public static string InstallDirectory { get; } = NormalizeDirectoryPath(BaseDirectory);
+    public static string InstallDirectory { get; } = ResolveInstallDirectory(BaseDirectory);
     public static string DriverDirectory => Path.Combine(InstallDirectory, "drivers");
+
+    private static string ResolveInstallDirectory(string baseDir)
+    {
+        string normalized = NormalizeDirectoryPath(baseDir);
+        if (string.Equals(Path.GetFileName(normalized), "app", StringComparison.OrdinalIgnoreCase))
+        {
+            string? parent = Path.GetDirectoryName(normalized);
+            if (!string.IsNullOrEmpty(parent) && File.Exists(Path.Combine(parent, "ClevoOpenControl.exe")))
+                return NormalizeDirectoryPath(parent);
+        }
+        return normalized;
+    }
     /// <summary>
     /// True when running from an installed copy registered by the installer. Local source/build
     /// outputs keep their data and logs beside the binaries so they never mix with installed logs.

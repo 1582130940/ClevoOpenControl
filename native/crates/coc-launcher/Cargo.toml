@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 1582130940
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "coc-launcher"
+version = "0.0.3"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "coc-launcher"
+path = "src/main.rs"
+test = false
