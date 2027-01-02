@@ -504,8 +504,8 @@ internal static class WinUiRegressionTests
         Check(xaml.Contains("x:Name=\"WinPowerDcCombo\" Grid.Column=\"2\" Grid.Row=\"1\"", StringComparison.Ordinal) &&
               xaml.Contains("TextTrimming=\"CharacterEllipsis\"", StringComparison.Ordinal) &&
               xaml.Contains("x:Name=\"GpuNameText\" Style=\"{StaticResource CaptionTextStyle}\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\" MaxLines=\"1\"", StringComparison.Ordinal) &&
-              xaml.Contains("Grid.Row=\"3\" x:Name=\"GpuMemClockLabel\"", StringComparison.Ordinal) &&
-              xaml.Contains("Grid.Row=\"4\" x:Name=\"GpuVramLabel\"", StringComparison.Ordinal) &&
+              xaml.Contains("Grid.Row=\"2\" x:Name=\"GpuClockLabel\"", StringComparison.Ordinal) &&
+              xaml.Contains("Grid.Row=\"3\" x:Name=\"GpuVramLabel\"", StringComparison.Ordinal) &&
               xaml.Contains("ToolTipService.ToolTip=\"{x:Bind Display}\"", StringComparison.Ordinal) &&
               code.Contains("Grid.SetColumnSpan(WinPowerAcCombo, cap.HasBattery ? 1 : 3)", StringComparison.Ordinal) &&
               code.Contains("_gpuActivityDotBrush = dotBrush", StringComparison.Ordinal) &&

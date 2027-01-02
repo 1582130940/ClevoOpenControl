@@ -114,7 +114,9 @@ public static partial class SetupEngine
 
         try
         {
-            Log(SetupText.T("LogStarted", IsAdministrator() ? SetupText.T("Yes") : SetupText.T("No"), options.DryRun ? SetupText.T("Yes") : SetupText.T("No")), AddLog);
+            Log(options.DryRun
+                ? SetupText.T("LogStarted", IsAdministrator() ? SetupText.T("Yes") : SetupText.T("No"), SetupText.T("Yes"))
+                : SetupText.T("LogStartedBrief"), AddLog);
             if (!IsAdministrator() && !options.DryRun)
             {
                 AddLog(SetupText.T("AdminNeeded"));
@@ -186,7 +188,7 @@ public static partial class SetupEngine
                 }
             }
             if (rebootRequired) Log(SetupText.T("LogRebootRequired"), AddLog);
-            Log(exit == 0 ? SetupText.T("LogCompleted", 0) : SetupText.T("LogCompleted", exit), AddLog);
+            Log(exit == 0 ? SetupText.T("LogCompletedOk") : SetupText.T("LogCompleted", exit), AddLog);
         }
         catch (Exception ex)
         {

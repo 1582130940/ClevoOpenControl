@@ -37,7 +37,6 @@ public static partial class SetupEngine
                 if (expected is null) { Fail(SetupText.T("AcpiNoVersion")); continue; }
 
                 var before = ReadBinding(id);
-                log(SetupText.T("LogVersions", id, expected, before.Version?.ToString() ?? "—"));
                 var action = DriverPolicy.Bridge(expected, before, Service(),
                     repairService: serviceBridge && options.Interactive && !options.Silent);
                 if (action == DriverAction.Skip)
@@ -45,6 +44,7 @@ public static partial class SetupEngine
                     log(SetupText.T("LogCurrent", id, before.Version!));
                     continue;
                 }
+                log(SetupText.T("LogVersions", id, expected, before.Version?.ToString() ?? "—"));
                 if (action == DriverAction.Review) { Fail(SetupText.T("AcpiUnverified")); continue; }
                 if (dryRun) { log(SetupText.T("DryRunSkipped")); continue; }
 

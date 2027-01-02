@@ -26,7 +26,7 @@ public partial class SetupWindow : Window
     {
         _options = options;
         InitializeComponent();
-        WindowHelper.Configure(this, 749, 645, 624, 520,
+        WindowHelper.Configure(this, 749, 480, 624, 380,
             resizable: true, showInTaskbar: true, showMinimize: true,
             center: true, backdrop: true, border: true, titleBar: DialogTitleBar);
         DialogPlacement.Prepare(this);
@@ -121,6 +121,7 @@ public partial class SetupWindow : Window
                     SetupText.T("FinishedWarn"), SetupText.T(_exitCode == SetupEngine.CleanupIncomplete
                         ? "DriverCleanupPartial" : "FinishedWarnMsg"));
             }
+            WindowHelper.FitHeightToContent(this, RootGrid, maxHeight: 720, minHeight: 380, fitScroll: ContentScroll);
         }
     }
 

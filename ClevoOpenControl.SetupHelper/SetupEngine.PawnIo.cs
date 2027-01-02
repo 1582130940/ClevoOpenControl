@@ -42,11 +42,17 @@ public static partial class SetupEngine
             (!Version.TryParse(File.ReadAllText(versionFile).Trim(), out var pinned) || DriverPolicy.Normalize(pinned) != expected)))
             return Report(SetupText.T("PawnUnverified"), false);
 
-        log(SetupText.T("LogPawnIo", expected, before.Version?.ToString() ?? "—"));
         var action = DriverPolicy.Pawn(true, expected, before);
         if (action == DriverAction.Skip)
-            return Report(before.RecordsKnown && before.Version is not null
-                ? SetupText.T("PawnUpToDate", before.Version) : SetupText.T("PawnShared"), true);
+        {
+            string msg = before.RecordsKnown && before.Version is not null
+                ? SetupText.T("PawnUpToDate", before.Version) : SetupText.T("PawnShared");
+            setStatus(msg, true);
+            log(before.RecordsKnown && before.Version is not null
+                ? SetupText.T("LogCurrent", "PawnIO", before.Version) : $"PawnIO: {msg}");
+            return 0;
+        }
+        log(SetupText.T("LogPawnIo", expected, before.Version?.ToString() ?? "—"));
         if (action == DriverAction.Review) return Report(SetupText.T("PawnUnverified"), false);
         if (dryRun) return Report(SetupText.T("DryRunSkipped"), null);
 

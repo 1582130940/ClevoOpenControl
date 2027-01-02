@@ -16,9 +16,9 @@
 
         <TitleBar x:Name="DialogTitleBar" Grid.Row="0" />
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="20,4,20,10">
-                <Grid Margin="0,0,0,14">
+        <ScrollViewer x:Name="ContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="{StaticResource DialogContentMargin}">
+                <Grid Margin="0,0,0,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -37,53 +37,46 @@
                 <Border Style="{StaticResource CardStyle}" Margin="{StaticResource CardGap}">
                     <StackPanel>
                         <TextBlock x:Name="ProgressTitle" FontSize="14" FontWeight="Medium"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,10"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,8"
                                    controls:OpticalText.Center="True" />
                         <ProgressBar x:Name="ActivityBar" Height="4" IsIndeterminate="True" Margin="{StaticResource CardGap}" />
-                        <Grid MinHeight="24">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="24" />
-                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <controls:VectorIcon x:Name="ComponentGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
-                                                 Margin="0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ComponentTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="Medium"
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" MinHeight="24" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" MinHeight="24" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" MinHeight="24" />
+                            </Grid.RowDefinitions>
+                            <controls:VectorIcon x:Name="ComponentGlyph" Grid.Row="0" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 HorizontalAlignment="Left" Margin="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ComponentTitle" Grid.Row="0" Grid.Column="1" Margin="0,0,16,0" FontSize="13" FontWeight="Medium"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
-                            <TextBlock x:Name="ComponentStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
+                            <TextBlock x:Name="ComponentStatusText" Grid.Row="0" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
-                        </Grid>
-                        <Border Style="{StaticResource OptionDividerStyle}" />
-                        <Grid MinHeight="24">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="24" />
-                                <ColumnDefinition Width="130" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <controls:VectorIcon x:Name="PawnGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
-                                                 Margin="0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="PawnTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="Medium"
+                            <Border Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource OptionDividerStyle}" />
+                            <controls:VectorIcon x:Name="PawnGlyph" Grid.Row="2" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 HorizontalAlignment="Left" Margin="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PawnTitle" Grid.Row="2" Grid.Column="1" Margin="0,0,16,0" FontSize="13" FontWeight="Medium"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
-                            <TextBlock x:Name="PawnStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
+                            <TextBlock x:Name="PawnStatusText" Grid.Row="2" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
-                        </Grid>
-                        <Border Style="{StaticResource OptionDividerStyle}" />
-                        <Grid MinHeight="24">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="24" />
-                                <ColumnDefinition Width="130" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <controls:VectorIcon x:Name="AcpiGlyph" Grid.Column="0" Kind="Info" Width="16" Height="16"
-                                                 Margin="0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="AcpiTitle" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,8,0" FontSize="13" FontWeight="Medium"
+                            <Border Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource OptionDividerStyle}" />
+                            <controls:VectorIcon x:Name="AcpiGlyph" Grid.Row="4" Grid.Column="0" Kind="Info" Width="16" Height="16"
+                                                 HorizontalAlignment="Left" Margin="0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AcpiTitle" Grid.Row="4" Grid.Column="1" Margin="0,0,16,0" FontSize="13" FontWeight="Medium"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
-                            <TextBlock x:Name="AcpiStatusText" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
+                            <TextBlock x:Name="AcpiStatusText" Grid.Row="4" Grid.Column="2" FontSize="13" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
                                        controls:OpticalText.Center="True" />
                         </Grid>
@@ -103,7 +96,7 @@
                             <controls:AppButton x:Name="CopyLogButton" Grid.Column="1" Style="{StaticResource AppButtonStyle}" Click="CopyLogButton_Click" />
                         </Grid>
                         <TextBox x:Name="LogBox" Style="{StaticResource MultilineTextBoxStyle}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                                 MinHeight="150" MaxHeight="230" FontFamily="{StaticResource AppMonoFontFamily}"
+                                 MinHeight="56" MaxHeight="220" FontFamily="{StaticResource AppMonoFontFamily}"
                                  FontSize="12" />
                     </StackPanel>
                 </Border>

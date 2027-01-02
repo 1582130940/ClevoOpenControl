@@ -600,21 +600,24 @@ public partial class SettingsPage : UserControl
     private async void CloseToTrayToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!await SavePreferenceAsync(s => s.CloseToTray = CloseToTrayToggle.IsOn)) return;
+        bool value = CloseToTrayToggle.IsOn;
+        if (!await SavePreferenceAsync(s => s.CloseToTray = value)) return;
     }
 
     private async void TrayStatusToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!await SavePreferenceAsync(s => s.TrayStatusEnabled = TrayStatusToggle.IsOn)) return;
+        bool value = TrayStatusToggle.IsOn;
+        if (!await SavePreferenceAsync(s => s.TrayStatusEnabled = value)) return;
     }
 
     private async void VramClockEffectiveToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        if (!await SavePreferenceAsync(s => s.VramClockDisplay = VramClockEffectiveToggle.IsOn
+        var mode = VramClockEffectiveToggle.IsOn
             ? VramClockDisplayMode.Effective
-            : VramClockDisplayMode.Frequency)) return;
+            : VramClockDisplayMode.Frequency;
+        if (!await SavePreferenceAsync(s => s.VramClockDisplay = mode)) return;
     }
 
     private async void EfficiencyModeToggle_Click(object sender, RoutedEventArgs e)

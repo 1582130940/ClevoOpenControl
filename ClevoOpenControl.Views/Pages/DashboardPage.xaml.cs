@@ -1874,17 +1874,29 @@ public partial class DashboardPage : UserControl
         double? gpuVramUsed = gpuReading is not null ? gpuReading.MemoryUsedMb : s.GpuMemoryUsedMb;
         double? gpuVramTotal = gpuReading is not null ? gpuReading.MemoryTotalMb : s.GpuMemoryTotalMb;
         GpuUsageValue.Text = Percent(gpuUsage);
-        GpuClockValue.Text = gpuClock.HasValue ? $"{gpuClock.Value:0} MHz" : loc["Common.Dash"];
         bool showEffectiveClock = AppServices.Settings.Current.VramClockDisplay == VramClockDisplayMode.Effective;
         bool usingEffective = showEffectiveClock && gpuMemEffective.HasValue;
-        GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
         double? vramClock = usingEffective ? gpuMemEffective : gpuMemClock;
-        GpuMemClockValue.Text = vramClock.HasValue
-            ? $"{vramClock.Value:0} MHz" + (usingEffective ? $" ({loc["Overview.EffectiveSuffix"]})" : string.Empty)
-            : loc["Common.Dash"];
-        ToolTipService.SetToolTip(GpuMemClockValue, gpuMemClock.HasValue && gpuMemEffective.HasValue
-            ? string.Format(loc["Overview.VramClockTooltip"], gpuMemClock.Value, gpuMemEffective.Value)
-            : null);
+        GpuClockValue.Text = (gpuClock, vramClock) switch
+        {
+            (double c, double m) => $"{c:0} / {m:0} MHz",
+            (double c, null) => $"{c:0} MHz",
+            (null, double m) => $"{m:0} MHz",
+            _ => loc["Common.Dash"],
+        };
+        string? clockTip = null;
+        if (gpuClock.HasValue && vramClock.HasValue)
+        {
+            string vramDetail = gpuMemClock.HasValue && gpuMemEffective.HasValue
+                ? string.Format(loc["Overview.VramClockTooltip"], gpuMemClock.Value, gpuMemEffective.Value)
+                : $"{vramClock.Value:0} MHz";
+            clockTip = $"{loc["Overview.ShortClock"]}: {gpuClock.Value:0} MHz\n{loc["Overview.ShortMemoryClock"]}: {vramDetail}";
+        }
+        else if (gpuMemClock.HasValue && gpuMemEffective.HasValue)
+        {
+            clockTip = string.Format(loc["Overview.VramClockTooltip"], gpuMemClock.Value, gpuMemEffective.Value);
+        }
+        SetStableToolTip(GpuClockValue, clockTip);
         // Physical GPU fan rows use the same canonical channel list as the Cooling page.
         GpuFanLabel.Text = loc["Overview.ShortFan2"];
         GpuFan2Label.Text = loc["Overview.ShortFan3"];
@@ -1897,13 +1909,12 @@ public partial class DashboardPage : UserControl
             : gpuVramTotal.HasValue
                 ? (gpuVramTotal.Value >= 1024 ? $"{gpuVramTotal.Value / 1024.0:0} GB" : $"{gpuVramTotal.Value:0} MB")
                 : loc["Common.Dash"];
-        ToolTipService.SetToolTip(GpuVramValue, GpuVramValue.Text);
+        SetStableToolTip(GpuVramValue, GpuVramValue.Text);
 
         // Only show rows backed by telemetry: an integrated GPU exposes no dedicated VRAM or
         // power when its driver does not provide them, and absent adapters hide their rows.
         SetRowVisible(GpuUsageLabel, gpuUsage.HasValue);
-        SetRowVisible(GpuClockLabel, gpuClock.HasValue);
-        SetRowVisible(GpuMemClockLabel, gpuMemClock.HasValue || gpuMemEffective.HasValue);
+        SetRowVisible(GpuClockLabel, gpuClock.HasValue || vramClock.HasValue);
         SetRowVisible(GpuFanLabel, gpuFan?.Rpm.HasValue == true);
         SetRowVisible(GpuFan2Label, gpuFan2?.Rpm.HasValue == true);
         SetRowVisible(GpuTempLabel, gpuTemp.HasValue);
@@ -2114,8 +2125,7 @@ public partial class DashboardPage : UserControl
         CpuTempLabel.Text = loc["Overview.ShortTemp"];
         CpuPowerLabel.Text = loc["Overview.ShortPower"];
         GpuUsageLabel.Text = loc["Overview.ShortUsage"];
-        GpuClockLabel.Text = loc["Overview.ShortClock"];
-        GpuMemClockLabel.Text = loc["Overview.ShortMemoryClock"];
+        GpuClockLabel.Text = loc["Overview.ShortFreq"];
         GpuFanLabel.Text = loc["Overview.ShortFan2"];
         GpuFan2Label.Text = loc["Overview.ShortFan3"];
         GpuTempLabel.Text = loc["Overview.ShortTemp"];
@@ -2154,5 +2164,23 @@ public partial class DashboardPage : UserControl
         if (LockKeyPanel.Children.Count > 0) BuildSystemToggles();
         if (MuteToggle.IsOn) UpdateVolumeLabel(VolumeSlider.Value);
         UpdateTelemetry(_snapshot);
+    }
+
+    private static void SetStableToolTip(FrameworkElement target, string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            if (ToolTipService.GetToolTip(target) is not null)
+                ToolTipService.SetToolTip(target, null);
+            return;
+        }
+        if (ToolTipService.GetToolTip(target) is ToolTip existing)
+        {
+            if (!Equals(existing.Content, text)) existing.Content = text;
+        }
+        else
+        {
+            ToolTipService.SetToolTip(target, new ToolTip { Content = text });
+        }
     }
 }
