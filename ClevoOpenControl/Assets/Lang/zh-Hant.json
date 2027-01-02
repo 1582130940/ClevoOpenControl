@@ -992,5 +992,8 @@
   "HwInfo.HoursUnit": "小時",
   "HwInfo.DataIo": "資料讀寫",
   "HwInfo.ReadLabel": "讀取",
-  "HwInfo.WriteLabel": "寫入"
+  "HwInfo.WriteLabel": "寫入",
+  "Settings.ResetWindow": "視窗位置與大小",
+  "Settings.ResetWindow.Button": "重設",
+  "Settings.ResetWindow.Desc": "還原預設視窗大小並在目前顯示器置中"
 }

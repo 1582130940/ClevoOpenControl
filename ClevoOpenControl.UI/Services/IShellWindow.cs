@@ -16,5 +16,6 @@ public interface IShellWindow
     void RefreshSystemState();
     void OnPowerModeChangedExternally(PowerMode mode);
     void ShowFromTray(bool resetPlacement = false, ShellWindowState? state = null);
+    void ResetWindowPlacement();
     void PrepareExit();
 }

@@ -1231,7 +1231,7 @@ internal static class WinUiRegressionTests
         string settings = Read("ClevoOpenControl.Views", "Pages", "SettingsPage.xaml");
         Check(settings.Contains("<x:Double x:Key=\"SettingsFieldWidth\">196</x:Double>", StringComparison.Ordinal) &&
               settings.CountOccurrences("Width=\"{StaticResource SettingsFieldWidth}\"") == 7 &&
-              settings.CountOccurrences("<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>") == 15 &&
+              settings.CountOccurrences("<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>") == 16 &&
               settings.CountOccurrences("Style=\"{StaticResource CompactAppButtonStyle}\" HorizontalAlignment=\"Stretch\"") == 9 &&
               !settings.Contains("UniformGrid Rows=\"1\" HorizontalAlignment=\"Left\"", StringComparison.Ordinal),
             "Settings ComboBoxes and action buttons must share aligned widths while staying compact.");

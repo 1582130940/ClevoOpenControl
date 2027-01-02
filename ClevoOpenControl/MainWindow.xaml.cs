@@ -817,8 +817,8 @@ public partial class MainWindow : Window, IShellWindow
         double height = Math.Clamp(_preferredHeight, _minHeight, maxHeight);
         WindowHelper.Resize(this, width, height);
         _autoFitSize = new Size(width, height);
-        WindowHelper.CenterOnScreen(this, null, width, height);
         if (WindowHelper.IsShown(this)) CenterOnCurrentMonitor();
+        else WindowHelper.CenterOnScreen(this, null, width, height);
         _lastScale = WindowHelper.GetScale(this);
         _lastBounds = WindowHelper.GetOuterBounds(this);
     }

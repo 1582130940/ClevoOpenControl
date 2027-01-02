@@ -94,6 +94,13 @@
                                           AutomationProperties.LabeledBy="{x:Bind AutoStartLabel}"
                                           Toggled="AutoStartToggle_Click" />
                         </Grid>
+                        <Grid MinHeight="{StaticResource ControlHeight}" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ResetWindowLabel" x:FieldModifier="internal" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" Margin="0,0,10,0" />
+                            <controls:AppButton x:Name="ResetWindowButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource CompactAppButtonStyle}"
+                                                AutomationProperties.LabeledBy="{x:Bind ResetWindowLabel}"
+                                                Click="ResetWindowButton_Click" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 

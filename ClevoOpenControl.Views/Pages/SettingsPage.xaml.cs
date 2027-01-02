@@ -627,6 +627,11 @@ public partial class SettingsPage : UserControl
         await SavePreferenceAsync(s => s.EfficiencyMode = value);
     }
 
+    private void ResetWindowButton_Click(object sender, RoutedEventArgs e)
+    {
+        AppServices.Shell?.ResetWindowPlacement();
+    }
+
     private async void AutoStartToggle_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -930,6 +935,10 @@ public partial class SettingsPage : UserControl
         ToolTipService.SetToolTip(TrayStatusToggle, loc["Settings.TrayStatus.Desc"]);
         AutoStartLabel.Text = loc["Settings.AutoStart"];
         ToolTipService.SetToolTip(AutoStartToggle, loc["Settings.AutoStart.Desc"]);
+        ResetWindowLabel.Text = loc["Settings.ResetWindow"];
+        ResetWindowButton.Content = loc["Settings.ResetWindow.Button"];
+        ToolTipService.SetToolTip(ResetWindowLabel, loc["Settings.ResetWindow.Desc"]);
+        ToolTipService.SetToolTip(ResetWindowButton, loc["Settings.ResetWindow.Desc"]);
         CcTitle.Text = loc["Settings.CcSection"];
         CcShieldLabel.Text = loc["Settings.CcShield"];
         CcShieldDesc.Text = loc["Settings.CcShield.Desc"];

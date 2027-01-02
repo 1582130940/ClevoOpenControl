@@ -992,5 +992,8 @@
   "HwInfo.HoursUnit": "h",
   "HwInfo.DataIo": "Data I/O",
   "HwInfo.ReadLabel": "Read",
-  "HwInfo.WriteLabel": "Write"
+  "HwInfo.WriteLabel": "Write",
+  "Settings.ResetWindow": "Window size & position",
+  "Settings.ResetWindow.Button": "Reset",
+  "Settings.ResetWindow.Desc": "Restore the default window size and center it on the current display"
 }
